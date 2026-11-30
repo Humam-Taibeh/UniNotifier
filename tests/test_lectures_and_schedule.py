@@ -1751,12 +1751,15 @@ def test_the_check_in_picture_shows_only_your_row_or_nothing():
             def __exit__(self, *exc):
                 return False
         return lambda: Playwright()
-    keep = sync_api.sync_playwright
+    keep = (sync_api.sync_playwright, checkin.SESSION_FILE)
     url, want = "https://elearning.example/mod/attendance/view.php?id=5", "Wed 18 Nov 2026 7PM - 8:30PM"
+    work = Path(tempfile.mkdtemp())
     try:
+        checkin.SESSION_FILE = work / "auth_state.json"
+        checkin.SESSION_FILE.write_text('{"cookies": []}', encoding="utf-8")
         sync_api.sync_playwright = browser_showing(Page(None, {"x": 0, "y": 120, "width": 900, "height": 60}))
         assert checkin.screenshot(url, want) == b"PNG" and shots[-1]["clip"]["height"] == 60
-        assert contexts[-1]["storage_state"] in (None, str(checkin.SESSION_FILE))
+        assert contexts[-1]["storage_state"] == str(checkin.SESSION_FILE), "the page is opened with your saved session"
         sync_api.sync_playwright = browser_showing(Page(None, {"x": 0, "y": 0, "width": 4, "height": 4}))
         assert checkin.screenshot(url, want) == b"PNG" and "clip" not in shots[-1], "the row is not there: the page"
         before = len(shots)
@@ -1765,4 +1768,5 @@ def test_the_check_in_picture_shows_only_your_row_or_nothing():
         sync_api.sync_playwright = lambda: 1 / 0
         assert checkin.screenshot(url, want) is None
     finally:
-        sync_api.sync_playwright = keep
+        sync_api.sync_playwright, checkin.SESSION_FILE = keep
+        shutil.rmtree(work, ignore_errors=True)

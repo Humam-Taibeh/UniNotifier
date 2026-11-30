@@ -1648,7 +1648,7 @@ def test_every_registration_plan_button_opens_its_screen():
         assert shown[-1][0] == "send" and "Registration Plan" in shown[-1][1]
         flow.load_cached = lambda section: None
         assert "open 📜 Transcript once" in reg.view_screen("open")[0]
-        assert all("reg:register" != b["callback_data"] for b in reg.view_home()[1][0])
+        assert all(b.get("callback_data") != "reg:register" for row in reg.view_home()[1] for b in row)
     finally:
         (flow.load_cached, flow.start_registration, flow.start_plan, chat.answer, chat.edit_view, chat.send_view,
          chat.leave_menu, notifier.send_long_message, slack.mode) = keep
@@ -1779,7 +1779,9 @@ def test_every_command_and_button_reaches_its_own_screen():
         (app.mfa, "answer_request"): False}
     keep = {key: getattr(*key) for key in targets}
     keep_chat = (app.chat.send_view, app.chat.answer, app.chat.edit_view, app.chat.api, app.moodle.http_set_completion,
-                 app.set_item_done)
+                 app.set_item_done, app.update_flow.view_status, app.exams_flow.view_status)
+    app.update_flow.view_status = lambda: ("🆕 *Updates* (stand-in: the real one runs git fetch)", [])
+    app.exams_flow.view_status = lambda: ("📝 *Midterm Watch* (stand-in)", [])
     for (module, name), result in targets.items():
         setattr(module, name, record(f"{module.__name__.rsplit('.', 1)[-1]}.{name}", result))
     app.chat.send_view = lambda text, rows=None: views_sent.append(text)
@@ -1797,7 +1799,8 @@ def test_every_command_and_button_reaches_its_own_screen():
         assert views_sent[-2:] == ["⏳ *A portal request is already running.*", "⏳ *A check is already running.*"]
         for command in ("/midterms", "/update", "/help", "/tasks", "/no-such-command"):
             app.handle_command(command)
-        assert "Unknown command" in views_sent[-1] and len(views_sent) == 7
+        assert views_sent[2].startswith("📝 *Midterm Watch*") and views_sent[3].startswith("🆕 *Updates*")
+        assert "Unknown command" in views_sent[-1] and sum("Unknown command" in v for v in views_sent) == 1
 
         cb = {"id": "cb", "message": {"message_id": 3}}
         for action, owner in (("gpa:x", "gpa_flow.handle_gpa_callback"), ("rem:x", "reminder_flow.handle_reminder_callback"),
@@ -1839,4 +1842,4 @@ def test_every_command_and_button_reaches_its_own_screen():
         for key, value in keep.items():
             setattr(*key, value)
         (app.chat.send_view, app.chat.answer, app.chat.edit_view, app.chat.api, app.moodle.http_set_completion,
-         app.set_item_done) = keep_chat
+         app.set_item_done, app.update_flow.view_status, app.exams_flow.view_status) = keep_chat

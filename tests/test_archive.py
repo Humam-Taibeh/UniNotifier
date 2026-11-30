@@ -768,7 +768,7 @@ def test_what_failed_to_send_is_sent_by_the_next_run_and_only_then_remembered():
                                          encoding="utf-8")
             monitor.run()                                            # everything changed, nothing goes out
             saved = state()
-            assert sorted(set(sent)) == ["content_update", "file_update", "forum_post", "grade"], sent
+            assert sorted(sent) == ["content_update", "file_update", "forum_post", "grade"], sent
             assert saved["content"]["1-1"]["hash"] == "h1", "the edit keeps its old fingerprint"
             assert saved["files"]["1-3"]["sha256"] == "old" and "told" not in saved["grades"]["grade-1"]
             assert saved["forums"]["1-2"] == ["11"], "the post that did not go out is not remembered as seen"
@@ -776,7 +776,7 @@ def test_what_failed_to_send_is_sent_by_the_next_run_and_only_then_remembered():
             delivered["ok"] = True
             monitor.run()                                            # the same changes, delivered now
             saved = state()
-            assert sorted(set(sent)) == ["content_update", "file_update", "forum_post", "grade"], sent
+            assert sorted(sent) == ["content_update", "file_update", "forum_post", "grade"], "each exactly once"
             assert saved["content"]["1-1"]["hash"] == "h2" and saved["files"]["1-3"]["sha256"] == "new"
             assert saved["grades"]["grade-1"]["told"] == "9 / 10" and saved["forums"]["1-2"] == ["11", "12"]
         finally:
