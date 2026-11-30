@@ -356,6 +356,18 @@ def test_each_portal_section_is_read_into_figures_and_lines():
         assert told == ["portal:parse:balance"] and broken.figures == {}, "told once; the plain table still answers"
         assert portal._read(_SectionPage(broken=True), portal._GRID_JS, ["default"]) == ["default"]
 
+        class Navigating(_SectionPage):                    # the page moves on once mid-read, then answers
+            tries = 0
+
+            def evaluate(self, script):
+                if script == portal._GRID_JS:
+                    self.tries += 1
+                    if self.tries == 1:
+                        raise RuntimeError("Execution context was destroyed")
+                return super().evaluate(script)
+        moving = Navigating(grids=grids)
+        assert portal._read(moving, portal._GRID_JS, []) == grids and moving.tries == 2
+
         assert portal.read_plan(_SectionPage(html=support._plan_html())) is not None
         assert portal.read_plan(_SectionPage(html="<html><body>no plan</body></html>")) is None
         assert portal.read_plan(_SectionPage(broken=True)) is None and told[-1] == "portal:plan"

@@ -56,7 +56,7 @@ def test_the_agent_rules_stay_short_and_true():
     for section in ("## Commands", "## Invariants", "## Authorship", "## Conventions", "## Daily rules", "## Do not touch"):
         assert section in text, section
     private = {".env", "schedule.json", "assets/", "data/", "data/logs/", ".local/PLAN.md"}
-    for path in re.findall(r"`((?:[\w.-]+/)*[\w.-]+\.(?:py|md|txt|json|ps1)|[\w.-]+/)`", text):
+    for path in re.findall(r"`((?:[\w.-]+/)*[\w.-]+\.(?:py|md|txt|json|ps1|toml)|(?:[\w.-]+/)+)`", text):
         if path not in private:
             places = [root / path] + ([root / "src" / "uninotifier" / path] if "/" not in path else [])
             assert any(place.exists() for place in places), f"AGENTS.md names {path}, which does not exist"
@@ -557,7 +557,7 @@ def test_the_doctor_checks_the_connections_the_browser_and_the_tasks():
     def answer(**data):
         return SimpleNamespace(json=lambda: data)
     keep = (requests.get, requests.post, slack.settings, slack.mode, slack.who, slack.post, slack.active,
-            sync_api.sync_playwright, doctor.subprocess.run, paths.ENV_FILE, paths.SCHEDULE_FILE, schedule.AUTO_FILE,
+            sync_api.sync_playwright, doctor.subprocess, paths.ENV_FILE, paths.SCHEDULE_FILE, schedule.AUTO_FILE,
             archive.ARCHIVE_ROOT, paths.DATA, cambridge.configured, cambridge.closed_on)
     telegram = {"TELEGRAM_BOT_TOKEN": "123456789:AAAAAAAAAA", "TELEGRAM_CHAT_ID": "1"}
     try:
@@ -621,16 +621,18 @@ def test_the_doctor_checks_the_connections_the_browser_and_the_tasks():
                 return SimpleNamespace(stdout=listing.encode("utf-8"))
             return run
         here = f"{doctor.TASKS[0]}\t\"{paths.MONITOR_SCRIPT}\"\n{doctor.TASKS[1]}\t\"{paths.ROOT / 'bot.py'}\"\n"
-        doctor.subprocess.run = tasks(here)
+        def shell(run):                         # the doctor's own name for subprocess: never subprocess.run itself
+            return SimpleNamespace(run=run, TimeoutExpired=subprocess.TimeoutExpired)
+        doctor.subprocess = shell(tasks(here))
         assert "[ OK ] Scheduled tasks are registered" in report_of(doctor.check_tasks)[1]
-        doctor.subprocess.run = tasks(f"{doctor.TASKS[0]}\t\n{doctor.TASKS[1]}\t\n")
+        doctor.subprocess = shell(tasks(f"{doctor.TASKS[0]}\t\n{doctor.TASKS[1]}\t\n"))
         assert "Scheduled tasks not registered" in report_of(doctor.check_tasks)[1]
-        doctor.subprocess.run = tasks(here.replace(str(paths.ROOT), "D:\\Old copy"))
+        doctor.subprocess = shell(tasks(here.replace(str(paths.ROOT), "D:\\Old copy")))
         assert "[WARN] The scheduled tasks run another copy" in report_of(doctor.check_tasks)[1]
 
         def stuck(cmd, **kw):
             raise subprocess.TimeoutExpired(cmd, 60)
-        doctor.subprocess.run = stuck
+        doctor.subprocess = shell(stuck)
         assert "Couldn't read the scheduled tasks" in report_of(doctor.check_tasks)[1]
 
         paths.ENV_FILE = _HOME / "no-such.env"
@@ -664,8 +666,10 @@ def test_the_doctor_checks_the_connections_the_browser_and_the_tasks():
         assert "Cambridge One: off - your class stopped opening" in report_of(doctor.check_cambridge)[1]
     finally:
         (requests.get, requests.post, slack.settings, slack.mode, slack.who, slack.post, slack.active,
-         sync_api.sync_playwright, doctor.subprocess.run, paths.ENV_FILE, paths.SCHEDULE_FILE, schedule.AUTO_FILE,
+         sync_api.sync_playwright, doctor.subprocess, paths.ENV_FILE, paths.SCHEDULE_FILE, schedule.AUTO_FILE,
          archive.ARCHIVE_ROOT, paths.DATA, cambridge.configured, cambridge.closed_on) = keep
+        if "work" in locals():
+            shutil.rmtree(work, ignore_errors=True)
 
 
 def test_the_repository_is_ready_for_students():

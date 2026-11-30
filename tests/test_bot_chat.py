@@ -1493,12 +1493,13 @@ def test_the_register_button_only_reads_and_says_what_the_portal_says():
     tell it again. A portal that cannot be read says so with Try Again, the password masked; Back pressed meanwhile
     sends nothing; a bug is told. The portal lock is always given back. Without a portal login the button explains
     the setup; while another portal read runs it waits. The Registration Plan refresh falls back to the saved plan."""
+    from types import SimpleNamespace
     from uninotifier import maintenance, portal, registration_watch
     flow = importlib.import_module("uninotifier.bot.portal_flow")
     registration_flow = importlib.import_module("uninotifier.bot.registration_flow")
     chat, shown, sent, observed, told, started = flow.chat, [], [], [], [], []
     keep = (portal.fetch_many, portal.credentials, chat.edit_view, chat.send_view, chat.leave_menu, notifier.send_png_file,
-            notifier.send_message, registration_watch.observe, failsafe.bug, flow.threading.Thread,
+            notifier.send_message, registration_watch.observe, failsafe.bug, flow.threading,
             registration_flow.show, flow.apply_syncs, flow.save_cached)
     chat.edit_view = lambda message_id, text, rows: shown.append(text)
     chat.send_view = lambda text, rows: shown.append(text)
@@ -1546,7 +1547,7 @@ def test_the_register_button_only_reads_and_says_what_the_portal_says():
         press()
         assert (len(shown), len(sent)) == (before[0] + 1, before[1]), "Back pressed meanwhile: only the reading screen"
         answer(error=ZeroDivisionError("bug"))
-        flow.threading.Thread = lambda **kw: None
+        flow.threading = SimpleNamespace(Thread=lambda **kw: None)     # the module's own name: never threading.Thread itself
         assert flow._portal_lock.acquire(blocking=False)
         flow.check_registration(None)
         assert told == ["bot:registration-check"] and not flow._portal_lock.locked()
@@ -1555,7 +1556,7 @@ def test_the_register_button_only_reads_and_says_what_the_portal_says():
         assert flow.start_registration(7) is True and "PORTAL_USERNAME" in shown[-1]
         assert flow.start_plan(7) is False
         portal.credentials = lambda: ("209900001", "x")
-        flow.threading.Thread = lambda target, args, daemon: SimpleThread(target, args, started)
+        flow.threading = SimpleNamespace(Thread=lambda target, args, daemon: SimpleThread(target, args, started))
         assert flow.start_registration(7) is True and started[-1][0] is flow.check_registration
         assert flow.start_registration(7) is False, "another portal read is running"
         flow._portal_lock.release()
@@ -1576,7 +1577,7 @@ def test_the_register_button_only_reads_and_says_what_the_portal_says():
         if flow._portal_lock.locked():
             flow._portal_lock.release()
         (portal.fetch_many, portal.credentials, chat.edit_view, chat.send_view, chat.leave_menu, notifier.send_png_file,
-         notifier.send_message, registration_watch.observe, failsafe.bug, flow.threading.Thread,
+         notifier.send_message, registration_watch.observe, failsafe.bug, flow.threading,
          registration_flow.show, flow.apply_syncs, flow.save_cached) = keep
 
 
