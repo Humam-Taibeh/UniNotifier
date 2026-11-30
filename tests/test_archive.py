@@ -624,3 +624,89 @@ def test_a_long_name_never_ends_in_a_space_or_a_dot():
         name = archive.safe_name(title)
         assert len(name) <= 120 and name == name.rstrip(" ."), repr(name[-5:])
     assert archive.safe_name(" . ") == "item" and archive.safe_name("nul. ") == "_nul"
+
+
+def test_screenshots_are_cut_into_parts_and_every_item_kind_is_handled():
+    """capture_screens pictures one part of a page: in equal parts when it is taller than one image, cut at the most
+    parts allowed (and says so), the main region when the part is missing, the whole page when neither is there, and
+    nothing — never an error — when the page cannot be opened. A real headless Chromium reads pages from memory.
+    process_item handles every kind: a link it cannot resolve is shown instead, a folder is downloaded, a meeting's
+    join link feeds the lecture reminders, an attendance page gives its sessions, a page that cannot be read gives
+    none, and a download that fails leaves the item to be shown."""
+    import struct
+    from types import SimpleNamespace
+    from support import _REAL_SYNC_PLAYWRIGHT, ATTENDANCE_PAGE, TEAMS_PAGE
+    from uninotifier.monitor import config, items
+    pages = {"/tall": '<div id="region-main"><div id="part" style="height:1000px;width:400px">tall</div></div>',
+             "/main": '<div id="region-main" style="height:200px;width:300px">main</div>',
+             "/bare": '<p style="margin:0">nothing marked</p>'}
+
+    def serve(route):
+        body = next((html for path, html in pages.items() if route.request.url.endswith(path)), None)
+        return route.fulfill(body=f"<html><body style='margin:0'>{body}</body></html>", content_type="text/html") if body else route.abort()
+
+    def size(png):
+        return struct.unpack(">II", png[16:24])                      # a PNG's width and height
+    keep = (config.MAX_SHOT_HEIGHT, config.MAX_SHOT_PARTS)
+    config.MAX_SHOT_HEIGHT, config.MAX_SHOT_PARTS = 300, 3
+    try:
+        with _REAL_SYNC_PLAYWRIGHT() as pw:                  # a local page, on purpose: the guard is for accidents
+            browser = pw.chromium.launch(headless=True)
+            try:
+                page = browser.new_page(viewport={"width": 800, "height": 600})
+                page.route("**/*", serve)
+                shots, truncated = items.capture_screens(page, "https://example.invalid/tall", "#part")
+                assert truncated and len(shots) == 3 and all(size(s)[1] == 300 for s in shots), [size(s) for s in shots]
+                config.MAX_SHOT_PARTS = 6
+                shots, truncated = items.capture_screens(page, "https://example.invalid/tall", "#part")
+                assert not truncated and len(shots) == 4 and sum(size(s)[1] for s in shots) >= 1000
+                shots, _ = items.capture_screens(page, "https://example.invalid/main", "#missing")
+                assert len(shots) == 1 and size(shots[0]) == (316, 216), size(shots[0])     # the main region, 8 px around it
+                shots, _ = items.capture_screens(page, "https://example.invalid/bare", "#missing")
+                assert shots and all(size(s)[0] >= 800 for s in shots), "neither there: the whole page, all its width"
+                assert items.capture_screens(page, "https://example.invalid/gone", "#part") == ([], False)
+            finally:
+                browser.close()
+    finally:
+        config.MAX_SHOT_HEIGHT, config.MAX_SHOT_PARTS = keep
+
+    keep = (media.resolve_url_target, archive.download_folder, archive.target)
+    work = Path(tempfile.mkdtemp())
+    try:
+        archive.target = lambda course, kind, name: work / name
+        media.resolve_url_target = lambda context, url: None
+        item = {"type": "url", "course": "C", "name": "Reading list", "url": "https://elearning.example/mod/url/view.php?id=1"}
+        assert items.process_item(None, "s", item) == {"kind": "unknown"}, "an unresolved link is shown instead"
+        media.resolve_url_target = lambda context, url: "https://example.invalid/list.pdf"
+        assert items.process_item(None, "s", item) == {"kind": "link", "target": "https://example.invalid/list.pdf"}
+
+        folder = work / "Week 1"
+        folder.mkdir()
+        (folder / "a.txt").write_text("abc", encoding="utf-8")
+        archive.download_folder = lambda context, sesskey, cmid, name, dest: folder if cmid == "7" else None
+        got = items.process_item(None, "s", {"type": "folder", "course": "C", "name": "Week 1",
+                                             "url": "https://elearning.example/mod/folder/view.php?id=7"})
+        assert got["kind"] == "file" and got["path"] == str(folder) and got["size"] == 3
+        archive.download_folder = lambda *a: 1 / 0
+        assert items.process_item(None, "s", {"type": "folder", "course": "C", "name": "Broken",
+                                              "url": "https://elearning.example/mod/folder/view.php?id=8"})["kind"] == "unknown"
+
+        def context(answer):
+            def get(url, timeout=None):
+                if isinstance(answer, Exception):
+                    raise answer
+                return SimpleNamespace(ok=True, text=lambda: answer)
+            return SimpleNamespace(request=SimpleNamespace(get=get))
+        meeting = items.process_item(context(TEAMS_PAGE), "s", {"type": "teamscheduler", "course": "C", "name": "Lecture",
+                                                               "url": "https://elearning.example/mod/teamscheduler/view.php?id=9"})
+        assert meeting["kind"] == "meeting" and meeting["target"].startswith("https://teams.microsoft.com/l/meetup-join/")
+        sessions = items.process_item(context(ATTENDANCE_PAGE), "s", {"type": "attendance", "course": "C", "name": "Attendance",
+                                                                      "url": "https://elearning.example/mod/attendance/view.php?id=10"})
+        assert sessions["kind"] == "attendance" and sessions["sessions"]
+        unread = items.process_item(context(ConnectionError("cut")), "s", {"type": "attendance", "course": "C", "name": "A",
+                                                                            "url": "https://elearning.example/mod/attendance/view.php?id=11"})
+        assert unread == {"kind": "attendance", "sessions": []} and items.needs_screenshot(unread)
+    finally:
+        media.resolve_url_target, archive.download_folder, archive.target = keep
+        import shutil
+        shutil.rmtree(work, ignore_errors=True)
