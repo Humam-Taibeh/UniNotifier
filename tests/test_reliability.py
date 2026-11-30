@@ -529,6 +529,71 @@ def test_bot_contains_and_reports_failures():
     assert all(_legacy_markdown_ok(t) for t in OUTBOX)
 
 
+def test_the_bot_refuses_to_start_without_an_owner_and_its_clocks_report_failures():
+    """The bot never starts serving when it cannot tell who its owner is: it says why (to the owner's alerts, and as
+    its exit message) and stops. Its clocks keep turning when one job fails — the failure is told, the heartbeat still
+    beats; the pulse pings healthchecks.io only while the bot is alive; the "/" command list is retried, then left."""
+    import importlib
+    app = importlib.import_module("uninotifier.bot.app")
+
+    class Stop(Exception):
+        pass
+
+    def one_round(seconds):
+        raise Stop
+    told, beats, pings, calls = [], [], [], []
+    keep = (app.notifier.setup_logging, app.failsafe.install_excepthooks, app.envcheck.require, app.access.problems,
+            app.failsafe.report, app.time.sleep, app.lectures.send_due, app.reminders.send_due, app.tasks.send_digest,
+            app.heartbeat.beat, app.heartbeat.fresh_in_memory, app.healthcheck.ping_bot, app.chat.api)
+    app.notifier.setup_logging = app.failsafe.install_excepthooks = app.envcheck.require = lambda *a, **k: None
+    app.failsafe.report = lambda kind, headline, detail="", **k: told.append((kind, headline, detail)) or True
+    try:
+        app.access.problems = lambda chat_id: ["ADMIN_USER_ID in .env is missing or is not a Telegram user id (digits only)"]
+        try:
+            app.main()
+            raise AssertionError("the bot started without an owner")
+        except SystemExit as stop:
+            assert "ADMIN_USER_ID" in str(stop.code)
+        assert told[0][0] == "config:bot-owner" and "uninotifier.setup" in told[0][2]
+
+        told.clear()
+        app.time.sleep = one_round
+        app.lectures.send_due = lambda *a: 1 / 0
+        app.reminders.send_due = lambda *a: calls.append("reminders")
+        app.tasks.send_digest = lambda *a: calls.append("tasks")
+        app.heartbeat.beat = lambda name: beats.append(name)
+        try:
+            app.lecture_loop()
+        except Stop:
+            pass
+        assert calls == ["reminders", "tasks"], "one failing job does not stop the others"
+        assert told and told[0][0].startswith("bot:ticker:lectures:") and beats == ["ticker"]
+
+        app.heartbeat.fresh_in_memory = lambda: True
+        app.healthcheck.ping_bot = lambda note="": pings.append(note)
+        try:
+            app.pulse_loop()
+        except Stop:
+            pass
+        assert pings == [""], "alive: pinged"
+        app.heartbeat.fresh_in_memory, pings[:] = (lambda: False), []
+        try:
+            app.pulse_loop()
+        except Stop:
+            pass
+        assert pings == [], "a hung bot stops pinging, so healthchecks.io alerts"
+
+        app.time.sleep = lambda seconds: None
+        app.chat.api = lambda method, **data: calls.append(method) or {"ok": True}
+        assert app.register_commands() is True and calls[-2:] == ["setMyCommands", "setChatMenuButton"]
+        app.chat.api = lambda method, **data: None
+        assert app.register_commands(attempts=3) is False
+    finally:
+        (app.notifier.setup_logging, app.failsafe.install_excepthooks, app.envcheck.require, app.access.problems,
+         app.failsafe.report, app.time.sleep, app.lectures.send_due, app.reminders.send_due, app.tasks.send_digest,
+         app.heartbeat.beat, app.heartbeat.fresh_in_memory, app.healthcheck.ping_bot, app.chat.api) = keep
+
+
 def test_bot_heartbeat_and_monitor_watch():
     """The bot's pulse is written as its loops turn; the scheduled monitor notices when
     one stops (not right after Windows starts), says so at most once, and says when it is back.
