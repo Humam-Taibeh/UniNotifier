@@ -27,7 +27,7 @@ turn on the project's hooks once: `git config core.hooksPath .githooks`. The sam
 turns on a message check: a commit names only the person who commits it, so a `Co-authored-by:`
 line is refused.
 
-To see which lines the tests reach (branch coverage per module; the settings are in `pyproject.toml`):
+To see which lines and branches the tests reach, per module (the settings are in `pyproject.toml`):
 
 ```powershell
 .venv\Scripts\python -m coverage run tests\test_architecture.py
