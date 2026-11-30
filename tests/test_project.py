@@ -601,6 +601,12 @@ def test_the_repository_is_ready_for_students():
     assert "blank_issues_enabled: false" in config and "/security/advisories/new" in config
     security = (project / "SECURITY.md").read_text(encoding="utf-8")
     assert "/security/advisories/new" in security and "Don't open a public issue" in security
+    # the privacy notice: what is kept and why, for how long, how to delete it all, and other people's data
+    privacy = (project / "PRIVACY.md").read_text(encoding="utf-8")
+    for part in ("## What is kept, where, and who sees it", "## Why", "## How long it is kept",
+                 "## Deleting everything", "## Other people's data", "not legal advice"):
+        assert part in privacy, part
+    assert "(PRIVACY.md)" in security and "(PRIVACY.md)" in (project / "README.md").read_text(encoding="utf-8")
     contributing = (project / "CONTRIBUTING.md").read_text(encoding="utf-8")
     for rule in ("Tests are offline", "No personal data", "The README stays true", "The bot speaks English"):
         assert rule in contributing, rule

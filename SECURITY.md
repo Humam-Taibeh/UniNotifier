@@ -5,27 +5,11 @@ live sign-in sessions. A flaw in how it handles them matters, so please report o
 
 ## What is kept, where, and who sees it
 
-Everything stays on **your own PC**, in your own Windows account. There is no UniNotifier server:
-nothing you type or that the bot reads is sent to the developer or to anyone else.
+Everything stays on **your own PC**, in your own Windows account; there is no UniNotifier server. What is
+kept, why, for how long, and how to delete it all: **[PRIVACY.md](PRIVACY.md)**.
 
-| What | Where | Who can open it |
-|---|---|---|
-| Your passwords and the app's tokens (`xoxb-`, `xapp-`, or the Telegram bot token) | `.env` in the project folder | Only your Windows account (the setup limits the file to it); never in Git |
-| Your sign-in sessions (Moodle, the portal) | `data\` | Only your Windows account (your user folder); never in Git, never in the backup |
-| What the bot found: tasks, grades, your timetable and its picture | `data\` | The same; never in Git |
-| The messages it sent you (marks, balance, screenshots) | your own Slack workspace (or Telegram chat) | You — like any message you receive there; Slack or Telegram stores it on their servers |
-| The course files it downloads | `ARCHIVE_ROOT` (`Documents\University` by default) | Your Windows account |
-| The optional backup | your own **private** GitHub repository | You. Only `saved_items.json`, `gpa.json` and `reminders.json`, added by name: never a session, a cookie or a password |
-
-What leaves the PC, and to whom: the sign-ins go to the university's own sites (Moodle, Microsoft,
-the portal, the exams site), and the messages to **your** Slack app (or Telegram bot), which answers only
-you — `SLACK_USER` in Slack, your own Telegram Id in Telegram. What you type to the app is never written to
-disk, and a friend's login for `/guest` is typed into a private Slack form: used once, in memory, never saved.
-The optional health check (`HEALTHCHECK_URL`) receives only a short status — how many courses and
-items a check read and how long it took, that the portal is under maintenance, or an exit code —
-never a name, a mark or a message. Update Now downloads new code only from the address you cloned, refuses one
-without encryption (`http://`, `git://`), and installs exactly the version it told you about — never a commit
-pushed after that message.
+Update Now downloads new code only from the address you cloned, refuses one without encryption (`http://`,
+`git://`), and installs exactly the version it told you about — never a commit pushed after that message.
 
 ## Reporting a vulnerability
 

@@ -20,6 +20,8 @@ All notable changes to this project are documented here. The format follows
 - A pinned announcement keeps its whole wording and its picture; 🖼️ Show Original brings it back.
 - `tools.resend_post` sends a forum discussion's notification again.
 - `AUTO_MARK_DONE` in `.env`: ticking *Mark as done* on Moodle by itself for saved files is now a choice.
+- `PRIVACY.md`: what is kept and why, for how long, how to delete it all, and other people's data
+  (`/guest`, Moodle posts); `SECURITY.md` points to it instead of repeating it.
 - `DISCLAIMER.md` (and a Disclaimer section in the README): unofficial; it assists and never decides; your
   attendance is your instructor's; your account, your responsibility.
 - A `commit-msg` hook (`core.hooksPath .githooks`): a commit names only the person who makes it.

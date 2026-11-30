@@ -495,6 +495,7 @@ fresh clone passes exactly like a configured PC. Architecture, every module and 
 - **Your messages live where you read them.** What the bot sends you — marks, balance, screenshots — is
   kept by Slack (or Telegram) in your own private workspace or chat, like any message you receive there.
   A friend's login for `/guest` is typed into a private Slack form, used once and never saved.
+- **What is kept, for how long, and how to delete it all** — see [PRIVACY.md](PRIVACY.md).
 - **Unofficial, and yours to use responsibly** — see [Disclaimer](#disclaimer).
 - **Found a security problem?** Please report it privately — see [SECURITY.md](SECURITY.md).
 
@@ -550,6 +551,7 @@ Intelligence student, still building my own programming fundamentals.
 |---|---|
 | [License](LICENSE) | What you may do with the code |
 | [Disclaimer](DISCLAIMER.md) | Limits, risks and your responsibility |
+| [Privacy](PRIVACY.md) | What is kept, why, for how long, and how to delete it |
 | [Security](SECURITY.md) | How to report a vulnerability privately |
 | [Contributing](CONTRIBUTING.md) | How to propose a change |
 | [Code Of Conduct](CODE_OF_CONDUCT.md) | Expected behaviour |
