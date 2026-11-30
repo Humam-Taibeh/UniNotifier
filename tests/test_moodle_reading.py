@@ -1189,6 +1189,53 @@ def test_one_check_reads_a_whole_course_from_moodle():
             assert any(selector == "#p9001" for _, selector in pictured), "the new post is pictured as it looks on Moodle"
             assert second["artifacts"] == {} and second["updates"] == {}, "the saved file is unchanged"
             assert not any("/mod/resource/view.php" in page for page in site.pages), "and is not downloaded again"
+
+            # the course tree cannot be read: the browser reads the page instead; when that fails too, the course
+            # keeps every item it had, so nothing is announced again (or lost) on the next good read
+            saved.update(content={k: state.public(v) for k, v in second["content"].items()}, forums={"8801-502": ["9000", "9001"]})
+            known = set(saved["content"])
+            broken_tree, browser_reads, deep, told = [True], [], [], []
+            real_post = site.post
+
+            def post(url, data=None, headers=None, timeout=30000):
+                if broken_tree[0] and any(c["methodname"] == "core_courseformat_get_state" for c in json.loads(data)):
+                    return Response(url, data=[{"error": True, "exception": {"message": "the tree is gone"}}])
+                return real_post(url, data, headers, timeout)
+            site.post = post
+            keep_more = (scan.moodle.scan_course_in_browser, scan.moodle.deep_check, scan.refresh_teachers,
+                         schedule.learn_course_names, items.process_item, scan.failsafe.bug)
+            scan.failsafe.bug = lambda area, headline, exc, detail="": told.append(area) or True
+            try:
+                def browser_fails(page, course_id, course):
+                    browser_reads.append(course_id)
+                    raise RuntimeError("the page did not load")
+                scan.moodle.scan_course_in_browser = browser_fails
+                third = scan.run_scan(saved, notify_new=True)
+                assert browser_reads == ["8801"] and set(third["content"]) == known
+                assert third["artifacts"] == {} and third["edits"] == {}, "a course that could not be read announces nothing"
+
+                lecture_only = {"8801-504": dict(saved["content"]["8801-504"])}
+                scan.moodle.scan_course_in_browser = lambda page, course_id, course: dict(lecture_only)
+                fourth = scan.run_scan(saved, notify_new=True)
+                assert set(fourth["content"]) == known, "what the browser read leaves out stays as last known"
+
+                # the weekly deep check; a broken name list, instructor read and item are each told, the check goes on
+                broken_tree[0] = False
+                saved["deep"] = {"at": 0}
+                scan.moodle.deep_check = lambda page, course_id, name, content: deep.append(course_id) or 0
+                scan.refresh_teachers = lambda browser, courses, saved: 1 / 0
+                schedule.learn_course_names = lambda courses: 1 / 0
+                items.process_item = lambda *a, **k: 1 / 0
+                cms.append({"id": 505, "name": "Lecture 2", "module": "resource", "sectionid": 10,
+                            "url": f"{base}/mod/resource/view.php?id=505"})
+                fifth = scan.run_scan(saved, notify_new=True)
+                assert deep == ["8801"] and saved["deep"]["at"] > 0
+                assert fifth["artifacts"]["8801-505"]["kind"] == "unknown", "announced without its file, never skipped"
+                assert told == ["monitor:names", "monitor:teachers", "monitor:item"], told
+            finally:
+                (scan.moodle.scan_course_in_browser, scan.moodle.deep_check, scan.refresh_teachers,
+                 schedule.learn_course_names, items.process_item, scan.failsafe.bug) = keep_more
+                site.post = real_post
         finally:
             (scan.HttpContext.from_state_file, scan.Browser, items.capture_screens, config.FILE_PROBE_SECONDS,
              archive.ARCHIVE_ROOT, archive._ARCHIVE_ROOT_RESOLVED) = keep
