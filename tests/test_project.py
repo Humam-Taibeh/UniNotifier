@@ -625,6 +625,13 @@ def test_the_readme_stays_true():
             assert (project / target).exists(), target
     assert f"git clone {PUBLIC_REPO}\n" in text and "%USERPROFILE%" in text, "clone address and placeholder"
     assert "does not replace being in the lecture" in text
+    # the owner's house order: the same sections, in the same order, in every repository
+    order = ("Screenshots", "Overview", "Features", "Tech stack", "Getting started", "Everyday use", "Troubleshooting",
+             "Architecture", "Testing and development", "Security and privacy", "Limitations and roadmap", "Disclaimer",
+             "Contributing", "How it was built", "License and legal")
+    sections = re.findall(r"^## (.+)$", text, re.M)
+    assert all(name in sections for name in order), [name for name in order if name not in sections]
+    assert [s for s in sections if s in order] == list(order), sections
 
 
 def test_a_student_on_slack_needs_no_telegram_at_all():

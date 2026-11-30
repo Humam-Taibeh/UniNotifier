@@ -480,8 +480,6 @@ The suite runs in a throw-away folder with a made-up `.env`, a fixture timetable
 fresh clone passes exactly like a configured PC. Architecture, every module and every behaviour:
 **[docs/REFERENCE.md](docs/REFERENCE.md)**.
 
-Want to help? **[CONTRIBUTING.md](CONTRIBUTING.md)** has the rules the tests enforce, on one page.
-
 ## Security and privacy
 
 - **Your passwords stay in `.env`** on your PC. It is git-ignored, and every value in it is masked in
@@ -500,6 +498,21 @@ Want to help? **[CONTRIBUTING.md](CONTRIBUTING.md)** has the rules the tests enf
 - **Unofficial, and yours to use responsibly** — see [Disclaimer](#disclaimer).
 - **Found a security problem?** Please report it privately — see [SECURITY.md](SECURITY.md).
 
+## Limitations and roadmap
+
+- **Windows only, and your PC must be on.** The checks run as Windows scheduled tasks on your own PC;
+  while it is off or offline nothing is checked, and it catches up when the PC wakes.
+- **Al-Zaytoonah University only.** It is built around ZUJ's Moodle, registration portal and exams site
+  (and Cambridge One for ZUJ's English courses); another university's sites would need new readers.
+- **Unofficial, so a page change can break a reader.** When the university changes a page, the part that
+  reads it can stop working until it is fixed. You are told when that happens; it is never skipped quietly.
+- **Registration rules are not yet confirmed.** The term-load limits the registration helper uses are the
+  author's understanding, not yet checked against the university's regulations; check them with the
+  registrar before relying on them.
+
+Next: a registration helper for the term registration period (built from the real page once it opens),
+then a pass over the bot's wording and look. Where the project stands: **[docs/ROADMAP.md](docs/ROADMAP.md)**.
+
 ## Disclaimer
 
 UniNotifier is an independent student project that helps a student keep up with their own courses. It is
@@ -516,6 +529,12 @@ Telegram or Cambridge. It signs in with *your own* account, the way you would, a
   line with the university's rules, and at your own risk. It comes with no warranty (see [LICENSE](LICENSE)).
 
 The full text: **[DISCLAIMER.md](DISCLAIMER.md)**.
+
+## Contributing
+
+Want to help? **[CONTRIBUTING.md](CONTRIBUTING.md)** has the rules the tests enforce, on one page. Bugs and
+ideas go to the [issue forms](https://github.com/Humam-Taibeh/UniNotifier/issues/new/choose); security
+problems go privately through [SECURITY.md](SECURITY.md).
 
 ## How it was built
 
