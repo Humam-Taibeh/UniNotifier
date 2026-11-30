@@ -1419,3 +1419,68 @@ def test_the_readers_a_decision_hangs_on():
         moodle.ajax_batch = keep
     assert batches == [[1, 2, 3], [3]], batches
     assert [p["id"] for p in posts] == ["10", "30"], "the unreadable discussion is skipped, not the rest"
+
+
+def test_the_second_factor_relay_handles_screens_it_does_not_know():
+    """mfa.TelegramMFA on Microsoft screens the main flow never meets: an unfamiliar screen is kept for diagnosis and
+    shown to you (once, after a few seconds), a list of methods without the app or SMS is treated the same way, a
+    wish for SMS on a screen with no other method says so, a code screen without a button submits with Enter, and on
+    Slack without the bot the picture and words go out plainly. A real headless Chromium shows pages from memory."""
+    from uninotifier import mfa, slack, slackbot
+    sent = []
+    keep = (notifier.upload, notifier.call_api, notifier.send_message, notifier.send_png_file, mfa.MFA_REQUEST,
+            mfa.MFA_RESPONSE, mfa.DEBUG_DIR, slack.active, slackbot.interactive)
+    with tempfile.TemporaryDirectory() as tmp:
+        mfa.MFA_REQUEST, mfa.MFA_RESPONSE, mfa.DEBUG_DIR = Path(tmp) / "req.json", Path(tmp) / "resp.json", Path(tmp) / "mfa_debug"
+        notifier.upload = lambda token, method, data, *a: sent.append(("photo", data["caption"])) or {"message_id": 1}
+        notifier.call_api = lambda token, method, data=None, timeout=20: sent.append((method, data)) or {"message_id": 2}
+        notifier.send_message = lambda token, chat, text, url=None, rows=None: sent.append(("text", text)) or True
+        notifier.send_png_file = lambda *a, **k: False
+        try:
+            with _REAL_SYNC_PLAYWRIGHT() as pw:              # a local page, on purpose: the guard is for accidents
+                browser = pw.chromium.launch(headless=True)
+                try:
+                    page = browser.new_page()
+                    page.set_content("<div>A screen Microsoft added last week</div>")
+                    handler = mfa.TelegramMFA("t", "c")
+                    handler.step(page)
+                    assert sent == [] and handler.unknown_since is not None, "a moment to settle first"
+                    handler.unknown_since -= mfa.UNKNOWN_SCREEN_SECONDS + 1
+                    handler.step(page)
+                    assert sent[-1][0] == "photo" and "unfamiliar screen" in sent[-1][1]
+                    assert {p.suffix for p in mfa.DEBUG_DIR.iterdir()} == {".html", ".png"}
+                    assert mfa.read_request()["expects"] == "choice"
+                    count = len(sent)
+                    handler.unknown_since -= mfa.UNKNOWN_SCREEN_SECONDS + 1
+                    handler.step(page)
+                    assert len(sent) == count, "shown once"
+
+                    page.set_content('<div id="idDiv_SAOTCS_Proofs"><div data-value="FIDO">A security key</div></div>')
+                    handler = mfa.TelegramMFA("t", "c")
+                    handler.step(page)
+                    assert mfa.detect(page) == "proofs" and handler.unknown_since is not None
+
+                    page.set_content('<div id="idRichContext_DisplaySign">47</div>')
+                    handler = mfa.TelegramMFA("t", "c")
+                    handler.want_sms = True
+                    handler.step(page)
+                    assert handler.want_sms is False and "didn't offer another method" in sent[-1][1]
+
+                    page.set_content('<input id="idTxtBx_SAOTCC_OTC"><script>document.querySelector("input")'
+                                     '.addEventListener("keydown", e => { if (e.key === "Enter") document.body.dataset.sent = "1"; })</script>')
+                    handler = mfa.TelegramMFA("t", "c")
+                    handler._expect("code")
+                    assert mfa.answer_request(code="424242")
+                    handler.step(page)
+                    assert page.evaluate("document.body.dataset.sent") == "1" and "Code received" in sent[-1][1]
+
+                    slack.active, slackbot.interactive = (lambda: True), (lambda: False)
+                    page.set_content('<div id="idDiv_SAOTCAS_Title">Approve sign in request</div>')
+                    handler = mfa.TelegramMFA("t", "c")
+                    handler.step(page)
+                    assert sent[-1][0] == "text" and "tap *Approve*" in sent[-1][1] and handler.message_id is None
+                finally:
+                    browser.close()
+        finally:
+            (notifier.upload, notifier.call_api, notifier.send_message, notifier.send_png_file, mfa.MFA_REQUEST,
+             mfa.MFA_RESPONSE, mfa.DEBUG_DIR, slack.active, slackbot.interactive) = keep
