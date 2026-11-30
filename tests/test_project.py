@@ -693,7 +693,7 @@ def test_the_repository_is_ready_for_students():
 
     # coverage of the core has a floor CI enforces; it only ever goes up
     floor = re.search(r"^fail_under = (\d+)$", (project / "pyproject.toml").read_text(encoding="utf-8"), re.M)
-    assert floor and int(floor.group(1)) >= 85, "the coverage floor in pyproject.toml is never lowered"
+    assert floor and int(floor.group(1)) >= 89, "the coverage floor in pyproject.toml is never lowered"
     tests_ci = (project / ".github" / "workflows" / "tests.yml").read_text(encoding="utf-8")
     assert "python -m coverage run tests/test_architecture.py" in tests_ci and "python -m coverage report" in tests_ci
 

@@ -36,6 +36,6 @@ source = ["src/uninotifier"]
 omit = ["*/uninotifier/tools/*"]
 
 [tool.coverage.report]
-fail_under = 85
+fail_under = 89
 precision = 1
 sort = "cover"
