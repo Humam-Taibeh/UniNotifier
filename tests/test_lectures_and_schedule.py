@@ -1609,3 +1609,106 @@ def test_attendance_lines_do_not_name_the_kind_of_course():
     for kind in ("normal", "blended", "once"):
         text = flow._course_text(0, "Big Data", kind, attendance.status("Big Data", kind, {"absences": {}, "limits": {}}))
         assert "blended" not in text and "once a week" not in text and text.startswith("🟢 *1. Big Data*")
+
+
+def test_a_check_in_that_goes_wrong_is_said_once_and_its_page_keeps_no_session_key():
+    """The automatic check-in when things go wrong: Moodle unreachable while submitting (watched again, told only
+    after a while), a form Moodle refuses (told once, with the form's own page, and never tried again), a session that
+    closed before it was finished, one where check-in never opened (said quietly), and a message that could not be sent
+    (sent on the next look). A kept page never keeps the session key, and only the newest pages are kept."""
+    from datetime import datetime
+    import requests
+    from uninotifier import activities, checkin, daily
+    start = datetime(2026, 11, 18, 19, 0)
+    activity = {"course": "Made Up Course", "url": "https://elearning.example/mod/attendance/view.php?id=5", "id": "5"}
+    row = {"date": "Wed 18 Nov 2026", "time": "7PM - 8:30PM", "start": start, "status": "?", "remarks": "",
+           "submit_url": "https://elearning.example/mod/attendance/attendance.php?sessid=9"}
+    pages, sent, shots, launched = {"rows": [row]}, [], [], []
+    keep = (checkin.read_sessions, checkin._http, activities.check_in, checkin.screenshot, checkin.notifier.send_message,
+            checkin.notifier.send_png_file, checkin.PAGES_DIR, checkin.probe.launch_check, checkin.KEEP_PAGES)
+    checkin.read_sessions = lambda http, act: list(pages["rows"])
+    checkin._http = lambda: "http"
+    checkin.screenshot = lambda url, want=None: shots.append((url, want)) or b"PNG"
+    checkin.notifier.send_message = lambda token, chat_id, text, rows=None, silent=False: sent.append((text, silent)) or pages.get("send_ok", True)
+    checkin.notifier.send_png_file = lambda token, chat_id, png, name, text, rows=None: sent.append((text, False)) or pages.get("send_ok", True)
+    checkin.probe.launch_check = lambda: launched.append(1)
+    checkin.PAGES_DIR = Path(tempfile.mkdtemp()) / "checkin_pages"
+    try:
+        def key(n):
+            return f"test-checkin-{n}-{datetime.now().timestamp()}"
+
+        # Moodle cannot be reached while submitting: watched, then told after TROUBLE_AFTER, once
+        watch, k = checkin.Watch(), key(1)
+
+        def unreachable(http, session, dry_run=True):
+            raise requests.ConnectionError("cut")
+        activities.check_in = unreachable
+        checkin.attempt("t", "c", watch, "http", activity, row, k, 1000.0)
+        assert sent == [] and watch.trouble[k] == 1000.0
+        checkin.attempt("t", "c", watch, "http", activity, row, k, 1000.0 + checkin.TROUBLE_AFTER)
+        assert len(sent) == 1 and "Check In by Hand" in sent[0][0] and "Moodle could not be reached" in sent[0][0]
+        checkin.attempt("t", "c", watch, "http", activity, row, k, 2000.0 + checkin.TROUBLE_AFTER)
+        assert len(sent) == 1, "told once"
+
+        # an expired session starts a check to sign in again, at most once a while
+        checkin._trouble("t", "c", watch, activity, key(2), None, "my saved Moodle session has expired", 5000.0)
+        checkin._trouble("t", "c", watch, activity, key(3), None, "my saved Moodle session has expired", 5001.0)
+        assert launched == [1]
+
+        # a form Moodle refuses: told with the form's own page, and never tried again
+        sent.clear()
+        k = key(4)
+        page = '<form><input name="sesskey" value="AbC123xyz9"></form><script>{"sesskey":"AbC123xyz9"}</script>'
+        activities.check_in = lambda http, session, dry_run=True: {"ok": False, "reason": "the form asks for a password",
+                                                                   "retry": False, "page": page, "plan": None}
+        checkin.attempt("t", "c", checkin.Watch(), "http", activity, row, k, 3000.0)
+        assert "asks for a password" in sent[-1][0] and shots[-1] == (row["submit_url"], None)
+        assert daily.claimed(f"{k}-gave-up")
+        kept = "".join(p.read_text(encoding="utf-8") for p in checkin.PAGES_DIR.glob("*.html"))
+        assert "AbC123xyz9" not in kept and kept.count("SESSKEY") == 2, "the session key never stays in a kept page"
+        checkin.KEEP_PAGES = 1
+        checkin._keep_page(key(5), "<p>newer</p>")
+        assert len(list(checkin.PAGES_DIR.glob("*.html"))) == 1
+        checkin._keep_page(key(6), None)
+
+        # the session ended: opened but not recorded -> told; never opened -> said quietly; a failed send waits
+        sent.clear()
+        k = key(7)
+        daily.claim(f"{k}-opened")
+        checkin.wrap_up("t", "c", checkin.Watch(), activity, start, k, 4000.0)
+        assert "closed before I could finish it" in sent[-1][0] and daily.claimed(f"{k}-done")
+        k = key(8)
+        pages["send_ok"] = False
+        checkin.wrap_up("t", "c", checkin.Watch(), activity, start, k, 4000.0)
+        assert "No Check-in Opened" in sent[-1][0] and sent[-1][1] is True and not daily.claimed(f"{k}-done")
+        pages["send_ok"] = True
+        checkin.wrap_up("t", "c", checkin.Watch(), activity, start, k, 4000.0)
+        assert daily.claimed(f"{k}-done")
+        watch = checkin.Watch()
+        watch.last_read[k] = 4000.0
+        before = len(sent)
+        checkin.wrap_up("t", "c", watch, activity, start, k, 4010.0)
+        assert len(sent) == before, "read at most once a minute"
+
+        # recorded, but the message could not be sent: the next look sends it
+        recorded = dict(row, status="Present", submit_url="")
+        k = key(9)
+        pages["send_ok"] = False
+        assert checkin.report_recorded("t", "c", activity, recorded, k) is False and not daily.claimed(f"{k}-done")
+        pages["send_ok"] = True
+        assert checkin.report_recorded("t", "c", activity, recorded, k) is True
+        assert checkin.report_failure("t", "c", activity, row, key(10), "x") is True
+        pages["send_ok"] = False
+        assert checkin.report_failure("t", "c", activity, row, key(11), "x") is False
+
+        # a page that cannot be read while the session runs is trouble, not a crash
+        def unreadable(http, act):
+            raise checkin.Trouble("Moodle answered HTTP 503")
+        checkin.read_sessions = unreadable
+        watch = checkin.Watch()
+        checkin.during("t", "c", watch, activity, start, key(12), 6000.0)
+        assert list(watch.trouble.values()) == [6000.0]
+        checkin.wrap_up("t", "c", checkin.Watch(), activity, start, key(13), 6000.0)
+    finally:
+        (checkin.read_sessions, checkin._http, activities.check_in, checkin.screenshot, checkin.notifier.send_message,
+         checkin.notifier.send_png_file, checkin.PAGES_DIR, checkin.probe.launch_check, checkin.KEEP_PAGES) = keep
