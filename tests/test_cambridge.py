@@ -587,3 +587,138 @@ def test_the_sign_in_recorder_keeps_no_secret():
     kept = cambridge.scrub(answer)
     assert "st2.secret-value" not in kept and "abc123" not in kept and "student@example.com" not in kept, kept
     assert json.loads(kept)["assignmentsData"]["entities"][0]["title"] == "Unit 1" and "Sam" in kept
+
+
+class _CambridgeRequest:
+    def __init__(self, resource_type="xhr", method="GET", post_data=None, headers=None):
+        self.resource_type, self.method, self.post_data, self._headers = resource_type, method, post_data, headers or {}
+
+    def all_headers(self):
+        return dict(self._headers)
+
+
+class _CambridgeAnswer:
+    def __init__(self, url, body=b"", status=200, kind="application/json", request=None):
+        self.url, self._body, self.status, self.request = url, body, status, request or _CambridgeRequest()
+        self.headers = {"content-type": kind}
+
+    def body(self):
+        return self._body
+
+
+def test_the_login_recording_never_keeps_a_cookie_a_token_or_a_password():
+    """--login records what the class's page asks and gets, to learn the feed: an answer's tokens, the sign-in form's
+    password, a cookie's value and an authorization's value never land on disk — only names, the auth scheme, the
+    feed's plain headers and the shape of each answer. Pictures and pages that are not data are not recorded. The
+    whole --login: the session is saved once the feed answers, the screenshot taken, the class watched again; a
+    window closed before that saves nothing. --check runs one look; no setting, no look."""
+    import contextlib
+    import io
+    import shutil
+    from uninotifier import cambridge
+    from support import _with_env
+    folder = Path(tempfile.mkdtemp()) / "recon"
+    recorder = cambridge._Recorder(folder)
+    feed = "https://www.cambridgeone.example/learner/assignments?class=7"
+    secret_cookie, bearer, password = "st2.cookie-secret", "eyJ.made-up.token", "Very-Secret-2"
+    headers = {"cookie": f"glt_1={secret_cookie}; csrf-token=c1", "csrf-token": "c1", "authorization": f"Bearer {bearer}",
+               "user-id": "u-77", "user-role": "student"}
+    recorder(_CambridgeAnswer(feed, json.dumps({"assignmentsData": {"entities": []}, "token": "tok-secret"}).encode(),
+                              request=_CambridgeRequest(headers=headers)))
+    recorder(_CambridgeAnswer("https://www.cambridgeone.example/login", json.dumps({"UID": "uid-secret"}).encode(),
+                              request=_CambridgeRequest("fetch", "POST", f"loginID=a%40b.example&password={password}")))
+    recorder(_CambridgeAnswer("https://www.cambridgeone.example/logo.png", b"PNG", kind="image/png",
+                              request=_CambridgeRequest("image")))
+    recorder.save()
+    on_disk = "".join(p.read_text(encoding="utf-8") for p in folder.glob("*"))
+    for secret in (secret_cookie, bearer, password, "tok-secret", "uid-secret"):
+        assert secret not in on_disk, secret
+    index = json.loads((folder / "index.json").read_text(encoding="utf-8"))
+    assert [e["n"] for e in index] == [1, 2] and recorder.feed_seen, "the picture is not recorded"
+    first = index[0]
+    assert first["cookies"] == ["csrf-token", "glt_1"] and first["authorization"] == "Bearer"
+    assert first["feed_headers"] == {"user-id": "u-77", "user-role": "student"} and first["csrf_header_is_cookie"] is True
+    assert "cookie" not in first["request_headers"] and index[1]["post_bytes"] > 0 and (folder / "002.request.txt").exists()
+
+    class Page:
+        def __init__(self, close_at):
+            self.url, self.waits, self.close_at, self.shot = "about:blank", 0, close_at, None
+
+        def goto(self, url, wait_until=None):
+            self.url = url
+
+        def wait_for_timeout(self, ms):
+            self.waits += 1
+            if self.waits == 1:
+                context.answer(_CambridgeAnswer(feed, b'{"assignmentsData": {}}', request=_CambridgeRequest(headers=headers)))
+
+        def is_closed(self):
+            return self.waits >= self.close_at
+
+        def screenshot(self, path=None, full_page=False):
+            self.shot = path
+            Path(path).write_bytes(b"PNG")
+
+    class Context:
+        def on(self, event, callback):
+            self.answer = callback
+
+        def new_page(self):
+            return page
+
+        def storage_state(self):
+            return {"origins": [{"localStorage": [{"name": "c1-user"}]}]}
+    context = Context()
+    browser = type("Browser", (), {"new_context": lambda self, **kw: context, "close": lambda self: None})()
+    chromium = type("Chromium", (), {"launch": lambda self, headless=True: browser})()
+
+    class Playwright:
+        def __enter__(self):
+            return type("Pw", (), {"chromium": chromium})()
+
+        def __exit__(self, *exc):
+            return False
+    keep = (_playwright_api.sync_playwright, cambridge.RECON_DIR, cambridge.STATE_FILE, cambridge.watch_again,
+            cambridge.tick, cambridge.notifier.setup_logging, cambridge.failsafe.wait_idle, cambridge.closed_on)
+    work = folder.parent
+    watched, out = [], io.StringIO()
+    _playwright_api.sync_playwright = lambda: Playwright()
+    cambridge.RECON_DIR, cambridge.STATE_FILE = work / "recon2", work / "state.json"
+    cambridge.watch_again = lambda: watched.append(1)
+    try:
+        url = {"CAMBRIDGE_ASSIGNMENTS_URL": "https://www.cambridgeone.example/learner/assignments/class/7",
+               "CAMBRIDGE_UNTIL": "2099-12-31"}
+        with contextlib.redirect_stdout(out):
+            assert _with_env({"CAMBRIDGE_ASSIGNMENTS_URL": ""}, cambridge.login) == 1
+            page = Page(close_at=3)
+            assert _with_env(url, cambridge.login) == 0
+        assert watched == [1] and page.shot and json.loads(cambridge.STATE_FILE.read_text(encoding="utf-8"))["origins"]
+        assert "Session saved" in out.getvalue() and "c1-user" in out.getvalue() and secret_cookie not in out.getvalue()
+        cambridge.STATE_FILE.unlink()
+        with contextlib.redirect_stdout(io.StringIO()) as quiet:
+            page = Page(close_at=0)
+            assert _with_env(url, cambridge.login) == 1
+        assert "NOT saved" in quiet.getvalue() and not cambridge.STATE_FILE.exists()
+
+        cambridge.notifier.setup_logging = cambridge.failsafe.wait_idle = lambda *a, **k: None
+        cambridge.closed_on = lambda: None
+        cambridge.tick = lambda w: {"new": 0}
+        with contextlib.redirect_stdout(io.StringIO()) as said:
+            assert _with_env(url, cambridge.check_now) == 0
+            assert _with_env({"CAMBRIDGE_ASSIGNMENTS_URL": ""}, cambridge.check_now) == 1
+            cambridge.tick = lambda w: None
+            assert _with_env(url, cambridge.check_now) == 1
+            cambridge.closed_on = lambda: 1.0
+            assert _with_env(url, cambridge.check_now) == 1
+            assert cambridge.main([]) == 0
+        assert "{'new': 0}" in said.getvalue() and "Not watching" in said.getvalue() and "taken as ended" in said.getvalue()
+        keep_routes = (cambridge.login, cambridge.check_now)
+        cambridge.login, cambridge.check_now = (lambda: 7), (lambda: 8)
+        try:
+            assert cambridge.main(["--login"]) == 7 and cambridge.main(["--check"]) == 8
+        finally:
+            cambridge.login, cambridge.check_now = keep_routes
+    finally:
+        (_playwright_api.sync_playwright, cambridge.RECON_DIR, cambridge.STATE_FILE, cambridge.watch_again,
+         cambridge.tick, cambridge.notifier.setup_logging, cambridge.failsafe.wait_idle, cambridge.closed_on) = keep
+        shutil.rmtree(work, ignore_errors=True)
