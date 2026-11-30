@@ -710,3 +710,75 @@ def test_screenshots_are_cut_into_parts_and_every_item_kind_is_handled():
         media.resolve_url_target, archive.download_folder, archive.target = keep
         import shutil
         shutil.rmtree(work, ignore_errors=True)
+
+
+def test_what_failed_to_send_is_sent_by_the_next_run_and_only_then_remembered():
+    """A changed file, an edited text, a new mark and a forum post whose message did not go out are not lost: the
+    run keeps the old record (the old fingerprint, no mark told, the post unseen), so the next run finds them
+    again and sends them — and only then remembers them, so each goes out exactly once."""
+    import json as _json
+    monitor = _package("uninotifier.monitor")
+    course = "20261-Linear Algebra (1)-AllSec-3-F"
+    label = {"name": "Week 1", "type": "label", "course": course, "course_id": "1", "cmid": "1", "url": "https://x/1", "hash": "h1"}
+    forum = {"name": "News", "type": "forum", "course": course, "course_id": "1", "cmid": "2", "url": "https://x/2"}
+    lecture = {"name": "Lecture 1", "type": "resource", "course": course, "course_id": "1", "cmid": "3", "url": "https://x/3"}
+    post1, post2 = {"id": "11", "subject": "Hello"}, {"id": "12", "subject": "Quiz moved"}
+    runs = []
+
+    def fake_scan(saved, notify_new, mfa_handler=None):
+        n = len(runs)
+        runs.append(n)
+        changed = n > 0
+        saved.setdefault("grades", {})
+        if changed:
+            saved["grades"]["grade-1"] = {"grade": "9 / 10"}
+        content = {"1-1": dict(label, hash="h2" if changed else "h1"), "1-2": dict(forum), "1-3": dict(lecture)}
+        return {"courses": {"1": {"name": course, "url": "https://x/c"}}, "content": content, "deadlines": {},
+                "artifacts": {}, "submissions": {}, "link_changes": [], "seconds": 1.0, "browser_used": False,
+                "updates": {"1-3": {"path": "C:/made/up/Lecture 1.pdf", "size": 9, "sha256": "new", "modified": 2}} if changed else {},
+                "edits": {"1-1": {"shots": [], "truncated": False, "old_text": "Week 1"}} if changed else {},
+                "grades": {"grade-1": {"item": lecture, "grade": "9 / 10", "shots": []}} if changed else {},
+                "posts": {"1-2": [post2]} if changed else {},
+                "forum_posts": {"1-2": [post1, post2] if changed else [post1]}}
+    delivered = {"ok": False}
+    sent = []
+
+    def notifier_of(kind):
+        return lambda *a, **k: sent.append(kind) or delivered["ok"]
+    with tempfile.TemporaryDirectory() as tmp:
+        names = ("DATA_FILE", "USERNAME", "PASSWORD", "BOT_TOKEN", "CHAT_ID", "run_scan", "notify_new_item",
+                 "send_schedule_messages", "mfa_allowed", "notify_new_course", "notify_file_update",
+                 "notify_content_update", "notify_grade", "notify_forum_post")
+        keep = {k: getattr(monitor, k) for k in names}
+        monitor.DATA_FILE = Path(tmp) / "saved_items.json"
+        monitor.USERNAME = monitor.PASSWORD = monitor.BOT_TOKEN = monitor.CHAT_ID = "x"
+        monitor.send_schedule_messages = lambda saved: None
+        monitor.mfa_allowed = lambda saved: False
+        monitor.notify_new_course = monitor.notify_new_item = lambda *a, **k: True
+        monitor.run_scan = fake_scan
+        for kind in ("file_update", "content_update", "grade", "forum_post"):
+            setattr(monitor, f"notify_{kind}", notifier_of(kind))
+
+        def state():
+            return _json.loads(monitor.DATA_FILE.read_text(encoding="utf-8"))
+        try:
+            monitor.run()                                            # the baseline: post 11 known, nothing to send
+            monitor.DATA_FILE.write_text(_json.dumps({**state(), "files": {"1-3": {"path": "old.pdf", "size": 1,
+                                                                                    "sha256": "old", "modified": 1}}}),
+                                         encoding="utf-8")
+            monitor.run()                                            # everything changed, nothing goes out
+            saved = state()
+            assert sorted(set(sent)) == ["content_update", "file_update", "forum_post", "grade"], sent
+            assert saved["content"]["1-1"]["hash"] == "h1", "the edit keeps its old fingerprint"
+            assert saved["files"]["1-3"]["sha256"] == "old" and "told" not in saved["grades"]["grade-1"]
+            assert saved["forums"]["1-2"] == ["11"], "the post that did not go out is not remembered as seen"
+            sent.clear()
+            delivered["ok"] = True
+            monitor.run()                                            # the same changes, delivered now
+            saved = state()
+            assert sorted(set(sent)) == ["content_update", "file_update", "forum_post", "grade"], sent
+            assert saved["content"]["1-1"]["hash"] == "h2" and saved["files"]["1-3"]["sha256"] == "new"
+            assert saved["grades"]["grade-1"]["told"] == "9 / 10" and saved["forums"]["1-2"] == ["11", "12"]
+        finally:
+            for k, v in keep.items():
+                setattr(monitor, k, v)
