@@ -46,6 +46,23 @@ def test_the_project_map_points_at_files_that_exist():
             assert (root / "tests" / f"{topic}.py").exists(), f"the map names the test topic {topic}, which does not exist"
 
 
+def test_the_agent_rules_stay_short_and_true():
+    """AGENTS.md is read at the start of every session: it stays short, keeps its sections, and every file it names
+    exists (a bare module name such as `access.py` is one of the package's; the owner's private files and folders
+    are named but not in the repository)."""
+    root = Path(__file__).resolve().parent.parent
+    text = (root / "AGENTS.md").read_text(encoding="utf-8")
+    assert len(text.splitlines()) < 200, "AGENTS.md is read every session: keep it short"
+    for section in ("## Commands", "## Invariants", "## Authorship", "## Conventions", "## Daily rules", "## Do not touch"):
+        assert section in text, section
+    private = {".env", "schedule.json", "assets/", "data/", "data/logs/", ".local/PLAN.md"}
+    for path in re.findall(r"`((?:[\w.-]+/)*[\w.-]+\.(?:py|md|txt|json|ps1)|[\w.-]+/)`", text):
+        if path not in private:
+            places = [root / path] + ([root / "src" / "uninotifier" / path] if "/" not in path else [])
+            assert any(place.exists() for place in places), f"AGENTS.md names {path}, which does not exist"
+    assert "tests\\test_architecture.py" in text and "-m pyflakes src tests monitor.py bot.py" in text
+
+
 def test_the_license_is_noncommercial():
     """The license file is the PolyForm Noncommercial text with the author's notice, and the README says so."""
     text = (paths.ROOT / "LICENSE").read_text(encoding="utf-8")
