@@ -1,6 +1,8 @@
 """The registration portal's sign-in (the verification code, refusals, maintenance, the time limit) and how a
 section's page is opened."""
 
+import support          # the throw-away home and the network guard, also when this file runs on its own
+
 
 class _SignInPage:
     """The portal's sign-in form, just enough for portal.login. After the password it signs in, or opens the
@@ -94,12 +96,14 @@ def test_the_portal_sign_in_relays_the_code_and_gives_up_cleanly():
     secret, code = "made-up-pass#1", "424242"
     keep_time = portal.time
     portal.time = clock = Clock()
+    asked_at = []                                   # the clock at every ask, in every case
     try:
         def ask(answers):
             asked = []
 
             def ask_code(attempt, rejected):
                 asked.append((attempt, rejected))
+                asked_at.append(clock.now)
                 return answers[min(attempt, len(answers) - 1)]
             return ask_code, asked
 
@@ -130,6 +134,9 @@ def test_the_portal_sign_in_relays_the_code_and_gives_up_cleanly():
         ask_code, asked = ask([code])
         raised = refusal(page, ask_code, portal.PortalError)
         assert "three times" in str(raised) and len(page.codes) == len(asked) == 3
+        # a sent code is given time to be checked before the next one is asked for
+        gaps = [later - earlier for earlier, later in zip(asked_at[-3:], asked_at[-2:])]
+        assert all(gap >= portal.CODE_SETTLE for gap in gaps), gaps
 
         # nobody answered: said so at once, nothing typed
         page = _SignInPage(clock, needs_code=True, good_code=code)
@@ -151,6 +158,7 @@ def test_the_portal_sign_in_relays_the_code_and_gives_up_cleanly():
         started = clock.now
         raised = refusal(page, ask([None])[0], maintenance.PortalUnavailable)
         assert "two minutes" in raised.detail and portal.LOGIN_TIMEOUT <= clock.now - started < portal.LOGIN_TIMEOUT + 5
+        assert not support.GUARD_HITS, "a sign-in on a fake page never reaches the outside world"
     finally:
         portal.time = keep_time
 
@@ -169,14 +177,16 @@ def test_a_section_address_that_no_longer_lands_falls_back_to_the_menu():
                 raise TimeoutError("navigation timed out")
             self.url = self.lands_on or url
 
-    menu_tries = []
+    menu_tries, menu_finds = [], [True]
     keep = portal._open_section
-    portal._open_section = lambda page, spec: menu_tries.append(spec["title"]) or True
+    portal._open_section = lambda page, spec: menu_tries.append(spec["title"]) or menu_finds[0]
     try:
         spec = portal.SECTIONS["grades"]
         assert portal._goto_section(Page(), spec) is True and menu_tries == []
         assert portal._goto_section(Page(lands_on=portal.LOGIN_URL), spec) is True and menu_tries == ["Grades"]
-        assert portal._goto_section(Page(lands_on=portal.SITE + portal.HOME_PATH), spec) and len(menu_tries) == 2
-        assert portal._goto_section(Page(broken=True), spec) and len(menu_tries) == 3
+        assert portal._goto_section(Page(lands_on=portal.SITE + portal.HOME_PATH), spec) is True and len(menu_tries) == 2
+        assert portal._goto_section(Page(broken=True), spec) is True and len(menu_tries) == 3
+        menu_finds[0] = False                       # the menu has no such entry either: the section was not found
+        assert portal._goto_section(Page(lands_on=portal.LOGIN_URL), spec) is False and len(menu_tries) == 4
     finally:
         portal._open_section = keep
