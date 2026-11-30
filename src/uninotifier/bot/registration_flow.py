@@ -11,7 +11,6 @@ which only exists while the university has registration open.
 """
 
 import logging
-import time
 
 from uninotifier import media
 from uninotifier import notifier
@@ -28,7 +27,6 @@ REGISTER_BUTTON = {"text": "📝 Register", "callback_data": "reg:register"}    
 HOME_ROW = [{"text": "🔙 Registration Plan", "callback_data": "reg:home"},
             {"text": "🏠 Main Menu", "callback_data": "menu"}]
 SCREEN_LIMIT = 3900                 # a longer list goes out as a message of its own
-OLD_PLAN_SECONDS = 24 * 3600        # a plan read longer ago than this is said to be worth refreshing
 BUTTON_NAME = 34                    # characters of a course name on its button
 
 
@@ -51,14 +49,6 @@ def term_for(semesters: list[dict]) -> tuple[str, str]:
     if _kind and _kind != kind:
         return registration.other_term(term, kind)
     return term, kind
-
-
-def read_line(at: float, now: float | None = None) -> str:
-    """When the plan these screens are worked out from was read from the portal."""
-    line = f"🕒 *Your plan as read from the portal:* {notifier.audit_timestamp(at)}"
-    if (time.time() if now is None else now) - at >= OLD_PLAN_SECONDS:
-        line += "\n_A grade came out since? Tap 🔄 Update My Plan._"
-    return line
 
 
 def view_missing() -> tuple[str, list]:
