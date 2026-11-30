@@ -356,6 +356,66 @@ def test_the_microsoft_sign_in_reacts_to_each_screen():
     assert sent[0][1] == {"enableUI": False}, "no Windows Hello window may ever open"
 
 
+def test_the_browser_fallback_reads_a_course_and_its_activity_index():
+    """When Moodle's quick HTTP route fails, the course is read from its rendered page: every module with a page of its
+    own (a label has none), the hidden accessibility words taken off its name, a nameless one called Untitled, a link
+    seen twice kept once. The confirmation pass reads the assignment and quiz indexes and adds only what the tree
+    missed. A page that times out gives an empty course, never an error. A real headless Chromium reads pages served
+    from memory: nothing goes on the network."""
+    from uninotifier import moodle
+    base = moodle.BASE_URL
+    course_page = f"""<html><body><ul>
+      <li data-for="cmitem" class="activity modtype_assign" data-id="501">
+        <a href="{base}/mod/assign/view.php?id=501&forceview=1"><span class="instancename">Essay 1
+          <span class="accesshide"> Assignment</span></span></a></li>
+      <li data-for="cmitem" class="activity modtype_resource" data-id="502">
+        <a href="{base}/mod/resource/view.php?id=502"><span class="instancename">  Week   1 slides </span></a></li>
+      <li data-for="cmitem" class="activity modtype_label" data-id="503"><div>Welcome to the course</div></li>
+      <li data-for="cmitem" class="activity modtype_quiz" data-id="504">
+        <a href="{base}/mod/quiz/view.php?id=504"><span class="instancename"><span class="accesshide">Quiz</span></span></a></li>
+      <li data-for="cmitem" class="activity modtype_resource" data-id="505">
+        <a href="{base}/mod/resource/view.php?id=502"><span class="instancename">Same link again</span></a></li>
+      <li data-for="cmitem" class="activity" data-id="506"><a href="{base}/mod/page/view.php?id=506">No type</a></li>
+    </ul></body></html>"""
+    indexes = {"assign": f'<a href="{base}/mod/assign/view.php?id=501">Essay 1</a>'
+                         f'<a href="{base}/mod/assign/view.php?id=601&action=x"> Essay   2 </a><a href="{base}/mod/assign/view.php">no id</a>',
+               "quiz": f'<a href="{base}/mod/quiz/view.php?id=602"></a>'}
+
+    def serve(route):
+        url = route.request.url
+        if "/course/view.php" in url:
+            return route.fulfill(body=course_page, content_type="text/html")
+        for modname, links in indexes.items():
+            if f"/mod/{modname}/index.php" in url:
+                return route.fulfill(body=f"<html><body>{links}</body></html>", content_type="text/html")
+        return route.abort()
+
+    with _REAL_SYNC_PLAYWRIGHT() as pw:                  # a local page, on purpose: the guard is for accidents
+        browser = pw.chromium.launch(headless=True)
+        try:
+            page = browser.new_page()
+            page.route("**/*", serve)
+            content = moodle.scan_course_in_browser(page, "77", {"url": f"{base}/course/view.php?id=77", "name": "Made Up Course"})
+            assert content == {
+                "77-501": {"name": "Essay 1", "type": "assign", "course": "Made Up Course", "url": f"{base}/mod/assign/view.php?id=501", "cmid": "501"},
+                "77-502": {"name": "Week 1 slides", "type": "resource", "course": "Made Up Course", "url": f"{base}/mod/resource/view.php?id=502", "cmid": "502"},
+                "77-504": {"name": moodle.UNTITLED, "type": "quiz", "course": "Made Up Course", "url": f"{base}/mod/quiz/view.php?id=504", "cmid": "504"},
+            }, content
+            added = moodle.deep_check(page, "77", "Made Up Course", content)
+            assert added == 2 and content["77-601"]["name"] == "Essay 2" and content["77-601"]["url"].endswith("id=601")
+            assert content["77-602"]["name"] == moodle.UNTITLED and content["77-602"]["type"] == "quiz"
+            assert content["77-501"]["name"] == "Essay 1", "what the tree already had is kept as it was"
+
+            slow = browser.new_page()
+            slow.route("**/*", lambda route: None)          # never answered: the page times out
+            slow.set_default_navigation_timeout(500)
+            keep_goto = slow.goto
+            slow.goto = lambda url, wait_until=None, timeout=None: keep_goto(url, wait_until=wait_until, timeout=500)
+            assert moodle.fetch_course_content(slow, "78", f"{base}/course/view.php?id=78", "Slow Course") == {}
+        finally:
+            browser.close()
+
+
 def test_mfa_policy_and_bot_relay():
     bot = _package("uninotifier.bot")
     from uninotifier import mfa
