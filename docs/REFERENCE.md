@@ -965,7 +965,7 @@ UniNotifier/
 ├── .github/                  CI (the suite + pyflakes on Python 3.11, 3.13, 3.14 and 3.15, and the installer, on Windows),
 │                             CodeQL, dependency review on pull requests (actions pinned to commits),
 │                             Dependabot (weekly), issue forms with a privacy promise, a pull request template
-├── requirements.txt          exact package versions (requirements-dev.txt adds pyflakes and pylint)
+├── requirements.txt          exact package versions (requirements-dev.txt adds pyflakes, pylint and coverage)
 ├── SECURITY.md, CONTRIBUTING.md   reporting a vulnerability privately; the rules the tests enforce
 ├── DISCLAIMER.md             not official; it assists and never decides; the student's own responsibility
 ├── CODE_OF_CONDUCT.md, CHANGELOG.md   how people treat each other here; what changed in each version
