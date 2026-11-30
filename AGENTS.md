@@ -7,6 +7,8 @@ GPA, attendance. Python 3.11+, Windows. Read `docs/PROJECT_MAP.md` to find the c
 ## Commands
 - Run every check: `.venv\Scripts\python.exe tests\test_architecture.py` (offline, no network, nothing of yours
   is read or written) and `.venv\Scripts\python.exe -m pyflakes src tests monitor.py bot.py`.
+- Coverage (CI fails below the floor in `pyproject.toml`, which is never lowered):
+  `.venv\Scripts\python.exe -m coverage run tests\test_architecture.py`, then `... -m coverage report`.
 - The pre-commit hook runs both plus gitleaks; the `commit-msg` hook refuses `Co-authored-by` lines. Never
   bypass hooks (`--no-verify`).
 - After changing bot code, restart the bot: `Stop-ScheduledTask` then `Start-ScheduledTask UniNotifier_BotListener`.
