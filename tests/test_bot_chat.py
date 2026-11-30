@@ -1653,3 +1653,104 @@ def test_every_registration_plan_button_opens_its_screen():
         (flow.load_cached, flow.start_registration, flow.start_plan, chat.answer, chat.edit_view, chat.send_view,
          chat.leave_menu, notifier.send_long_message, slack.mode) = keep
         reg._kind, reg._chosen[:] = None, []
+
+
+def test_the_guest_steps_keep_the_password_only_for_the_sign_in():
+    """/guest without the portal: Slack's private form (an expired form, a login that is not one, a busy portal, then
+    the sign-in started with the password handed to the worker and never kept); Telegram's typed ID and password (an
+    ID that is not one, the password message deleted at once, a busy portal); the target typed (a number outside
+    40-100 asked again); the buttons while it runs, on a session that ended, for the lists and the registration
+    plan; and Cancel or Sign Out deleting every message the look-up left."""
+    from types import SimpleNamespace
+    flow = importlib.import_module("uninotifier.bot.guest_flow")
+    chat, portal_flow = flow.chat, flow.portal_flow
+    sent, views, apis, deleted, started, targets = [], [], [], [], [], []
+    secret = "made-up-pass#5"
+    keep = (flow.guest_send, chat.send_view, chat.api, chat.answer, flow.threading, flow.delete_password_message,
+            flow.slackbot.interactive, flow.target_text, portal_flow.record_text)
+    flow.guest_send = lambda text, rows=None: sent.append(text) or {"message_id": 70 + len(sent)}
+    chat.send_view = lambda text, rows: views.append(text)
+    chat.api = lambda method, **data: apis.append((method, data.get("message_id"), data.get("text"))) or {}
+    chat.answer = lambda *a, **k: None
+    flow.threading = SimpleNamespace(Thread=lambda target, args, daemon: SimpleNamespace(start=lambda: started.append(args)))
+    flow.delete_password_message = lambda message_id: deleted.append(message_id) or True
+    flow.target_text = lambda user, record, target: targets.append(target) or f"Target {target:g}"
+    portal_flow.record_text = lambda kind, semesters, plan, overlay: f"{kind} list"
+
+    def press(action, message_id=90):
+        flow.handle_guest_callback({"id": "cb", "message": {"message_id": message_id}}, action)
+    try:
+        flow.slackbot.interactive = lambda: True
+        flow._guest.clear()
+        flow.start_guest()
+        assert flow._guest["step"] == "form" and "Enter Their Login" in sent[-1]
+        flow._guest["at"] -= flow.GUEST_TIMEOUT + 1
+        flow.login_from_form("209900002", secret)
+        assert "had ended" in views[-1] and flow._guest == {}
+        flow.start_guest()
+        flow.login_from_form("2 0", secret)
+        assert "doesn't look like a student ID and password" in sent[-1]
+        assert portal_flow._portal_lock.acquire(blocking=False)
+        flow.login_from_form("209900002", secret)
+        assert "already running" in sent[-1] and started == []
+        portal_flow._portal_lock.release()
+        flow.login_from_form("209900002", secret)
+        assert started == [("209900002", secret)] and flow._guest["step"] == "running"
+        assert secret not in json.dumps(flow._guest), "the password goes to the worker, never into the session"
+        before = len(sent) + len(views)
+        press("guest:target")
+        assert len(sent) + len(views) == before, "while it runs the buttons wait"
+        flow.start_guest()
+        assert "already running" in views[-1]
+        portal_flow._portal_lock.release()
+
+        flow.slackbot.interactive = lambda: False
+        flow._guest.clear()
+        flow.start_guest()
+        flow.handle_guest_text("not an id!", 11)
+        assert "doesn't look like a student ID" in sent[-1] and flow._guest["step"] == "user"
+        flow.handle_guest_text("209900003", 12)
+        assert flow._guest["step"] == "password" and "send their *password*" in sent[-1]
+        assert portal_flow._portal_lock.acquire(blocking=False)
+        flow.handle_guest_text(secret, 13)
+        assert deleted == [13] and "already running" in sent[-1], "the password leaves the chat even when it waits"
+        portal_flow._portal_lock.release()
+        flow.handle_guest_text(secret, 14)
+        assert deleted == [13, 14] and started[-1] == ("209900003", secret) and secret not in json.dumps(flow._guest)
+        portal_flow._portal_lock.release()
+
+        flow._guest.update(step="done", record={"semesters": [], "plan": None, "overlay": None}, user="209900003")
+        press("guest:tcustom")
+        assert flow._guest["step"] == "target"
+        flow.handle_guest_text("120", 15)
+        assert "between 40 and 100" in sent[-1] and flow._guest["step"] == "target"
+        flow.handle_guest_text("78%", 16)
+        assert targets == [78.0] and flow._guest["step"] == "done"
+        press("guest:t:not-a-number")
+        press("guest:t:85")
+        press("guest:back")
+        assert targets == [78.0, 85.0]
+        press("guest:taken")
+        assert sent[-1] == "taken list"
+        press("guest:reg")
+        assert sent[-1] == "🚪 This guest session has ended.", "no plan: nothing to plan"
+        press("guest:form")
+
+        flow._guest["messages"] = [11, 12, 15, 16]
+        press("guest:wipe")
+        assert [m for method, m, _ in apis if method == "deleteMessage"][-4:] == [11, 12, 15, 16]
+        assert flow._guest == {} and "Signed out" in views[-1]
+        flow._guest.update(step="done", messages=[])
+        press("guest:out", message_id=55)
+        assert ("editMessageReplyMarkup", 55, None) in apis and flow._guest == {}
+        press("guest:target")
+        assert apis[-1][0] == "editMessageText" and "session has ended" in apis[-1][2], "the panel itself says so"
+        flow._guest.update(step="user", messages=[])
+        press("guest:cancel")
+        assert "cancelled" in views[-1]
+    finally:
+        (flow.guest_send, chat.send_view, chat.api, chat.answer, flow.threading, flow.delete_password_message,
+         flow.slackbot.interactive, flow.target_text, portal_flow.record_text) = keep
+        flow._guest.clear()
+        if portal_flow._portal_lock.locked():
+            portal_flow._portal_lock.release()
