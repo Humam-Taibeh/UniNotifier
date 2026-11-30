@@ -480,8 +480,6 @@ The suite runs in a throw-away folder with a made-up `.env`, a fixture timetable
 fresh clone passes exactly like a configured PC. Architecture, every module and every behaviour:
 **[docs/REFERENCE.md](docs/REFERENCE.md)**.
 
-Want to help? **[CONTRIBUTING.md](CONTRIBUTING.md)** has the rules the tests enforce, on one page.
-
 ## Security and privacy
 
 - **Your passwords stay in `.env`** on your PC. It is git-ignored, and every value in it is masked in
@@ -497,8 +495,24 @@ Want to help? **[CONTRIBUTING.md](CONTRIBUTING.md)** has the rules the tests enf
 - **Your messages live where you read them.** What the bot sends you — marks, balance, screenshots — is
   kept by Slack (or Telegram) in your own private workspace or chat, like any message you receive there.
   A friend's login for `/guest` is typed into a private Slack form, used once and never saved.
+- **What is kept, for how long, and how to delete it all** — see [PRIVACY.md](PRIVACY.md).
 - **Unofficial, and yours to use responsibly** — see [Disclaimer](#disclaimer).
 - **Found a security problem?** Please report it privately — see [SECURITY.md](SECURITY.md).
+
+## Limitations and roadmap
+
+- **Windows only, and your PC must be on.** The checks run as Windows scheduled tasks on your own PC;
+  while it is off or offline nothing is checked, and it catches up when the PC wakes.
+- **Al-Zaytoonah University only.** It is built around ZUJ's Moodle, registration portal and exams site
+  (and Cambridge One for ZUJ's English courses); another university's sites would need new readers.
+- **Unofficial, so a page change can break a reader.** When the university changes a page, the part that
+  reads it can stop working until it is fixed. You are told when that happens; it is never skipped quietly.
+- **Registration rules are not yet confirmed.** The term-load limits and course conditions the Registration
+  Plan uses are the author's understanding, not yet checked against the university's regulations; check
+  them with the registrar before relying on them.
+
+Next: help during term registration itself (built from the portal's real page once it opens),
+then a pass over the bot's wording and look. Where the project stands: **[docs/ROADMAP.md](docs/ROADMAP.md)**.
 
 ## Disclaimer
 
@@ -517,6 +531,12 @@ Telegram or Cambridge. It signs in with *your own* account, the way you would, a
 
 The full text: **[DISCLAIMER.md](DISCLAIMER.md)**.
 
+## Contributing
+
+Want to help? **[CONTRIBUTING.md](CONTRIBUTING.md)** has the rules the tests enforce, on one page. Bugs and
+ideas go to the [issue forms](https://github.com/Humam-Taibeh/UniNotifier/issues/new/choose); security
+problems go privately through [SECURITY.md](SECURITY.md).
+
 ## How it was built
 
 **AI coding tools wrote almost all of the code in this project.** I decide what to build, direct
@@ -531,6 +551,7 @@ Intelligence student, still building my own programming fundamentals.
 |---|---|
 | [License](LICENSE) | What you may do with the code |
 | [Disclaimer](DISCLAIMER.md) | Limits, risks and your responsibility |
+| [Privacy](PRIVACY.md) | What is kept, why, for how long, and how to delete it |
 | [Security](SECURITY.md) | How to report a vulnerability privately |
 | [Contributing](CONTRIBUTING.md) | How to propose a change |
 | [Code Of Conduct](CODE_OF_CONDUCT.md) | Expected behaviour |

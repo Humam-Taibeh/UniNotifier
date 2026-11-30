@@ -540,6 +540,9 @@ def test_the_repository_is_ready_for_students():
     dependabot = (project / ".github" / "dependabot.yml").read_text(encoding="utf-8")
     assert "package-ecosystem: pip" in dependabot and "package-ecosystem: github-actions" in dependabot
     assert dependabot.count("interval: weekly") == 2
+    # a brand-new release waits a week before it is proposed (security updates are not held back)
+    cooldowns = re.findall(r"^\s+cooldown:\s*\n\s+default-days: 7\s*$", dependabot, re.M)
+    assert len(cooldowns) == 2, "each ecosystem needs a 7-day cooldown"
 
     bat = (project / "install.bat").read_bytes()
     assert b"-ExecutionPolicy Bypass" in bat and b'scripts\\install.ps1"' in bat and b"pause" in bat
@@ -598,6 +601,12 @@ def test_the_repository_is_ready_for_students():
     assert "blank_issues_enabled: false" in config and "/security/advisories/new" in config
     security = (project / "SECURITY.md").read_text(encoding="utf-8")
     assert "/security/advisories/new" in security and "Don't open a public issue" in security
+    # the privacy notice: what is kept and why, for how long, how to delete it all, and other people's data
+    privacy = (project / "PRIVACY.md").read_text(encoding="utf-8")
+    for part in ("## What is kept, where, and who sees it", "## Why", "## How long it is kept",
+                 "## Deleting everything", "## Other people's data", "not legal advice"):
+        assert part in privacy, part
+    assert "(PRIVACY.md)" in security and "(PRIVACY.md)" in (project / "README.md").read_text(encoding="utf-8")
     contributing = (project / "CONTRIBUTING.md").read_text(encoding="utf-8")
     for rule in ("Tests are offline", "No personal data", "The README stays true", "The bot speaks English"):
         assert rule in contributing, rule
@@ -623,6 +632,13 @@ def test_the_readme_stays_true():
             assert (project / target).exists(), target
     assert f"git clone {PUBLIC_REPO}\n" in text and "%USERPROFILE%" in text, "clone address and placeholder"
     assert "does not replace being in the lecture" in text
+    # the owner's house order: the same sections, in the same order, in every repository
+    order = ("Screenshots", "Overview", "Features", "Tech stack", "Getting started", "Everyday use", "Troubleshooting",
+             "Architecture", "Testing and development", "Security and privacy", "Limitations and roadmap", "Disclaimer",
+             "Contributing", "How it was built", "License and legal")
+    sections = re.findall(r"^## (.+)$", text, re.M)
+    assert all(name in sections for name in order), [name for name in order if name not in sections]
+    assert [s for s in sections if s in order] == list(order), sections
 
 
 def test_a_student_on_slack_needs_no_telegram_at_all():

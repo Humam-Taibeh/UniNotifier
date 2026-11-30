@@ -27,6 +27,7 @@ TOPICS = ("test_cambridge",
           "test_tasks_and_reminders",
           "test_grades_and_gpa",
           "test_portal",
+          "test_portal_sign_in",
           "test_archive",
           "test_moodle_reading")
 

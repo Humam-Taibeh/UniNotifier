@@ -8,7 +8,7 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 - **Slack is the way in**: the setup asks where the messages go (Enter = Slack: it works on every network) and a
-  Slack-only install needs no Telegram at all. The README (English and Arabic) is written around Slack.
+  Slack-only install needs no Telegram at all. The README is written around Slack.
 - **Midterm Watch** (`/midterms`): with the portal login, the exams site (`exams.zuj.edu.jo`, the same sign-in) is
   read every 2 minutes and each midterm mark is told as it appears or changes — with a picture, out of 100 and the
   best mark the course can still reach; marks can be typed by hand; a summary screen; on and off.
@@ -20,7 +20,9 @@ All notable changes to this project are documented here. The format follows
 - A pinned announcement keeps its whole wording and its picture; 🖼️ Show Original brings it back.
 - `tools.resend_post` sends a forum discussion's notification again.
 - `AUTO_MARK_DONE` in `.env`: ticking *Mark as done* on Moodle by itself for saved files is now a choice.
-- `DISCLAIMER.md` (and a Disclaimer section in both READMEs): unofficial; it assists and never decides; your
+- `PRIVACY.md`: what is kept and why, for how long, how to delete it all, and other people's data
+  (`/guest`, Moodle posts); `SECURITY.md` points to it instead of repeating it.
+- `DISCLAIMER.md` (and a Disclaimer section in the README): unofficial; it assists and never decides; your
   attendance is your instructor's; your account, your responsibility.
 - A `commit-msg` hook (`core.hooksPath .githooks`): a commit names only the person who makes it.
 - ⚙️ **Settings** (main menu, `settings`) — in Slack a window over the chat, with tick boxes, Save and a second
@@ -96,6 +98,10 @@ All notable changes to this project are documented here. The format follows
   (❔) and is never offered in the Registration Plan; it used to be listed as a course still to take.
 - An old transcript row without a result (withdrawn, never graded) is no longer counted as *in progress*.
 - The test suite is one file per topic instead of a single 9,000-line file; it runs the same way.
+- The README now also lists the project's limits and roadmap, and how to contribute.
+
+### Removed
+- The Arabic README (`README.ar.md`): the documentation is now in English only, in one README.
 
 ### Security
 - On Slack a guest's login (`/guest`) is typed into a private Slack form — never a chat message (Slack does not let
