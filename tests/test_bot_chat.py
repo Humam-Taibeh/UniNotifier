@@ -1589,3 +1589,67 @@ class SimpleThread:
 
     def start(self):
         self.record.append((self.target, self.args))
+
+
+def test_every_registration_plan_button_opens_its_screen():
+    """The Registration Plan's buttons: the home screen, the term switched to summer (a choice that is not a term
+    goes back to the next one), a suggestion with hours that are not a number (home again), the Slack drop-down
+    taking only open courses, Register and the fresh read handed to the portal flow (said when it is busy; under a
+    file the screen opens below it), a plan too long for one screen sent as its own message. No screen without a
+    saved plan; nothing here registers anything."""
+    from support import REGISTRATION_PLAN, _plan_html
+    from uninotifier import degreeplan, portal, slack
+    reg = importlib.import_module("uninotifier.bot.registration_flow")
+    flow = reg.portal_flow
+    chat = reg.chat
+    plan = degreeplan.parse(_plan_html(REGISTRATION_PLAN))
+    result = portal.Result("transcript", True, data={"plan": plan, "semesters": [{"term": "First semester 2030/2031", "courses": []}]})
+    shown, answered, handed = [], [], []
+    keep = (flow.load_cached, flow.start_registration, flow.start_plan, chat.answer, chat.edit_view, chat.send_view,
+            chat.leave_menu, notifier.send_long_message, slack.mode)
+    flow.load_cached = lambda section: (result, 0.0)
+    chat.answer = lambda cb_id, text=None, **k: answered.append(text)
+    chat.edit_view = lambda message_id, text, rows: shown.append(("edit", text, rows))
+    chat.send_view = lambda text, rows: shown.append(("send", text, rows))
+    chat.leave_menu = lambda: shown.append(("left",))
+    notifier.send_long_message = lambda token, chat_id, text, rows=None: shown.append(("long", text, rows))
+
+    def press(what, message=None):
+        reg.handle_callback({"id": "cb", "message": message or {"message_id": 5}}, f"reg:{what}", 5)
+        return shown[-1]
+    try:
+        reg._kind, reg._chosen[:] = None, []
+        assert "Second semester 2030/2031" in press("home")[1]
+        assert "Summer semester 2030/2031" in press("k:summer")[1] and reg._kind == reg.registration.SUMMER
+        assert "Second semester 2030/2031" in press("k:winter")[1] and reg._kind is None
+        assert press("h:lots")[1] == reg.view_home()[0], "hours that are not a number: home"
+        press("set:0900212,0900331,0900490")
+        assert reg._chosen == ["0900212", "0900331"], "a held course is never chosen, even from the drop-down"
+        slack.mode = lambda: "slack"
+        line = reg.view_screen("pick")[1][0][0]["line"]
+        assert line["multi"]["initial"] == ["0900212", "0900331"] and line["multi"]["prefix"] == "reg:set"
+        slack.mode = keep[-1]
+        assert press("open")[2] == [reg.HOME_ROW] and press("home", {"message_id": 5, "document": {"file_id": "f1"}})[0] == "send"
+
+        flow.start_registration = lambda message_id: handed.append(("register", message_id)) or False
+        press("register", {"message_id": 5, "photo": [{}]})
+        assert handed[-1] == ("register", None) and answered[-1] == "⏳ A portal request is already running"
+        flow.start_plan = lambda message_id: handed.append(("plan", message_id)) or False
+        before = len(shown)
+        assert "Second semester" in press("fresh")[1] and len(shown) == before + 1, "busy: the plan as last read"
+        flow.start_plan = lambda message_id: handed.append(("plan", message_id)) or True
+        before = len(shown)
+        press("fresh")
+        assert handed[-1] == ("plan", 5) and len(shown) == before, "the portal flow shows it once read"
+
+        reg.show(("x" * (reg.SCREEN_LIMIT + 1), [reg.HOME_ROW]), 5)
+        assert [s[0] for s in shown[-2:]] == ["long", "left"]
+        reg.start()
+        assert shown[-1][0] == "send" and "Registration Plan" in shown[-1][1]
+        flow.load_cached = lambda section: None
+        assert "open 📜 Transcript once" in reg.view_screen("open")[0]
+        assert all("reg:register" != b["callback_data"] for b in reg.view_home()[1][0])
+    finally:
+        (flow.load_cached, flow.start_registration, flow.start_plan, chat.answer, chat.edit_view, chat.send_view,
+         chat.leave_menu, notifier.send_long_message, slack.mode) = keep
+        reg._kind, reg._chosen[:] = None, []
