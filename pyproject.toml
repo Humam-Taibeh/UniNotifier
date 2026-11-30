@@ -26,3 +26,15 @@ dev = ["pyflakes>=3.0", "pylint>=3.0"]
 
 [tool.setuptools.packages.find]
 where = ["src"]
+
+# Coverage of the bot's own logic: python -m coverage run tests/test_architecture.py, then python -m coverage report.
+# tools/ (helpers run by hand: a benchmark, a migration, the screenshot maker) are measured apart, not gated.
+# CI fails below fail_under; raise it as tests are added, never lower it.
+[tool.coverage.run]
+branch = true
+source = ["src/uninotifier"]
+omit = ["*/uninotifier/tools/*"]
+
+[tool.coverage.report]
+fail_under = 85
+sort = "cover"
