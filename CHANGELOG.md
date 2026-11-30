@@ -76,6 +76,9 @@ All notable changes to this project are documented here. The format follows
   once — no more sign-ins or *sign in again* alerts after the course is over. `--login` turns it back on.
 
 ### Changed
+- **`/check` looks at everything**: besides Moodle it now reads the Cambridge One assignments, the Midterm marks, the
+  timetable, the final grades, the tuition balance and registration at once, whatever their own schedules say, and
+  says *Check Complete* when every part has looked. Each part speaks only when it has news.
 - **The weekly timetable on Slack is uploaded once, then shown from Slack's own copy**: one message — the picture
   and a link to the PDF — with no upload and no waiting (measured on a real workspace: 9.5 s → 0.3 s a press). A new
   timetable is uploaded again and the old files go (`slackfiles.py`, `data/slack_files.json`).
@@ -116,6 +119,9 @@ All notable changes to this project are documented here. The format follows
 - `SECURITY.md` says what is kept, where, and who can see it.
 
 ### Fixed
+- A server error (HTTP 5xx) on the e-learning dashboard is no longer taken for an ended session: it is retried like
+  any dropped connection, so it no longer ends in a false "portal sign-in" alert.
+- The 2-minute Moodle probe no longer crashes on an answer whose data is text instead of an object.
 - A Slack-only install now starts: with no Telegram id the Slack owner gets the owner's number; a bot that cannot
   tell who you are says so before it stops (it used to exit silently).
 - Slack removes older copies only of the answers that are one living copy (portal answers, the timetable) — never
