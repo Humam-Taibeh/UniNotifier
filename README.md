@@ -506,11 +506,11 @@ fresh clone passes exactly like a configured PC. Architecture, every module and 
   (and Cambridge One for ZUJ's English courses); another university's sites would need new readers.
 - **Unofficial, so a page change can break a reader.** When the university changes a page, the part that
   reads it can stop working until it is fixed. You are told when that happens; it is never skipped quietly.
-- **Registration rules are not yet confirmed.** The term-load limits the registration helper uses are the
-  author's understanding, not yet checked against the university's regulations; check them with the
-  registrar before relying on them.
+- **Registration rules are not yet confirmed.** The term-load limits and course conditions the Registration
+  Plan uses are the author's understanding, not yet checked against the university's regulations; check
+  them with the registrar before relying on them.
 
-Next: a registration helper for the term registration period (built from the real page once it opens),
+Next: help during term registration itself (built from the portal's real page once it opens),
 then a pass over the bot's wording and look. Where the project stands: **[docs/ROADMAP.md](docs/ROADMAP.md)**.
 
 ## Disclaimer
