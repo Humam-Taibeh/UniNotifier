@@ -1191,6 +1191,81 @@ def test_the_exams_site_pages_are_read_into_courses_and_marks():
     assert exams.number("24.00") == 24.0 and exams.number("-") is None and exams.number("") is None
 
 
+def test_the_exams_site_reads_a_course_page_only_when_its_grade_changed():
+    """exams.read signs in with the form's token, reads the overview, and opens a course's own page only when its grade
+    is not what the caller already has — the load on the exams site stays one sign-in and one page. A course page that
+    fails keeps the old grade, so it is looked at again next time. A site that is down, a refused sign-in, an overview
+    that fails or holds no course: an ExamsError that never carries the password. Every request has a timeout."""
+    import requests
+    from types import SimpleNamespace
+    from uninotifier import exams
+
+    login_page = '<form><input type="hidden" name="logintoken" value="tok-123"></form>'
+    zeta = "https://exams.example/course/user.php?mode=grade&id=2&user=9"
+    big_data = "https://exams.example/course/user.php?mode=grade&id=1&user=9"
+
+    class Site:
+        def __init__(self, signed_in=True, overview=_EXAMS_OVERVIEW, down=()):
+            self.signed_in, self.overview, self.down, self.calls, self.headers = signed_in, overview, set(down), [], {}
+
+        def _answer(self, url, timeout, text):
+            assert timeout, f"{url} without a timeout"
+            self.calls.append(url)
+            if url in self.down:
+                raise requests.ConnectionError("no route")
+            return SimpleNamespace(text=text)
+
+        def get(self, url, timeout=None):
+            pages = {exams.LOGIN_URL: login_page, exams.OVERVIEW_URL: self.overview,
+                     big_data: _exams_report(grade="-"), zeta: _exams_report(grade="24.00")}
+            return self._answer(url, timeout, pages[url])
+
+        def post(self, url, timeout=None, data=None):
+            self.posted = data
+            return self._answer(url, timeout, '<a href="/login/logout.php">Log out</a>' if self.signed_in else "Invalid login")
+
+    secret = "made-up-pass#2"
+    keep = exams.requests
+
+    def read(site, known=None):
+        exams.requests = SimpleNamespace(Session=lambda: site, RequestException=requests.RequestException)
+        try:
+            return exams.read("209900001", secret, known)
+        finally:
+            exams.requests = keep
+
+    def refused(site, words):
+        try:
+            read(site)
+        except exams.ExamsError as raised:
+            assert words in str(raised) and secret not in str(raised), raised
+            return
+        raise AssertionError(f"ExamsError ({words}) was expected")
+
+    # nothing known yet: every course's page is read
+    site = Site()
+    courses = read(site)
+    assert site.posted == {"username": "209900001", "password": secret, "logintoken": "tok-123"}
+    assert site.headers["User-Agent"] and site.calls == [exams.LOGIN_URL, exams.LOGIN_URL, exams.OVERVIEW_URL, big_data, zeta]
+    assert [c["report"]["items"][0]["grade"] for c in courses] == ["-", "24.00"]
+
+    # Zeta Studies' grade is the one already known: its page is not opened
+    site = Site()
+    courses = read(site, {"Zeta Studies": {"overview": "24.00"}, "Big Data": {"overview": "10.00"}})
+    assert zeta not in site.calls and big_data in site.calls
+    assert courses[1]["report"] is None and courses[0]["report"] is not None
+
+    # a course page that fails: no report, and the grade stays the known one, so the next look tries again
+    courses = read(Site(down={big_data}), {"Big Data": {"overview": "-"}})
+    assert courses[0]["report"] is None and courses[0]["grade"] == "-" and courses[1]["report"] is not None
+
+    refused(Site(down={exams.LOGIN_URL}), "could not be reached")
+    refused(Site(signed_in=False), "did not accept the sign-in")
+    refused(Site(down={exams.OVERVIEW_URL}), "grades could not be read")
+    refused(Site(overview="<table></table>"), "had no courses")
+    assert exams.requests is keep
+
+
 def test_the_exams_watch_tells_a_new_or_changed_mark_once_and_stays_quiet_otherwise():
     """exams_watch.compare: the first look is no news (it only remembers); then a mark that appears is one message
     ('24 / 30 (80%)'), a changed one says what it was, the same mark again says nothing, a course not read again
