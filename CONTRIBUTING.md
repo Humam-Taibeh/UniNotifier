@@ -53,7 +53,8 @@ To see which lines the tests reach (branch coverage, per module):
 
 ## Dependencies
 
-Versions are pinned exactly in `requirements.txt`. Dependabot proposes updates every Monday. Once its
+Versions are pinned exactly in `requirements.txt`. Dependabot proposes updates every Monday, each one at
+least a week old (security fixes come at once). Once its
 CI is green, the maintainer applies the same version change in an ordinary commit and closes the pull
 request, so the project's history and contributors stay human. Playwright updates arrive on their own
 because they change the browser that signs in — after applying one, watch the next real check.

@@ -540,6 +540,8 @@ def test_the_repository_is_ready_for_students():
     dependabot = (project / ".github" / "dependabot.yml").read_text(encoding="utf-8")
     assert "package-ecosystem: pip" in dependabot and "package-ecosystem: github-actions" in dependabot
     assert dependabot.count("interval: weekly") == 2
+    # a brand-new release waits a week before it is proposed (security updates are not held back)
+    assert dependabot.count("default-days: 7") == 2, "each ecosystem needs a 7-day cooldown"
 
     bat = (project / "install.bat").read_bytes()
     assert b"-ExecutionPolicy Bypass" in bat and b'scripts\\install.ps1"' in bat and b"pause" in bat

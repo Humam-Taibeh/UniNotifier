@@ -10,6 +10,10 @@ updates:
       time: "06:00"
       timezone: Asia/Amman
     open-pull-requests-limit: 5
+    # A release is proposed only once it is a week old: a hijacked or broken release is usually
+    # pulled within days. Security updates are not held back by this.
+    cooldown:
+      default-days: 7
     commit-message:
       prefix: deps
     groups:
@@ -26,5 +30,7 @@ updates:
       day: monday
       time: "06:00"
       timezone: Asia/Amman
+    cooldown:
+      default-days: 7
     commit-message:
       prefix: ci
