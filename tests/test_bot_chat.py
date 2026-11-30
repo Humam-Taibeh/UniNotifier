@@ -720,7 +720,7 @@ def test_a_manual_check_reports_what_it_found():
 
     screens, edits, started = [], [], []
     keep = (chat_part.send_view, chat_part.edit_view, chat_part.load_last_run, checks.gitsync.run_bounded,
-            checks._read_timetable, checks.threading.Thread, checks.failsafe.bug)
+            checks._read_the_rest, checks.threading.Thread, checks.failsafe.bug)
 
     class Inline:
         def __init__(self, target, args=(), **kwargs):
@@ -728,6 +728,9 @@ def test_a_manual_check_reports_what_it_found():
 
         def start(self):
             self.target(*self.args)
+
+        def join(self, timeout=None):
+            pass
 
     class Done:
         def __init__(self, code):
@@ -738,7 +741,7 @@ def test_a_manual_check_reports_what_it_found():
         chat_part.send_view = lambda text, rows: screens.append(text) or {"message_id": 77}
         chat_part.edit_view = lambda message_id, text, rows: edits.append((message_id, text))
         chat_part.load_last_run = lambda: last
-        checks._read_timetable = lambda: None
+        checks._read_the_rest = lambda: None
         checks.threading.Thread = Inline
         checks.gitsync.run_bounded = lambda cmd, timeout, **kw: started.append(kw["env"]["UNINOTIFIER_MANUAL"]) or Done(0)
 
@@ -783,7 +786,52 @@ def test_a_manual_check_reports_what_it_found():
             checks._check_lock.release()
     finally:
         (chat_part.send_view, chat_part.edit_view, chat_part.load_last_run, checks.gitsync.run_bounded,
-         checks._read_timetable, checks.threading.Thread, checks.failsafe.bug) = keep
+         checks._read_the_rest, checks.threading.Thread, checks.failsafe.bug) = keep
+
+
+def test_a_manual_check_looks_at_everything_the_bot_watches():
+    """/check reads Cambridge One, the Midterm marks, the timetable, the final grades, the balance and
+    registration — each once, behind the portal lock where it needs the portal — and a part that
+    crashes is reported without stopping the parts after it."""
+    from uninotifier import cambridge, exams_watch, finals, portal
+    from uninotifier.bot import balance_flow, checks, exams_flow, finals_flow, portal_flow, registration_watch_flow
+
+    keep = (cambridge.configured, cambridge.tick, portal.credentials, exams_watch.enabled, exams_flow.check_once,
+            checks._read_timetable, finals.active, finals_flow.run_finals_check, balance_flow.check_once,
+            registration_watch_flow.watch_once, checks.failsafe.bug)
+    calls, bugs = [], []
+
+    def finals_check(manual, message_id=None):
+        calls.append(("finals", manual, portal_flow._portal_lock.locked()))
+        portal_flow._portal_lock.release()               # the real one releases the lock itself
+
+    try:
+        cambridge.configured = lambda today=None: True
+        cambridge.tick = lambda w, *a, **k: calls.append("cambridge")
+        portal.credentials = lambda: ("u", "p")
+        exams_watch.enabled = lambda state=None: True
+        exams_flow.check_once = lambda manual=False: calls.append("exams") or 0
+        checks._read_timetable = lambda: calls.append("timetable")
+        finals.active = lambda *a, **k: True
+        finals_flow.run_finals_check = finals_check
+        balance_flow.check_once = lambda: calls.append(("balance", portal_flow._portal_lock.locked()))
+        registration_watch_flow.watch_once = lambda: 1 / 0
+        checks.failsafe.bug = lambda area, headline, exc, detail="": bugs.append(area) or True
+
+        checks._read_the_rest()
+        assert calls == ["cambridge", "exams", "timetable", ("finals", False, True), ("balance", True)], calls
+        assert bugs == ["bot:check-registration"], bugs
+        assert not portal_flow._portal_lock.locked(), "the portal lock is always given back"
+
+        calls.clear()
+        finals.active = lambda *a, **k: False            # finals mode off: the lock is given back, nothing read
+        portal.credentials = lambda: None                # no portal sign-in saved: only Cambridge is looked at
+        checks._read_the_rest()
+        assert calls == ["cambridge"] and not portal_flow._portal_lock.locked(), calls
+    finally:
+        (cambridge.configured, cambridge.tick, portal.credentials, exams_watch.enabled, exams_flow.check_once,
+         checks._read_timetable, finals.active, finals_flow.run_finals_check, balance_flow.check_once,
+         registration_watch_flow.watch_once, checks.failsafe.bug) = keep
 
 
 def test_a_reply_that_quotes_a_message_is_the_bottom_screen_with_its_way_back():

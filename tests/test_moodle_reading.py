@@ -311,6 +311,18 @@ def test_http_layer():
     finally:
         server.shutdown()
 
+    # a 5xx from the dashboard is the portal failing, not an ended session: a network-kind error (retried, no false sign-in alert)
+    class Down:
+        status, ok, url = 503, False, "x"
+    failing = HttpContext.from_cookie_list([])
+    failing.get = lambda *a, **k: Down()
+    try:
+        failing.sesskey()
+    except Exception as e:
+        assert monitor_failure_kind(e) == "network", repr(e)
+    else:
+        raise AssertionError("expected an error for HTTP 503")
+
     with tempfile.TemporaryDirectory() as tmp:
         state = Path(tmp) / "auth_state.json"
         state.write_text(json.dumps({"cookies": [
@@ -666,6 +678,8 @@ def test_the_moodle_probe():
     # one error object instead of the list (seen 2026-11-05: it crashed the look): refused, not a crash
     assert probe.signals({"error": "servicerequireslogin", "errorcode": "servicerequireslogin"}, courses) == (set(), None, True)
     assert probe.signals(["<html>", "502"], courses) == (set(), None, True)
+    # an answer whose data is text, not an object (seen 2026-11-05: AttributeError): nothing found, no crash
+    assert probe.signals([{"data": "oops"}] + quiet[1:] + [calendar], courses)[0] == set()
 
     class FakeHttp:
         def __init__(self, key="k"):

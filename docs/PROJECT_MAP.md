@@ -1,0 +1,30 @@
+# Project map
+
+One row per feature: what it does, where the code is, which tests cover it. Paths are relative to the repository
+root; `tests/test_project.py` fails when a path here does not exist. Keep a row in the same commit as its code.
+
+Tests live in `tests/`, one file per topic; `python tests/test_architecture.py` runs them all, offline.
+
+| Feature | What it does | Code | Tests |
+|---|---|---|---|
+| Scheduled check | Reads Moodle, downloads new files, tells what is new | `monitor.py`, `src/uninotifier/monitor/` | `test_moodle_reading`, `test_archive`, `test_reliability` |
+| Moodle reading | HTTP session, sesskey, courses, deadlines, forums, submissions | `src/uninotifier/moodle.py`, `src/uninotifier/httpctx.py`, `src/uninotifier/zuj_auth.py` | `test_moodle_reading` |
+| 2-minute probe | Light look at Moodle between checks; starts a check on a change | `src/uninotifier/probe.py` | `test_moodle_reading` |
+| Archive | Per-course folders, safe file names, uploads once by content | `src/uninotifier/archive.py`, `src/uninotifier/fileids.py`, `src/uninotifier/media.py` | `test_archive`, `test_telegram_transport` |
+| Bot | Telegram polling, routing, every screen and button | `bot.py`, `src/uninotifier/bot/` | `test_bot_chat` |
+| Slack bot | The same bot on Slack: screens, modals, Home page, file cache | `src/uninotifier/slack.py`, `src/uninotifier/slackbot.py`, `src/uninotifier/slackhome.py`, `src/uninotifier/slackfiles.py` | `test_slack` |
+| Manual check (`/check`) | Looks at everything now: Moodle, Cambridge One, Midterm marks, timetable, final grades, balance, registration | `src/uninotifier/bot/checks.py` | `test_bot_chat` |
+| Tasks and reminders | Open assignments and quizzes, personal reminders, exam reminders | `src/uninotifier/tasks.py`, `src/uninotifier/reminders.py`, `src/uninotifier/bot/reminder_flow.py` | `test_tasks_and_reminders` |
+| Cambridge One | English course assignments, read from its feed | `src/uninotifier/cambridge.py` | `test_cambridge` |
+| Lectures and schedule | Timetable, lecture alerts, meeting links, automatic schedule | `src/uninotifier/schedule.py`, `src/uninotifier/lectures.py`, `src/uninotifier/lecturelinks.py`, `src/uninotifier/autoschedule.py`, `src/uninotifier/classtable.py` | `test_lectures_and_schedule` |
+| Check-in and attendance | Online-lecture check-in with proof; absences counted | `src/uninotifier/checkin.py`, `src/uninotifier/attendance.py`, `src/uninotifier/bot/attendance_flow.py` | `test_lectures_and_schedule` |
+| Registration portal | Grades, transcript, balance, registration plan, on demand | `src/uninotifier/portal.py`, `src/uninotifier/portal_pages.py`, `src/uninotifier/bot/portal_flow.py` | `test_portal` |
+| Finals Watch | Tells when each final grade is released | `src/uninotifier/finals.py`, `src/uninotifier/bot/finals_flow.py` | `test_portal`, `test_grades_and_gpa` |
+| Midterm Watch | Reads the exams site every 2 minutes, tells each mark | `src/uninotifier/exams.py`, `src/uninotifier/exams_watch.py`, `src/uninotifier/bot/exams_flow.py` | `test_tasks_and_reminders` |
+| Balance and registration watches | Tuition balance changes; registration opens | `src/uninotifier/balance_watch.py`, `src/uninotifier/registration_watch.py` | `test_portal` |
+| GPA | Semester and cumulative average, grade needed, adjustments | `src/uninotifier/gpa.py`, `src/uninotifier/gpa_ui.py`, `src/uninotifier/gradebook.py` | `test_grades_and_gpa` |
+| Guest look-up | Another student's record, once, nothing kept | `src/uninotifier/guest.py`, `src/uninotifier/bot/guest_flow.py` | `test_portal`, `test_security_and_privacy` |
+| Reliability | Fail-loud reports, atomic files, self-heal, heartbeat, backups | `src/uninotifier/failsafe.py`, `src/uninotifier/fileio.py`, `src/uninotifier/selfheal.py`, `src/uninotifier/heartbeat.py`, `src/uninotifier/gitsync.py` | `test_reliability` |
+| Security and privacy | Owner-only access, redaction, no secrets on disk | `src/uninotifier/access.py`, `src/uninotifier/notifier.py`, `src/uninotifier/envcheck.py` | `test_security_and_privacy` |
+| Setup and tools | First-time setup, doctor, install and task scripts | `src/uninotifier/setup.py`, `src/uninotifier/doctor.py`, `src/uninotifier/tools/`, `scripts/`, `install.bat` | `test_project` |
+| Updates | A new version noticed daily, `/update` | `src/uninotifier/updates.py`, `src/uninotifier/bot/update_flow.py` | `test_project` |

@@ -133,6 +133,8 @@ class HttpContext:
         English whatever language the owner uses in their own browser — the bot has its own
         session, and Moodle keeps the language in it (measured 2026-11-12: ar, then en, then none)."""
         resp = self.get(f"{BASE_URL}/my/?lang=en", timeout=30000)
+        if resp.status >= 500:              # the portal is failing: not an ended session (no needless sign-in, no false alert)
+            raise requests.ConnectionError(f"the portal answered HTTP {resp.status}")
         match = SESSKEY_RE.search(resp.text()) if resp.ok else None
         return match.group(1) if match and "/login/" not in resp.url else None
 

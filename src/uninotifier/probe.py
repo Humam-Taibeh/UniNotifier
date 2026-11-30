@@ -75,7 +75,8 @@ def signals(results: list[dict], course_list: list[str]) -> tuple[set[str], str 
         return found, None, True        # one error object instead of the list of answers (an ended session, a 5xx page)
     refused = len(results) < len(course_list) + 1 or any(r.get("error") for r in results)
     for course_id, result in zip(course_list, results):
-        for instance in ((result.get("data") or {}).get("instances") or []):
+        data = result.get("data")
+        for instance in ((data.get("instances") if isinstance(data, dict) else None) or []):
             for update in instance.get("updates") or []:
                 if update.get("name") not in IGNORED_AREAS:
                     found.add(f"{course_id}:{instance.get('id')}:{update.get('name')}:{update.get('timeupdated')}")

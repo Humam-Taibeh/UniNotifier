@@ -31,6 +31,21 @@ def test_every_test_file_is_run():
     assert max(lengths.values()) < 2000, f"split the longest one: {lengths}"
 
 
+def test_the_project_map_points_at_files_that_exist():
+    """docs/PROJECT_MAP.md names each feature's code and tests: a path or test topic that no longer exists
+    (a file renamed or removed without the map) fails here, so the map never goes stale quietly."""
+    root = Path(__file__).resolve().parent.parent
+    text = (root / "docs" / "PROJECT_MAP.md").read_text(encoding="utf-8")
+    rows = [line for line in text.splitlines() if line.startswith("| ") and not line.startswith(("| Feature", "|---"))]
+    assert len(rows) >= 15, len(rows)
+    for row in rows:
+        code, tests = row.split("|")[3], row.split("|")[4]
+        for path in re.findall(r"`([^`]+)`", code):
+            assert (root / path).exists(), f"the map names {path}, which does not exist"
+        for topic in re.findall(r"`([^`]+)`", tests):
+            assert (root / "tests" / f"{topic}.py").exists(), f"the map names the test topic {topic}, which does not exist"
+
+
 def test_the_license_is_noncommercial():
     """The license file is the PolyForm Noncommercial text with the author's notice, and the README says so."""
     text = (paths.ROOT / "LICENSE").read_text(encoding="utf-8")
