@@ -1754,3 +1754,89 @@ def test_the_guest_steps_keep_the_password_only_for_the_sign_in():
         flow._guest.clear()
         if portal_flow._portal_lock.locked():
             portal_flow._portal_lock.release()
+
+
+def test_every_command_and_button_reaches_its_own_screen():
+    """Each typed command and each button family goes to the flow that owns it — none to another, none lost: the
+    commands, a portal or check request while one already runs (said so), an unknown command (the menu), and the
+    button prefixes. ✔️ Mark as done: done on the portal (the button flips and the saved list follows), an expired
+    session (said in a dialog), and a refusal said on the button when the press could not be answered."""
+    app = importlib.import_module("uninotifier.bot.app")
+    calls, views_sent, answers, edits = [], [], [], []
+
+    def record(name, result=None):
+        return lambda *a, **k: calls.append(name) or result
+    targets = {
+        (app.reminder_flow, "start_reminder"): None, (app.guest_flow, "start_guest"): None,
+        (app.attendance_flow, "start"): None, (app.gpa_flow, "handle_need"): None,
+        (app.finals_flow, "handle_finals"): None, (app.portal_flow, "start_portal"): False,
+        (app.checks, "start_check"): False, (app.views, "start_schedule_files"): None,
+        (app.registration_flow, "start"): None, (app.gpa_flow, "handle_gpa_callback"): None,
+        (app.reminder_flow, "handle_reminder_callback"): None, (app.attendance_flow, "handle_callback"): None,
+        (app.exams_flow, "handle_callback"): None, (app.guest_flow, "handle_guest_callback"): None,
+        (app.portal_flow, "handle_record_callback"): None, (app.registration_flow, "handle_callback"): None,
+        (app.update_flow, "handle_callback"): None, (app.settings_flow, "handle_callback"): None,
+        (app.mfa, "answer_request"): False}
+    keep = {key: getattr(*key) for key in targets}
+    keep_chat = (app.chat.send_view, app.chat.answer, app.chat.edit_view, app.chat.api, app.moodle.http_set_completion,
+                 app.set_item_done)
+    for (module, name), result in targets.items():
+        setattr(module, name, record(f"{module.__name__.rsplit('.', 1)[-1]}.{name}", result))
+    app.chat.send_view = lambda text, rows=None: views_sent.append(text)
+    app.chat.answer = lambda cb_id, text=None, alert=False: answers.append((text, alert)) or False
+    app.chat.edit_view = lambda message_id, text, rows: edits.append(text)
+    try:
+        for command, owner in (("/remind", "reminder_flow.start_reminder"), ("/guest", "guest_flow.start_guest"),
+                               ("/attendance", "attendance_flow.start"), ("/need 75", "gpa_flow.handle_need"),
+                               ("/finals check", "finals_flow.handle_finals"), ("/grades", "finals_flow.handle_finals"),
+                               ("/transcript", "portal_flow.start_portal"), ("/check", "checks.start_check"),
+                               ("/schedule", "views.start_schedule_files"), ("/register", "registration_flow.start")):
+            calls.clear()
+            app.handle_command(command)
+            assert calls == [owner], (command, calls)
+        assert views_sent[-2:] == ["⏳ *A portal request is already running.*", "⏳ *A check is already running.*"]
+        for command in ("/midterms", "/update", "/help", "/tasks", "/no-such-command"):
+            app.handle_command(command)
+        assert "Unknown command" in views_sent[-1] and len(views_sent) == 7
+
+        cb = {"id": "cb", "message": {"message_id": 3}}
+        for action, owner in (("gpa:x", "gpa_flow.handle_gpa_callback"), ("rem:x", "reminder_flow.handle_reminder_callback"),
+                              ("att:home", "attendance_flow.handle_callback"), ("mid:home", "exams_flow.handle_callback"),
+                              ("guest:start", "guest_flow.handle_guest_callback"), ("rec:taken", "portal_flow.handle_record_callback"),
+                              ("reg:home", "registration_flow.handle_callback"), ("update:now", "update_flow.handle_callback"),
+                              ("set:open", "settings_flow.handle_callback"), ("finals:status", "finals_flow.handle_finals"),
+                              ("portal:grades", "finals_flow.handle_finals"), ("portal:transcript", "portal_flow.start_portal"),
+                              (app.mfa.SMS_CALLBACK, "mfa.answer_request"), ("check", "checks.start_check"),
+                              ("schedule", "views.start_schedule_files")):
+            calls.clear()
+            app.route_callback(cb, action, 3)
+            assert calls == [owner], (action, calls)
+        said = [text for text, _ in answers]
+        assert "⏳ A portal request is already running" in said and "⌛ That sign-in request has already ended" in said
+        assert "⏳ A check is already running" in said
+        app.route_callback(cb, "help:old", 3)
+        assert edits, "an old guide button opens the menu in place"
+
+        flips, saved = [], []
+        app.chat.api = lambda method, **data: flips.append(data["reply_markup"]["inline_keyboard"])
+        app.set_item_done = lambda cmid, done: saved.append((cmid, done))
+        press = {"id": "cb2", "message": {"message_id": 4, "reply_markup": {"inline_keyboard": [
+            [{"text": "✔️ Mark as done", "callback_data": "done:77:1"}], [{"text": "Open", "url": "https://x/"}]]}}}
+        app.moodle.http_set_completion = lambda cmid, done: True
+        app.handle_done_toggle(press, "done:77:1")
+        assert saved == [("77", True)] and answers[-1][0] == "✅ Marked as done on the portal" and len(flips) == 1
+        assert flips[-1][1] == [{"text": "Open", "url": "https://x/"}], "the other buttons stay"
+
+        def expired(cmid, done):
+            raise app.moodle.SessionExpiredError("expired")
+        app.moodle.http_set_completion = expired
+        app.handle_done_toggle(press, "done:77:0")
+        assert "session has expired" in answers[-1][0] and answers[-1][1] is True and len(saved) == 1
+        app.moodle.http_set_completion = lambda cmid, done: False
+        app.handle_done_toggle(press, "done:77:1")
+        assert "didn't accept the change" in answers[-1][0] and len(flips) == 3, "not answered: said on the button"
+    finally:
+        for key, value in keep.items():
+            setattr(*key, value)
+        (app.chat.send_view, app.chat.answer, app.chat.edit_view, app.chat.api, app.moodle.http_set_completion,
+         app.set_item_done) = keep_chat
