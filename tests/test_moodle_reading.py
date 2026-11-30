@@ -192,6 +192,170 @@ def test_mfa_flow():
     assert mfa.keycaps("05") == "0️⃣5️⃣"
 
 
+class _MicrosoftPage:
+    """Microsoft's sign-in, screen by screen, for zuj_auth.login_via_sso. Screens: "portal" (back on Moodle),
+    "email", "pick" (Use my password), "password", "wrong" (the password again, with an error), "kmsi" (Stay signed in?),
+    "mfa" (the second-factor page, approved after `approve_after` waits), "blank" (nothing to press).
+    wait_for_timeout moves `clock`, so the time limits pass at once."""
+
+    def __init__(self, clock, screens, approve_after=None):
+        self.clock, self.screens, self.at, self.approve_after, self.mfa_waits = clock, screens, 0, approve_after, 0
+        self.filled, self.url = {}, "about:blank"
+
+    @property
+    def screen(self):
+        return self.screens[self.at]
+
+    def advance(self):
+        self.at = min(self.at + 1, len(self.screens) - 1)
+        self.url = ("https://elearning.zuj.edu.jo/my/" if self.screen == "portal"
+                    else "https://login.microsoftonline.com/common/oauth2")
+
+    def goto(self, url, wait_until=None):               # the OIDC address redirects: back to Moodle, or to Microsoft
+        self.url = ("https://elearning.zuj.edu.jo/my/" if self.screen == "portal"
+                    else "https://login.microsoftonline.com/common/oauth2")
+
+    def fill(self, selector, value):
+        self.filled[selector] = value
+
+    def click(self, selector):
+        self.advance()
+
+    def wait_for_load_state(self, *args, **kwargs):
+        pass
+
+    def wait_for_timeout(self, ms):
+        self.clock.now += ms / 1000
+        if self.screen == "mfa" and self.approve_after is not None:
+            self.mfa_waits += 1
+            if self.mfa_waits >= self.approve_after:
+                self.advance()
+
+    def locator(self, selector):
+        shown = {'meta[name="PageID"]': self.screen == "mfa",
+                 'input[type="password"]': self.screen in ("password", "wrong"),
+                 "#usernameError, #passwordError, #errorText": self.screen == "wrong",
+                 "#idSIButton9": self.screen == "kmsi"}
+        return _MicrosoftLocator(self, shown.get(selector, False))
+
+    def get_by_text(self, text, exact=False):
+        return _MicrosoftLocator(self, self.screen == "pick" and text == "Use my password")
+
+
+class _MicrosoftLocator:
+    def __init__(self, page, shown):
+        self.page, self.shown, self.first = page, shown, self
+
+    def count(self):
+        return int(self.shown)
+
+    def is_visible(self):
+        return self.shown
+
+    def is_enabled(self):
+        return True
+
+    def get_attribute(self, name):
+        return "ConvergedTFA"
+
+    def text_content(self):
+        return " Your account or password is incorrect. "
+
+    def fill(self, value):
+        self.page.filled["password"] = value
+
+    def click(self):
+        self.page.advance()
+
+
+def test_the_microsoft_sign_in_reacts_to_each_screen():
+    """zuj_auth.login_via_sso drives whatever Microsoft shows: still signed in (nothing filled), the e-mail, "Use my
+    password", the password, "Stay signed in?". A refused password is said in Microsoft's own words, without the
+    password. A second factor with nobody to relay it stops at once; with the chat relay it waits for the approval;
+    a person at the window is given the time. A sign-in that never ends gives up. is_authenticated reads the address."""
+    from uninotifier import zuj_auth
+
+    class Clock:
+        now = 500.0
+
+        def monotonic(self):
+            return self.now
+
+    class Relay:
+        def __init__(self):
+            self.steps, self.done = 0, 0
+
+        def step(self, page):
+            self.steps += 1
+
+        def succeeded(self):
+            self.done += 1
+
+    secret = "made-up-pass#3"
+    keep = zuj_auth.time
+    zuj_auth.time = clock = Clock()
+    try:
+        def sign_in(screens, **kwargs):
+            page = _MicrosoftPage(clock, screens, kwargs.pop("approve_after", None))
+            zuj_auth.login_via_sso(page, "student@example.edu", secret, **kwargs)
+            return page
+
+        relay = Relay()
+        page = sign_in(["portal"], mfa_handler=relay)
+        assert page.filled == {} and relay.done == 1, "Microsoft still remembered you: nothing is typed"
+
+        page = sign_in(["email", "pick", "password", "kmsi", "portal"])
+        assert page.filled == {'input[type="email"]': "student@example.edu", "password": secret}
+
+        try:
+            sign_in(["email", "password", "wrong"])
+            raise AssertionError("a refused password must raise")
+        except zuj_auth.InvalidCredentialsError as raised:
+            assert str(raised) == "Your account or password is incorrect." and secret not in str(raised)
+
+        try:
+            sign_in(["email", "password", "mfa"])
+            raise AssertionError("a second factor with nobody to approve it must raise")
+        except zuj_auth.MFARequiredError as raised:
+            assert "login_refresh" in str(raised)
+
+        relay = Relay()
+        sign_in(["email", "password", "mfa", "portal"], approve_after=2, mfa_handler=relay)
+        assert relay.steps >= 1 and relay.done == 1, "the chat relay saw the second factor through"
+
+        started = clock.now
+        sign_in(["email", "password", "mfa", "portal"], approve_after=40, interactive=True, timeout_seconds=10)
+        assert clock.now - started > 10, "a person at the window gets more than the usual time"
+
+        try:
+            sign_in(["email", "blank"], timeout_seconds=30)
+            raise AssertionError("a sign-in that never ends must give up")
+        except zuj_auth.MFARequiredError:
+            raise AssertionError("nothing asked for a second factor")
+        except zuj_auth.LoginError as raised:
+            assert "did not reach the portal" in str(raised)
+    finally:
+        zuj_auth.time = keep
+
+    class Lands:
+        def __init__(self, url):
+            self.url, self.landing = "about:blank", url
+
+        def goto(self, url, wait_until=None):
+            self.url = self.landing
+    assert zuj_auth.is_authenticated(Lands("https://elearning.zuj.edu.jo/my/")) is True
+    assert zuj_auth.is_authenticated(Lands("https://elearning.zuj.edu.jo/login/index.php")) is False
+
+    sent = []
+
+    class Context:
+        def new_cdp_session(self, page):
+            return type("Cdp", (), {"send": lambda self, method, params: sent.append((method, params))})()
+    zuj_auth.install_virtual_authenticator(Context(), object())
+    assert [m for m, _ in sent] == ["WebAuthn.enable", "WebAuthn.addVirtualAuthenticator"]
+    assert sent[0][1] == {"enableUI": False}, "no Windows Hello window may ever open"
+
+
 def test_mfa_policy_and_bot_relay():
     bot = _package("uninotifier.bot")
     from uninotifier import mfa

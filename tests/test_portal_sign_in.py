@@ -1,5 +1,5 @@
-"""The registration portal's sign-in (the verification code, refusals, maintenance, the time limit) and how a
-section's page is opened."""
+"""The registration portal's sign-in (the verification code, refusals, maintenance, the time limit), how a
+section's page is opened, and the guest command that signs in with a friend's login."""
 
 import support          # the throw-away home and the network guard, also when this file runs on its own
 
@@ -190,3 +190,63 @@ def test_a_section_address_that_no_longer_lands_falls_back_to_the_menu():
         assert portal._goto_section(Page(lands_on=portal.LOGIN_URL), spec) is False and len(menu_tries) == 4
     finally:
         portal._open_section = keep
+
+
+def test_the_guest_command_never_keeps_or_shows_the_friends_password():
+    """python -m uninotifier.guest: the friend's login goes to the portal as theirs (never the owner's session, never
+    portal_debug/), the code is asked for when the portal wants one, the report is printed and saved only when
+    asked, and the password is never in what is printed or saved. Missing answers, a refusal and a site that is
+    down end with one plain line, no traceback."""
+    import builtins
+    import getpass
+    import io
+    import sys
+    import tempfile
+    from pathlib import Path
+    from uninotifier import guest, portal
+
+    secret = "made-up-pass#4"
+    calls = []
+
+    def fetch_many(sections, ask_code, creds=None, keep_debug=True):
+        calls.append((sections, creds, keep_debug, ask_code(0, False), ask_code(1, True)))
+        return {"transcript": portal.Result("transcript", True, png=b"PNG",
+                                            data={"semesters": support._record()})}
+
+    def run(args, answers, fetch=fetch_many):
+        replies = iter(answers)
+        out = io.TextIOWrapper(io.BytesIO(), encoding="utf-8")
+        keep = (sys.argv, sys.stdout, builtins.input, getpass.getpass, portal.fetch_many)
+        sys.argv, sys.stdout = ["guest", *args], out
+        builtins.input = lambda prompt="": next(replies)
+        getpass.getpass = lambda prompt="": secret if answers[0] else ""
+        portal.fetch_many = fetch
+        try:
+            guest.main()
+            ended = None
+        except SystemExit as stop:
+            ended = str(stop.code)
+        finally:
+            sys.argv, sys.stdout, builtins.input, getpass.getpass, portal.fetch_many = keep
+        out.flush()
+        return out.buffer.getvalue().decode("utf-8"), ended
+
+    folder = Path(tempfile.mkdtemp()) / "guest"
+    printed, ended = run(["--save", str(folder)], ["209900002", "123456", ""])
+    assert ended is None and "ZUJ academic record — 209900002" in printed and "Saved to" in printed
+    assert calls == [(["transcript"], ("209900002", secret), False, "123456", None)], calls
+    assert "didn't accept that code" in printed
+    saved = (folder / "report.txt").read_text(encoding="utf-8")
+    assert saved.startswith("ZUJ academic record") and (folder / "transcript.png").read_bytes() == b"PNG"
+    assert secret not in printed and secret not in saved
+
+    assert run([], [""]) == ("", "Both are needed.")
+
+    def refused(sections, ask_code, creds=None, keep_debug=True):
+        raise portal.PortalError("The portal refused the sign-in: Incorrect username or password.")
+    printed, ended = run([], ["209900002"], refused)
+    assert ended == "Stopped: The portal refused the sign-in: Incorrect username or password." and secret not in printed
+
+    def down(sections, ask_code, creds=None, keep_debug=True):
+        raise ConnectionError("the portal did not answer")
+    assert run([], ["209900002"], down)[1] == "Couldn't read the portal: the portal did not answer"
