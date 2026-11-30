@@ -1485,3 +1485,106 @@ def test_a_message_too_long_for_one_box_goes_on_in_the_next_box_never_without_a_
     assert [r["fields"][0]["text"] for r in rows] == [f"*L{n}*\nv" for n in range(14)]          # every word, in order
     last = boxes[-1]["child_blocks"]
     assert [c["type"] for c in last][-4:] == ["divider", "actions", "divider", "actions"] and last[-1]["block_id"] == "nav"
+
+
+def test_the_register_button_only_reads_and_says_what_the_portal_says():
+    """📝 Register reads the portal's registration page (a reading screen first) and says it: closed, in the portal's
+    own sentence with the screenshot; open; or the page not found. What you saw is remembered, so the watch does not
+    tell it again. A portal that cannot be read says so with Try Again, the password masked; Back pressed meanwhile
+    sends nothing; a bug is told. The portal lock is always given back. Without a portal login the button explains
+    the setup; while another portal read runs it waits. The Registration Plan refresh falls back to the saved plan."""
+    from uninotifier import maintenance, portal, registration_watch
+    flow = importlib.import_module("uninotifier.bot.portal_flow")
+    registration_flow = importlib.import_module("uninotifier.bot.registration_flow")
+    chat, shown, sent, observed, told, started = flow.chat, [], [], [], [], []
+    keep = (portal.fetch_many, portal.credentials, chat.edit_view, chat.send_view, chat.leave_menu, notifier.send_png_file,
+            notifier.send_message, registration_watch.observe, failsafe.bug, flow.threading.Thread,
+            registration_flow.show, flow.apply_syncs, flow.save_cached)
+    chat.edit_view = lambda message_id, text, rows: shown.append(text)
+    chat.send_view = lambda text, rows: shown.append(text)
+    chat.leave_menu = lambda: None
+    notifier.send_png_file = lambda token, chat_id, png, name, text, rows=None: sent.append(("png", text)) or True
+    notifier.send_message = lambda token, chat_id, text, rows=None, **k: sent.append(("text", text)) or True
+    registration_watch.observe = lambda is_open, now=None: observed.append(is_open)
+    failsafe.bug = lambda area, headline, exc, detail="": told.append(area) or True
+
+    def answer(result=None, error=None, cancel=False):
+        def fetch_many(sections, ask_code, creds=None, keep_debug=True):
+            assert sections in (["registration"], ["transcript"]) and creds is None
+            if cancel:
+                flow._cancelled.set()
+            if error:
+                raise error
+            return {sections[0]: result}
+        portal.fetch_many = fetch_many
+
+    def press():
+        assert flow._portal_lock.acquire(blocking=False)
+        flow.check_registration(7)
+        assert not flow._portal_lock.locked(), "the portal lock is given back"
+    try:
+        closed = portal.Result("registration", True, png=b"PNG", data={"open": False, "said": "غير مسموح التسجيل بهذه الفترة"})
+        answer(closed)
+        press()
+        assert "Looking at the portal's registration page" in shown[0] and observed == [False]
+        assert sent[-1][0] == "png" and "not open right now" in sent[-1][1] and "غير مسموح التسجيل بهذه الفترة" in sent[-1][1]
+        answer(portal.Result("registration", True, data={"open": True}))
+        press()
+        assert observed[-1] is True and sent[-1] == ("text", sent[-1][1]) and "Choosing sections and registering from here is not built" in sent[-1][1]
+        answer(portal.Result("registration", False))
+        press()
+        assert "could not find the registration page" in sent[-1][1] and len(observed) == 2, "not found: nothing observed"
+
+        answer(error=portal.PortalError("The portal refused the sign-in for not-a-real-password"))
+        press()
+        assert "could not be read" in shown[-1] and "not-a-real-password" not in shown[-1] and "<ZUJ\\_PASSWORD>" in shown[-1]
+        answer(error=maintenance.PortalUnavailable("registration portal", "down", "Service Unavailable"))
+        press()
+        assert "could not be read" in shown[-1]
+        before = (len(shown), len(sent))
+        answer(closed, cancel=True)
+        press()
+        assert (len(shown), len(sent)) == (before[0] + 1, before[1]), "Back pressed meanwhile: only the reading screen"
+        answer(error=ZeroDivisionError("bug"))
+        flow.threading.Thread = lambda **kw: None
+        assert flow._portal_lock.acquire(blocking=False)
+        flow.check_registration(None)
+        assert told == ["bot:registration-check"] and not flow._portal_lock.locked()
+
+        portal.credentials = lambda: None
+        assert flow.start_registration(7) is True and "PORTAL_USERNAME" in shown[-1]
+        assert flow.start_plan(7) is False
+        portal.credentials = lambda: ("209900001", "x")
+        flow.threading.Thread = lambda target, args, daemon: SimpleThread(target, args, started)
+        assert flow.start_registration(7) is True and started[-1][0] is flow.check_registration
+        assert flow.start_registration(7) is False, "another portal read is running"
+        flow._portal_lock.release()
+
+        plans = []
+        registration_flow.show = lambda view, message_id: plans.append(message_id)
+        flow.apply_syncs = flow.save_cached = lambda result: plans.append("saved")
+        answer(error=portal.PortalError("unavailable"))
+        assert flow._portal_lock.acquire(blocking=False)
+        flow.refresh_plan(7)
+        assert plans == [7] and "Reading your study plan" in shown[-1] and not flow._portal_lock.locked()
+        answer(portal.Result("transcript", True))
+        assert flow.start_plan(7) is True and started[-1][0] is flow.refresh_plan
+        started[-1][0](*started[-1][1])
+        assert plans[-3:] == ["saved", "saved", 7] and not flow._portal_lock.locked()
+    finally:
+        flow._cancelled.clear()
+        if flow._portal_lock.locked():
+            flow._portal_lock.release()
+        (portal.fetch_many, portal.credentials, chat.edit_view, chat.send_view, chat.leave_menu, notifier.send_png_file,
+         notifier.send_message, registration_watch.observe, failsafe.bug, flow.threading.Thread,
+         registration_flow.show, flow.apply_syncs, flow.save_cached) = keep
+
+
+class SimpleThread:
+    """threading.Thread as the portal flow uses it, recorded instead of started."""
+
+    def __init__(self, target, args, record):
+        self.target, self.args, self.record = target, args, record
+
+    def start(self):
+        self.record.append((self.target, self.args))
