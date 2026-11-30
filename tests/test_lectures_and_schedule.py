@@ -1712,3 +1712,57 @@ def test_a_check_in_that_goes_wrong_is_said_once_and_its_page_keeps_no_session_k
     finally:
         (checkin.read_sessions, checkin._http, activities.check_in, checkin.screenshot, checkin.notifier.send_message,
          checkin.notifier.send_png_file, checkin.PAGES_DIR, checkin.probe.launch_check, checkin.KEEP_PAGES) = keep
+
+
+def test_the_check_in_picture_shows_only_your_row_or_nothing():
+    """checkin.screenshot: the attendance page with the saved session, cut to your session's row; the whole visible page
+    when that row is too small to find; nothing when the saved session has ended (the sign-in page is never sent) or
+    the browser fails — the message then goes without a picture, its words never lost."""
+    import playwright.sync_api as sync_api
+    from uninotifier import checkin
+    shots, contexts = [], []
+
+    class Page:
+        def __init__(self, landing, box):
+            self.landing, self.box, self.url = landing, box, "about:blank"
+
+        def goto(self, url, wait_until=None, timeout=None):
+            self.url = self.landing or url
+
+        def evaluate(self, script, want):
+            assert want == "Wed 18 Nov 2026 7PM - 8:30PM"
+            return self.box
+
+        def screenshot(self, **kwargs):
+            shots.append(kwargs)
+            return b"PNG"
+
+    def browser_showing(page):
+        class Context:
+            def new_page(self):
+                return page
+        browser = type("Browser", (), {"new_context": lambda self, **kw: contexts.append(kw) or Context(),
+                                       "close": lambda self: None})()
+
+        class Playwright:
+            def __enter__(self):
+                return type("Pw", (), {"chromium": type("C", (), {"launch": lambda self, headless=True: browser})()})()
+
+            def __exit__(self, *exc):
+                return False
+        return lambda: Playwright()
+    keep = sync_api.sync_playwright
+    url, want = "https://elearning.example/mod/attendance/view.php?id=5", "Wed 18 Nov 2026 7PM - 8:30PM"
+    try:
+        sync_api.sync_playwright = browser_showing(Page(None, {"x": 0, "y": 120, "width": 900, "height": 60}))
+        assert checkin.screenshot(url, want) == b"PNG" and shots[-1]["clip"]["height"] == 60
+        assert contexts[-1]["storage_state"] in (None, str(checkin.SESSION_FILE))
+        sync_api.sync_playwright = browser_showing(Page(None, {"x": 0, "y": 0, "width": 4, "height": 4}))
+        assert checkin.screenshot(url, want) == b"PNG" and "clip" not in shots[-1], "the row is not there: the page"
+        before = len(shots)
+        sync_api.sync_playwright = browser_showing(Page("https://elearning.example/login/index.php", None))
+        assert checkin.screenshot(url, want) is None and len(shots) == before, "the sign-in page is never pictured"
+        sync_api.sync_playwright = lambda: 1 / 0
+        assert checkin.screenshot(url, want) is None
+    finally:
+        sync_api.sync_playwright = keep
