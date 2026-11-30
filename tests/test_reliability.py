@@ -541,10 +541,12 @@ def test_the_bot_refuses_to_start_without_an_owner_and_its_clocks_report_failure
 
     def one_round(seconds):
         raise Stop
+    from types import SimpleNamespace
     told, beats, pings, calls = [], [], [], []
     keep = (app.notifier.setup_logging, app.failsafe.install_excepthooks, app.envcheck.require, app.access.problems,
-            app.failsafe.report, app.time.sleep, app.lectures.send_due, app.reminders.send_due, app.tasks.send_digest,
+            app.failsafe.report, app.time, app.lectures.send_due, app.reminders.send_due, app.tasks.send_digest,
             app.heartbeat.beat, app.heartbeat.fresh_in_memory, app.healthcheck.ping_bot, app.chat.api)
+    clock = SimpleNamespace(time=time.time, sleep=one_round)   # the module's own clock: never the process-wide time.sleep
     app.notifier.setup_logging = app.failsafe.install_excepthooks = app.envcheck.require = lambda *a, **k: None
     app.failsafe.report = lambda kind, headline, detail="", **k: told.append((kind, headline, detail)) or True
     try:
@@ -557,7 +559,7 @@ def test_the_bot_refuses_to_start_without_an_owner_and_its_clocks_report_failure
         assert told[0][0] == "config:bot-owner" and "uninotifier.setup" in told[0][2]
 
         told.clear()
-        app.time.sleep = one_round
+        app.time = clock
         app.lectures.send_due = lambda *a: 1 / 0
         app.reminders.send_due = lambda *a: calls.append("reminders")
         app.tasks.send_digest = lambda *a: calls.append("tasks")
@@ -583,14 +585,14 @@ def test_the_bot_refuses_to_start_without_an_owner_and_its_clocks_report_failure
             pass
         assert pings == [], "a hung bot stops pinging, so healthchecks.io alerts"
 
-        app.time.sleep = lambda seconds: None
+        clock.sleep = lambda seconds: None
         app.chat.api = lambda method, **data: calls.append(method) or {"ok": True}
         assert app.register_commands() is True and calls[-2:] == ["setMyCommands", "setChatMenuButton"]
         app.chat.api = lambda method, **data: None
         assert app.register_commands(attempts=3) is False
     finally:
         (app.notifier.setup_logging, app.failsafe.install_excepthooks, app.envcheck.require, app.access.problems,
-         app.failsafe.report, app.time.sleep, app.lectures.send_due, app.reminders.send_due, app.tasks.send_digest,
+         app.failsafe.report, app.time, app.lectures.send_due, app.reminders.send_due, app.tasks.send_digest,
          app.heartbeat.beat, app.heartbeat.fresh_in_memory, app.healthcheck.ping_bot, app.chat.api) = keep
 
 

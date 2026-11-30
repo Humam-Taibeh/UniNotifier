@@ -1285,6 +1285,7 @@ def test_attendance_buttons_record_the_day_and_change_the_counts():
     from uninotifier import attendance, slack
     flow = importlib.import_module("uninotifier.bot.attendance_flow")
     chat = flow.chat
+    keep_file = attendance.FILE
     attendance.FILE = Path(tempfile.mkdtemp()) / "attendance.json"
     day = next(d for d in (date(2026, 11, 29) + timedelta(days=n) for n in range(7)) if len(attendance.courses_on(d)) >= 2)
     stamp, courses = day.isoformat(), attendance.courses_on(day)
@@ -1357,6 +1358,7 @@ def test_attendance_buttons_record_the_day_and_change_the_counts():
         assert flow.tick(over + timedelta(minutes=2)) is False and attendance.load()["absences"] == {}
     finally:
         chat.answer, chat.edit_view, chat.send_view = keep
+        attendance.FILE = keep_file
 
 
 def test_attendance_blended_mark_and_free_electives():
