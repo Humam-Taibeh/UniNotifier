@@ -1484,3 +1484,94 @@ def test_the_second_factor_relay_handles_screens_it_does_not_know():
         finally:
             (notifier.upload, notifier.call_api, notifier.send_message, notifier.send_png_file, mfa.MFA_REQUEST,
              mfa.MFA_RESPONSE, mfa.DEBUG_DIR, slack.active, slackbot.interactive) = keep
+
+
+def test_mark_as_done_and_the_readers_fail_safely():
+    """Mark as done changes something on Moodle, so it is checked closely: done only when Moodle says so, refused or
+    failed is False (never an error), and the bot's own button needs a session that still signs in. The readers around
+    the check fail safely: the deadlines (and the quiz opening times beside them) are empty when the calendar cannot
+    be read, a quiz page that fails gives no dates, an unreadable course page makes the course fail (so its known items
+    are kept), one unreadable Page does not hide the rest, and the instructors' page that will not open is None."""
+    from types import SimpleNamespace
+    from uninotifier import moodle
+    answers = {}
+
+    def ajax(context, sesskey, method, args):
+        answer = answers[method]
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
+    keep = (moodle.ajax_call, moodle.fetch_html, moodle.HttpContext.__dict__["from_state_file"])   # the classmethod itself
+    moodle.ajax_call = ajax
+    try:
+        method = moodle.COMPLETION_METHOD
+        answers[method] = {"error": False, "data": {"status": True}}
+        assert moodle.set_completion("http", "KEY", "42", True) is True
+        answers[method] = {"error": False, "data": {"status": False}}
+        assert moodle.set_completion("http", "KEY", "42", True) is False
+        answers[method] = {"error": True, "exception": {"message": "not allowed"}}
+        assert moodle.set_completion("http", "KEY", "42", True) is False
+        answers[method] = ConnectionError("cut")
+        assert moodle.set_completion("http", "KEY", "42", True) is False
+
+        moodle.HttpContext.from_state_file = classmethod(lambda cls, path: None)
+        try:
+            moodle.http_set_completion("42", True)
+            raise AssertionError("no session: the button must say the session expired")
+        except moodle.SessionExpiredError:
+            pass
+        moodle.HttpContext.from_state_file = classmethod(lambda cls, path: SimpleNamespace(sesskey=lambda: "KEY"))
+        answers[method] = {"error": False, "data": {"status": True}}
+        assert moodle.http_set_completion("42", False) is True
+
+        events = "core_calendar_get_action_events_by_timesort"
+        answers[events] = ConnectionError("cut")
+        assert moodle.fetch_deadline_events("http", "KEY") == []
+        answers[events] = {"error": True, "exception": {"message": "calendar off"}}
+        assert moodle.fetch_deadline_events("http", "KEY") == []
+        quiz = {"modulename": "quiz", "instance": 7, "action": {"url": "https://x/mod/quiz/view.php?id=7"}}
+        answers[events] = {"error": False, "data": {"events": [quiz]}}
+        answers["core_calendar_get_calendar_upcoming_view"] = ConnectionError("cut")
+        assert moodle.fetch_deadline_events("http", "KEY") == [quiz], "no opening times: the deadlines still come"
+        answers["core_calendar_get_calendar_upcoming_view"] = {"error": True, "exception": {}}
+        assert moodle.fetch_deadline_events("http", "KEY") == [quiz]
+
+        def html_of(pages):
+            def fetch(context, url):
+                page = next((body for key, body in pages.items() if key in url), None)
+                if isinstance(page, Exception):
+                    raise page
+                return page
+            return fetch
+        moodle.fetch_html = html_of({"quiz": RuntimeError("the page broke")})
+        assert moodle.fetch_quiz_times("http", "https://x/mod/quiz/view.php?id=7") == (None, None)
+        moodle.fetch_html = html_of({"quiz": moodle.SessionExpiredError("expired")})
+        try:
+            moodle.fetch_quiz_times("http", "https://x/mod/quiz/view.php?id=7")
+            raise AssertionError("an expired session must reach the check, which signs in again")
+        except moodle.SessionExpiredError:
+            pass
+
+        moodle.fetch_html = html_of({})
+        try:
+            moodle.enrich_with_page("http", "5", "Course", {}, {})
+            raise AssertionError("an unreadable course page must fail the course")
+        except RuntimeError:
+            pass
+        course_page = ('<ul><li data-for="section" data-id="10"><div data-for="sectioninfo"></div><ul>'
+                       '<li data-for="cmitem" data-id="61"><div class="activity-altcontent"><p>Read chapter 2</p></div></li>'
+                       '</ul></li></ul>')
+        moodle.fetch_html = html_of({"course/view.php": course_page, "mod/page": RuntimeError("the page broke")})
+        content = {"5-60": {"name": ".", "type": "label", "cmid": "60", "url": ""},
+                   "5-61": {"name": "Notes", "type": "label", "cmid": "61", "url": ""},
+                   "5-62": {"name": "Syllabus", "type": "page", "cmid": "62", "url": "https://x/mod/page/view.php?id=62"}}
+        moodle.enrich_with_page("http", "5", "Course", content, {})
+        assert "5-60" not in content, "an empty spacer label is no news"
+        assert content["5-61"]["text"] == "Read chapter 2" and "5-62" in content, "one broken Page hides nothing else"
+
+        class Closed:
+            def goto(self, *a, **k):
+                raise TimeoutError("the page did not open")
+        assert moodle.fetch_teachers(Closed(), "5") is None
+    finally:
+        moodle.ajax_call, moodle.fetch_html, moodle.HttpContext.from_state_file = keep
