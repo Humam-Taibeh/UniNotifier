@@ -757,3 +757,78 @@ def test_the_slack_bridge_fails_quietly_and_never_leaks_what_slack_sent():
          slack.upload, slack.call, failsafe.report) = keep
         slackbot._client["started"] = was_started
         logging.getLogger("uninotifier").removeHandler(handler)
+
+
+def test_slack_delivery_says_what_it_cannot_send_and_lists_only_people():
+    """slack.deliver, the Telegram-shaped send for Slack: no Slack set up is "try later"; a Telegram file id, or an
+    album naming a file it was not given, is refused for good (Slack needs the file itself); a call with no Slack form
+    is not sent; Slack's refusal is kept as the reason and a cut connection is "try later". A file goes as a card with
+    the bot's buttons when the bot is live, as an upload otherwise. The setup's list of people leaves out apps,
+    Slackbot and removed accounts. A shared file is waited for until it shows, and not at all when history is closed."""
+    import time
+    import requests
+    from types import SimpleNamespace
+    from uninotifier import slack, slackbot
+    posted, uploaded, cards = [], [], []
+    keep = (slack.settings, slack.post, slack.upload, slack.call, slackbot.interactive, slackbot.send, slack.time)
+    slack.settings = lambda: ("xoxb-made-up", "D0123ABCD")
+    slack.post = lambda token, channel, text, card=None, colour=None: posted.append(text) or {"ok": True}
+    slack.upload = lambda token, channel, files, comment="": uploaded.append((files, comment)) or {"file_ids": ["F1"]}
+    slackbot.interactive = lambda: False
+    slackbot.send = lambda text, markup=None, files=None: cards.append((text, files)) or 12
+
+    def raises(error):
+        def fail(*a, **k):
+            raise error
+        return fail
+    try:
+        outcome = {}
+        assert slack.deliver("sendMessage", {"text": "Hello"}, outcome=outcome) and posted and outcome["body"] is None
+        assert slack.deliver("sendDocument", {"document": "BQACAgIAAx0"}, outcome=outcome) is False
+        assert outcome["status"] == 400 and "needs the file itself" in outcome["description"]
+        album = {"media": json.dumps([{"type": "document", "media": "attach://d0"}, {"type": "document", "media": "attach://d9"}])}
+        outcome = {}
+        assert slack.deliver("sendMediaGroup", album, attachments={"d0": ("a.png", b"PNG")}, outcome=outcome) is False
+        assert outcome["status"] == 400
+        assert slack.deliver("sendMediaGroup", album, attachments={"d0": ("a.png", b"PNG"), "d9": ("b.png", b"PNG")})
+        assert len(uploaded[-1][0]) == 2
+        assert slack.deliver("sendSticker", {}) is False
+
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "Lecture 1.pdf"
+            path.write_bytes(b"%PDF")
+            assert slack.deliver("sendDocument", {"caption": "Lecture 1"}, file_name="", file_path=path)
+            assert uploaded[-1][0] == [("Lecture 1.pdf", b"%PDF")]
+            slackbot.interactive = lambda: True
+            outcome = {}
+            assert slack.deliver("sendDocument", {"caption": "Lecture 1"}, file_path=path, outcome=outcome)
+            assert cards[-1][1] == [("file", b"%PDF")] and outcome["body"]["result"]["message_id"] == 12
+
+        slackbot.send = raises(slack.SlackError("not_in_channel"))
+        outcome = {}
+        assert slack.deliver("sendMessage", {"text": "x"}, outcome=outcome) is False and outcome["description"] == "not_in_channel"
+        slackbot.send = raises(requests.ConnectionError("cut"))
+        assert slack.deliver("sendMessage", {"text": "x"}) is False
+        slack.settings = lambda: None
+        assert slack.deliver("sendMessage", {"text": "x"}) is False
+
+        slack.call = lambda token, method, data=None, timeout=None: {"members": [
+            {"id": "U1", "profile": {"real_name": "Sam Example"}}, {"id": "U2", "name": "alex", "profile": {}},
+            {"id": "B1", "is_bot": True, "profile": {"real_name": "Some App"}}, {"id": "USLACKBOT", "profile": {}},
+            {"id": "U3", "deleted": True, "profile": {"real_name": "Gone"}}, {"id": "U4", "profile": {"display_name": "Lu"}}]}
+        assert slack.people("xoxb-made-up") == [{"id": "U1", "name": "Sam Example"}, {"id": "U2", "name": "alex"},
+                                                {"id": "U4", "name": "Lu"}]
+
+        slept = []
+        slack.time = SimpleNamespace(monotonic=time.monotonic, sleep=lambda s: slept.append(s))
+        history = iter([{"messages": [{"ts": "1.1", "files": [{"id": "F0"}]}]},
+                        {"messages": [{"ts": "1.2", "files": [{"id": "F1", "permalink": "https://slack.example/F1"}]}]}])
+        slack.call = lambda token, method, data=None, timeout=None: next(history)
+        assert slack._await_share("x", "D1", ["F1"]) == {"ts": "1.2", "links": {"F1": "https://slack.example/F1"}}
+        assert slept == [0.6], "looked again once, a moment later"
+        slack.call = raises(slack.SlackError("missing_scope"))
+        assert slack._await_share("x", "D1", ["F1"]) == {} and slept[-1] == 2.5, "no history: a short pause instead"
+        slack.call = raises(requests.ConnectionError("cut"))
+        assert slack._await_share("x", "D1", ["F1"]) == {}
+    finally:
+        (slack.settings, slack.post, slack.upload, slack.call, slackbot.interactive, slackbot.send, slack.time) = keep
