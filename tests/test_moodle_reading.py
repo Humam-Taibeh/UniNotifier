@@ -192,6 +192,230 @@ def test_mfa_flow():
     assert mfa.keycaps("05") == "0️⃣5️⃣"
 
 
+class _MicrosoftPage:
+    """Microsoft's sign-in, screen by screen, for zuj_auth.login_via_sso. Screens: "portal" (back on Moodle),
+    "email", "pick" (Use my password), "password", "wrong" (the password again, with an error), "kmsi" (Stay signed in?),
+    "mfa" (the second-factor page, approved after `approve_after` waits), "blank" (nothing to press).
+    wait_for_timeout moves `clock`, so the time limits pass at once."""
+
+    def __init__(self, clock, screens, approve_after=None):
+        self.clock, self.screens, self.at, self.approve_after, self.mfa_waits = clock, screens, 0, approve_after, 0
+        self.filled, self.url = {}, "about:blank"
+
+    @property
+    def screen(self):
+        return self.screens[self.at]
+
+    def advance(self):
+        self.at = min(self.at + 1, len(self.screens) - 1)
+        self.url = ("https://elearning.zuj.edu.jo/my/" if self.screen == "portal"
+                    else "https://login.microsoftonline.com/common/oauth2")
+
+    def goto(self, url, wait_until=None):               # the OIDC address redirects: back to Moodle, or to Microsoft
+        self.url = ("https://elearning.zuj.edu.jo/my/" if self.screen == "portal"
+                    else "https://login.microsoftonline.com/common/oauth2")
+
+    def fill(self, selector, value):
+        self.filled[selector] = value
+
+    def click(self, selector):
+        self.advance()
+
+    def wait_for_load_state(self, *args, **kwargs):
+        pass
+
+    def wait_for_timeout(self, ms):
+        self.clock.now += ms / 1000
+        if self.screen == "mfa" and self.approve_after is not None:
+            self.mfa_waits += 1
+            if self.mfa_waits >= self.approve_after:
+                self.advance()
+
+    def locator(self, selector):
+        shown = {'meta[name="PageID"]': self.screen == "mfa",
+                 'input[type="password"]': self.screen in ("password", "wrong"),
+                 "#usernameError, #passwordError, #errorText": self.screen == "wrong",
+                 "#idSIButton9": self.screen == "kmsi"}
+        return _MicrosoftLocator(self, shown.get(selector, False))
+
+    def get_by_text(self, text, exact=False):
+        return _MicrosoftLocator(self, self.screen == "pick" and text == "Use my password")
+
+
+class _MicrosoftLocator:
+    def __init__(self, page, shown):
+        self.page, self.shown, self.first = page, shown, self
+
+    def count(self):
+        return int(self.shown)
+
+    def is_visible(self):
+        return self.shown
+
+    def is_enabled(self):
+        return True
+
+    def get_attribute(self, name):
+        return "ConvergedTFA"
+
+    def text_content(self):
+        return " Your account or password is incorrect. "
+
+    def fill(self, value):
+        self.page.filled["password"] = value
+
+    def click(self):
+        self.page.advance()
+
+
+def test_the_microsoft_sign_in_reacts_to_each_screen():
+    """zuj_auth.login_via_sso drives whatever Microsoft shows: still signed in (nothing filled), the e-mail, "Use my
+    password", the password, "Stay signed in?". A refused password is said in Microsoft's own words, without the
+    password. A second factor with nobody to relay it stops at once; with the chat relay it waits for the approval;
+    a person at the window is given the time. A sign-in that never ends gives up. is_authenticated reads the address."""
+    from uninotifier import zuj_auth
+
+    class Clock:
+        now = 500.0
+
+        def monotonic(self):
+            return self.now
+
+    class Relay:
+        def __init__(self):
+            self.steps, self.done = 0, 0
+
+        def step(self, page):
+            self.steps += 1
+
+        def succeeded(self):
+            self.done += 1
+
+    secret = "made-up-pass#3"
+    keep = zuj_auth.time
+    zuj_auth.time = clock = Clock()
+    try:
+        def sign_in(screens, **kwargs):
+            page = _MicrosoftPage(clock, screens, kwargs.pop("approve_after", None))
+            zuj_auth.login_via_sso(page, "student@example.edu", secret, **kwargs)
+            return page
+
+        relay = Relay()
+        page = sign_in(["portal"], mfa_handler=relay)
+        assert page.filled == {} and relay.done == 1, "Microsoft still remembered you: nothing is typed"
+
+        page = sign_in(["email", "pick", "password", "kmsi", "portal"])
+        assert page.filled == {'input[type="email"]': "student@example.edu", "password": secret}
+
+        try:
+            sign_in(["email", "password", "wrong"])
+            raise AssertionError("a refused password must raise")
+        except zuj_auth.InvalidCredentialsError as raised:
+            assert str(raised) == "Your account or password is incorrect." and secret not in str(raised)
+
+        try:
+            sign_in(["email", "password", "mfa"])
+            raise AssertionError("a second factor with nobody to approve it must raise")
+        except zuj_auth.MFARequiredError as raised:
+            assert "login_refresh" in str(raised)
+
+        relay = Relay()
+        sign_in(["email", "password", "mfa", "portal"], approve_after=2, mfa_handler=relay)
+        assert relay.steps >= 1 and relay.done == 1, "the chat relay saw the second factor through"
+
+        started = clock.now
+        sign_in(["email", "password", "mfa", "portal"], approve_after=40, interactive=True, timeout_seconds=10)
+        assert clock.now - started > 10, "a person at the window gets more than the usual time"
+
+        try:
+            sign_in(["email", "blank"], timeout_seconds=30)
+            raise AssertionError("a sign-in that never ends must give up")
+        except zuj_auth.MFARequiredError:
+            raise AssertionError("nothing asked for a second factor")
+        except zuj_auth.LoginError as raised:
+            assert "did not reach the portal" in str(raised)
+    finally:
+        zuj_auth.time = keep
+
+    class Lands:
+        def __init__(self, url):
+            self.url, self.landing = "about:blank", url
+
+        def goto(self, url, wait_until=None):
+            self.url = self.landing
+    assert zuj_auth.is_authenticated(Lands("https://elearning.zuj.edu.jo/my/")) is True
+    assert zuj_auth.is_authenticated(Lands("https://elearning.zuj.edu.jo/login/index.php")) is False
+
+    sent = []
+
+    class Context:
+        def new_cdp_session(self, page):
+            return type("Cdp", (), {"send": lambda self, method, params: sent.append((method, params))})()
+    zuj_auth.install_virtual_authenticator(Context(), object())
+    assert [m for m, _ in sent] == ["WebAuthn.enable", "WebAuthn.addVirtualAuthenticator"]
+    assert sent[0][1] == {"enableUI": False}, "no Windows Hello window may ever open"
+
+
+def test_the_browser_fallback_reads_a_course_and_its_activity_index():
+    """When Moodle's quick HTTP route fails, the course is read from its rendered page: every module with a page of its
+    own (a label has none), the hidden accessibility words taken off its name, a nameless one called Untitled, a link
+    seen twice kept once. The confirmation pass reads the assignment and quiz indexes and adds only what the tree
+    missed. A page that times out gives an empty course, never an error. A real headless Chromium reads pages served
+    from memory: nothing goes on the network."""
+    from uninotifier import moodle
+    base = moodle.BASE_URL
+    course_page = f"""<html><body><ul>
+      <li data-for="cmitem" class="activity modtype_assign" data-id="501">
+        <a href="{base}/mod/assign/view.php?id=501&forceview=1"><span class="instancename">Essay 1
+          <span class="accesshide"> Assignment</span></span></a></li>
+      <li data-for="cmitem" class="activity modtype_resource" data-id="502">
+        <a href="{base}/mod/resource/view.php?id=502"><span class="instancename">  Week   1 slides </span></a></li>
+      <li data-for="cmitem" class="activity modtype_label" data-id="503"><div>Welcome to the course</div></li>
+      <li data-for="cmitem" class="activity modtype_quiz" data-id="504">
+        <a href="{base}/mod/quiz/view.php?id=504"><span class="instancename"><span class="accesshide">Quiz</span></span></a></li>
+      <li data-for="cmitem" class="activity modtype_resource" data-id="505">
+        <a href="{base}/mod/resource/view.php?id=502"><span class="instancename">Same link again</span></a></li>
+      <li data-for="cmitem" class="activity" data-id="506"><a href="{base}/mod/page/view.php?id=506">No type</a></li>
+    </ul></body></html>"""
+    indexes = {"assign": f'<a href="{base}/mod/assign/view.php?id=501">Essay 1</a>'
+                         f'<a href="{base}/mod/assign/view.php?id=601&action=x"> Essay   2 </a><a href="{base}/mod/assign/view.php">no id</a>',
+               "quiz": f'<a href="{base}/mod/quiz/view.php?id=602"></a>'}
+
+    def serve(route):
+        url = route.request.url
+        if "/course/view.php" in url:
+            return route.fulfill(body=course_page, content_type="text/html")
+        for modname, links in indexes.items():
+            if f"/mod/{modname}/index.php" in url:
+                return route.fulfill(body=f"<html><body>{links}</body></html>", content_type="text/html")
+        return route.abort()
+
+    with _REAL_SYNC_PLAYWRIGHT() as pw:                  # a local page, on purpose: the guard is for accidents
+        browser = pw.chromium.launch(headless=True)
+        try:
+            page = browser.new_page()
+            page.route("**/*", serve)
+            content = moodle.scan_course_in_browser(page, "77", {"url": f"{base}/course/view.php?id=77", "name": "Made Up Course"})
+            assert content == {
+                "77-501": {"name": "Essay 1", "type": "assign", "course": "Made Up Course", "url": f"{base}/mod/assign/view.php?id=501", "cmid": "501"},
+                "77-502": {"name": "Week 1 slides", "type": "resource", "course": "Made Up Course", "url": f"{base}/mod/resource/view.php?id=502", "cmid": "502"},
+                "77-504": {"name": moodle.UNTITLED, "type": "quiz", "course": "Made Up Course", "url": f"{base}/mod/quiz/view.php?id=504", "cmid": "504"},
+            }, content
+            added = moodle.deep_check(page, "77", "Made Up Course", content)
+            assert added == 2 and content["77-601"]["name"] == "Essay 2" and content["77-601"]["url"].endswith("id=601")
+            assert content["77-602"]["name"] == moodle.UNTITLED and content["77-602"]["type"] == "quiz"
+            assert content["77-501"]["name"] == "Essay 1", "what the tree already had is kept as it was"
+
+            slow = browser.new_page()
+            slow.route("**/*", lambda route: None)          # never answered: the page times out
+            slow.set_default_navigation_timeout(500)
+            keep_goto = slow.goto
+            slow.goto = lambda url, wait_until=None, timeout=None: keep_goto(url, wait_until=wait_until, timeout=500)
+            assert moodle.fetch_course_content(slow, "78", f"{base}/course/view.php?id=78", "Slow Course") == {}
+        finally:
+            browser.close()
+
+
 def test_mfa_policy_and_bot_relay():
     bot = _package("uninotifier.bot")
     from uninotifier import mfa

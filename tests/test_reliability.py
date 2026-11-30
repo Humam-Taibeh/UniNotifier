@@ -529,6 +529,73 @@ def test_bot_contains_and_reports_failures():
     assert all(_legacy_markdown_ok(t) for t in OUTBOX)
 
 
+def test_the_bot_refuses_to_start_without_an_owner_and_its_clocks_report_failures():
+    """The bot never starts serving when it cannot tell who its owner is: it says why (to the owner's alerts, and as
+    its exit message) and stops. Its clocks keep turning when one job fails — the failure is told, the heartbeat still
+    beats; the pulse pings healthchecks.io only while the bot is alive; the "/" command list is retried, then left."""
+    import importlib
+    app = importlib.import_module("uninotifier.bot.app")
+
+    class Stop(Exception):
+        pass
+
+    def one_round(seconds):
+        raise Stop
+    from types import SimpleNamespace
+    told, beats, pings, calls = [], [], [], []
+    keep = (app.notifier.setup_logging, app.failsafe.install_excepthooks, app.envcheck.require, app.access.problems,
+            app.failsafe.report, app.time, app.lectures.send_due, app.reminders.send_due, app.tasks.send_digest,
+            app.heartbeat.beat, app.heartbeat.fresh_in_memory, app.healthcheck.ping_bot, app.chat.api)
+    clock = SimpleNamespace(time=time.time, sleep=one_round)   # the module's own clock: never the process-wide time.sleep
+    app.notifier.setup_logging = app.failsafe.install_excepthooks = app.envcheck.require = lambda *a, **k: None
+    app.failsafe.report = lambda kind, headline, detail="", **k: told.append((kind, headline, detail)) or True
+    try:
+        app.access.problems = lambda chat_id: ["ADMIN_USER_ID in .env is missing or is not a Telegram user id (digits only)"]
+        try:
+            app.main()
+            raise AssertionError("the bot started without an owner")
+        except SystemExit as stop:
+            assert "ADMIN_USER_ID" in str(stop.code)
+        assert told[0][0] == "config:bot-owner" and "uninotifier.setup" in told[0][2]
+
+        told.clear()
+        app.time = clock
+        app.lectures.send_due = lambda *a: 1 / 0
+        app.reminders.send_due = lambda *a: calls.append("reminders")
+        app.tasks.send_digest = lambda *a: calls.append("tasks")
+        app.heartbeat.beat = lambda name: beats.append(name)
+        try:
+            app.lecture_loop()
+        except Stop:
+            pass
+        assert calls == ["reminders", "tasks"], "one failing job does not stop the others"
+        assert told and told[0][0].startswith("bot:ticker:lectures:") and beats == ["ticker"]
+
+        app.heartbeat.fresh_in_memory = lambda: True
+        app.healthcheck.ping_bot = lambda note="": pings.append(note)
+        try:
+            app.pulse_loop()
+        except Stop:
+            pass
+        assert pings == [""], "alive: pinged"
+        app.heartbeat.fresh_in_memory, pings[:] = (lambda: False), []
+        try:
+            app.pulse_loop()
+        except Stop:
+            pass
+        assert pings == [], "a hung bot stops pinging, so healthchecks.io alerts"
+
+        clock.sleep = lambda seconds: None
+        app.chat.api = lambda method, **data: calls.append(method) or {"ok": True}
+        assert app.register_commands() is True and calls[-2:] == ["setMyCommands", "setChatMenuButton"]
+        app.chat.api = lambda method, **data: None
+        assert app.register_commands(attempts=3) is False
+    finally:
+        (app.notifier.setup_logging, app.failsafe.install_excepthooks, app.envcheck.require, app.access.problems,
+         app.failsafe.report, app.time, app.lectures.send_due, app.reminders.send_due, app.tasks.send_digest,
+         app.heartbeat.beat, app.heartbeat.fresh_in_memory, app.healthcheck.ping_bot, app.chat.api) = keep
+
+
 def test_bot_heartbeat_and_monitor_watch():
     """The bot's pulse is written as its loops turn; the scheduled monitor notices when
     one stops (not right after Windows starts), says so at most once, and says when it is back.
@@ -1283,6 +1350,71 @@ def test_state_backup_lives_in_its_own_repository():
     finally:
         gitsync.STATE_REPO = keep
         shutil.rmtree(repo, ignore_errors=True)
+
+
+def test_the_state_backup_pushes_and_survives_a_bad_connection():
+    """With a remote (a local bare repository stands in for the private GitHub one; nothing goes on the network):
+    --init pushes the first snapshot, a check pushes a new commit and nothing when there is nothing new, a remote
+    that cannot be reached only logs (the commit waits for the next run). A git that times out during a commit
+    leaves no index.lock behind to block the next one; anything unexpected is told, never raised."""
+    import contextlib
+    import io
+    import subprocess
+    from uninotifier import gitsync
+    home = Path(tempfile.mkdtemp(prefix="uninotifier-push-"))
+    repo, remote = home / "data", home / "remote.git"
+    repo.mkdir()
+    subprocess.run(["git", "init", "-q", "--bare", str(remote)], check=True, capture_output=True)
+    (repo / "saved_items.json").write_text('{"courses": {}}', encoding="utf-8")
+
+    def on_remote():
+        return subprocess.run(["git", "log", "--format=%s", "main"], cwd=remote, capture_output=True, text=True).stdout.split("\n")
+
+    keep = (gitsync.STATE_REPO, gitsync.ROOT_DIR, gitsync.run_bounded, failsafe.bug)
+    told = []
+    gitsync.STATE_REPO, gitsync.ROOT_DIR = repo, home
+    failsafe.bug = lambda area, headline, exc, detail="": told.append((area, type(exc).__name__)) or True
+    try:
+        with contextlib.redirect_stdout(io.StringIO()):
+            assert gitsync.init(str(remote)) == 0
+        assert on_remote()[0] == "backup: first state snapshot"
+        (repo / "saved_items.json").write_text('{"courses": {"1": "x"}}', encoding="utf-8")
+        gitsync.sync_state()
+        assert on_remote()[0] == gitsync.COMMIT_MESSAGE, "the new commit reached the remote"
+        pushes = []
+        real = gitsync.run_bounded
+        gitsync.run_bounded = lambda cmd, timeout, env=None, cwd=None: (pushes.append(cmd) if "push" in cmd else None) or real(cmd, timeout, env, cwd)
+        gitsync.sync_state()
+        assert pushes == [], "nothing new: no push"
+
+        # the remote is gone: the commit stays here, a warning is logged, nothing is raised
+        gitsync.run_bounded = real
+        subprocess.run(["git", "remote", "set-url", "origin", str(home / "missing.git")], cwd=repo, check=True)
+        (repo / "saved_items.json").write_text('{"courses": {"2": "y"}}', encoding="utf-8")
+        gitsync.sync_state()
+        here = subprocess.run(["git", "log", "--format=%s", "-1"], cwd=repo, capture_output=True, text=True).stdout.strip()
+        assert here == gitsync.COMMIT_MESSAGE and told == []
+        with contextlib.redirect_stdout(io.StringIO()):
+            assert gitsync.init(str(home / "missing.git")) == 1, "--init says when the first push failed"
+
+        # a commit that times out: the lock it leaves is removed, so the next commit can run
+        (repo / "saved_items.json").write_text('{"courses": {"3": "z"}}', encoding="utf-8")
+
+        def slow_commit(cmd, timeout, env=None, cwd=None):
+            if "commit" in cmd:
+                (repo / ".git" / "index.lock").write_text("", encoding="utf-8")
+                raise subprocess.TimeoutExpired(cmd, timeout)
+            return real(cmd, timeout, env, cwd)
+        gitsync.run_bounded = slow_commit
+        gitsync.sync_state()
+        assert not (repo / ".git" / "index.lock").exists() and told == []
+
+        gitsync.run_bounded = lambda *a, **k: 1 / 0
+        gitsync.sync_state()
+        assert told == [("gitsync", "ZeroDivisionError")], told
+    finally:
+        gitsync.STATE_REPO, gitsync.ROOT_DIR, gitsync.run_bounded, failsafe.bug = keep
+        shutil.rmtree(home, ignore_errors=True)
 
 
 def test_a_state_file_that_is_busy_is_not_taken_for_a_damaged_one():

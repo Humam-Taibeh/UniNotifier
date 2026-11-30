@@ -46,6 +46,23 @@ def test_the_project_map_points_at_files_that_exist():
             assert (root / "tests" / f"{topic}.py").exists(), f"the map names the test topic {topic}, which does not exist"
 
 
+def test_the_agent_rules_stay_short_and_true():
+    """AGENTS.md is read at the start of every session: it stays short, keeps its sections, and every file it names
+    exists (a bare module name such as `access.py` is one of the package's; the owner's private files and folders
+    are named but not in the repository)."""
+    root = Path(__file__).resolve().parent.parent
+    text = (root / "AGENTS.md").read_text(encoding="utf-8")
+    assert len(text.splitlines()) < 200, "AGENTS.md is read every session: keep it short"
+    for section in ("## Commands", "## Invariants", "## Authorship", "## Conventions", "## Daily rules", "## Do not touch"):
+        assert section in text, section
+    private = {".env", "schedule.json", "assets/", "data/", "data/logs/", ".local/PLAN.md"}
+    for path in re.findall(r"`((?:[\w.-]+/)*[\w.-]+\.(?:py|md|txt|json|ps1|toml)|(?:[\w.-]+/)+)`", text):
+        if path not in private:
+            places = [root / path] + ([root / "src" / "uninotifier" / path] if "/" not in path else [])
+            assert any(place.exists() for place in places), f"AGENTS.md names {path}, which does not exist"
+    assert "tests\\test_architecture.py" in text and "-m pyflakes src tests monitor.py bot.py" in text
+
+
 def test_the_license_is_noncommercial():
     """The license file is the PolyForm Noncommercial text with the author's notice, and the README says so."""
     text = (paths.ROOT / "LICENSE").read_text(encoding="utf-8")
@@ -518,6 +535,143 @@ def test_doctor_says_what_to_fix():
         doctor.check_browser, doctor.check_tasks = keep
 
 
+def test_the_doctor_checks_the_connections_the_browser_and_the_tasks():
+    """The doctor's online and system checks, each with its plain-words fix: Telegram (token refused, chat not
+    started, reachable, the test message), Slack (not set up though chosen, working, refused, unreachable),
+    Chromium (there, missing, Playwright broken), the scheduled tasks (registered here, missing, another copy's,
+    unreadable), and the settings, timetable, archive, session and Cambridge One cases the offline run never meets."""
+    import contextlib
+    import io
+    import subprocess
+    import requests
+    import playwright.sync_api as sync_api
+    from types import SimpleNamespace
+    from uninotifier import archive, cambridge, doctor, schedule, slack
+
+    def report_of(check, *args):
+        report, out = doctor.Report(), io.StringIO()
+        with contextlib.redirect_stdout(out):
+            check(report, *args)
+        return report.failed, out.getvalue()
+
+    def answer(**data):
+        return SimpleNamespace(json=lambda: data)
+    keep = (requests.get, requests.post, slack.settings, slack.mode, slack.who, slack.post, slack.active,
+            sync_api.sync_playwright, doctor.subprocess, paths.ENV_FILE, paths.SCHEDULE_FILE, schedule.AUTO_FILE,
+            archive.ARCHIVE_ROOT, paths.DATA, cambridge.configured, cambridge.closed_on)
+    telegram = {"TELEGRAM_BOT_TOKEN": "123456789:AAAAAAAAAA", "TELEGRAM_CHAT_ID": "1"}
+    try:
+        requests.get = lambda url, **kw: answer(ok=False)
+        failed, text = _with_env(telegram, lambda: report_of(doctor.check_telegram, False))
+        assert failed == 1 and "refused the bot token" in text and "@BotFather" in text
+        requests.get = lambda url, **kw: answer(ok=True, result={"username": "made_up_bot"}) if "getMe" in url else answer(ok=False)
+        failed, text = _with_env(telegram, lambda: report_of(doctor.check_telegram, False))
+        assert failed == 1 and "t.me/made_up_bot" in text and "press Start" in text
+        requests.get = lambda url, **kw: answer(ok=True, result={"username": "made_up_bot"})
+        requests.post = lambda url, **kw: answer(ok=True)
+        failed, text = _with_env(telegram, lambda: report_of(doctor.check_telegram, True))
+        assert failed == 0 and "@made_up_bot" in text and "Test message sent" in text
+        requests.post = lambda url, **kw: answer(ok=False, description="Forbidden")
+        assert "Test message refused: Forbidden" in _with_env(telegram, lambda: report_of(doctor.check_telegram, True))[1]
+        assert "Telegram not checked" in _with_env({"TELEGRAM_BOT_TOKEN": ""}, lambda: report_of(doctor.check_telegram, False))[1]
+
+        slack.settings, slack.mode = lambda: None, lambda: "slack"
+        failed, text = report_of(doctor.check_slack, False)
+        assert failed == 1 and "setup --slack" in text
+        slack.mode = lambda: "telegram"
+        assert report_of(doctor.check_slack, False) == (0, ""), "Slack neither chosen nor set up: not mentioned"
+        posted = []
+        slack.settings, slack.mode, slack.active = lambda: ("xoxb-made-up", "D0999ZZZZ"), lambda: "slack", lambda: True
+        slack.who, slack.post = lambda token: {"team": "Made Up Team"}, lambda token, channel, text: posted.append(channel)
+        failed, text = report_of(doctor.check_slack, True)
+        assert failed == 0 and '"Made Up Team" - your messages go to Slack' in text and posted == ["D0999ZZZZ"]
+
+        def refused(token):
+            raise slack.SlackError("invalid_auth")
+        slack.who = refused
+        failed, text = report_of(doctor.check_slack, False)
+        assert failed == 1 and "Slack refused the app (invalid_auth)" in text
+
+        def unreachable(token):
+            raise requests.ConnectionError("cut")
+        slack.who, slack.active = unreachable, lambda: False
+        failed, text = report_of(doctor.check_slack, False)
+        assert failed == 0 and "[WARN] Couldn't reach Slack" in text, "not the way in use: a warning"
+
+        class Browser:
+            def __init__(self, exe):
+                self.chromium = SimpleNamespace(executable_path=exe)
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *exc):
+                return False
+        sync_api.sync_playwright = lambda: Browser(str(paths.ENV_EXAMPLE))
+        assert report_of(doctor.check_browser) == (0, "[ OK ] Chromium for Playwright is installed\n")
+        sync_api.sync_playwright = lambda: Browser(str(_HOME / "no-chromium.exe"))
+        assert "playwright install chromium" in report_of(doctor.check_browser)[1]
+        sync_api.sync_playwright = lambda: 1 / 0
+        failed, text = report_of(doctor.check_browser)
+        assert failed == 1 and "Playwright doesn't work (ZeroDivisionError" in text
+
+        def tasks(listing):
+            def run(cmd, **kw):
+                assert cmd[0] == "powershell" and "shell" not in kw
+                return SimpleNamespace(stdout=listing.encode("utf-8"))
+            return run
+        here = f"{doctor.TASKS[0]}\t\"{paths.MONITOR_SCRIPT}\"\n{doctor.TASKS[1]}\t\"{paths.ROOT / 'bot.py'}\"\n"
+        def shell(run):                         # the doctor's own name for subprocess: never subprocess.run itself
+            return SimpleNamespace(run=run, TimeoutExpired=subprocess.TimeoutExpired)
+        doctor.subprocess = shell(tasks(here))
+        assert "[ OK ] Scheduled tasks are registered" in report_of(doctor.check_tasks)[1]
+        doctor.subprocess = shell(tasks(f"{doctor.TASKS[0]}\t\n{doctor.TASKS[1]}\t\n"))
+        assert "Scheduled tasks not registered" in report_of(doctor.check_tasks)[1]
+        doctor.subprocess = shell(tasks(here.replace(str(paths.ROOT), "D:\\Old copy")))
+        assert "[WARN] The scheduled tasks run another copy" in report_of(doctor.check_tasks)[1]
+
+        def stuck(cmd, **kw):
+            raise subprocess.TimeoutExpired(cmd, 60)
+        doctor.subprocess = shell(stuck)
+        assert "Couldn't read the scheduled tasks" in report_of(doctor.check_tasks)[1]
+
+        paths.ENV_FILE = _HOME / "no-such.env"
+        failed, text = report_of(doctor.check_env)
+        assert failed == 1 and "copy .env.example .env" in text
+        paths.ENV_FILE = keep[9]
+
+        work = Path(tempfile.mkdtemp(prefix="uninotifier-doctor-"))
+        paths.SCHEDULE_FILE = work / "schedule.json"
+        paths.SCHEDULE_FILE.write_text("{ not json", encoding="utf-8")
+        assert "schedule.json is not valid JSON" in report_of(doctor.check_schedule)[1]
+        paths.SCHEDULE_FILE.write_text(json.dumps({"days": {"mon": [{"start": "25:00"}]}}), encoding="utf-8")
+        failed, text = report_of(doctor.check_schedule)
+        assert failed >= 1 and "[FAIL] schedule.json:" in text
+        paths.SCHEDULE_FILE = work / "absent.json"
+        schedule.AUTO_FILE = work / "schedule.auto.json"
+        schedule.AUTO_FILE.write_text(json.dumps(json.loads(keep[10].read_text(encoding="utf-8"))), encoding="utf-8")
+        assert "Timetable: read from the portal" in report_of(doctor.check_schedule)[1]
+        schedule.AUTO_FILE.unlink()
+        assert "reads it from the portal by itself" in _with_env({"PORTAL_USERNAME": "209900001", "PORTAL_PASSWORD": "x"},
+                                                                  lambda: report_of(doctor.check_schedule))[1]
+
+        (work / "a-file").write_text("", encoding="utf-8")
+        archive.ARCHIVE_ROOT = work / "a-file" / "archive"
+        failed, text = report_of(doctor.check_archive)
+        assert failed == 1 and "set ARCHIVE_ROOT" in text
+
+        paths.DATA = work
+        assert "sign in once" in report_of(doctor.check_state)[1] and "No baseline yet" in report_of(doctor.check_state)[1]
+        cambridge.configured, cambridge.closed_on = lambda: True, lambda: 1_790_000_000
+        assert "Cambridge One: off - your class stopped opening" in report_of(doctor.check_cambridge)[1]
+    finally:
+        (requests.get, requests.post, slack.settings, slack.mode, slack.who, slack.post, slack.active,
+         sync_api.sync_playwright, doctor.subprocess, paths.ENV_FILE, paths.SCHEDULE_FILE, schedule.AUTO_FILE,
+         archive.ARCHIVE_ROOT, paths.DATA, cambridge.configured, cambridge.closed_on) = keep
+        if "work" in locals():
+            shutil.rmtree(work, ignore_errors=True)
+
+
 def test_the_repository_is_ready_for_students():
     """What a student and a contributor rely on stays in place: exact pins that match pyproject.toml,
     Dependabot for packages and actions, the double-click installer (with Windows line endings), CI that
@@ -536,6 +690,12 @@ def test_the_repository_is_ready_for_students():
     declared = re.search(r"^dependencies = \[(.*?)\]", (project / "pyproject.toml").read_text(encoding="utf-8"), re.S | re.M)
     names = {re.split(r"[<>=!~ ]", d.strip().strip('",'))[0].lower() for d in declared.group(1).split(",") if d.strip()}
     assert names == {p.split("==")[0].lower() for p in pins}, ("pyproject.toml and requirements.txt list different packages", names)
+
+    # coverage of the core has a floor CI enforces; it only ever goes up
+    floor = re.search(r"^fail_under = (\d+)$", (project / "pyproject.toml").read_text(encoding="utf-8"), re.M)
+    assert floor and int(floor.group(1)) >= 85, "the coverage floor in pyproject.toml is never lowered"
+    tests_ci = (project / ".github" / "workflows" / "tests.yml").read_text(encoding="utf-8")
+    assert "python -m coverage run tests/test_architecture.py" in tests_ci and "python -m coverage report" in tests_ci
 
     dependabot = (project / ".github" / "dependabot.yml").read_text(encoding="utf-8")
     assert "package-ecosystem: pip" in dependabot and "package-ecosystem: github-actions" in dependabot

@@ -53,7 +53,15 @@ jobs:
         run: python -m playwright install chromium
 
       - name: Tests (offline)
+        if: matrix.python != '3.13'
         run: python tests/test_architecture.py
+
+      - name: Tests (offline), with the coverage floor of pyproject.toml
+        if: matrix.python == '3.13'
+        run: |
+          python -m coverage run tests/test_architecture.py
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python -m coverage report
 
       - name: pyflakes
         run: python -m pyflakes src tests monitor.py bot.py

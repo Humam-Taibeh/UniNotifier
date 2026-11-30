@@ -22,7 +22,20 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-dev = ["pyflakes>=3.0", "pylint>=3.0"]
+dev = ["pyflakes>=3.0", "pylint>=3.0", "coverage>=7.0"]
 
 [tool.setuptools.packages.find]
 where = ["src"]
+
+# Coverage of the bot's own logic (lines and branches together): python -m coverage run tests/test_architecture.py,
+# then python -m coverage report. tools/ (helpers run by hand: a benchmark, a migration, the screenshot maker) are
+# left out. CI fails below fail_under (to one decimal); raise it as tests are added, never lower it.
+[tool.coverage.run]
+branch = true
+source = ["src/uninotifier"]
+omit = ["*/uninotifier/tools/*"]
+
+[tool.coverage.report]
+fail_under = 85
+precision = 1
+sort = "cover"

@@ -1274,6 +1274,93 @@ def test_attendance_earlier_absences_can_be_entered():
     assert "earlier absences" in text and rows[-1][0]["callback_data"] == "att:home" and len(rows[0]) == len(rows[1])
 
 
+def test_attendance_buttons_record_the_day_and_change_the_counts():
+    """The attendance buttons, pressed in order: the question for a day with several lectures, 🎯 Missed some with a
+    course switched on, off and on again, ✅ Save (counted once), ✅ Attended all (the absence taken back), ❌ Missed all;
+    a limit set and set back to auto; earlier absences set and nudged. A broken or unknown button opens the home
+    screen and changes nothing. The clock asks once after the last lecture, and not again at once; nothing is
+    recorded without an answer."""
+    import importlib
+    from datetime import date, timedelta
+    from uninotifier import attendance, slack
+    flow = importlib.import_module("uninotifier.bot.attendance_flow")
+    chat = flow.chat
+    keep_file = attendance.FILE
+    attendance.FILE = Path(tempfile.mkdtemp()) / "attendance.json"
+    day = next(d for d in (date(2026, 11, 29) + timedelta(days=n) for n in range(7)) if len(attendance.courses_on(d)) >= 2)
+    stamp, courses = day.isoformat(), attendance.courses_on(day)
+    first = courses[0]
+    shown = []
+    keep = (chat.answer, chat.edit_view, chat.send_view)
+    chat.answer = lambda *a, **k: None
+    chat.edit_view = lambda message_id, text, rows: shown.append(("edit", text, rows))
+    chat.send_view = lambda text, rows: shown.append(("send", text, rows))
+
+    def press(action, message=None):
+        flow.handle_callback({"id": "cb1", "message": message or {"message_id": 7}}, action, 7)
+        return shown[-1]
+
+    def buttons(view):
+        return [b["callback_data"] for row in view[2] for b in row]
+
+    try:
+        asked = press(f"att:ask:{stamp}")
+        assert asked[0] == "edit" and {f"att:all:{stamp}", f"att:pick:{stamp}", f"att:none:{stamp}"} <= set(buttons(asked))
+        assert buttons(asked)[-1] == "menu"
+        press(f"att:pick:{stamp}")
+        for _ in range(3):                                           # on, off, on
+            picked = press(f"att:t:{stamp}:0")
+        assert attendance.load()["pick"][stamp] == [first] and f"❌ {first}" in [b["text"] for row in picked[2] for b in row]
+        saved = press(f"att:save:{stamp}")
+        assert f"absent from {first}" in saved[1] and attendance.count(first) == 1
+        assert attendance.load()["answered"][stamp] == "some" and stamp not in attendance.load()["pick"]
+        assert "present in everything" in press(f"att:all:{stamp}")[1] and attendance.count(first) == 0
+        press(f"att:none:{stamp}")
+        assert all(attendance.count(c) == 1 for c in courses) and attendance.load()["answered"][stamp] == "none"
+        assert "Already recorded" in flow.view_recorded(day)[0]
+
+        before = attendance.load()
+        for broken in (f"att:t:{stamp}:99", "att:ask:not-a-date", "att:lim:0:many", "att:to:99:3", "att:adj:0:sideways"):
+            press(broken)
+            assert attendance.load()["absences"] == before["absences"] and attendance.load()["limits"] == before["limits"], broken
+        assert "Attendance & Absences" in press("att:zzz")[1] and "Attendance & Absences" in press("att:home")[1]
+
+        name = attendance.ordered()[0]
+        assert "Absences allowed" in press("att:lim:0:3")[1] and attendance.load()["limits"][name] == 3
+        keep_mode = slack.mode
+        try:
+            slack.mode = lambda: "slack"
+            limits = flow.view_limits()
+            assert limits[1][0][0]["line"]["initial"] == "att:lim:0:3" and "set by you" in limits[1][0][0]["line"]["text"]
+            assert flow.view_pick(day)[1][0][0]["line"]["text"].startswith(f"*1. {first}*")
+        finally:
+            slack.mode = keep_mode
+        press("att:lim:0:auto")
+        assert name not in attendance.load()["limits"]
+        press("att:to:0:2")
+        assert attendance.count(name) == 2
+        press("att:adj:0:up")
+        assert attendance.count(name) == 3
+        press("att:adj:0:down")
+        assert attendance.count(name) == 2
+        assert "earlier absences" in press("att:set")[1] and press("att:today")[0] == "edit"
+        assert press("att:home", message={"message_id": 7, "photo": [{}]})[0] == "send", "a picture cannot become a screen"
+        flow.start()
+        assert shown[-1][0] == "send" and "Attendance" in shown[-1][1]
+
+        # the clock: nothing before the last lecture is over; asked once after it, not again at once
+        attendance.FILE = Path(tempfile.mkdtemp()) / "attendance.json"
+        over = attendance.day_over_at(day)
+        assert flow.tick(over - timedelta(minutes=1)) is False
+        sent = len(shown)
+        assert flow.tick(over + timedelta(minutes=1)) is True and len(shown) == sent + 1
+        assert "?" in shown[-1][1] and attendance.load()["asked"][stamp]["times"] == 1
+        assert flow.tick(over + timedelta(minutes=2)) is False and attendance.load()["absences"] == {}
+    finally:
+        chat.answer, chat.edit_view, chat.send_view = keep
+        attendance.FILE = keep_file
+
+
 def test_attendance_blended_mark_and_free_electives():
     """The portal's own Blended mark counts, and a free elective (the plan's "حرة" category) is blended: 2 allowed."""
     from datetime import date

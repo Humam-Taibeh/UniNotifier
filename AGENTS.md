@@ -7,20 +7,24 @@ GPA, attendance. Python 3.11+, Windows. Read `docs/PROJECT_MAP.md` to find the c
 ## Commands
 - Run every check: `.venv\Scripts\python.exe tests\test_architecture.py` (offline, no network, nothing of yours
   is read or written) and `.venv\Scripts\python.exe -m pyflakes src tests monitor.py bot.py`.
+- Coverage (CI fails below the floor in `pyproject.toml`, which is never lowered):
+  `.venv\Scripts\python.exe -m coverage run tests\test_architecture.py`, then `... -m coverage report`.
 - The pre-commit hook runs both plus gitleaks; the `commit-msg` hook refuses `Co-authored-by` lines. Never
   bypass hooks (`--no-verify`).
 - After changing bot code, restart the bot: `Stop-ScheduledTask` then `Start-ScheduledTask UniNotifier_BotListener`.
 
 ## Layout
-`src/uninotifier/` (the package; `monitor/` is the scheduled check, `bot/` the chat flows), `tests/` (one file per
-topic, listed in `tests/test_architecture.py`), `docs/`, `scripts/` (Windows install and tasks), `.github/`.
+`src/uninotifier/` (the package: `src/uninotifier/monitor/` is the scheduled check, `src/uninotifier/bot/` the chat
+flows), `tests/` (one file per topic, listed in `tests/test_architecture.py`), `docs/`, `scripts/` (Windows install
+and tasks), `.github/`.
 
 ## Invariants (a test or a review enforces each)
 - Every subprocess call takes an argument list; never `shell=True`; nothing from Moodle, Slack, the portal or
   `.env` goes onto a command line.
 - A file name from remote content goes through `archive.safe_name` and stays inside the archive.
 - Only the owner is served (`access.py`, the Slack owner check). Strangers are dropped and reported.
-- Passwords and codes are never written to disk or logs and never become chat messages.
+- Passwords and codes are never written to disk or logs and never become chat messages (Slack: a private form;
+  Telegram: the message is deleted at once).
 - Every log line and alert goes through `notifier.redact`. Every `requests` call has a timeout. Every catch-all
   reports through `failsafe`.
 - Actions that change something on university systems (attendance check-in, Mark as done) are opt-in settings,
@@ -31,30 +35,45 @@ topic, listed in `tests/test_architecture.py`), `docs/`, `scripts/` (Windows ins
   revalidate cache (`portal_flow`, 15 min); HTTP sessions are pooled; a state file is re-read only when its
   modification time changed.
 
+## Authorship
+- A commit names only the person who makes it, with the owner's GitHub noreply address; a personal e-mail never
+  reaches history.
+- No AI or assistant attribution anywhere: no `Co-authored-by` trailer, no "Generated with" line, no tool or
+  vendor name in commit messages, code, comments, docs, pull request text or release notes. The README's
+  "How it was built" section says honestly how the project is made.
+- Before every commit, read the added lines of the staged diff for attribution and personal values.
+
 ## Conventions
-- One concern per commit, Conventional Commits. A commit names only the person who makes it.
+- One concern per commit, Conventional Commits, a body that says why.
 - Nothing personal in the repository: fixtures, tests, examples and docs use invented names, ids and figures.
 - Bot screens are English: title, line, content, line, controls, line, Back + Main Menu; a test for every layout fix.
   No new routine or summary messages.
 - Patch files with an editor, not shell heredocs (they halve backslashes on Windows).
 - No formatter, ruff or mypy: the owner declined them.
-- Docs change with the code: README, `docs/REFERENCE.md`, `CHANGELOG.md` ("Unreleased"), `.env.example`.
+- Docs change with the code: README (its section order is test-guarded), `docs/REFERENCE.md`, `CHANGELOG.md`
+  ("Unreleased"), `.env.example`, and `NEWS.md` for what a student would notice.
 
 ## Daily rules
 Start of every task
-1. Read the matching rows in `docs/PROJECT_MAP.md`; open only those files and tests.
+1. Read the owner's plan (`.local/PLAN.md`, private, not in the repository) and the matching rows in
+   `docs/PROJECT_MAP.md`; open only those files and tests.
 2. Run the check commands above. If something already fails, say so first.
 3. State what will change, which tests, and what can go wrong.
 
 While working
 4. Every change ships with its tests; a bug gets a failing test first. Never skip, delete or weaken a check.
-5. Login, data, input, files, network or a new package: think how it could be abused and test that.
-6. Never expose secrets or personal data. No tool or assistant signatures in commits or files.
-7. Push, merge, delete, deploy or change settings only after the owner says yes. Never test on live data.
+5. A bot screen change follows the screen layout above, on Slack and Telegram, with its loading, empty and error
+   states.
+6. Login, data, input, files, network or a new package: think how it could be abused and test that.
+7. Never expose secrets or personal data. No tool or assistant signatures in commits or files.
+8. Push, force-push, merge, delete, deploy or change settings only after the owner says yes. The owner pushes.
+   Never test on live data.
 
 Finishing
-8. Run the check commands again. Update the project map, the CHANGELOG and any docs the change touches.
-9. Reply in plain words: what was done, how to try it, what is left.
+9. Run the check commands again. For anything non-trivial, have a separate reviewer with a fresh context look.
+10. Update the project map, the plan, the CHANGELOG and any docs the change touches.
+11. Reply in plain words: what was done, how to try it, what is left.
 
 ## Do not touch
-`.env`, `schedule.json`, `data/`, `logs/` (the owner's own files, git-ignored); `LICENSE` (the owner's decision).
+`.env`, `schedule.json`, `assets/`, `data/` (the owner's own files, git-ignored; logs live in `data/logs/`);
+`LICENSE` (the owner's decision).

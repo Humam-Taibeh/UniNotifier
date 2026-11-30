@@ -18,9 +18,10 @@ average the bot computes is proved against the portal's own figure on every reco
 
 The suite (`tests/test_architecture.py`, one file per topic in `tests/`) runs offline and must stay
 green; CI runs it on Windows with Python 3.11, 3.13, 3.14 and 3.15 and runs the student installer.
-Branch coverage is about 80% overall (core logic about 86%). What is not covered is mostly code that
-needs a real browser or a live site: the portal's browser sign-in, Microsoft's form, `tools/`, and
-the temporary Cambridge One module.
+Coverage of the bot's own logic (lines and branches; everything but `tools/`) is about 86% (2026-11-30); CI fails
+below the floor in `pyproject.toml`, which is raised as tests are added. The goal is 90%. The largest
+gaps are the temporary Cambridge One module, the Slack transport (`slackbot.py`) and code that needs a
+live site.
 
 Decisions already taken — do not reopen them without the owner:
 - License: PolyForm Noncommercial 1.0.0.

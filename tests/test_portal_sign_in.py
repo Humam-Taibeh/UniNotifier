@@ -1,5 +1,5 @@
-"""The registration portal's sign-in (the verification code, refusals, maintenance, the time limit) and how a
-section's page is opened."""
+"""The registration portal in the browser: the sign-in (the verification code, refusals, maintenance, the time
+limit), how a section's page is opened and read, and the guest command that signs in with a friend's login."""
 
 import support          # the throw-away home and the network guard, also when this file runs on its own
 
@@ -190,3 +190,199 @@ def test_a_section_address_that_no_longer_lands_falls_back_to_the_menu():
         assert portal._goto_section(Page(lands_on=portal.LOGIN_URL), spec) is False and len(menu_tries) == 4
     finally:
         portal._open_section = keep
+
+
+def test_the_guest_command_never_keeps_or_shows_the_friends_password():
+    """python -m uninotifier.guest: the friend's login goes to the portal as theirs (never the owner's session, never
+    portal_debug/), the code is asked for when the portal wants one, the report is printed and saved only when
+    asked, and the password is never in what is printed or saved. Missing answers, a refusal and a site that is
+    down end with one plain line, no traceback."""
+    import builtins
+    import getpass
+    import io
+    import sys
+    import tempfile
+    from pathlib import Path
+    from uninotifier import guest, portal
+
+    secret = "made-up-pass#4"
+    calls = []
+
+    def fetch_many(sections, ask_code, creds=None, keep_debug=True):
+        calls.append((sections, creds, keep_debug, ask_code(0, False), ask_code(1, True)))
+        return {"transcript": portal.Result("transcript", True, png=b"PNG",
+                                            data={"semesters": support._record()})}
+
+    def run(args, answers, fetch=fetch_many):
+        replies = iter(answers)
+        out = io.TextIOWrapper(io.BytesIO(), encoding="utf-8")
+        keep = (sys.argv, sys.stdout, builtins.input, getpass.getpass, portal.fetch_many)
+        sys.argv, sys.stdout = ["guest", *args], out
+        builtins.input = lambda prompt="": next(replies)
+        getpass.getpass = lambda prompt="": secret if answers[0] else ""
+        portal.fetch_many = fetch
+        try:
+            guest.main()
+            ended = None
+        except SystemExit as stop:
+            ended = str(stop.code)
+        finally:
+            sys.argv, sys.stdout, builtins.input, getpass.getpass, portal.fetch_many = keep
+        out.flush()
+        return out.buffer.getvalue().decode("utf-8"), ended
+
+    folder = Path(tempfile.mkdtemp()) / "guest"
+    printed, ended = run(["--save", str(folder)], ["209900002", "123456", ""])
+    assert ended is None and "ZUJ academic record — 209900002" in printed and "Saved to" in printed
+    assert calls == [(["transcript"], ("209900002", secret), False, "123456", None)], calls
+    assert "didn't accept that code" in printed
+    saved = (folder / "report.txt").read_text(encoding="utf-8")
+    assert saved.startswith("ZUJ academic record") and (folder / "transcript.png").read_bytes() == b"PNG"
+    assert secret not in printed and secret not in saved
+
+    assert run([], [""]) == ("", "Both are needed.")
+
+    def refused(sections, ask_code, creds=None, keep_debug=True):
+        raise portal.PortalError("The portal refused the sign-in: Incorrect username or password.")
+    printed, ended = run([], ["209900002"], refused)
+    assert ended == "Stopped: The portal refused the sign-in: Incorrect username or password." and secret not in printed
+
+    def down(sections, ask_code, creds=None, keep_debug=True):
+        raise ConnectionError("the portal did not answer")
+    assert run([], ["209900002"], down)[1] == "Couldn't read the portal: the portal did not answer"
+
+
+class _SectionPage:
+    """A signed-in portal page for portal._interpret and the readers around it: evaluate() answers each script the
+    way the real page would, content() is the page's HTML. `broken` makes every evaluate fail."""
+
+    def __init__(self, html="", fieldsets=(), results=None, grids=(), broken=False):
+        from uninotifier import portal
+        self.html, self.broken, self.selected, self.shots, self.url = html, broken, [], [], "about:blank"
+        self.answers = {portal._TRANSCRIPT_JS: list(fieldsets), portal._RESULTS_JS: results or {},
+                        portal._GRID_JS: list(grids), "document.documentElement.scrollHeight": 20000,
+                        "document.documentElement.scrollWidth": 900, "document.body.innerText.length": 10}
+
+    def evaluate(self, script):
+        if self.broken:
+            raise RuntimeError("Execution context was destroyed")
+        return self.answers[script]
+
+    def content(self):
+        return self.html
+
+    def goto(self, url, wait_until=None, timeout=None):
+        if self.broken:
+            raise TimeoutError("navigation timed out")
+        self.url = url
+
+    def wait_for_load_state(self, *args, **kwargs):
+        pass
+
+    def wait_for_selector(self, *args, **kwargs):
+        pass
+
+    def wait_for_timeout(self, ms):
+        pass
+
+    def screenshot(self, **kwargs):
+        self.shots.append(kwargs)
+        return b"PNG"
+
+    def locator(self, selector):
+        page = self
+
+        class Found:
+            first = None
+
+            def count(self):
+                return 1 if "rppDD" in selector else 0
+
+            def select_option(self, value):
+                page.selected.append(value)
+        found = Found()
+        found.first = found
+        return found
+
+
+def test_each_portal_section_is_read_into_figures_and_lines():
+    """The transcript gives the passed hours, the CGPA, this term's retakes and the status; the balance its total (owed
+    or in your favour); the grades page this term's results; the home page every timetable row, 15 to a page. A page
+    whose reader breaks is told once and still answered with its table; a page that navigates away mid-read is read
+    again. The study plan is read when it is there and is None when not; the screenshot is cut to what Chromium can
+    draw; the debug copy of a page never stops a read."""
+    import tempfile
+    from pathlib import Path
+    from uninotifier import failsafe, portal, portal_pages
+    heads = ["", "رمز المقرر", "اسم المقرر", "الحالة", "عدد الساعات", "العلامة", "ناجح؟", "معادة"]
+
+    def row(code, name, mark, passed, repeated=False):
+        return ["1", code, name, "مسجلة", "3", str(mark), passed, "✓" if repeated else ""]
+    fieldsets = [
+        {"legend": "الفصل الأول 2026/2027 20261", "heads": heads, "text": "المعدل التراكمي 71.3",
+         "rows": [row("0101221", "جبر خطي (1)", "", "")]},
+        {"legend": "الفصل الأول 2024/2025 20241", "heads": heads, "text": "المعدل الفصلي 58 المعدل التراكمي 71.3",
+         "rows": [row("0101221", "جبر خطي (1)", 35, "✗"), row("0125220", "برمجة", 88, "✓")]}]
+    told = []
+    keep = (failsafe.bug, portal.DEBUG_DIR)
+    failsafe.bug = lambda area, headline, exc, detail="": told.append(area) or True
+    try:
+        transcript = portal.Result("transcript", True)
+        portal._interpret(_SectionPage(fieldsets=fieldsets), transcript, "الحالة: منتظم")
+        assert transcript.figures["passed_hours"] == 3 and transcript.figures["cgpa"] == 71.3
+        assert transcript.data["retakes"] == {"0101221": 35.0} and transcript.data["status"] == "منتظم"
+        assert transcript.lines and transcript.data["semesters"][0]["term"] == "First semester 2026/2027"
+
+        tables = [[["", "الفصل الدراسي", "الحالة", "عدد الساعات", "الرصيد"], ["", "الفصل الأول 2026/2027", "منتظم", "18", "د.أ1250"]]]
+        balance = portal.Result("balance", True, tables=tables)
+        portal._interpret(_SectionPage(), balance, "الرصيد الكلي 1250 مدين")
+        assert balance.figures == {"balance": 1250.0} and balance.lines[0].startswith("💰 *Total balance:* 1,250 JD")
+
+        grids = [{"heads": ["رمز المقرر", "اسم المقرر", "النشاط", "الحالة", "العلامة", "ناجح؟"],
+                  "rows": [["0101221", "جبر خطي (1)", "نظري", "مسجلة", "70", "✓"]]}]
+        grades = portal.Result("grades", True)
+        portal._interpret(_SectionPage(results={"term": "الفصل الأول 2026/2027 20261", "text": ""}, grids=grids), grades, "")
+        assert grades.data["term"] == "First semester 2026/2027" and grades.data["results"][0]["mark"] == 70.0
+
+        home_page = _SectionPage(html=support._portal_home(support.PORTAL_ROWS))
+        home = portal.Result("home", True)
+        portal._interpret(home_page, home, "")
+        assert home.data["timetable"] == portal_pages.timetable_rows(home_page.html) and len(home.data["timetable"]) == 4
+        assert home_page.selected == ["15"], "15 rows a page are asked for"
+
+        assert told == []
+        broken = portal.Result("balance", True, tables=None)
+        portal._interpret(_SectionPage(), broken, "الرصيد الكلي 10 مدين")
+        assert told == ["portal:parse:balance"] and broken.figures == {}, "told once; the plain table still answers"
+        assert portal._read(_SectionPage(broken=True), portal._GRID_JS, ["default"]) == ["default"]
+
+        class Navigating(_SectionPage):                    # the page moves on once mid-read, then answers
+            tries = 0
+
+            def evaluate(self, script):
+                if script == portal._GRID_JS:
+                    self.tries += 1
+                    if self.tries == 1:
+                        raise RuntimeError("Execution context was destroyed")
+                return super().evaluate(script)
+        moving = Navigating(grids=grids)
+        assert portal._read(moving, portal._GRID_JS, []) == grids and moving.tries == 2
+
+        assert portal.read_plan(_SectionPage(html=support._plan_html())) is not None
+        assert portal.read_plan(_SectionPage(html="<html><body>no plan</body></html>")) is None
+        assert portal.read_plan(_SectionPage(broken=True)) is None and told[-1] == "portal:plan"
+
+        shot_page = _SectionPage()
+        assert portal._screenshot(shot_page) == b"PNG"
+        clip = shot_page.shots[0]["clip"]
+        assert clip["height"] == portal.MAX_SHOT_HEIGHT and clip["width"] == portal.VIEWPORT["width"]
+        assert portal._screenshot(_SectionPage(broken=True)) is None
+
+        portal.DEBUG_DIR = Path(tempfile.mkdtemp()) / "portal_debug"
+        portal._keep_debug(_SectionPage(html="<html>grades</html>"), "grades", b"PNG")
+        assert (portal.DEBUG_DIR / "grades.html").read_text(encoding="utf-8") == "<html>grades</html>"
+        assert (portal.DEBUG_DIR / "grades.png").read_bytes() == b"PNG"
+        portal.DEBUG_DIR = portal.DEBUG_DIR / "grades.png" / "not-a-folder"
+        portal._keep_debug(_SectionPage(html="x"), "grades", None)            # cannot be written: logged, never raised
+    finally:
+        failsafe.bug, portal.DEBUG_DIR = keep

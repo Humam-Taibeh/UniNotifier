@@ -27,12 +27,15 @@ turn on the project's hooks once: `git config core.hooksPath .githooks`. The sam
 turns on a message check: a commit names only the person who commits it, so a `Co-authored-by:`
 line is refused.
 
-To see which lines the tests reach (branch coverage, per module):
+To see which lines and branches the tests reach, per module (the settings are in `pyproject.toml`):
 
 ```powershell
-.venv\Scripts\python -m coverage run --branch --source=src/uninotifier tests\test_architecture.py
-.venv\Scripts\python -m coverage report --sort=cover
+.venv\Scripts\python -m coverage run tests\test_architecture.py
+.venv\Scripts\python -m coverage report
 ```
+
+The report fails below the floor in `pyproject.toml` (`fail_under`), and so does CI. A change that adds
+tests may raise the floor; nothing lowers it.
 
 ## The rules the tests enforce
 

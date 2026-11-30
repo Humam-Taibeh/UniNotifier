@@ -220,14 +220,6 @@ def read_timetable(page) -> list[dict]:
     return rows
 
 
-def _visible(page, selector: str) -> bool:
-    try:
-        loc = page.locator(selector)
-        return loc.count() > 0 and loc.first.is_visible()
-    except Exception:
-        return False
-
-
 KNOWN_ERRORS = {
     "اسم المستخدم / كلمة المرور غير صحيحة": "Incorrect username or password.",
 }
