@@ -1589,3 +1589,257 @@ class SimpleThread:
 
     def start(self):
         self.record.append((self.target, self.args))
+
+
+def test_every_registration_plan_button_opens_its_screen():
+    """The Registration Plan's buttons: the home screen, the term switched to summer (a choice that is not a term
+    goes back to the next one), a suggestion with hours that are not a number (home again), the Slack drop-down
+    taking only open courses, Register and the fresh read handed to the portal flow (said when it is busy; under a
+    file the screen opens below it), a plan too long for one screen sent as its own message. No screen without a
+    saved plan; nothing here registers anything."""
+    from support import REGISTRATION_PLAN, _plan_html
+    from uninotifier import degreeplan, portal, slack
+    reg = importlib.import_module("uninotifier.bot.registration_flow")
+    flow = reg.portal_flow
+    chat = reg.chat
+    plan = degreeplan.parse(_plan_html(REGISTRATION_PLAN))
+    result = portal.Result("transcript", True, data={"plan": plan, "semesters": [{"term": "First semester 2030/2031", "courses": []}]})
+    shown, answered, handed = [], [], []
+    keep = (flow.load_cached, flow.start_registration, flow.start_plan, chat.answer, chat.edit_view, chat.send_view,
+            chat.leave_menu, notifier.send_long_message, slack.mode)
+    flow.load_cached = lambda section: (result, 0.0)
+    chat.answer = lambda cb_id, text=None, **k: answered.append(text)
+    chat.edit_view = lambda message_id, text, rows: shown.append(("edit", text, rows))
+    chat.send_view = lambda text, rows: shown.append(("send", text, rows))
+    chat.leave_menu = lambda: shown.append(("left",))
+    notifier.send_long_message = lambda token, chat_id, text, rows=None: shown.append(("long", text, rows))
+
+    def press(what, message=None):
+        reg.handle_callback({"id": "cb", "message": message or {"message_id": 5}}, f"reg:{what}", 5)
+        return shown[-1]
+    try:
+        reg._kind, reg._chosen[:] = None, []
+        assert "Second semester 2030/2031" in press("home")[1]
+        assert "Summer semester 2030/2031" in press("k:summer")[1] and reg._kind == reg.registration.SUMMER
+        assert "Second semester 2030/2031" in press("k:winter")[1] and reg._kind is None
+        assert press("h:lots")[1] == reg.view_home()[0], "hours that are not a number: home"
+        press("set:0900212,0900331,0900490")
+        assert reg._chosen == ["0900212", "0900331"], "a held course is never chosen, even from the drop-down"
+        slack.mode = lambda: "slack"
+        line = reg.view_screen("pick")[1][0][0]["line"]
+        assert line["multi"]["initial"] == ["0900212", "0900331"] and line["multi"]["prefix"] == "reg:set"
+        slack.mode = keep[-1]
+        assert press("open")[2] == [reg.HOME_ROW] and press("home", {"message_id": 5, "document": {"file_id": "f1"}})[0] == "send"
+
+        flow.start_registration = lambda message_id: handed.append(("register", message_id)) or False
+        press("register", {"message_id": 5, "photo": [{}]})
+        assert handed[-1] == ("register", None) and answered[-1] == "⏳ A portal request is already running"
+        flow.start_plan = lambda message_id: handed.append(("plan", message_id)) or False
+        before = len(shown)
+        assert "Second semester" in press("fresh")[1] and len(shown) == before + 1, "busy: the plan as last read"
+        flow.start_plan = lambda message_id: handed.append(("plan", message_id)) or True
+        before = len(shown)
+        press("fresh")
+        assert handed[-1] == ("plan", 5) and len(shown) == before, "the portal flow shows it once read"
+
+        reg.show(("x" * (reg.SCREEN_LIMIT + 1), [reg.HOME_ROW]), 5)
+        assert [s[0] for s in shown[-2:]] == ["long", "left"]
+        reg.start()
+        assert shown[-1][0] == "send" and "Registration Plan" in shown[-1][1]
+        flow.load_cached = lambda section: None
+        assert "open 📜 Transcript once" in reg.view_screen("open")[0]
+        assert all(b.get("callback_data") != "reg:register" for row in reg.view_home()[1] for b in row)
+    finally:
+        (flow.load_cached, flow.start_registration, flow.start_plan, chat.answer, chat.edit_view, chat.send_view,
+         chat.leave_menu, notifier.send_long_message, slack.mode) = keep
+        reg._kind, reg._chosen[:] = None, []
+
+
+def test_the_guest_steps_keep_the_password_only_for_the_sign_in():
+    """/guest without the portal: Slack's private form (an expired form, a login that is not one, a busy portal, then
+    the sign-in started with the password handed to the worker and never kept); Telegram's typed ID and password (an
+    ID that is not one, the password message deleted at once, a busy portal); the target typed (a number outside
+    40-100 asked again); the buttons while it runs, on a session that ended, for the lists and the registration
+    plan; and Cancel or Sign Out deleting every message the look-up left."""
+    from types import SimpleNamespace
+    flow = importlib.import_module("uninotifier.bot.guest_flow")
+    chat, portal_flow = flow.chat, flow.portal_flow
+    sent, views, apis, deleted, started, targets = [], [], [], [], [], []
+    secret = "made-up-pass#5"
+    keep = (flow.guest_send, chat.send_view, chat.api, chat.answer, flow.threading, flow.delete_password_message,
+            flow.slackbot.interactive, flow.target_text, portal_flow.record_text)
+    flow.guest_send = lambda text, rows=None: sent.append(text) or {"message_id": 70 + len(sent)}
+    chat.send_view = lambda text, rows: views.append(text)
+    chat.api = lambda method, **data: apis.append((method, data.get("message_id"), data.get("text"))) or {}
+    chat.answer = lambda *a, **k: None
+    flow.threading = SimpleNamespace(Thread=lambda target, args, daemon: SimpleNamespace(start=lambda: started.append(args)))
+    flow.delete_password_message = lambda message_id: deleted.append(message_id) or True
+    flow.target_text = lambda user, record, target: targets.append(target) or f"Target {target:g}"
+    portal_flow.record_text = lambda kind, semesters, plan, overlay: f"{kind} list"
+
+    def press(action, message_id=90):
+        flow.handle_guest_callback({"id": "cb", "message": {"message_id": message_id}}, action)
+    try:
+        flow.slackbot.interactive = lambda: True
+        flow._guest.clear()
+        flow.start_guest()
+        assert flow._guest["step"] == "form" and "Enter Their Login" in sent[-1]
+        flow._guest["at"] -= flow.GUEST_TIMEOUT + 1
+        flow.login_from_form("209900002", secret)
+        assert "had ended" in views[-1] and flow._guest == {}
+        flow.start_guest()
+        flow.login_from_form("2 0", secret)
+        assert "doesn't look like a student ID and password" in sent[-1]
+        assert portal_flow._portal_lock.acquire(blocking=False)
+        flow.login_from_form("209900002", secret)
+        assert "already running" in sent[-1] and started == []
+        portal_flow._portal_lock.release()
+        flow.login_from_form("209900002", secret)
+        assert started == [("209900002", secret)] and flow._guest["step"] == "running"
+        assert secret not in json.dumps(flow._guest), "the password goes to the worker, never into the session"
+        before = len(sent) + len(views)
+        press("guest:target")
+        assert len(sent) + len(views) == before, "while it runs the buttons wait"
+        flow.start_guest()
+        assert "already running" in views[-1]
+        portal_flow._portal_lock.release()
+
+        flow.slackbot.interactive = lambda: False
+        flow._guest.clear()
+        flow.start_guest()
+        flow.handle_guest_text("not an id!", 11)
+        assert "doesn't look like a student ID" in sent[-1] and flow._guest["step"] == "user"
+        flow.handle_guest_text("209900003", 12)
+        assert flow._guest["step"] == "password" and "send their *password*" in sent[-1]
+        assert portal_flow._portal_lock.acquire(blocking=False)
+        flow.handle_guest_text(secret, 13)
+        assert deleted == [13] and "already running" in sent[-1], "the password leaves the chat even when it waits"
+        portal_flow._portal_lock.release()
+        flow.handle_guest_text(secret, 14)
+        assert deleted == [13, 14] and started[-1] == ("209900003", secret) and secret not in json.dumps(flow._guest)
+        portal_flow._portal_lock.release()
+
+        flow._guest.update(step="done", record={"semesters": [], "plan": None, "overlay": None}, user="209900003")
+        press("guest:tcustom")
+        assert flow._guest["step"] == "target"
+        flow.handle_guest_text("120", 15)
+        assert "between 40 and 100" in sent[-1] and flow._guest["step"] == "target"
+        flow.handle_guest_text("78%", 16)
+        assert targets == [78.0] and flow._guest["step"] == "done"
+        press("guest:t:not-a-number")
+        press("guest:t:85")
+        press("guest:back")
+        assert targets == [78.0, 85.0]
+        press("guest:taken")
+        assert sent[-1] == "taken list"
+        press("guest:reg")
+        assert sent[-1] == "🚪 This guest session has ended.", "no plan: nothing to plan"
+        press("guest:form")
+
+        flow._guest["messages"] = [11, 12, 15, 16]
+        press("guest:wipe")
+        assert [m for method, m, _ in apis if method == "deleteMessage"][-4:] == [11, 12, 15, 16]
+        assert flow._guest == {} and "Signed out" in views[-1]
+        flow._guest.update(step="done", messages=[])
+        press("guest:out", message_id=55)
+        assert ("editMessageReplyMarkup", 55, None) in apis and flow._guest == {}
+        press("guest:target")
+        assert apis[-1][0] == "editMessageText" and "session has ended" in apis[-1][2], "the panel itself says so"
+        flow._guest.update(step="user", messages=[])
+        press("guest:cancel")
+        assert "cancelled" in views[-1]
+    finally:
+        (flow.guest_send, chat.send_view, chat.api, chat.answer, flow.threading, flow.delete_password_message,
+         flow.slackbot.interactive, flow.target_text, portal_flow.record_text) = keep
+        flow._guest.clear()
+        if portal_flow._portal_lock.locked():
+            portal_flow._portal_lock.release()
+
+
+def test_every_command_and_button_reaches_its_own_screen():
+    """Each typed command and each button family goes to the flow that owns it — none to another, none lost: the
+    commands, a portal or check request while one already runs (said so), an unknown command (the menu), and the
+    button prefixes. ✔️ Mark as done: done on the portal (the button flips and the saved list follows), an expired
+    session (said in a dialog), and a refusal said on the button when the press could not be answered."""
+    app = importlib.import_module("uninotifier.bot.app")
+    calls, views_sent, answers, edits = [], [], [], []
+
+    def record(name, result=None):
+        return lambda *a, **k: calls.append(name) or result
+    targets = {
+        (app.reminder_flow, "start_reminder"): None, (app.guest_flow, "start_guest"): None,
+        (app.attendance_flow, "start"): None, (app.gpa_flow, "handle_need"): None,
+        (app.finals_flow, "handle_finals"): None, (app.portal_flow, "start_portal"): False,
+        (app.checks, "start_check"): False, (app.views, "start_schedule_files"): None,
+        (app.registration_flow, "start"): None, (app.gpa_flow, "handle_gpa_callback"): None,
+        (app.reminder_flow, "handle_reminder_callback"): None, (app.attendance_flow, "handle_callback"): None,
+        (app.exams_flow, "handle_callback"): None, (app.guest_flow, "handle_guest_callback"): None,
+        (app.portal_flow, "handle_record_callback"): None, (app.registration_flow, "handle_callback"): None,
+        (app.update_flow, "handle_callback"): None, (app.settings_flow, "handle_callback"): None,
+        (app.mfa, "answer_request"): False}
+    keep = {key: getattr(*key) for key in targets}
+    keep_chat = (app.chat.send_view, app.chat.answer, app.chat.edit_view, app.chat.api, app.moodle.http_set_completion,
+                 app.set_item_done, app.update_flow.view_status, app.exams_flow.view_status)
+    app.update_flow.view_status = lambda: ("🆕 *Updates* (stand-in: the real one runs git fetch)", [])
+    app.exams_flow.view_status = lambda: ("📝 *Midterm Watch* (stand-in)", [])
+    for (module, name), result in targets.items():
+        setattr(module, name, record(f"{module.__name__.rsplit('.', 1)[-1]}.{name}", result))
+    app.chat.send_view = lambda text, rows=None: views_sent.append(text)
+    app.chat.answer = lambda cb_id, text=None, alert=False: answers.append((text, alert)) or False
+    app.chat.edit_view = lambda message_id, text, rows: edits.append(text)
+    try:
+        for command, owner in (("/remind", "reminder_flow.start_reminder"), ("/guest", "guest_flow.start_guest"),
+                               ("/attendance", "attendance_flow.start"), ("/need 75", "gpa_flow.handle_need"),
+                               ("/finals check", "finals_flow.handle_finals"), ("/grades", "finals_flow.handle_finals"),
+                               ("/transcript", "portal_flow.start_portal"), ("/check", "checks.start_check"),
+                               ("/schedule", "views.start_schedule_files"), ("/register", "registration_flow.start")):
+            calls.clear()
+            app.handle_command(command)
+            assert calls == [owner], (command, calls)
+        assert views_sent[-2:] == ["⏳ *A portal request is already running.*", "⏳ *A check is already running.*"]
+        for command in ("/midterms", "/update", "/help", "/tasks", "/no-such-command"):
+            app.handle_command(command)
+        assert views_sent[2].startswith("📝 *Midterm Watch*") and views_sent[3].startswith("🆕 *Updates*")
+        assert "Unknown command" in views_sent[-1] and sum("Unknown command" in v for v in views_sent) == 1
+
+        cb = {"id": "cb", "message": {"message_id": 3}}
+        for action, owner in (("gpa:x", "gpa_flow.handle_gpa_callback"), ("rem:x", "reminder_flow.handle_reminder_callback"),
+                              ("att:home", "attendance_flow.handle_callback"), ("mid:home", "exams_flow.handle_callback"),
+                              ("guest:start", "guest_flow.handle_guest_callback"), ("rec:taken", "portal_flow.handle_record_callback"),
+                              ("reg:home", "registration_flow.handle_callback"), ("update:now", "update_flow.handle_callback"),
+                              ("set:open", "settings_flow.handle_callback"), ("finals:status", "finals_flow.handle_finals"),
+                              ("portal:grades", "finals_flow.handle_finals"), ("portal:transcript", "portal_flow.start_portal"),
+                              (app.mfa.SMS_CALLBACK, "mfa.answer_request"), ("check", "checks.start_check"),
+                              ("schedule", "views.start_schedule_files")):
+            calls.clear()
+            app.route_callback(cb, action, 3)
+            assert calls == [owner], (action, calls)
+        said = [text for text, _ in answers]
+        assert "⏳ A portal request is already running" in said and "⌛ That sign-in request has already ended" in said
+        assert "⏳ A check is already running" in said
+        app.route_callback(cb, "help:old", 3)
+        assert edits, "an old guide button opens the menu in place"
+
+        flips, saved = [], []
+        app.chat.api = lambda method, **data: flips.append(data["reply_markup"]["inline_keyboard"])
+        app.set_item_done = lambda cmid, done: saved.append((cmid, done))
+        press = {"id": "cb2", "message": {"message_id": 4, "reply_markup": {"inline_keyboard": [
+            [{"text": "✔️ Mark as done", "callback_data": "done:77:1"}], [{"text": "Open", "url": "https://x/"}]]}}}
+        app.moodle.http_set_completion = lambda cmid, done: True
+        app.handle_done_toggle(press, "done:77:1")
+        assert saved == [("77", True)] and answers[-1][0] == "✅ Marked as done on the portal" and len(flips) == 1
+        assert flips[-1][1] == [{"text": "Open", "url": "https://x/"}], "the other buttons stay"
+
+        def expired(cmid, done):
+            raise app.moodle.SessionExpiredError("expired")
+        app.moodle.http_set_completion = expired
+        app.handle_done_toggle(press, "done:77:0")
+        assert "session has expired" in answers[-1][0] and answers[-1][1] is True and len(saved) == 1
+        app.moodle.http_set_completion = lambda cmid, done: False
+        app.handle_done_toggle(press, "done:77:1")
+        assert "didn't accept the change" in answers[-1][0] and len(flips) == 3, "not answered: said on the button"
+    finally:
+        for key, value in keep.items():
+            setattr(*key, value)
+        (app.chat.send_view, app.chat.answer, app.chat.edit_view, app.chat.api, app.moodle.http_set_completion,
+         app.set_item_done, app.update_flow.view_status, app.exams_flow.view_status) = keep_chat

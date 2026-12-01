@@ -1021,3 +1021,84 @@ def test_slack_calls_share_one_kept_open_connection():
         if slack._shared["session"] is not None:
             slack._shared["session"].close()
         slack._shared["session"] = keep
+
+
+def test_telegram_sends_survive_refusals_waits_and_broken_pieces():
+    """notifier's Telegram sends when things go wrong: a server error is retried and goes out; a connection that never
+    comes back gives up after the last try; a "wait ten minutes" is not waited out (the send is left for later, the
+    reason kept); a long message is only delivered when every part is; an album's single leftover goes as one file;
+    an upload that fails or is refused is None. A log file Windows will not rename keeps logging; a redaction that
+    breaks never breaks the log line; a time that cannot be shown is "?"."""
+    import requests
+    from types import SimpleNamespace
+    from uninotifier import notifier, telegram
+    waits, calls = [], []
+    replies = []
+
+    def answer(status, body=None):
+        return SimpleNamespace(ok=200 <= status < 300, status_code=status, text=json.dumps(body or {}),
+                               json=lambda: body if body is not None else {})
+
+    def fake_request(token, method, data=None, files=None, timeout=None):
+        calls.append(method)
+        reply = replies.pop(0)
+        if isinstance(reply, Exception):
+            raise reply
+        return reply
+    keep = (telegram.request, notifier.time, notifier._env_secrets)
+    telegram.request = fake_request
+    notifier.time = SimpleNamespace(sleep=lambda seconds: waits.append(seconds), time=time.time, monotonic=time.monotonic)
+    try:
+        replies[:] = [answer(502), answer(200, {"ok": True, "result": {"message_id": 5}})]
+        got = {}
+        assert notifier.send_message("T", "1", "hi", reply=got) and got["body"]["result"]["message_id"] == 5
+        assert waits == [notifier.BACKOFF_SECONDS[0]]
+        replies[:] = [requests.ConnectionError("cut")] * notifier.MAX_ATTEMPTS
+        assert notifier.send_message("T", "1", "hi") is False and len(waits) == 1 + notifier.MAX_ATTEMPTS - 1
+        replies[:] = [answer(429, {"parameters": {"retry_after": 600}})]
+        outcome = {}
+        assert notifier._request("T", "sendMessage", {"text": "x"}, outcome=outcome) is False
+        assert outcome["status"] == 429 and len(waits) == notifier.MAX_ATTEMPTS, "ten minutes are not waited out"
+
+        long_text = "\n".join(f"line {n} " + "x" * 80 for n in range(80))
+        parts = len(notifier.split_text(long_text))
+        replies[:] = [answer(200, {"ok": True})] + [answer(400, {"ok": False})]
+        assert parts > 1 and notifier.send_long_message("T", "1", long_text) is False and calls[-2:] == ["sendMessage"] * 2
+
+        calls.clear()
+        replies[:] = [answer(200, {"ok": True})] * 2
+        pngs = [b"PNG"] * (notifier.ALBUM_LIMIT + 1)
+        assert notifier.send_png_files("T", "1", pngs, "Shots.png") and calls == ["sendMediaGroup", "sendDocument"]
+
+        replies[:] = [requests.ConnectionError("cut")]
+        assert notifier.upload("T", "sendPhoto", {}, "photo", "a.png", b"PNG") is None
+        replies[:] = [answer(400, {"ok": False, "description": "Bad Request"})]
+        assert notifier.upload("T", "sendPhoto", {}, "photo", "a.png", b"PNG") is None
+        replies[:] = [answer(200, {"ok": True, "result": {"message_id": 9}})]
+        assert notifier.upload("T", "sendPhoto", {}, "photo", "a.png", b"PNG") == {"message_id": 9}
+
+        def broken():
+            raise RuntimeError("the .env could not be read")
+        notifier._env_secrets = broken
+        assert notifier.redact("plain words") == "plain words", "redaction never breaks the line that called it"
+    finally:
+        telegram.request, notifier.time, notifier._env_secrets = keep
+
+    import logging.handlers
+
+    class Locked(logging.handlers.RotatingFileHandler):           # Windows refusing the rename, for this handler only
+        def doRollover(self):
+            self.stream.close()
+            self.stream = None
+            raise PermissionError("the file is open in another process")
+
+    class Probe(notifier.RotatingLogFile, Locked):                 # RotatingLogFile's super() is Locked here
+        pass
+    with tempfile.TemporaryDirectory() as tmp:
+        handler = Probe(Path(tmp) / "x.log", maxBytes=10, backupCount=1, encoding="utf-8")
+        try:
+            handler.doRollover()
+            assert handler.stream is not None, "it goes on writing to the same file"
+        finally:
+            handler.close()
+    assert notifier.format_timestamp(1e20) == "?" and notifier.audit_timestamp(1e20) == "?"

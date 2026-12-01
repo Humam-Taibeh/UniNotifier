@@ -624,3 +624,161 @@ def test_a_long_name_never_ends_in_a_space_or_a_dot():
         name = archive.safe_name(title)
         assert len(name) <= 120 and name == name.rstrip(" ."), repr(name[-5:])
     assert archive.safe_name(" . ") == "item" and archive.safe_name("nul. ") == "_nul"
+
+
+def test_screenshots_are_cut_into_parts_and_every_item_kind_is_handled():
+    """capture_screens pictures one part of a page: in equal parts when it is taller than one image, cut at the most
+    parts allowed (and says so), the main region when the part is missing, the whole page when neither is there, and
+    nothing — never an error — when the page cannot be opened. A real headless Chromium reads pages from memory.
+    process_item handles every kind: a link it cannot resolve is shown instead, a folder is downloaded, a meeting's
+    join link feeds the lecture reminders, an attendance page gives its sessions, a page that cannot be read gives
+    none, and a download that fails leaves the item to be shown."""
+    import struct
+    from types import SimpleNamespace
+    from support import _REAL_SYNC_PLAYWRIGHT, ATTENDANCE_PAGE, TEAMS_PAGE
+    from uninotifier.monitor import config, items
+    pages = {"/tall": '<div id="region-main"><div id="part" style="height:1000px;width:400px">tall</div></div>',
+             "/main": '<div id="region-main" style="height:200px;width:300px">main</div>',
+             "/bare": '<p style="margin:0">nothing marked</p>'}
+
+    def serve(route):
+        body = next((html for path, html in pages.items() if route.request.url.endswith(path)), None)
+        return route.fulfill(body=f"<html><body style='margin:0'>{body}</body></html>", content_type="text/html") if body else route.abort()
+
+    def size(png):
+        return struct.unpack(">II", png[16:24])                      # a PNG's width and height
+    keep = (config.MAX_SHOT_HEIGHT, config.MAX_SHOT_PARTS)
+    config.MAX_SHOT_HEIGHT, config.MAX_SHOT_PARTS = 300, 3
+    try:
+        with _REAL_SYNC_PLAYWRIGHT() as pw:                  # a local page, on purpose: the guard is for accidents
+            browser = pw.chromium.launch(headless=True)
+            try:
+                page = browser.new_page(viewport={"width": 800, "height": 600})
+                page.route("**/*", serve)
+                shots, truncated = items.capture_screens(page, "https://example.invalid/tall", "#part")
+                assert truncated and len(shots) == 3 and all(size(s)[1] == 300 for s in shots), [size(s) for s in shots]
+                config.MAX_SHOT_PARTS = 6
+                shots, truncated = items.capture_screens(page, "https://example.invalid/tall", "#part")
+                assert not truncated and len(shots) == 4 and sum(size(s)[1] for s in shots) >= 1000
+                shots, _ = items.capture_screens(page, "https://example.invalid/main", "#missing")
+                assert len(shots) == 1 and size(shots[0]) == (316, 216), size(shots[0])     # the main region, 8 px around it
+                shots, _ = items.capture_screens(page, "https://example.invalid/bare", "#missing")
+                assert shots and all(size(s)[0] >= 800 for s in shots), "neither there: the whole page, all its width"
+                assert items.capture_screens(page, "https://example.invalid/gone", "#part") == ([], False)
+            finally:
+                browser.close()
+    finally:
+        config.MAX_SHOT_HEIGHT, config.MAX_SHOT_PARTS = keep
+
+    keep = (media.resolve_url_target, archive.download_folder, archive.target)
+    work = Path(tempfile.mkdtemp())
+    try:
+        archive.target = lambda course, kind, name: work / name
+        media.resolve_url_target = lambda context, url: None
+        item = {"type": "url", "course": "C", "name": "Reading list", "url": "https://elearning.example/mod/url/view.php?id=1"}
+        assert items.process_item(None, "s", item) == {"kind": "unknown"}, "an unresolved link is shown instead"
+        media.resolve_url_target = lambda context, url: "https://example.invalid/list.pdf"
+        assert items.process_item(None, "s", item) == {"kind": "link", "target": "https://example.invalid/list.pdf"}
+
+        folder = work / "Week 1"
+        folder.mkdir()
+        (folder / "a.txt").write_text("abc", encoding="utf-8")
+        archive.download_folder = lambda context, sesskey, cmid, name, dest: folder if cmid == "7" else None
+        got = items.process_item(None, "s", {"type": "folder", "course": "C", "name": "Week 1",
+                                             "url": "https://elearning.example/mod/folder/view.php?id=7"})
+        assert got["kind"] == "file" and got["path"] == str(folder) and got["size"] == 3
+        archive.download_folder = lambda *a: 1 / 0
+        assert items.process_item(None, "s", {"type": "folder", "course": "C", "name": "Broken",
+                                              "url": "https://elearning.example/mod/folder/view.php?id=8"})["kind"] == "unknown"
+
+        def context(answer):
+            def get(url, timeout=None):
+                if isinstance(answer, Exception):
+                    raise answer
+                return SimpleNamespace(ok=True, text=lambda: answer)
+            return SimpleNamespace(request=SimpleNamespace(get=get))
+        meeting = items.process_item(context(TEAMS_PAGE), "s", {"type": "teamscheduler", "course": "C", "name": "Lecture",
+                                                               "url": "https://elearning.example/mod/teamscheduler/view.php?id=9"})
+        assert meeting["kind"] == "meeting" and meeting["target"].startswith("https://teams.microsoft.com/l/meetup-join/")
+        sessions = items.process_item(context(ATTENDANCE_PAGE), "s", {"type": "attendance", "course": "C", "name": "Attendance",
+                                                                      "url": "https://elearning.example/mod/attendance/view.php?id=10"})
+        assert sessions["kind"] == "attendance" and sessions["sessions"]
+        unread = items.process_item(context(ConnectionError("cut")), "s", {"type": "attendance", "course": "C", "name": "A",
+                                                                            "url": "https://elearning.example/mod/attendance/view.php?id=11"})
+        assert unread == {"kind": "attendance", "sessions": []} and items.needs_screenshot(unread)
+    finally:
+        media.resolve_url_target, archive.download_folder, archive.target = keep
+        import shutil
+        shutil.rmtree(work, ignore_errors=True)
+
+
+def test_what_failed_to_send_is_sent_by_the_next_run_and_only_then_remembered():
+    """A changed file, an edited text, a new mark and a forum post whose message did not go out are not lost: the
+    run keeps the old record (the old fingerprint, no mark told, the post unseen), so the next run finds them
+    again and sends them — and only then remembers them, so each goes out exactly once."""
+    import json as _json
+    monitor = _package("uninotifier.monitor")
+    course = "20261-Linear Algebra (1)-AllSec-3-F"
+    label = {"name": "Week 1", "type": "label", "course": course, "course_id": "1", "cmid": "1", "url": "https://x/1", "hash": "h1"}
+    forum = {"name": "News", "type": "forum", "course": course, "course_id": "1", "cmid": "2", "url": "https://x/2"}
+    lecture = {"name": "Lecture 1", "type": "resource", "course": course, "course_id": "1", "cmid": "3", "url": "https://x/3"}
+    post1, post2 = {"id": "11", "subject": "Hello"}, {"id": "12", "subject": "Quiz moved"}
+    runs = []
+
+    def fake_scan(saved, notify_new, mfa_handler=None):
+        n = len(runs)
+        runs.append(n)
+        changed = n > 0
+        saved.setdefault("grades", {})
+        if changed:
+            saved["grades"]["grade-1"] = {"grade": "9 / 10"}
+        content = {"1-1": dict(label, hash="h2" if changed else "h1"), "1-2": dict(forum), "1-3": dict(lecture)}
+        return {"courses": {"1": {"name": course, "url": "https://x/c"}}, "content": content, "deadlines": {},
+                "artifacts": {}, "submissions": {}, "link_changes": [], "seconds": 1.0, "browser_used": False,
+                "updates": {"1-3": {"path": "C:/made/up/Lecture 1.pdf", "size": 9, "sha256": "new", "modified": 2}} if changed else {},
+                "edits": {"1-1": {"shots": [], "truncated": False, "old_text": "Week 1"}} if changed else {},
+                "grades": {"grade-1": {"item": lecture, "grade": "9 / 10", "shots": []}} if changed else {},
+                "posts": {"1-2": [post2]} if changed else {},
+                "forum_posts": {"1-2": [post1, post2] if changed else [post1]}}
+    delivered = {"ok": False}
+    sent = []
+
+    def notifier_of(kind):
+        return lambda *a, **k: sent.append(kind) or delivered["ok"]
+    with tempfile.TemporaryDirectory() as tmp:
+        names = ("DATA_FILE", "USERNAME", "PASSWORD", "BOT_TOKEN", "CHAT_ID", "run_scan", "notify_new_item",
+                 "send_schedule_messages", "mfa_allowed", "notify_new_course", "notify_file_update",
+                 "notify_content_update", "notify_grade", "notify_forum_post")
+        keep = {k: getattr(monitor, k) for k in names}
+        monitor.DATA_FILE = Path(tmp) / "saved_items.json"
+        monitor.USERNAME = monitor.PASSWORD = monitor.BOT_TOKEN = monitor.CHAT_ID = "x"
+        monitor.send_schedule_messages = lambda saved: None
+        monitor.mfa_allowed = lambda saved: False
+        monitor.notify_new_course = monitor.notify_new_item = lambda *a, **k: True
+        monitor.run_scan = fake_scan
+        for kind in ("file_update", "content_update", "grade", "forum_post"):
+            setattr(monitor, f"notify_{kind}", notifier_of(kind))
+
+        def state():
+            return _json.loads(monitor.DATA_FILE.read_text(encoding="utf-8"))
+        try:
+            monitor.run()                                            # the baseline: post 11 known, nothing to send
+            monitor.DATA_FILE.write_text(_json.dumps({**state(), "files": {"1-3": {"path": "old.pdf", "size": 1,
+                                                                                    "sha256": "old", "modified": 1}}}),
+                                         encoding="utf-8")
+            monitor.run()                                            # everything changed, nothing goes out
+            saved = state()
+            assert sorted(sent) == ["content_update", "file_update", "forum_post", "grade"], sent
+            assert saved["content"]["1-1"]["hash"] == "h1", "the edit keeps its old fingerprint"
+            assert saved["files"]["1-3"]["sha256"] == "old" and "told" not in saved["grades"]["grade-1"]
+            assert saved["forums"]["1-2"] == ["11"], "the post that did not go out is not remembered as seen"
+            sent.clear()
+            delivered["ok"] = True
+            monitor.run()                                            # the same changes, delivered now
+            saved = state()
+            assert sorted(sent) == ["content_update", "file_update", "forum_post", "grade"], "each exactly once"
+            assert saved["content"]["1-1"]["hash"] == "h2" and saved["files"]["1-3"]["sha256"] == "new"
+            assert saved["grades"]["grade-1"]["told"] == "9 / 10" and saved["forums"]["1-2"] == ["11", "12"]
+        finally:
+            for k, v in keep.items():
+                setattr(monitor, k, v)

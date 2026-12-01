@@ -693,7 +693,7 @@ def test_the_repository_is_ready_for_students():
 
     # coverage of the core has a floor CI enforces; it only ever goes up
     floor = re.search(r"^fail_under = (\d+)$", (project / "pyproject.toml").read_text(encoding="utf-8"), re.M)
-    assert floor and int(floor.group(1)) >= 85, "the coverage floor in pyproject.toml is never lowered"
+    assert floor and int(floor.group(1)) >= 89, "the coverage floor in pyproject.toml is never lowered"
     tests_ci = (project / ".github" / "workflows" / "tests.yml").read_text(encoding="utf-8")
     assert "python -m coverage run tests/test_architecture.py" in tests_ci and "python -m coverage report" in tests_ci
 
@@ -903,3 +903,118 @@ def test_a_slack_only_install_gives_the_programs_plain_values_not_telegram_examp
     out = subprocess.run([sys.executable, "-c", check], capture_output=True, text=True, timeout=60, cwd=str(paths.ROOT),
                          env={**env, "TELEGRAM_CHAT_ID": "209900001", "ADMIN_USER_ID": "209900001"})
     assert json.loads(out.stdout)[0] == [] and json.loads(out.stdout)[2] is True, out.stdout
+
+
+def test_the_settings_file_is_locked_to_you_in_two_safe_steps_and_slack_setup_says_what_failed():
+    """setup.restrict: your account is given full access to .env first, and only when that worked is everyone else's
+    access taken away — a failed first step never leaves the file open to nobody. No account Id, no change. The Slack
+    part of the setup: a token Slack refuses is asked again, a person picked from a list, the buttons' token skipped
+    (messages only) or refused then accepted, the manifest path said when the clipboard fails; and each thing that
+    cannot be reached or read stops with a plain sentence, nothing changed."""
+    import subprocess
+    import requests
+    from types import SimpleNamespace
+    from uninotifier import setup, slack
+    calls, outcome = [], {}
+
+    def run(cmd, **kw):
+        calls.append(cmd[0] if cmd[0] != "icacls" else f"icacls {cmd[2]}")
+        assert "shell" not in kw and isinstance(cmd, list)
+        if cmd[0] == "whoami":
+            return SimpleNamespace(returncode=0, stdout='"PC\\student","S-1-5-21-111-222-333-1001"\n')
+        return SimpleNamespace(returncode=outcome.get(cmd[2], 0), stdout="")
+    keep_subprocess = setup.subprocess                  # the module's own name: never subprocess.run itself
+    setup.subprocess = SimpleNamespace(run=run, SubprocessError=subprocess.SubprocessError)
+    try:
+        assert setup.account_sid() == "S-1-5-21-111-222-333-1001"
+        if os.name == "nt":
+            assert setup.restrict(Path("C:/made/up/.env")) is True
+            assert calls[-2:] == ["icacls /grant:r", "icacls /inheritance:r"], "your access first, then the others' goes"
+            calls.clear()
+            outcome["/grant:r"] = 5
+            assert setup.restrict(Path("C:/made/up/.env")) is False and calls[-1] == "icacls /grant:r", \
+                "the first step failed: nobody's access is taken away"
+            outcome.clear()
+            outcome["/inheritance:r"] = 5
+            assert setup.restrict(Path("C:/made/up/.env")) is False
+
+        def broken(cmd, **kw):
+            raise OSError("whoami is missing")
+        setup.subprocess = SimpleNamespace(run=broken, SubprocessError=subprocess.SubprocessError)
+        assert setup.account_sid() is None and setup.restrict(Path("C:/made/up/.env")) is False
+        assert setup.copy_to_clipboard("x") is False
+    finally:
+        setup.subprocess = keep_subprocess
+
+    class Script(setup.Console):
+        def __init__(self, answers):
+            self.answers, self.said = list(answers), []
+
+        def say(self, text=""):
+            self.said.append(text)
+
+        def ask(self, prompt, secret=False):
+            return self.answers.pop(0)
+
+    def raises(error):
+        def fail(*a, **k):
+            raise error
+        return fail
+    keep = (slack.who, slack.people, slack.conversation, slack.post, slack.call, setup.copy_to_clipboard)
+    tokens = iter([slack.SlackError("invalid_auth"), {"team": "My Uni"}])
+
+    def who(token):
+        answer = next(tokens)
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
+    try:
+        slack.who = who
+        slack.people = lambda token: [{"id": "U1", "name": "Alex"}, {"id": "U2", "name": "Sam"}]
+        slack.conversation = lambda token, user: "D0999ZZZZ"
+        slack.post = lambda token, channel, text: {"ok": True}
+        setup.copy_to_clipboard = lambda text: False
+        console = Script(["xoxb-made-up-1111", "xoxb-made-up-2222", "9", "2", "", "n"])
+        values = setup.converse_slack(console, saved=lambda name: "")
+        assert values == {"SLACK_BOT_TOKEN": "xoxb-made-up-2222", "SLACK_CHANNEL": "D0999ZZZZ", "SLACK_USER": "U2",
+                          "SLACK_APP_TOKEN": "", "NOTIFY_VIA": "telegram"}
+        said = "\n".join(console.said)
+        assert "does not accept this token" in said and "paste the whole of" in said and "Messages only" in said
+
+        app_tokens = iter([slack.SlackError("not_allowed"), {"ok": True}])
+        slack.who = lambda token: {"team": "My Uni"}
+        slack.people = lambda token: [{"id": "U2", "name": "Sam"}]
+        def call(token, method, data=None, timeout=None):        # refused once, then accepted
+            answer = next(app_tokens)
+            if isinstance(answer, Exception):
+                raise answer
+            return answer
+        slack.call = call
+        console = Script(["xoxb-made-up-2222", "y", "xapp-made-up-1", "xapp-made-up-2", "y"])
+        values = setup.converse_slack(console, saved=lambda name: "")
+        assert values["SLACK_APP_TOKEN"] == "xapp-made-up-2" and values["NOTIFY_VIA"] == "slack"
+        assert "It is the App-Level Token" in "\n".join(console.said)
+
+        for broken, words in ((("who", requests.ConnectionError("cut")), "cannot be reached"),
+                              (("people", slack.SlackError("missing_scope")), "could not be read"),
+                              (("people", None), "nobody in it yet"),
+                              (("conversation", slack.SlackError("not_in_channel")), "could not write to you")):
+            slack.who = lambda token: {"team": "My Uni"}
+            slack.people = lambda token: [{"id": "U2", "name": "Sam"}]
+            slack.conversation = lambda token, user: "D0999ZZZZ"
+            name, error = broken
+            setattr(slack, name, raises(error) if error else (lambda token: []))
+            try:
+                setup.converse_slack(Script(["xoxb-made-up-2222", "y"]), saved=lambda n: "")
+                raise AssertionError(f"{name} should stop the setup")
+            except setup.SetupError as stop:
+                assert words in str(stop) and "xoxb" not in str(stop), stop
+        slack.conversation = lambda token, user: "D0999ZZZZ"
+        slack.call = raises(requests.ConnectionError("cut"))
+        try:
+            setup.converse_slack(Script(["xoxb-made-up-2222", "y", "xapp-made-up-1"]), saved=lambda n: "")
+            raise AssertionError("an unreachable Slack should stop the setup")
+        except setup.SetupError as stop:
+            assert "cannot be reached" in str(stop)
+    finally:
+        slack.who, slack.people, slack.conversation, slack.post, slack.call, setup.copy_to_clipboard = keep

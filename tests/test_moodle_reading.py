@@ -1189,6 +1189,53 @@ def test_one_check_reads_a_whole_course_from_moodle():
             assert any(selector == "#p9001" for _, selector in pictured), "the new post is pictured as it looks on Moodle"
             assert second["artifacts"] == {} and second["updates"] == {}, "the saved file is unchanged"
             assert not any("/mod/resource/view.php" in page for page in site.pages), "and is not downloaded again"
+
+            # the course tree cannot be read: the browser reads the page instead; when that fails too, the course
+            # keeps every item it had, so nothing is announced again (or lost) on the next good read
+            saved.update(content={k: state.public(v) for k, v in second["content"].items()}, forums={"8801-502": ["9000", "9001"]})
+            known = set(saved["content"])
+            broken_tree, browser_reads, deep, told = [True], [], [], []
+            real_post = site.post
+
+            def post(url, data=None, headers=None, timeout=30000):
+                if broken_tree[0] and any(c["methodname"] == "core_courseformat_get_state" for c in json.loads(data)):
+                    return Response(url, data=[{"error": True, "exception": {"message": "the tree is gone"}}])
+                return real_post(url, data, headers, timeout)
+            site.post = post
+            keep_more = (scan.moodle.scan_course_in_browser, scan.moodle.deep_check, scan.refresh_teachers,
+                         schedule.learn_course_names, items.process_item, scan.failsafe.bug)
+            scan.failsafe.bug = lambda area, headline, exc, detail="": told.append(area) or True
+            try:
+                def browser_fails(page, course_id, course):
+                    browser_reads.append(course_id)
+                    raise RuntimeError("the page did not load")
+                scan.moodle.scan_course_in_browser = browser_fails
+                third = scan.run_scan(saved, notify_new=True)
+                assert browser_reads == ["8801"] and set(third["content"]) == known
+                assert third["artifacts"] == {} and third["edits"] == {}, "a course that could not be read announces nothing"
+
+                lecture_only = {"8801-504": dict(saved["content"]["8801-504"])}
+                scan.moodle.scan_course_in_browser = lambda page, course_id, course: dict(lecture_only)
+                fourth = scan.run_scan(saved, notify_new=True)
+                assert set(fourth["content"]) == known, "what the browser read leaves out stays as last known"
+
+                # the weekly deep check; a broken name list, instructor read and item are each told, the check goes on
+                broken_tree[0] = False
+                saved["deep"] = {"at": 0}
+                scan.moodle.deep_check = lambda page, course_id, name, content: deep.append(course_id) or 0
+                scan.refresh_teachers = lambda browser, courses, saved: 1 / 0
+                schedule.learn_course_names = lambda courses: 1 / 0
+                items.process_item = lambda *a, **k: 1 / 0
+                cms.append({"id": 505, "name": "Lecture 2", "module": "resource", "sectionid": 10,
+                            "url": f"{base}/mod/resource/view.php?id=505"})
+                fifth = scan.run_scan(saved, notify_new=True)
+                assert deep == ["8801"] and saved["deep"]["at"] > 0
+                assert fifth["artifacts"]["8801-505"]["kind"] == "unknown", "announced without its file, never skipped"
+                assert told == ["monitor:names", "monitor:teachers", "monitor:item"], told
+            finally:
+                (scan.moodle.scan_course_in_browser, scan.moodle.deep_check, scan.refresh_teachers,
+                 schedule.learn_course_names, items.process_item, scan.failsafe.bug) = keep_more
+                site.post = real_post
         finally:
             (scan.HttpContext.from_state_file, scan.Browser, items.capture_screens, config.FILE_PROBE_SECONDS,
              archive.ARCHIVE_ROOT, archive._ARCHIVE_ROOT_RESOLVED) = keep
@@ -1372,3 +1419,159 @@ def test_the_readers_a_decision_hangs_on():
         moodle.ajax_batch = keep
     assert batches == [[1, 2, 3], [3]], batches
     assert [p["id"] for p in posts] == ["10", "30"], "the unreadable discussion is skipped, not the rest"
+
+
+def test_the_second_factor_relay_handles_screens_it_does_not_know():
+    """mfa.TelegramMFA on Microsoft screens the main flow never meets: an unfamiliar screen is kept for diagnosis and
+    shown to you (once, after a few seconds), a list of methods without the app or SMS is treated the same way, a
+    wish for SMS on a screen with no other method says so, a code screen without a button submits with Enter, and on
+    Slack without the bot the picture and words go out plainly. A real headless Chromium shows pages from memory."""
+    from uninotifier import mfa, slack, slackbot
+    sent = []
+    keep = (notifier.upload, notifier.call_api, notifier.send_message, notifier.send_png_file, mfa.MFA_REQUEST,
+            mfa.MFA_RESPONSE, mfa.DEBUG_DIR, slack.active, slackbot.interactive)
+    with tempfile.TemporaryDirectory() as tmp:
+        mfa.MFA_REQUEST, mfa.MFA_RESPONSE, mfa.DEBUG_DIR = Path(tmp) / "req.json", Path(tmp) / "resp.json", Path(tmp) / "mfa_debug"
+        notifier.upload = lambda token, method, data, *a: sent.append(("photo", data["caption"])) or {"message_id": 1}
+        notifier.call_api = lambda token, method, data=None, timeout=20: sent.append((method, data)) or {"message_id": 2}
+        notifier.send_message = lambda token, chat, text, url=None, rows=None: sent.append(("text", text)) or True
+        notifier.send_png_file = lambda *a, **k: False
+        try:
+            with _REAL_SYNC_PLAYWRIGHT() as pw:              # a local page, on purpose: the guard is for accidents
+                browser = pw.chromium.launch(headless=True)
+                try:
+                    page = browser.new_page()
+                    page.set_content("<div>A screen Microsoft added last week</div>")
+                    handler = mfa.TelegramMFA("t", "c")
+                    handler.step(page)
+                    assert sent == [] and handler.unknown_since is not None, "a moment to settle first"
+                    handler.unknown_since -= mfa.UNKNOWN_SCREEN_SECONDS + 1
+                    handler.step(page)
+                    assert sent[-1][0] == "photo" and "unfamiliar screen" in sent[-1][1]
+                    assert {p.suffix for p in mfa.DEBUG_DIR.iterdir()} == {".html", ".png"}
+                    assert mfa.read_request()["expects"] == "choice"
+                    count = len(sent)
+                    handler.unknown_since -= mfa.UNKNOWN_SCREEN_SECONDS + 1
+                    handler.step(page)
+                    assert len(sent) == count, "shown once"
+
+                    page.set_content('<div id="idDiv_SAOTCS_Proofs"><div data-value="FIDO">A security key</div></div>')
+                    handler = mfa.TelegramMFA("t", "c")
+                    handler.step(page)
+                    assert mfa.detect(page) == "proofs" and handler.unknown_since is not None
+
+                    page.set_content('<div id="idRichContext_DisplaySign">47</div>')
+                    handler = mfa.TelegramMFA("t", "c")
+                    handler.want_sms = True
+                    handler.step(page)
+                    assert handler.want_sms is False and "didn't offer another method" in sent[-1][1]
+
+                    page.set_content('<input id="idTxtBx_SAOTCC_OTC"><script>document.querySelector("input")'
+                                     '.addEventListener("keydown", e => { if (e.key === "Enter") document.body.dataset.sent = "1"; })</script>')
+                    handler = mfa.TelegramMFA("t", "c")
+                    handler._expect("code")
+                    assert mfa.answer_request(code="424242")
+                    handler.step(page)
+                    assert page.evaluate("document.body.dataset.sent") == "1" and "Code received" in sent[-1][1]
+
+                    slack.active, slackbot.interactive = (lambda: True), (lambda: False)
+                    page.set_content('<div id="idDiv_SAOTCAS_Title">Approve sign in request</div>')
+                    handler = mfa.TelegramMFA("t", "c")
+                    handler.step(page)
+                    assert sent[-1][0] == "text" and "tap *Approve*" in sent[-1][1] and handler.message_id is None
+                finally:
+                    browser.close()
+        finally:
+            (notifier.upload, notifier.call_api, notifier.send_message, notifier.send_png_file, mfa.MFA_REQUEST,
+             mfa.MFA_RESPONSE, mfa.DEBUG_DIR, slack.active, slackbot.interactive) = keep
+
+
+def test_mark_as_done_and_the_readers_fail_safely():
+    """Mark as done changes something on Moodle, so it is checked closely: done only when Moodle says so, refused or
+    failed is False (never an error), and the bot's own button needs a session that still signs in. The readers around
+    the check fail safely: the deadlines (and the quiz opening times beside them) are empty when the calendar cannot
+    be read, a quiz page that fails gives no dates, an unreadable course page makes the course fail (so its known items
+    are kept), one unreadable Page does not hide the rest, and the instructors' page that will not open is None."""
+    from types import SimpleNamespace
+    from uninotifier import moodle
+    answers = {}
+
+    def ajax(context, sesskey, method, args):
+        answer = answers[method]
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
+    keep = (moodle.ajax_call, moodle.fetch_html, moodle.HttpContext.__dict__["from_state_file"])   # the classmethod itself
+    moodle.ajax_call = ajax
+    try:
+        method = moodle.COMPLETION_METHOD
+        answers[method] = {"error": False, "data": {"status": True}}
+        assert moodle.set_completion("http", "KEY", "42", True) is True
+        answers[method] = {"error": False, "data": {"status": False}}
+        assert moodle.set_completion("http", "KEY", "42", True) is False
+        answers[method] = {"error": True, "exception": {"message": "not allowed"}}
+        assert moodle.set_completion("http", "KEY", "42", True) is False
+        answers[method] = ConnectionError("cut")
+        assert moodle.set_completion("http", "KEY", "42", True) is False
+
+        moodle.HttpContext.from_state_file = classmethod(lambda cls, path: None)
+        try:
+            moodle.http_set_completion("42", True)
+            raise AssertionError("no session: the button must say the session expired")
+        except moodle.SessionExpiredError:
+            pass
+        moodle.HttpContext.from_state_file = classmethod(lambda cls, path: SimpleNamespace(sesskey=lambda: "KEY"))
+        answers[method] = {"error": False, "data": {"status": True}}
+        assert moodle.http_set_completion("42", False) is True
+
+        events = "core_calendar_get_action_events_by_timesort"
+        answers[events] = ConnectionError("cut")
+        assert moodle.fetch_deadline_events("http", "KEY") == []
+        answers[events] = {"error": True, "exception": {"message": "calendar off"}}
+        assert moodle.fetch_deadline_events("http", "KEY") == []
+        quiz = {"modulename": "quiz", "instance": 7, "action": {"url": "https://x/mod/quiz/view.php?id=7"}}
+        answers[events] = {"error": False, "data": {"events": [quiz]}}
+        answers["core_calendar_get_calendar_upcoming_view"] = ConnectionError("cut")
+        assert moodle.fetch_deadline_events("http", "KEY") == [quiz], "no opening times: the deadlines still come"
+        answers["core_calendar_get_calendar_upcoming_view"] = {"error": True, "exception": {}}
+        assert moodle.fetch_deadline_events("http", "KEY") == [quiz]
+
+        def html_of(pages):
+            def fetch(context, url):
+                page = next((body for key, body in pages.items() if key in url), None)
+                if isinstance(page, Exception):
+                    raise page
+                return page
+            return fetch
+        moodle.fetch_html = html_of({"quiz": RuntimeError("the page broke")})
+        assert moodle.fetch_quiz_times("http", "https://x/mod/quiz/view.php?id=7") == (None, None)
+        moodle.fetch_html = html_of({"quiz": moodle.SessionExpiredError("expired")})
+        try:
+            moodle.fetch_quiz_times("http", "https://x/mod/quiz/view.php?id=7")
+            raise AssertionError("an expired session must reach the check, which signs in again")
+        except moodle.SessionExpiredError:
+            pass
+
+        moodle.fetch_html = html_of({})
+        try:
+            moodle.enrich_with_page("http", "5", "Course", {}, {})
+            raise AssertionError("an unreadable course page must fail the course")
+        except RuntimeError:
+            pass
+        course_page = ('<ul><li data-for="section" data-id="10"><div data-for="sectioninfo"></div><ul>'
+                       '<li data-for="cmitem" data-id="61"><div class="activity-altcontent"><p>Read chapter 2</p></div></li>'
+                       '</ul></li></ul>')
+        moodle.fetch_html = html_of({"course/view.php": course_page, "mod/page": RuntimeError("the page broke")})
+        content = {"5-60": {"name": ".", "type": "label", "cmid": "60", "url": ""},
+                   "5-61": {"name": "Notes", "type": "label", "cmid": "61", "url": ""},
+                   "5-62": {"name": "Syllabus", "type": "page", "cmid": "62", "url": "https://x/mod/page/view.php?id=62"}}
+        moodle.enrich_with_page("http", "5", "Course", content, {})
+        assert "5-60" not in content, "an empty spacer label is no news"
+        assert content["5-61"]["text"] == "Read chapter 2" and "5-62" in content, "one broken Page hides nothing else"
+
+        class Closed:
+            def goto(self, *a, **k):
+                raise TimeoutError("the page did not open")
+        assert moodle.fetch_teachers(Closed(), "5") is None
+    finally:
+        moodle.ajax_call, moodle.fetch_html, moodle.HttpContext.from_state_file = keep

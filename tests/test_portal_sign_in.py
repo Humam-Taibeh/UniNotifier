@@ -386,3 +386,83 @@ def test_each_portal_section_is_read_into_figures_and_lines():
         portal._keep_debug(_SectionPage(html="x"), "grades", None)            # cannot be written: logged, never raised
     finally:
         failsafe.bug, portal.DEBUG_DIR = keep
+
+
+def test_a_saved_portal_answer_is_refreshed_in_place_or_left_alone():
+    """Behind a saved Balance answer the portal is read again: when that fails the saved copy stays and says so; Back
+    pressed meanwhile leaves everything; nothing changed only touches the caption; a changed answer replaces the
+    picture and, when its text has another number of parts, sends the text again. A copy that never arrived as a
+    file is answered afresh. A cache that cannot be written or read is no answer, never an error, and a grade or
+    retake that cannot be synced is told while the answer still goes out."""
+    import tempfile
+    from pathlib import Path
+    from uninotifier import failsafe, maintenance, portal
+    import importlib
+    flow = importlib.import_module("uninotifier.bot.portal_flow")
+    old = portal.Result("balance", True, png=b"PNG", figures={"balance": 10.0}, lines=["💰 *Total balance:* 10 JD"])
+    new = portal.Result("balance", True, png=b"PNG2", figures={"balance": 25.0},
+                        lines=["💰 *Total balance:* 25 JD"] + [f"• line {n} " + "x" * 90 for n in range(60)])
+    done, told = [], []
+    keep = (portal.fetch_many, flow._edit_caption, flow._edit_media, flow.send_portal_result, flow.settle, flow.chat.api,
+            flow.notifier.send_message, flow.CACHE_DIR, failsafe.bug, flow.gpa.record_portal_grades, flow.gpa.sync_retakes)
+    flow._edit_caption = lambda message_id, header, rows: done.append(("caption", message_id, header))
+    flow._edit_media = lambda message_id, header, rows, result: done.append(("media", message_id))
+    flow.send_portal_result = lambda result: done.append(("fresh", result.figures["balance"]))
+    flow.settle = lambda section: done.append(("settle", section))
+    flow.chat.api = lambda method, **data: done.append((method, data.get("message_id")))
+    flow.notifier.send_message = lambda token, chat_id, text, **k: done.append(("part",)) or True
+    flow.CACHE_DIR = Path(tempfile.mkdtemp()) / "portal_cache"
+    failsafe.bug = lambda area, headline, exc, detail="": told.append(area) or True
+
+    def portal_answers(answer):
+        def fetch_many(sections, ask_code, creds=None, keep_debug=True):
+            if isinstance(answer, Exception):
+                raise answer
+            return {sections[0]: answer}
+        portal.fetch_many = fetch_many
+    try:
+        portal_answers(maintenance.PortalUnavailable("registration portal", "down", "Service Unavailable"))
+        flow.refresh("balance", old, 0.0, {"doc": 5, "body": []})
+        assert done[-1][0] == "caption" and flow.REFRESH_FAILED in done[-1][2]
+        portal_answers(ZeroDivisionError("bug"))
+        flow.refresh("balance", old, 0.0, {"doc": 5, "body": []})
+        assert told == ["bot:portal-refresh"] and flow.REFRESH_FAILED in done[-1][2]
+        portal_answers(portal.Result("balance", False))
+        done.clear()
+        flow.refresh("balance", old, 0.0, {"doc": None, "body": []})
+        assert done == [], "not found, and no file to say it on: the saved copy stays as it is"
+
+        portal_answers(new)
+        flow._cancelled.set()
+        done.clear()
+        flow.refresh("balance", old, 0.0, {"doc": 5, "body": []})
+        assert done == [], "Back was pressed: nothing is edited"
+        flow._cancelled.clear()
+        flow.refresh("balance", old, 0.0, {"doc": None, "body": []})
+        assert done[-1] == ("fresh", 25.0)
+        portal_answers(portal.Result("balance", True, png=b"PNG", figures={"balance": 10.0}, lines=["💰 *Total balance:* 10 JD"]))
+        done.clear()
+        flow.refresh("balance", old, 0.0, {"doc": 5, "body": []})
+        assert [d[0] for d in done] == ["caption"] and flow.UPDATED not in done[0][2], "unchanged: only the caption's time"
+        portal_answers(new)
+        done.clear()
+        flow.refresh("balance", old, 0.0, {"doc": 5, "body": [6]})
+        kinds = [d[0] for d in done]
+        assert kinds[0] == "media" and ("deleteMessage", 6) in done and kinds.count("part") >= 2 and kinds[-1] == "settle"
+        assert flow.load_cached("balance")[0].figures == {"balance": 25.0}, "the new answer is the saved copy now"
+
+        (flow.CACHE_DIR / "balance.json").write_text("{ broken", encoding="utf-8")
+        assert flow.load_cached("balance") is None and flow.load_cached("grades") is None
+        flow.CACHE_DIR = Path(tempfile.mkdtemp()) / "a-file"
+        flow.CACHE_DIR.write_text("", encoding="utf-8")
+        flow.save_cached(new)                                    # cannot be written: logged, never raised
+
+        flow.gpa.record_portal_grades = flow.gpa.sync_retakes = lambda *a, **k: 1 / 0
+        flow.lock_grades({"0900211": 80.0})
+        flow.sync_retakes({"0900211": 35.0})
+        assert told[-2:] == ["bot:lock-grades", "bot:sync-retakes"]
+    finally:
+        flow._cancelled.clear()
+        (portal.fetch_many, flow._edit_caption, flow._edit_media, flow.send_portal_result, flow.settle, flow.chat.api,
+         flow.notifier.send_message, flow.CACHE_DIR, failsafe.bug, flow.gpa.record_portal_grades,
+         flow.gpa.sync_retakes) = keep
