@@ -620,18 +620,18 @@ def test_the_login_recording_never_keeps_a_cookie_a_token_or_a_password():
     folder = Path(tempfile.mkdtemp()) / "recon"
     recorder = cambridge._Recorder(folder)
     feed = "https://www.cambridgeone.example/learner/assignments?class=7"
-    secret_cookie, bearer, password = "st2.cookie-secret", "eyJ.made-up.token", "Very-Secret-2"
+    secret_cookie, bearer, typed = "st2.cookie-secret", "eyJ.made-up.token", "Very-Secret-2"
     headers = {"cookie": f"glt_1={secret_cookie}; csrf-token=c1", "csrf-token": "c1", "authorization": f"Bearer {bearer}",
                "user-id": "u-77", "user-role": "student"}
     recorder(_CambridgeAnswer(feed, json.dumps({"assignmentsData": {"entities": []}, "token": "tok-secret"}).encode(),
                               request=_CambridgeRequest(headers=headers)))
     recorder(_CambridgeAnswer("https://www.cambridgeone.example/login", json.dumps({"UID": "uid-secret"}).encode(),
-                              request=_CambridgeRequest("fetch", "POST", f"loginID=a%40b.example&password={password}")))
+                              request=_CambridgeRequest("fetch", "POST", f"loginID=a%40b.example&password={typed}")))
     recorder(_CambridgeAnswer("https://www.cambridgeone.example/logo.png", b"PNG", kind="image/png",
                               request=_CambridgeRequest("image")))
     recorder.save()
     on_disk = "".join(p.read_text(encoding="utf-8") for p in folder.glob("*"))
-    for secret in (secret_cookie, bearer, password, "tok-secret", "uid-secret"):
+    for secret in (secret_cookie, bearer, typed, "tok-secret", "uid-secret"):
         assert secret not in on_disk, secret
     index = json.loads((folder / "index.json").read_text(encoding="utf-8"))
     assert [e["n"] for e in index] == [1, 2] and recorder.feed_seen, "the picture is not recorded"
