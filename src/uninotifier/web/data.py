@@ -11,7 +11,7 @@ import json
 import time
 from datetime import datetime, timedelta
 
-from uninotifier import attendance, autoschedule, degreeplan, feed, gpa, paths, reminders, schedule, tasks
+from uninotifier import attendance, autoschedule, degreeplan, feed, finals, gpa, paths, registration, reminders, schedule, tasks
 
 STATE_FILE = paths.DATA / "saved_items.json"      # what the scheduled check last read from Moodle
 TRANSCRIPT_FILE = paths.DATA / "portal_cache" / "transcript.json"   # the last transcript read (portal_flow keeps it)
@@ -93,6 +93,53 @@ def tasks_screen(now: datetime | None = None) -> dict:
             "choices": {"campus": campus.timestamp() if campus else None,
                         "lecture": {"at": lecture[0].timestamp(), "course": lecture[1]} if lecture else None},
             "note_limit": reminders.NOTE_LIMIT}
+
+
+def registration_plan() -> dict:
+    """🗓️ Registration Plan for the term after this one, from the last transcript's study plan (registration.py — pure
+    rules, no portal): every course still to take, open or not yet and why, and a suggestion for each number of hours
+    offered. Reasons go as codes (the app words them in its language); never registers anything."""
+    try:
+        saved = json.loads(TRANSCRIPT_FILE.read_text(encoding="utf-8"))
+        found = saved["result"]["data"]
+        plan, semesters = found.get("plan"), found.get("semesters") or []
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return {"available": False}
+    try:
+        if not isinstance(plan, dict) or not plan.get("categories") or any(
+                "prereqs" not in c for cat in plan["categories"] for c in cat["courses"]):
+            return {"available": False}
+        term, kind = registration.next_term(registration.latest_term(semesters))
+        advice = registration.advise(plan, kind)
+    except (KeyError, TypeError, AttributeError, ValueError):      # a plan of an older shape: none rather than a crash
+        return {"available": False}
+    names = Names(plan, _saved_state())
+
+    def entry(e: dict) -> dict:
+        course = e["course"]
+        return {"code": course["code"], "name_en": names.en.get(course["code"]), "name_ar": course["name"],
+                "hours": course["hours"], "kind": e["kind"], "state": e["state"], "reason": e.get("reason"),
+                "waits": [{"name_en": names.en.get(w["code"]), "name_ar": w["name"]} for w in e.get("waits") or []],
+                "unknown": list(e.get("unknown") or []), "approval": bool(e.get("approval"))}
+    proposals = []
+    for hours, label in registration.options(advice) if advice["left"] else []:
+        picked = registration.propose(advice, hours)
+        proposals.append({"hours": hours, "codes": [e["course"]["code"] for e in picked["entries"]],
+                          "total": picked["total"], "short": picked["short"]})
+    return {"available": True, "term": term, "kind": kind, "left": advice["left"], "open_hours": advice["open_hours"],
+            "graduating": advice["graduating"], "entries": [entry(e) for e in advice["entries"]], "proposals": proposals}
+
+
+def finals_screen() -> dict:
+    """🏁 Finals Watch as the bot keeps it: on or off (by hand, or inside the timetable's finals window), and this
+    term's grades from the last reading — each course with its mark, or none while it is not published."""
+    state = finals.load()
+    window = finals.window()
+    return {"on": finals.active(state=state), "enabled": bool(state["enabled"]), "complete": bool(state["complete"]),
+            "interval_minutes": finals.interval_seconds() // 60, "window": {"from": window.get("from"), "to": window.get("to")},
+            "term": state["term"], "published": state["published"], "total": state["total"], "pass_mark": gpa.PASS_MARK,
+            "courses": [{"code": c.get("code"), "name_en": finals.display_name(c.get("code"), c.get("name") or ""),
+                         "name_ar": c.get("name") or "", "mark": c.get("mark")} for c in state.get("courses") or []]}
 
 
 WEEK = ("sun", "mon", "tue", "wed", "thu", "fri", "sat")

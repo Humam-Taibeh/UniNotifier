@@ -820,7 +820,9 @@ A third way in, beside Telegram and Slack: the app in a browser, on the phone (a
 the computer, in English or Arabic (right to left), Midnight or Light. It is on with `WEB_APP=true` in `.env`; the
 bot then serves it on this PC only, `http://127.0.0.1:WEB_PORT` (8765 by default). Reaching it from anywhere
 (a tunnel with its own https name, `WEB_HOST`) and push notifications come next. The screens: **Today** (the next
-lecture, the open tasks, the GPA), **Tasks & reminders** (every open task; your reminders, each snoozed an hour or
+lecture, the open tasks, the GPA), **Grades** (the GPA, and 🏁 Finals Watch: on/off as `/finals on|off`, this
+term's grades as last read, Check my grades now through `finals_flow.run_finals_check` — one portal reading at a
+time, its result in the chat), **Tasks & reminders** (every open task; your reminders, each snoozed an hour or
 deleted; a new one with a note and a time — the next campus day, before the next lecture, or one you pick — kept
 in the bot's own `reminders.json` through `reminders.py`, so it is delivered like any other; on the phone it
 opens from Today's All tasks), **Week & absences** (the timetable Sunday first, today marked; each counted
@@ -828,7 +830,9 @@ course's absences as 🎒 Attendance counts them, with one more / one fewer thro
 attendance.json's changes are serialised under `attendance.lock`), **Inbox** (what the bot told you lately, filtered by Messages / Moodle /
 Notifications, each with an Open link), **Grades** (the GPA), **Degree** (the plan from the last transcript the bot
 read, laid out as Remaining Courses: what is left after this term, this term, the groups this term completes, the
-placement exams) and **Settings**: 🔄 Check now (an ordinary /check; its result arrives in the chat), the same
+placement exams, and the 🗓️ Registration Plan for the next term: a suggestion for each number of hours offered
+and the courses not open yet with their reasons — pure rules over the saved plan, `registration.py`; nothing is
+ever registered) and **Settings**: 🔄 Check now (an ordinary /check; its result arrives in the chat), the same
 switches as Slack's Settings (Auto Check-In with its warning, Auto Mark as done) and Midterm Watch, the paired
 devices, language, theme, motion, and signing this device out. A switch goes through the bot's own code
 (`settings_flow.switch`, `exams_watch.set_enabled`, `checks.start_check` — `web/actions.py`), only from a paired

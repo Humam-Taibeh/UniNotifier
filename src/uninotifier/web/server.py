@@ -45,8 +45,9 @@ CSP = ("default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' 
        "manifest-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'; "
        "object-src 'none'")
 SCREENS = {"/api/today": "today", "/api/inbox": "inbox", "/api/degree": "degree",       # the path -> data.<function>
-           "/api/settings": "settings", "/api/tasks": "tasks_screen", "/api/week": "week"}
-ACTIONS = ("/api/settings", "/api/check", "/api/reminders", "/api/absences")   # POST: web/actions.py
+           "/api/settings": "settings", "/api/tasks": "tasks_screen", "/api/week": "week",
+           "/api/plan": "registration_plan", "/api/finals": "finals_screen"}
+ACTIONS = ("/api/settings", "/api/check", "/api/reminders", "/api/absences", "/api/finals-check")   # POST: web/actions.py
 LOCAL_HOSTS = {"localhost", "127.0.0.1"}
 MAX_BODY = 16 * 1024
 PAIR_PAGE = """<!doctype html>
@@ -203,7 +204,7 @@ class Handler(BaseHTTPRequestHandler):
         if url.path in STATIC:
             name, kind = STATIC[url.path]
             cache = "no-cache" if name in ("index.html", "sw.js") else "max-age=300"
-            return self._send(200, (STATIC_DIR / name).read_bytes(), kind, cache=cache)
+            return self._send(200, self.server.static[name], kind, cache=cache)
         return self._send(404, b"Not found")
 
     def do_POST(self):
@@ -248,6 +249,9 @@ class Handler(BaseHTTPRequestHandler):
                 if not saved:
                     return self._json(400, {"error": note or "Not saved."})
                 return self._json(200, {**actions.state(), "note": note})     # saved; a note says what still blocks it
+            if path == "/api/finals-check":
+                started, problem = actions.finals_check()
+                return self._json(200, {"started": True}) if started else self._json(409, {"error": problem})
             if path == "/api/absences":
                 done, problem = actions.absence(request)
                 if not done:
@@ -278,6 +282,12 @@ class Handler(BaseHTTPRequestHandler):
 
 class Server(ThreadingHTTPServer):
     daemon_threads = True
+
+    def __init__(self, *args, **kwargs):
+        # the app's files, read once (before the port is taken): the pages a browser gets always match this server's
+        # code — an app.js from a newer copy on disk would ask for screens this running server does not have yet
+        self.static = {name: (STATIC_DIR / name).read_bytes() for name, _ in STATIC.values()}
+        super().__init__(*args, **kwargs)
 
     def handle_error(self, request, client_address):
         """A request that failed: logged redacted and reported (the base class prints a raw traceback)."""

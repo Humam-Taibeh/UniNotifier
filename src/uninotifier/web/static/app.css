@@ -316,10 +316,17 @@ a.row:hover { background: var(--accent-soft); }
 .icon-btn[disabled] { opacity: .4; cursor: default; }
 .abs-row .icon-btn.small { font-size: 20px; font-weight: 600; color: var(--text); }   /* not the red Delete */
 
+/* ------------------------------------------------------------------ finals and the registration plan */
+.finals, .plan { padding: 16px; display: flex; flex-direction: column; gap: 12px; }
+.finals > .btn, .plan > .btn { flex: none; }
+.card.inner { background: var(--bg-sunken); }
+.held summary { cursor: pointer; min-height: 44px; display: flex; align-items: center; font-size: 14px; font-weight: 600; color: var(--text-2); }
+.held[open] summary { margin-bottom: 4px; }
+
 /* ------------------------------------------------------------------ motion */
 .loading { min-height: 60vh; display: flex; align-items: center; justify-content: center; }
 .spinner { width: 28px; height: 28px; border-radius: 50%; border: 3px solid var(--line-strong); border-top-color: var(--accent); animation: spin .8s linear infinite; }
-.enter { animation: rise .5s cubic-bezier(.2,.8,.2,1) both; animation-delay: calc(var(--i, 0) * 60ms); }
+.enter { animation: rise .32s cubic-bezier(.2,.8,.2,1) both; animation-delay: calc(var(--i, 0) * 35ms); }
 @keyframes rise { from { opacity: 0; transform: translateY(12px); } to { opacity: 1; transform: none; } }
 @keyframes spin { to { transform: rotate(360deg); } }
 @keyframes pulse { 0%, 100% { box-shadow: 0 0 0 0 var(--accent-soft); } 50% { box-shadow: 0 0 0 6px var(--accent-soft); } }

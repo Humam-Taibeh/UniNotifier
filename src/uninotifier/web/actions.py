@@ -4,6 +4,8 @@ code (never a second copy of the rules):
 
   AUTO_CHECK_IN, AUTO_MARK_DONE   settings_flow.switch: written to .env, applied at once, with its own warnings
   MIDTERM_WATCH                   exams_watch.set_enabled: the Midterm Watch on or off
+  FINALS_WATCH                    finals.json "enabled", as /finals on|off does (the timetable's window still applies)
+  finals check                    finals_flow.run_finals_check: one reading of the grades; the result goes to the chat
   check                           checks.start_check: an ordinary /check; its result arrives in the chat as usual
 
 Only a paired device reaches these (server.py), and only by a POST from the app's own origin.
@@ -16,11 +18,14 @@ from uninotifier.bot import checks, settings_flow
 from uninotifier.web import auth
 
 ENV_SWITCHES = tuple(name for name, _, _ in settings_flow.SWITCHES)
-SWITCHES = ENV_SWITCHES + ("MIDTERM_WATCH",)
+SWITCHES = ENV_SWITCHES + ("MIDTERM_WATCH", "FINALS_WATCH")
 UNKNOWN = "That setting is not known."
 
 
 def is_on(name: str) -> bool:
+    if name == "FINALS_WATCH":
+        from uninotifier import finals
+        return finals.active()                       # on by hand, or inside the timetable's finals window
     return exams_watch.enabled() if name == "MIDTERM_WATCH" else settings_flow.is_on(name)
 
 
@@ -39,6 +44,8 @@ def switch(name: str, on: bool) -> tuple[bool, str]:
     if name == "MIDTERM_WATCH":
         exams_watch.set_enabled(on)
         note = ""
+    elif name == "FINALS_WATCH":
+        note = _finals_switch(on)
     else:
         note = notifier.plain_text(settings_flow.switch(name, on)).removeprefix("⚠️").strip()
     return is_on(name) == on, note
@@ -81,6 +88,33 @@ def absence(request: dict) -> tuple[bool, str]:
         return False, "Add or remove one absence at a time."
     attendance.adjust(course, delta)
     return True, ""
+
+
+def _finals_switch(on: bool) -> str:
+    """/finals on|off, as finals_flow.handle_finals does it: the first check comes at once."""
+    from uninotifier import finals, portal
+    finals.set_enabled(on)
+    if on and portal.credentials() is None:
+        return "Finals Watch needs the portal login (PORTAL_USERNAME, PORTAL_PASSWORD in .env) to read your grades."
+    return ""
+
+
+def finals_check() -> tuple[bool, str]:
+    """🔄 Check Grades Now: one reading of the portal, in the background; its result arrives in the chat.
+    (done?, why not)."""
+    import threading
+    from uninotifier import portal
+    from uninotifier.bot import finals_flow, portal_flow
+    if portal.credentials() is None:
+        return False, "Finals Watch needs the portal login (PORTAL_USERNAME, PORTAL_PASSWORD in .env)."
+    if not portal_flow._portal_lock.acquire(blocking=False):
+        return False, "A portal request is already running — try again in a minute."
+    try:
+        threading.Thread(target=finals_flow.run_finals_check, args=(True, None), name="finals-web", daemon=True).start()
+    except BaseException:
+        portal_flow._portal_lock.release()          # never left held: every portal feature would wait for it
+        raise
+    return True, ""        # run_finals_check releases the portal lock
 
 
 def check_now() -> bool:

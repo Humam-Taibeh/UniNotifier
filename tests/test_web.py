@@ -217,14 +217,22 @@ def test_the_server_serves_only_paired_devices():
             server.failsafe.bug = lambda *a, **k: reported.append(a[0])
             try:
                 assert srv.ask("GET", "/api/today", headers=jar)[0] == 500 and reported == ["bot:web-today"]
-                server.STATIC_DIR = Path(tmp) / "nowhere"
+                kept = srv.httpd.static
+                srv.httpd.static = {}                            # a request that fails inside the server
                 try:
                     srv.ask("GET", "/app.css")
                 except (http.client.HTTPException, ConnectionError):
                     pass                                         # the request failed; the server goes on
                 assert reported[-1] == "bot:web-request", reported
-                server.STATIC_DIR = keep_dir
+                srv.httpd.static = kept
                 assert srv.ask("GET", "/app.css")[0] == 200
+                server.STATIC_DIR = Path(tmp) / "nowhere"        # the app's files are read once, when it starts
+                try:
+                    server.make_server(0).server_close()
+                    raise AssertionError("a server without its app must not start")
+                except OSError:
+                    pass
+                server.STATIC_DIR = keep_dir
                 srv.httpd.handle_error(None, None)                # nothing failed: no report, no crash
             finally:
                 data.today, server.failsafe.bug, server.STATIC_DIR = keep_today, keep_bug, keep_dir
@@ -335,7 +343,7 @@ def test_the_app_files_are_safe_and_complete():
     assert english and english == arabic, english ^ arabic
     assert "/api/" in (static / "sw.js").read_text(encoding="utf-8"), "the service worker never caches data"
     # a tab's answer is stored under the tab that asked (switching tabs meanwhile must not mix them up)
-    assert "const extra = await api(EXTRA[tab]);" in script and "app[tab] = extra" in script
+    assert "async function loadTab(tab)" in script and "app[tab] = extra" in script and "api(EXTRA[tab])" in script
     assert "app.failed[app.tab]" in script, "Inbox and Degree have an error state, and a loading one"
 
 
@@ -733,3 +741,96 @@ def test_the_week_and_absences_screen():
             attendance.FILE = keep_file
             auth.STATE_FILE = keep
             auth._cache.update(mtime=None, state=None)
+
+
+def test_finals_watch_and_the_registration_plan_in_the_app():
+    """Grades: Finals Watch as the bot keeps it, switched on and off like /finals on|off, and Check Grades Now through
+    finals_flow (one portal reading at a time). Degree: the Registration Plan from the last transcript — pure rules,
+    never registering anything — with each reason as a code the app words in its language."""
+    from support import _plan_html
+    from uninotifier import degreeplan, finals, portal
+    from uninotifier.bot import finals_flow, portal_flow
+    from uninotifier.web import actions, data
+    with tempfile.TemporaryDirectory() as tmp:
+        keep = (finals.STATE_FILE, data.TRANSCRIPT_FILE, portal.credentials, finals_flow.run_finals_check)
+        finals.STATE_FILE = Path(tmp) / "finals.json"
+        data.TRANSCRIPT_FILE = Path(tmp) / "transcript.json"
+        try:
+            screen = data.finals_screen()
+            assert screen["enabled"] is False and screen["courses"] == [] and screen["pass_mark"] == 50
+            portal.credentials = lambda: None
+            assert actions.switch("FINALS_WATCH", True) == (True, actions._finals_switch(True))
+            assert "portal login" in actions.switch("FINALS_WATCH", True)[1], "on, and says what it still needs"
+            assert finals.load()["enabled"] is True and finals.load()["last_check"] == 0 and data.finals_screen()["on"]
+            assert actions.switch("FINALS_WATCH", False) == (True, "") and finals.load()["enabled"] is False
+            assert actions.finals_check() == (False, "Finals Watch needs the portal login (PORTAL_USERNAME, PORTAL_PASSWORD in .env).")
+
+            portal.credentials = lambda: ("user", "pw")
+            ran = []
+            finals_flow.run_finals_check = lambda manual, message_id: ran.append((manual, message_id)) or portal_flow._portal_lock.release()
+            assert actions.finals_check() == (True, "")
+            for _ in range(50):
+                if ran:
+                    break
+                time.sleep(0.02)
+            assert ran == [(True, None)] and not portal_flow._portal_lock.locked(), "the reading released the portal lock"
+            portal_flow._portal_lock.acquire()
+            try:
+                assert actions.finals_check()[0] is False, "one portal reading at a time"
+            finally:
+                portal_flow._portal_lock.release()
+
+            state = finals.load()
+            state.update(term="First Semester", published=1, total=2,
+                         courses=[{"code": "0900101", "name": "مهارات الدراسة", "mark": 81.0},
+                                  {"code": "0900102", "name": "الكتابة الأكاديمية", "mark": None}])
+            finals.save(state)
+            screen = data.finals_screen()
+            assert [c["mark"] for c in screen["courses"]] == [81.0, None] and screen["courses"][0]["name_ar"] == "مهارات الدراسة"
+
+            # a reading keeps a switch made while it read (it used to put the old one back), and the code notice
+            started = time.time()
+            reading = finals.load()                      # what a reading loaded, before the owner's switch
+            finals.set_enabled(True, now=started + 1)
+            reading["enabled"], reading["last_check"] = False, started + 30
+            finals.save_reading(reading, started)
+            assert finals.load()["enabled"] is True and finals.load()["last_check"] == 0, "the switch survived the reading"
+            assert finals.note_code_asked(now=started) and not finals.note_code_asked(now=started + 60)
+            stale = finals.load()
+            stale["code_notice"] = 0
+            finals.save_reading(stale, time.time())
+            assert finals.load()["code_notice"] == started, "the notice is not forgotten: no repeat every 15 min"
+            finals.set_enabled(False)
+
+            # off inside the timetable's finals window: paused for that window (on before, off after)
+            sch = {"finals": {"from": "2026-01-01", "to": "2099-01-01"}}
+            assert finals.active(state=finals.load(), sch=sch), "the window switches it on by itself"
+            finals.set_enabled(False, sch=sch)
+            assert not finals.active(state=finals.load(), sch=sch) and finals.load()["paused_for"] == "2026-01-01"
+            finals.set_enabled(True, sch=sch)
+            assert finals.active(state=finals.load(), sch=sch) and finals.load()["paused_for"] is None
+            finals.set_enabled(False)
+
+            assert data.registration_plan() == {"available": False}
+            plan = degreeplan.parse(_plan_html())
+            data.TRANSCRIPT_FILE.write_text(json.dumps({"at": 1, "result": {"data": {"plan": plan, "semesters": []}}},
+                                                       ensure_ascii=False), encoding="utf-8")
+            advice = data.registration_plan()
+            assert advice["available"] and advice["left"] > 0 and advice["proposals"]
+            codes = {e["code"] for e in advice["entries"]}
+            for offer in advice["proposals"]:
+                assert set(offer["codes"]) <= codes and offer["total"] <= offer["hours"]
+            assert all(e["reason"] in (None, "prereq", "senior", "military", "status") for e in advice["entries"])
+            retake = next(e for e in advice["entries"] if e["kind"] == "retake")
+            assert retake["name_ar"] == "هياكل البيانات"
+            json.dumps(advice)
+            no_prereqs = json.loads(json.dumps(plan))
+            del no_prereqs["categories"][0]["courses"][0]["prereqs"]
+            data.TRANSCRIPT_FILE.write_text(json.dumps({"at": 1, "result": {"data": {"plan": no_prereqs}}}), encoding="utf-8")
+            assert data.registration_plan() == {"available": False}, "a plan read before prerequisites were kept"
+            odd = json.loads(json.dumps(plan))
+            odd["categories"][0]["courses"] = [{"prereqs": []}]
+            data.TRANSCRIPT_FILE.write_text(json.dumps({"at": 1, "result": {"data": {"plan": odd}}}), encoding="utf-8")
+            assert data.registration_plan() == {"available": False}, "an odd plan: none, never a crash"
+        finally:
+            finals.STATE_FILE, data.TRANSCRIPT_FILE, portal.credentials, finals_flow.run_finals_check = keep

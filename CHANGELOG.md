@@ -15,7 +15,8 @@ All notable changes to this project are documented here. The format follows
   Tasks & reminders: every open task; add, snooze and delete reminders in the bot's own store. Reminder
   changes are now serialised, so the chat and the app changing them at once cannot lose one.
   Week & absences: the timetable and each course's absences, one more or fewer, as on Slack; attendance
-  changes are serialised the same way. Only devices paired with a one-time link (`python -m uninotifier.web pair`) get in; it serves
+  changes are serialised the same way.
+  Finals Watch on the Grades screen and the Registration Plan on Degree, as on Slack. Only devices paired with a one-time link (`python -m uninotifier.web pair`) get in; it serves
   this PC only for now; no new package, no request to the university. Reaching it from anywhere, push
   notifications and the remaining screens follow.
 - **Moodle Inbox Watch** (`inbox.py`): private and group messages on Moodle and the bell's notifications are
@@ -145,6 +146,9 @@ All notable changes to this project are documented here. The format follows
 - `SECURITY.md` says what is kept, where, and who can see it.
 
 ### Fixed
+- Finals Watch: a reading no longer undoes a switch made while it read (turning it off during a check could
+  turn it back on), the "needs a verification code" notice is not repeated every 15 minutes, and turning it off
+  inside the timetable's finals window now pauses that window. Its file is changed under a lock.
 - A server error (HTTP 5xx) on the e-learning dashboard is no longer taken for an ended session: it is retried like
   any dropped connection, so it no longer ends in a false "portal sign-in" alert.
 - The 2-minute Moodle probe no longer crashes on an answer whose data is text instead of an object.

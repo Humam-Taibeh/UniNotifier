@@ -54,6 +54,18 @@ const STRINGS = {
     absencesTitle: "Absences", noAbsences: "No counted courses yet.", absOf: "{n} of {m}",
     abs_ok: "{n} left", abs_last: "one left", abs_limit: "none left: the next one deprives", abs_deprived: "over the limit",
     absMore: "One absence more", absLess: "One absence fewer", quickWeek: "Week & absences",
+    finalsWatch: "Finals Watch", finalsSub: "Tells you the moment each final grade is published.",
+    finalsTitle: "Finals Watch", finalsOn: "On · checks every {n} min", finalsOff: "Off · switch on in finals season",
+    finalsWindow: "Switches on by itself {a} – {b}", finalsComplete: "Every grade of the term is out — paused by itself.",
+    termGrades: "This term's grades", notPublished: "Not published yet", passedMark: "Passed",
+    belowPass: "Below the {p} pass mark", gradesNotRead: "Not read yet — check your grades now.",
+    checkGrades: "Check my grades now", checkGradesStarted: "Reading your grades — the result arrives in your chat (if the portal asks for a code, answer there).",
+    planTitle: "Plan next term · {term}", planLeft: "{h} hrs left · {o} open now", planShort: "Only {h} hrs could be filled with open courses.",
+    notYet: "Not yet ({n})", planNote: "Advice only — you register on the portal yourself.", planDone: "Nothing left to register — congratulations!",
+    reason_prereq: "after {x}", reason_senior: "after 90 hrs passed, with the department head's approval",
+    reason_military: "graduation term only", reason_status: "check its status on the portal",
+    reason_if: "if you pass {x} this term", unknownPrereq: "a prerequisite is not on your plan — check it",
+    kind_retake: "retake", kind_remedial: "remedial", kind_elective: "elective", approval: "needs approval",
   },
   ar: {
     today: "اليوم", inbox: "الإشعارات", grades: "العلامات", degree: "خطتي", settings: "الإعدادات",
@@ -106,6 +118,18 @@ const STRINGS = {
     absencesTitle: "الغياب", noAbsences: "لسا ما في مواد بينحسبلها غياب.", absOf: "{n} من {m}",
     abs_ok: "باقي {n}", abs_last: "باقي وحدة", abs_limit: "ما في ولا وحدة: الجاي بيحرمك", abs_deprived: "فوق الحد",
     absMore: "غياب زيادة", absLess: "غياب أقل", quickWeek: "الأسبوع والغياب",
+    finalsWatch: "مراقبة علامات الفاينل", finalsSub: "بيحكيلك أول ما تنزل علامة أي فاينل.",
+    finalsTitle: "مراقبة علامات الفاينل", finalsOn: "شغّالة · بتفحص كل {n} دقيقة", finalsOff: "مطفية · شغّلها بوقت الفاينلز",
+    finalsWindow: "بتشتغل لحالها من {a} لـ {b}", finalsComplete: "نزلت كل علامات الفصل، فوقفت لحالها.",
+    termGrades: "علامات هالفصل", notPublished: "لسا ما نزلت", passedMark: "ناجح",
+    belowPass: "أقل من علامة النجاح {p}", gradesNotRead: "لسا ما انقرأت. افحص علاماتك هسا.",
+    checkGrades: "افحص علاماتي هسا", checkGradesStarted: "عم بقرأ علاماتك، والنتيجة بتوصلك عالشات (وإذا البوابة طلبت كود، جاوب هناك).",
+    planTitle: "خطة الفصل الجاي · {term}", planLeft: "باقي {h} ساعة · {o} مفتوحة هسا", planShort: "قدرت أعبّي {h} ساعة بس من المواد المفتوحة.",
+    notYet: "لسا مش هلأ ({n})", planNote: "نصيحة بس، والتسجيل إنت بتعمله على البوابة.", planDone: "ما ضايلك إشي تسجّله، مبروك!",
+    reason_prereq: "بعد {x}", reason_senior: "بعد ما تنجح 90 ساعة، وبموافقة رئيس القسم",
+    reason_military: "بالفصل الأخير بس", reason_status: "شوف حالتها على البوابة",
+    reason_if: "إذا نجحت بـ {x} هالفصل", unknownPrereq: "في متطلب سابق مش بخطتك، تأكد منه",
+    kind_retake: "إعادة", kind_remedial: "استدراكي", kind_elective: "اختياري", approval: "بدها موافقة",
   },
 };
 
@@ -121,6 +145,7 @@ const ICONS = {
   bell: ["M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"],
   chat: ["M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"],
   check: ["M20 6L9 17l-5-5"],
+  cross: ["M18 6L6 18", "M6 6l12 12"],
   out: ["M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6", "M15 3h6v6", "M10 14L21 3"],
   refresh: ["M21 12a9 9 0 1 1-3-6.7L21 8", "M21 3v5h-5"],
   tasks: ["M9 11l3 3L22 4", "M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"],
@@ -201,9 +226,12 @@ function icon(name, size) {
   return svg;
 }
 
+let animating = false;                              // only a screen's first showing animates in
+
 function enter(el, index) {
+  if (!animating) return el;
   el.classList.add("enter");
-  el.style.setProperty("--i", String(index));
+  el.style.setProperty("--i", String(Math.min(index, 6)));
   return el;
 }
 
@@ -263,7 +291,7 @@ function fmtNumber(value, digits) {
 // ------------------------------------------------------------------ data
 
 const app = { tab: "today", data: null, inbox: null, degree: null, settings: null, failed: {}, filter: "all", paired: null,
-              error: false, loadedAt: 0, notice: "", busy: {}, changedAt: {}, tasks: null, week: null,
+              error: false, loadedAt: 0, notice: "", busy: {}, changedAt: {}, seen: {}, prefetched: false, tasks: null, week: null, grades: null, plan: null, planHours: null,
               draft: { note: "", due: null, pick: false } };
 
 function deviceName(agent) {
@@ -274,7 +302,9 @@ function deviceName(agent) {
     : /Safari\//.test(ua) ? "Safari" : "";
   return [system, browser].filter(Boolean).join(" · ") || ua.slice(0, 40) || "?";
 }
-const EXTRA = { inbox: "/api/inbox", degree: "/api/degree", settings: "/api/settings", tasks: "/api/tasks", week: "/api/week" };   // a tab's own data
+const EXTRA = { inbox: "/api/inbox", degree: "/api/degree", settings: "/api/settings", tasks: "/api/tasks", week: "/api/week",
+                grades: "/api/finals" };                          // a tab's own data, read when it is open
+const MORE = { degree: [["plan", "/api/plan"]] };               // and what else that tab shows (optional: never blocks it)
 
 async function post(path, payload) {
   const response = await fetch(path, { method: "POST", credentials: "same-origin",
@@ -333,27 +363,41 @@ async function api(path, options) {
   return response.json();
 }
 
+async function loadTab(tab) {
+  /* One tab's own data (and what else it shows), all at once. Never throws. */
+  const asked = Date.now();
+  const jobs = [];
+  if (EXTRA[tab]) {
+    jobs.push(api(EXTRA[tab]).then((extra) => {
+      if (!extra || (app.changedAt[tab] || 0) > asked) return;     // a change landed meanwhile: this answer is older
+      app[tab] = extra;
+      app.failed[tab] = false;
+      if (tab === "tasks") forgetStaleChoice(extra);
+    }).catch(() => { app.failed[tab] = true; }));
+  }
+  for (const [key, path] of MORE[tab] || []) {
+    jobs.push(api(path).then((more) => { if (more) app[key] = more; }).catch(() => {}));
+  }
+  await Promise.all(jobs);
+}
+
 async function refresh() {
+  const tab = app.tab;                                // the tab asked for, even if another is open when it answers
   try {
-    const data = await api("/api/today");
+    const [data] = await Promise.all([api("/api/today"), loadTab(tab)]);
     if (data) { app.data = data; app.error = false; app.loadedAt = Date.now(); }
-    const tab = app.tab;                              // the tab asked for, even if another is open when it answers
-    if (data && EXTRA[tab]) {
-      try {
-        const asked = Date.now();
-        const extra = await api(EXTRA[tab]);
-        if (extra && (app.changedAt[tab] || 0) > asked) return;   // a change landed meanwhile: this answer is older
-        if (extra) { app[tab] = extra; app.failed[tab] = false; }
-        if (extra && tab === "tasks") forgetStaleChoice(extra);
-      } catch (e) {
-        app.failed[tab] = true;
-      }
-    }
   } catch (e) {
     app.error = true;
   }
   if (typing()) app.stale = true;                   // never under someone's fingers: shown when they leave the field
   else render();
+  if (!app.prefetched && app.paired) prefetch();
+}
+
+async function prefetch() {
+  /* Every other screen, quietly, once: moving between screens then shows them at once. */
+  app.prefetched = true;
+  await Promise.all(Object.keys(EXTRA).filter((tab) => tab !== app.tab).map(loadTab));
 }
 
 function forgetStaleChoice(d) {
@@ -606,10 +650,88 @@ function viewWeek(d) {
         : h("div", { class: "empty", text: t("noAbsences") }))), days.length + 1));
 }
 
-function viewGrades(d) {
-  return h("div", { class: "grid" },
-    enter(h("header", { class: "header wide" }, h("h1", { class: "display", text: t("grades") })), 0),
-    enter(gpaCard(d.gpa), 1));
+async function checkGrades() {
+  try {
+    const answer = await post("/api/finals-check");
+    notify(answer.ok ? t("checkGradesStarted") : answer.body.error || t("actionFailed"));
+  } catch (e) {
+    notify(t("offline"));
+  }
+}
+
+async function flipFinals(on) {
+  await flip("FINALS_WATCH", on);
+  refresh();                                            // the Grades screen shows the new state
+}
+
+function viewGrades(d, f) {
+  const parts = [enter(h("header", { class: "header wide" }, h("h1", { class: "display", text: t("grades") })), 0),
+    enter(gpaCard(d.gpa), 1)];
+  if (f) {
+    const busy = !!app.busy.FINALS_WATCH;
+    const status = f.on ? t("finalsOn", { n: f.interval_minutes }) : t("finalsOff");
+    const rows = (f.courses || []).map((c) => {
+      const mark = c.mark === null || c.mark === undefined ? null : Number(c.mark);
+      const passed = mark !== null && mark >= f.pass_mark;
+      return h("div", { class: "row slim" },
+        h("div", { class: "row-tile" + (mark === null ? " calm" : passed ? "" : " urgent") }, icon(mark === null ? "clock" : passed ? "check" : "cross", 18)),
+        h("div", { class: "body" }, h("span", { class: "title", dir: "auto", text: inLang(c.name_en, c.name_ar) }),
+          h("span", { class: "sub", text: mark === null ? t("notPublished") : passed ? t("passedMark") : t("belowPass", { p: f.pass_mark }) })),
+        mark === null ? null : h("span", { class: "end num" + (passed ? "" : " urgent"), text: `${fmtNumber(mark, 0)} / 100` }));
+    });
+    parts.push(enter(h("section", { class: "card finals wide" },
+      h("div", { class: "setting-line" },
+        h("div", { class: "stat" }, h("span", { class: "name", text: t("finalsTitle") }), h("span", { class: "small", text: status })),
+        h("button", { type: "button", class: "switch", role: "switch", "aria-checked": String(!!f.on), "aria-label": t("finalsWatch"),
+          "aria-busy": busy ? "true" : null, disabled: busy || null, onClick: () => flipFinals(!f.on) }, h("span", {}))),
+      f.window && f.window.from ? h("span", { class: "small", text: t("finalsWindow", { a: f.window.from, b: f.window.to }) }) : null,
+      f.complete ? h("span", { class: "small", text: t("finalsComplete") }) : null,
+      rows.length ? h("div", { class: "card list inner" },
+        h("div", { class: "group-head" }, h("span", { class: "group-name", text: t("termGrades") }),
+          h("span", { class: "small num", text: `${f.published} / ${f.total}` })), rows)
+        : h("span", { class: "small", text: t("gradesNotRead") }),
+      h("button", { type: "button", class: "btn", onClick: checkGrades }, icon("refresh", 18), t("checkGrades"))), 2));
+  }
+  return h("div", { class: "grid" }, parts);
+}
+
+function reasonText(e) {
+  if (e.reason === "senior") return t("reason_senior");
+  if (e.reason === "military") return t("reason_military");
+  if (e.reason === "status") return t("reason_status");
+  const waits = (e.waits || []).map((w) => inLang(w.name_en, w.name_ar)).filter(Boolean);
+  const joined = waits.join(prefs.lang === "ar" ? " و" : " and ");
+  if (e.state === "if") return waits.length ? t("reason_if", { x: joined }) : "";
+  return waits.length ? t("reason_prereq", { x: joined }) : "";
+}
+
+function planEntryRow(e, open) {
+  const notes = [hours(e.hours), e.kind !== "compulsory" && e.kind !== "retake" ? t("kind_" + e.kind) : "",
+    e.approval ? t("approval") : "", e.state === "if" ? reasonText(e) : "",
+    (e.unknown || []).length ? t("unknownPrereq") : ""].filter(Boolean);
+  return h("div", { class: "row slim" },
+    e.kind === "retake" ? h("span", { class: "tag", text: t("retake") }) : h("span", { class: "bullet" + (open ? " now" : ""), "aria-hidden": "true" }),
+    h("div", { class: "body" }, h("span", { class: "title", dir: "auto", text: inLang(e.name_en, e.name_ar) }),
+      h("span", { class: "sub", text: open ? notes.join(" · ") : reasonText(e) })));
+}
+
+function planSection(p) {
+  if (!p || !p.available) return null;
+  if (!p.left) return enter(h("section", { class: "card empty wide", text: t("planDone") }), 20);
+  const offers = p.proposals || [];
+  const chosen = offers.find((o) => o.hours === app.planHours) || offers[0];
+  const byCode = Object.fromEntries(p.entries.map((e) => [e.code, e]));
+  const held = p.entries.filter((e) => e.state === "blocked");
+  return enter(h("section", { class: "card plan wide" },
+    h("div", { class: "group-head" }, h("span", { class: "group-name", text: t("planTitle", { term: p.term }) }),
+      h("span", { class: "small", text: t("planLeft", { h: p.left, o: p.open_hours }) })),
+    offers.length ? h("div", { class: "chips" }, offers.map((o) => h("button", { type: "button", class: "chip-btn" + (o === chosen ? " on" : ""),
+      "aria-pressed": String(o === chosen), onClick: () => { app.planHours = o.hours; render(); } }, hours(o.hours)))) : null,
+    chosen ? h("div", {}, chosen.codes.map((code) => byCode[code] ? planEntryRow(byCode[code], true) : null),
+      chosen.short ? h("span", { class: "small", text: t("planShort", { h: chosen.total }) }) : null) : null,
+    held.length ? h("details", { class: "held" }, h("summary", { text: t("notYet", { n: held.length }) }),
+      held.map((e) => planEntryRow(e, false))) : null,
+    h("span", { class: "small", text: t("planNote") })), 20);
 }
 
 const FEED_ICON = { message: "chat", notification: "bell", moodle: "file", grade: "grades", reminder: "clock", other: "bell" };
@@ -656,7 +778,7 @@ function courseRow(c, choice) {
     h("span", { class: "end num", text: hours(c.hours) }));
 }
 
-function viewDegree(d) {
+function viewDegree(d, plan) {
   let i = 0;
   const head = enter(h("header", { class: "header wide" }, h("h1", { class: "display", text: t("degree") })), i++);
   if (!d || !d.available) {
@@ -709,6 +831,7 @@ function viewDegree(d) {
       h("h2", { class: "group-title", text: `${t("placementTitle")} · +${d.placement.extra}${d.placement.left ? "" : " · " + t("placementDone")}` }),
       h("div", { class: "card" }, d.placement.exams.map(examLine))), i++));
   }
+  parts.push(planSection(plan));
   return h("div", { class: "grid" }, parts);
 }
 
@@ -719,7 +842,7 @@ function segmented(label, options, current, pick) {
 }
 
 const SWITCH_TEXT = { AUTO_CHECK_IN: ["autoCheckIn", "autoCheckInSub", true], AUTO_MARK_DONE: ["autoMarkDone", "autoMarkDoneSub", false],
-                      MIDTERM_WATCH: ["midtermWatch", "midtermSub", false] };
+                      MIDTERM_WATCH: ["midtermWatch", "midtermSub", false], FINALS_WATCH: ["finalsWatch", "finalsSub", false] };
 
 function switchRow(s) {
   const [name, sub, warn] = SWITCH_TEXT[s.name] || [s.name, "", false];
@@ -804,6 +927,9 @@ function renderNav() {
 
 function render() {
   const main = document.getElementById("main");
+  const shown = !!(app.data && (!EXTRA[app.tab] || app[app.tab] || app.tab === "settings"));
+  animating = shown && !app.seen[app.tab] && prefs.motion !== "reduce";
+  if (shown) app.seen[app.tab] = true;
   renderNav();
   let view;
   if (app.paired === false) view = viewPair();
@@ -812,11 +938,11 @@ function render() {
   else if (app.tab !== "settings" && EXTRA[app.tab] && app.failed[app.tab] && !app[app.tab]) view = viewError();
   else if (app.tab !== "settings" && EXTRA[app.tab] && !app[app.tab]) view = h("div", { class: "loading", "aria-live": "polite" }, h("span", { class: "spinner" }));
   else if (app.tab === "settings") view = viewSettings(app.settings);
-  else if (app.tab === "grades") view = viewGrades(app.data);
+  else if (app.tab === "grades") view = viewGrades(app.data, app.grades);
   else if (app.tab === "tasks") view = viewTasks(app.tasks);
   else if (app.tab === "week") view = viewWeek(app.week);
   else if (app.tab === "inbox") view = viewInbox(app.inbox, app.data.now);
-  else if (app.tab === "degree") view = viewDegree(app.degree);
+  else if (app.tab === "degree") view = viewDegree(app.degree, app.plan);
   else view = viewToday(app.data);
   main.replaceChildren(view);
   showToast();
@@ -825,8 +951,8 @@ function render() {
 function route() {
   const tab = location.hash.replace("#", "");
   app.tab = TABS.includes(tab) ? tab : "today";
-  render();
-  if (EXTRA[app.tab]) refresh();                      // its own data, fresh
+  render();                                           // what it has, at once; then fresh data behind it
+  if (EXTRA[app.tab]) loadTab(app.tab).then(() => { if (typing()) app.stale = true; else render(); });
   document.getElementById("main").focus({ preventScroll: true });
   window.scrollTo(0, 0);
 }
