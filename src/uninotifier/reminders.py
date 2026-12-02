@@ -25,9 +25,11 @@ exclusively-created marker file (as in lectures.py), so it goes out once even
 with both running. reminders.json is written only by the bot.
 """
 
+import functools
 import json
 import logging
 import re
+import threading
 import time
 from datetime import date, datetime, timedelta
 
@@ -69,6 +71,20 @@ TIME_RE = re.compile(r"\s*(\d{1,2})(?:[:.](\d{2}))?\s*(am|pm|ص|م)?\s*", re.I)
 
 
 # ------------------------------------------------------------------- store
+#
+# reminders.json is written only by the bot, but by more than one of its threads (the chat's answer workers, the
+# web app's server): each change is one read-modify-write under _lock, so two at once cannot lose one.
+
+_lock = threading.RLock()
+
+
+def _locked(change):
+    @functools.wraps(change)
+    def run(*args, **kwargs):
+        with _lock:
+            return change(*args, **kwargs)
+    return run
+
 
 def load() -> dict:
     state = userdata.load(STATE_FILE, "your reminders")
@@ -81,6 +97,7 @@ def save(state: dict) -> None:
     userdata.save(STATE_FILE, state)
 
 
+@_locked
 def add(note: str, due: float, course: str | None = None, url: str | None = None,
         message_id: int | None = None, key: str | None = None) -> dict:
     """message_id: the chat message the 📌 was tapped on (None for a typed note). key: what the 📌 referred to —
@@ -102,6 +119,7 @@ def get(reminder_id: int) -> dict | None:
     return next((r for r in load()["items"] if r["id"] == reminder_id), None)
 
 
+@_locked
 def remove(reminder_id: int) -> dict | None:
     state = load()
     found = next((r for r in state["items"] if r["id"] == reminder_id), None)
@@ -112,6 +130,7 @@ def remove(reminder_id: int) -> dict | None:
     return found
 
 
+@_locked
 def update(reminder_id: int, note: str | None = None, due: float | None = None) -> dict | None:
     """Change a reminder's text and/or time (it keeps its place, course and original post). A new time is a new
     delivery (see _key), so it goes out at the new time even if the old one was close."""
@@ -127,6 +146,7 @@ def update(reminder_id: int, note: str | None = None, due: float | None = None) 
     return found
 
 
+@_locked
 def snooze(reminder_id: int, now: float | None = None) -> dict | None:
     state = load()
     found = next((r for r in state["items"] if r["id"] == reminder_id), None)
@@ -174,6 +194,7 @@ def _drop_shots(reminder_id: int) -> None:
     shutil.rmtree(SHOTS_DIR / f"r{reminder_id}", ignore_errors=True)
 
 
+@_locked
 def keep_shots(reminder_id: int, pngs: list[bytes]) -> None:
     """Keep pictures with a reminder that has none yet (taken from its page again)."""
     state = load()

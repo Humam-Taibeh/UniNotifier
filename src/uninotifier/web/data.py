@@ -11,7 +11,7 @@ import json
 import time
 from datetime import datetime, timedelta
 
-from uninotifier import autoschedule, degreeplan, feed, gpa, paths, schedule, tasks
+from uninotifier import autoschedule, degreeplan, feed, gpa, paths, reminders, schedule, tasks
 
 STATE_FILE = paths.DATA / "saved_items.json"      # what the scheduled check last read from Moodle
 TRANSCRIPT_FILE = paths.DATA / "portal_cache" / "transcript.json"   # the last transcript read (portal_flow keeps it)
@@ -75,6 +75,24 @@ def _gpa() -> dict:
     return {"cumulative": state.get("cgpa"),
             "projected": gpa.cumulative(courses, state.get("cgpa"), state.get("passed_hours")),
             "semester": gpa.semester_average(courses)}
+
+
+def tasks_screen(now: datetime | None = None) -> dict:
+    """Tasks & Reminders: every open task (closest first), the reminders still to come, and the two quick times a
+    new reminder can take — the next campus day, the next lecture — as on Slack."""
+    now = now or datetime.now()
+    saved = _saved_state()
+    names = Names(_transcript_plan()[0], saved)
+    lecture = reminders.before_next_lecture(None, now)
+    campus = reminders.next_campus_day(now)
+    return {"now": now.timestamp(),
+            "tasks": [{**_task(t), "course_ar": names.ar_by_en.get(str(t["course"]), "")}
+                      for t in tasks.open_tasks(saved, now.timestamp())],
+            "reminders": [{"id": r["id"], "note": r.get("note", ""), "due": r.get("due"), "course": r.get("course") or "",
+                           "url": r.get("url")} for r in reminders.pending(now.timestamp())],
+            "choices": {"campus": campus.timestamp() if campus else None,
+                        "lecture": {"at": lecture[0].timestamp(), "course": lecture[1]} if lecture else None},
+            "note_limit": reminders.NOTE_LIMIT}
 
 
 def settings() -> dict:

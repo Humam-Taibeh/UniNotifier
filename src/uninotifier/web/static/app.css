@@ -266,6 +266,26 @@ a.row:hover { background: var(--accent-soft); }
 }
 @media (min-width: 960px) { .toast { bottom: 32px; } }
 
+/* ------------------------------------------------------------------ tasks and reminders */
+.desk-only { display: none !important; }
+@media (min-width: 960px) { .nav a.desk-only { display: flex !important; } }
+.small-link { font-size: 13px; font-weight: 600; }
+.new-reminder { padding: 16px; display: flex; flex-direction: column; gap: 12px; }
+.note-input, .time-input {
+  width: 100%; border-radius: 14px; border: 1px solid var(--line-strong); background: var(--bg-sunken);
+  color: var(--text); padding: 12px 14px; font-size: 16px; resize: vertical; font-family: inherit; line-height: 1.5;
+}
+.new-reminder .btn, .setting > .btn { flex: none; }     /* in a column a flex:1 button would be squashed flat */
+.note-input:focus, .time-input:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
+.chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.chip-btn {
+  min-height: 44px; padding: 0 14px; border-radius: 12px; border: 1px solid var(--line-strong); background: transparent;
+  color: var(--text-2); font-size: 13px; font-weight: 500; cursor: pointer;
+}
+.chip-btn.on { background: var(--accent-soft); color: var(--accent); border-color: var(--hero-line); font-weight: 600; }
+.icon-btn.small { width: 44px; height: 44px; }
+.icon-btn.danger { color: var(--danger); }
+
 /* ------------------------------------------------------------------ motion */
 .loading { min-height: 60vh; display: flex; align-items: center; justify-content: center; }
 .spinner { width: 28px; height: 28px; border-radius: 50%; border: 3px solid var(--line-strong); border-top-color: var(--accent); animation: spin .8s linear infinite; }

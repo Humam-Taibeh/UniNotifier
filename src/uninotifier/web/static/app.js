@@ -42,6 +42,13 @@ const STRINGS = {
     autoCheckInSub: "Checks you in to your online lectures. It marks you Present whether or not you attend — turn it off for a lecture you will miss.",
     autoMarkDone: "Auto Mark as done", autoMarkDoneSub: "Ticks saved lecture files as done. Your instructor sees it.",
     midtermWatch: "Midterm Watch", midtermSub: "Looks at the exams site every 2 minutes for new marks.",
+    tasks: "Tasks", tasksTitle: "Tasks & reminders", newReminder: "New reminder",
+    reminderPlaceholder: "What should I remind you of?", campusDay: "Next campus day · {x}",
+    beforeLecture: "Before the next lecture · {x}", pickTime: "Pick a time", add: "Set reminder",
+    remindersTitle: "Your reminders", noReminders: "No reminders yet.", allTasksTitle: "All open tasks",
+    snooze: "Remind me in an hour", delete: "Delete", deleteConfirm: "Delete this reminder?",
+    reminderSet: "Reminder set for {x}.", deleted: "Deleted.", snoozed: "Moved one hour later.",
+    writeFirst: "Write the reminder first.", pickFirst: "Pick when first.",
   },
   ar: {
     today: "اليوم", inbox: "الإشعارات", grades: "العلامات", degree: "خطتي", settings: "الإعدادات",
@@ -82,6 +89,13 @@ const STRINGS = {
     autoCheckInSub: "بيسجّل حضورك بمحاضرات الأونلاين. بيحطك حاضر سواء حضرت أو لأ، فطفّيه لما تغيب عن محاضرة.",
     autoMarkDone: "Mark as done تلقائياً", autoMarkDoneSub: "بيعلّم ملفات المحاضرات المحفوظة إنها خالصة. الدكتور بيشوفها.",
     midtermWatch: "مراقبة علامات الميد", midtermSub: "بيطّلع على موقع الامتحانات كل دقيقتين عشان العلامات الجديدة.",
+    tasks: "المهام", tasksTitle: "المهام والتذكيرات", newReminder: "تذكير جديد",
+    reminderPlaceholder: "بشو بدك أذكّرك؟", campusDay: "يوم الدوام الجاي · {x}",
+    beforeLecture: "قبل المحاضرة الجاية · {x}", pickTime: "اختار وقت", add: "حط التذكير",
+    remindersTitle: "تذكيراتك", noReminders: "ما في تذكيرات لسا.", allTasksTitle: "كل المهام المفتوحة",
+    snooze: "ذكّرني بعد ساعة", delete: "احذف", deleteConfirm: "أحذف هالتذكير؟",
+    reminderSet: "انحط التذكير على {x}.", deleted: "انحذف.", snoozed: "تأجّل ساعة.",
+    writeFirst: "اكتب التذكير أول.", pickFirst: "اختار الوقت أول.",
   },
 };
 
@@ -99,9 +113,13 @@ const ICONS = {
   check: ["M20 6L9 17l-5-5"],
   out: ["M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6", "M15 3h6v6", "M10 14L21 3"],
   refresh: ["M21 12a9 9 0 1 1-3-6.7L21 8", "M21 3v5h-5"],
+  tasks: ["M9 11l3 3L22 4", "M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"],
+  trash: ["M3 6h18", "M8 6V4h8v2", "M19 6l-1 14H6L5 6"],
+  snooze: ["M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18z", "M12 7v5l3 2", "M16 3h5v5"],
 };
 
-const TABS = ["today", "inbox", "grades", "degree", "settings"];
+const TABS = ["today", "inbox", "tasks", "grades", "degree", "settings"];
+const PHONE_HIDDEN = ["tasks"];                  // on the phone: reached from Today (its bar holds five)
 const REFRESH_MS = 60 * 1000;
 
 // ------------------------------------------------------------------ preferences (this device only)
@@ -234,7 +252,8 @@ function fmtNumber(value, digits) {
 // ------------------------------------------------------------------ data
 
 const app = { tab: "today", data: null, inbox: null, degree: null, settings: null, failed: {}, filter: "all", paired: null,
-              error: false, loadedAt: 0, notice: "", busy: {} };
+              error: false, loadedAt: 0, notice: "", busy: {}, tasks: null,
+              draft: { note: "", due: null, pick: false } };
 
 function deviceName(agent) {
   const ua = String(agent || "");
@@ -244,7 +263,7 @@ function deviceName(agent) {
     : /Safari\//.test(ua) ? "Safari" : "";
   return [system, browser].filter(Boolean).join(" · ") || ua.slice(0, 40) || "?";
 }
-const EXTRA = { inbox: "/api/inbox", degree: "/api/degree", settings: "/api/settings" };   // a tab's own data
+const EXTRA = { inbox: "/api/inbox", degree: "/api/degree", settings: "/api/settings", tasks: "/api/tasks" };   // a tab's own data
 
 async function post(path, payload) {
   const response = await fetch(path, { method: "POST", credentials: "same-origin",
@@ -258,9 +277,15 @@ async function post(path, payload) {
 let noticeTimer = null;
 function notify(text) {
   app.notice = text;
-  render();
+  showToast();                                      // only the toast: a full render would close the phone's keyboard
   clearTimeout(noticeTimer);
-  noticeTimer = setTimeout(() => { app.notice = ""; render(); }, 5000);
+  noticeTimer = setTimeout(() => { app.notice = ""; showToast(); }, 5000);
+}
+
+function showToast() {
+  const main = document.getElementById("main");
+  main.querySelectorAll(".toast").forEach((old) => old.remove());
+  showToast();
 }
 
 async function checkNow() {
@@ -306,6 +331,7 @@ async function refresh() {
       try {
         const extra = await api(EXTRA[tab]);
         if (extra) { app[tab] = extra; app.failed[tab] = false; }
+        if (extra && tab === "tasks") forgetStaleChoice(extra);
       } catch (e) {
         app.failed[tab] = true;
       }
@@ -313,7 +339,19 @@ async function refresh() {
   } catch (e) {
     app.error = true;
   }
-  render();
+  if (typing()) app.stale = true;                   // never under someone's fingers: shown when they leave the field
+  else render();
+}
+
+function forgetStaleChoice(d) {
+  const c = d.choices || {};
+  const offered = [c.campus, c.lecture && c.lecture.at].filter(Boolean);
+  if (!app.draft.pick && app.draft.due && !offered.includes(app.draft.due)) app.draft.due = null;    // that time has moved on
+}
+
+function typing() {
+  const el = document.activeElement;
+  return !!el && /^(INPUT|TEXTAREA)$/.test(el.tagName) && document.getElementById("main").contains(el);
 }
 
 // ------------------------------------------------------------------ views
@@ -357,7 +395,7 @@ function viewToday(d) {
   });
   parts.push(enter(h("section", { class: "section" },
     h("div", { class: "section-head" }, h("h3", { text: t("dueSoon") }),
-      d.task_count > d.tasks.length ? h("span", { class: "small", text: `+${d.task_count - d.tasks.length}` }) : null),
+      h("a", { href: "#tasks", class: "small-link", text: d.task_count > d.tasks.length ? `${t("allTasks")} (+${d.task_count - d.tasks.length})` : t("allTasks") })),
     h("div", { class: "card list" }, rows.length ? rows : h("div", { class: "empty", text: t("noTasks") }))), i++));
 
   parts.push(enter(gpaCard(d.gpa), i++));
@@ -389,6 +427,102 @@ function gpaCard(g) {
       h("div", { class: "stat" }, h("span", { class: "small", text: t("gpa") }), h("b", { class: "num", text: value === null ? t("notYet") : fmtNumber(value, 2) })),
       h("div", { class: "stat" }, h("span", { class: "small", text: t("thisTerm") }), h("b", { class: "num", text: fmtNumber(g.semester) })),
       h("div", { class: "stat" }, h("span", { class: "small", text: t("projected") }), h("b", { class: "num", style: "color:var(--accent)", text: fmtNumber(g.projected, 2) }))));
+}
+
+function fmtWhen(ts) {
+  return new Intl.DateTimeFormat(prefs.lang === "ar" ? "ar-JO" : "en-GB",
+    { weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit", hour12: true }).format(new Date(ts * 1000));
+}
+
+function localInput(ts) {
+  const d = new Date(ts * 1000), pad = (n) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
+async function reminderAction(payload, done) {
+  try {
+    const answer = await post("/api/reminders", payload);
+    if (answer.ok) {
+      if (answer.body.tasks) app.tasks = answer.body; else refresh();     // saved; the list follows
+      notify(done);
+      return true;
+    }
+    notify(answer.body.error || t("actionFailed"));
+  } catch (e) {
+    notify(t("offline"));
+  }
+  return false;
+}
+
+async function addReminder() {
+  const draft = app.draft;
+  if (!draft.note.trim()) { notify(t("writeFirst")); return; }
+  if (!draft.due) { notify(t("pickFirst")); return; }
+  if (await reminderAction({ action: "add", note: draft.note, due: draft.due }, t("reminderSet", { x: fmtWhen(draft.due) }))) {
+    app.draft = { note: "", due: null, pick: false };
+    render();
+  }
+}
+
+function choiceChip(label, due) {
+  const chosen = app.draft.due === due && !app.draft.pick;
+  return h("button", { type: "button", class: "chip-btn" + (chosen ? " on" : ""), "aria-pressed": String(chosen),
+    onClick: () => { app.draft.due = due; app.draft.pick = false; render(); } }, label);
+}
+
+function viewTasks(d) {
+  if (!d) return h("div", { class: "loading", "aria-live": "polite" }, h("span", { class: "spinner" }));
+  const c = d.choices || {};
+  const note = h("textarea", { class: "note-input", rows: 3, maxlength: d.note_limit, dir: "auto",
+    placeholder: t("reminderPlaceholder"), "aria-label": t("newReminder") });
+  note.value = app.draft.note;
+  note.addEventListener("input", () => { app.draft.note = note.value; });
+  const picker = h("input", { type: "datetime-local", class: "time-input", "aria-label": t("pickTime"), min: localInput(d.now + 60) });
+  if (app.draft.pick && app.draft.due) picker.value = localInput(app.draft.due);
+  picker.addEventListener("change", () => {
+    const [day, time] = picker.value.split("T");          // read as local time, in every browser
+    const [y, mo, d] = (day || "").split("-").map(Number), [hh, mm] = (time || "").split(":").map(Number);
+    const at = new Date(y, mo - 1, d, hh, mm).getTime() / 1000;
+    app.draft.due = Number.isFinite(at) ? at : null;
+  });
+  const chips = [c.campus ? choiceChip(t("campusDay", { x: fmtWhen(c.campus) }), c.campus) : null,
+    c.lecture ? choiceChip(t("beforeLecture", { x: fmtWhen(c.lecture.at) }), c.lecture.at) : null,
+    h("button", { type: "button", class: "chip-btn" + (app.draft.pick ? " on" : ""), "aria-pressed": String(app.draft.pick),
+      onClick: () => { app.draft.pick = true; app.draft.due = null; render(); } }, t("pickTime"))];
+
+  const reminderRows = d.reminders.map((r) => h("div", { class: "row" },
+    h("div", { class: "row-tile" }, icon("bell", 18)),
+    h("div", { class: "body" }, h("span", { class: "title", dir: "auto", text: r.note.split("\n")[0] }),
+      h("span", { class: "sub", text: fmtWhen(r.due) })),
+    h("div", { class: "actions-row" },
+      h("button", { type: "button", class: "icon-btn small", "aria-label": t("snooze"), title: t("snooze"),
+        onClick: () => reminderAction({ action: "snooze", id: r.id }, t("snoozed")) }, icon("snooze", 18)),
+      h("button", { type: "button", class: "icon-btn small danger", "aria-label": t("delete"), title: t("delete"),
+        onClick: () => { if (confirm(t("deleteConfirm"))) reminderAction({ action: "delete", id: r.id }, t("deleted")); } },
+        icon("trash", 18)))));
+
+  const taskRows = d.tasks.map((task) => {
+    const seconds = task.due ? task.due - d.now : null;
+    const urgent = task.late || (seconds !== null && seconds < 24 * 3600);
+    const link = safeUrl(task.url);
+    return h(link ? "a" : "div", { class: "row", href: link, target: link ? "_blank" : null, rel: link ? "noopener noreferrer" : null },
+      h("div", { class: "row-tile" + (urgent ? " urgent" : " calm") }, icon(task.kind === "quiz" ? "clock" : "file", 20)),
+      h("div", { class: "body" }, h("span", { class: "title", dir: "auto", text: task.name }),
+        h("span", { class: "sub", dir: "auto", text: inLang(task.course, task.course_ar) })),
+      h("span", { class: "end" + (urgent ? " urgent" : ""), text: task.late ? t("overdue") : seconds !== null ? fmtLeft(seconds)
+        : task.opens ? t("opens", { x: fmtSpan(task.opens - d.now) }) : "" }));
+  });
+
+  return h("div", { class: "grid" },
+    enter(h("header", { class: "header wide" }, h("h1", { class: "display", text: t("tasksTitle") })), 0),
+    enter(h("section", { class: "card new-reminder" },
+      h("h2", { class: "group-title", text: t("newReminder") }), note,
+      h("div", { class: "chips" }, chips), app.draft.pick ? picker : null,
+      h("button", { type: "button", class: "btn primary", onClick: addReminder }, icon("bell", 18), t("add"))), 1),
+    enter(h("section", { class: "section" }, h("h2", { class: "group-title", text: t("remindersTitle") }),
+      h("div", { class: "card list" }, reminderRows.length ? reminderRows : h("div", { class: "empty", text: t("noReminders") }))), 2),
+    enter(h("section", { class: "section wide" }, h("h2", { class: "group-title", text: t("allTasksTitle") }),
+      h("div", { class: "card list" }, taskRows.length ? taskRows : h("div", { class: "empty", text: t("noTasks") }))), 3));
 }
 
 function viewGrades(d) {
@@ -580,7 +714,8 @@ function renderNav() {
   nav.hidden = !app.paired;
   nav.replaceChildren(
     h("div", { class: "brand" }, h("img", { src: "/icon.svg", alt: "", width: 32, height: 32 }), "UniNotifier"),
-    ...TABS.filter((tab) => tab !== "settings").map((tab) => h("a", { href: "#" + tab, "aria-current": tab === app.tab ? "page" : null },
+    ...TABS.filter((tab) => tab !== "settings").map((tab) => h("a", { href: "#" + tab, "aria-current": tab === app.tab ? "page" : null,
+      class: PHONE_HIDDEN.includes(tab) ? "desk-only" : null },
       icon(tab), h("span", { text: t(tab) }))),
     h("div", { class: "grow" }),
     h("a", { href: "#settings", "aria-current": app.tab === "settings" ? "page" : null }, icon("settings"), h("span", { text: t("settings") })));
@@ -597,11 +732,12 @@ function render() {
   else if (app.tab !== "settings" && EXTRA[app.tab] && !app[app.tab]) view = h("div", { class: "loading", "aria-live": "polite" }, h("span", { class: "spinner" }));
   else if (app.tab === "settings") view = viewSettings(app.settings);
   else if (app.tab === "grades") view = viewGrades(app.data);
+  else if (app.tab === "tasks") view = viewTasks(app.tasks);
   else if (app.tab === "inbox") view = viewInbox(app.inbox, app.data.now);
   else if (app.tab === "degree") view = viewDegree(app.degree);
   else view = viewToday(app.data);
   main.replaceChildren(view);
-  if (app.notice) main.append(h("div", { class: "toast", role: "status", "aria-live": "polite", text: app.notice }));
+  showToast();
 }
 
 function route() {
@@ -615,6 +751,9 @@ function route() {
 
 applyPrefs();
 window.addEventListener("hashchange", route);
+document.getElementById("main").addEventListener("focusout", () => setTimeout(() => {
+  if (app.stale && !typing()) { app.stale = false; render(); }
+}, 0));
 matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => { if (prefs.theme === "auto") applyPrefs(); });
 document.addEventListener("visibilitychange", () => { if (!document.hidden && Date.now() - app.loadedAt > REFRESH_MS / 2) refresh(); });
 setInterval(() => { if (!document.hidden) refresh(); }, REFRESH_MS);

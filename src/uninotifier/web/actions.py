@@ -9,6 +9,8 @@ code (never a second copy of the rules):
 Only a paired device reaches these (server.py), and only by a POST from the app's own origin.
 """
 
+import time
+
 from uninotifier import exams_watch, notifier
 from uninotifier.bot import checks, settings_flow
 from uninotifier.web import auth
@@ -40,6 +42,32 @@ def switch(name: str, on: bool) -> tuple[bool, str]:
     else:
         note = notifier.plain_text(settings_flow.switch(name, on)).removeprefix("⚠️").strip()
     return is_on(name) == on, note
+
+
+MAX_AHEAD = 400 * 86400            # a reminder is set at most this far ahead
+
+
+def reminder(request: dict, now: float | None = None) -> tuple[bool, str]:
+    """Add, delete or snooze a reminder through reminders.py (the same store and delivery as Slack's).
+    add: {"note": text, "due": a timestamp ahead}; delete / snooze: {"id": number}. (done?, what went wrong)."""
+    from uninotifier import reminders
+    now = time.time() if now is None else now
+    action = request.get("action")
+    if action == "add":
+        note, due = request.get("note"), request.get("due")
+        if not isinstance(note, str) or not note.strip():
+            return False, "Write what to remind you of."
+        if len(note) > reminders.NOTE_LIMIT:
+            return False, f"Keep it under {reminders.NOTE_LIMIT} characters."
+        if isinstance(due, bool) or not isinstance(due, (int, float)) or not now < due < now + MAX_AHEAD:
+            return False, "Pick a time in the future."
+        reminders.add(note, float(due))
+        return True, ""
+    reminder_id = request.get("id")
+    if isinstance(reminder_id, bool) or not isinstance(reminder_id, int) or action not in ("delete", "snooze"):
+        return False, "That reminder is not known."
+    found = reminders.remove(reminder_id) if action == "delete" else reminders.snooze(reminder_id, now)
+    return (True, "") if found else (False, "That reminder is not there any more.")
 
 
 def check_now() -> bool:

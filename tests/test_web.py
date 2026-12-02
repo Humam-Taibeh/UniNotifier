@@ -591,3 +591,83 @@ def test_the_app_changes_the_same_settings_as_slack():
 def srv_failsafe():
     from uninotifier.web import server
     return server.failsafe
+
+
+def test_reminders_from_the_app_use_the_bots_own_store():
+    """Tasks & Reminders: every open task, the reminders to come, the quick times; a reminder is added, snoozed or
+    deleted through reminders.py (the same store and delivery as Slack's). Only a note and a time ahead are taken,
+    only from a paired device; two changes at the same moment (Slack and the app) are both kept."""
+    from uninotifier import reminders
+    from uninotifier.web import actions, data
+    with tempfile.TemporaryDirectory() as tmp:
+        auth, keep = _isolated_auth(tmp)
+        keep_file = reminders.STATE_FILE
+        reminders.STATE_FILE = Path(tmp) / "reminders.json"
+        srv = _Server()
+        try:
+            jar = {"Cookie": srv.pair(auth.new_pairing())[1]["set-cookie"].split(";")[0]}
+            post = {**jar, **srv.origin, "Content-Type": "application/json"}
+            screen = json.loads(srv.ask("GET", "/api/tasks", headers=jar)[2])
+            assert {"tasks", "reminders", "choices", "note_limit"} <= set(screen) and screen["reminders"] == []
+            assert srv.ask("GET", "/api/tasks")[0] == 401
+
+            ahead = time.time() + 3600
+            ask = lambda body: srv.ask("POST", "/api/reminders", headers=post, body=json.dumps(body).encode())
+            status, _, body = ask({"action": "add", "note": "Bring the lab report", "due": ahead})
+            screen = json.loads(body)
+            assert status == 200 and [r["note"] for r in screen["reminders"]] == ["Bring the lab report"]
+            rid = screen["reminders"][0]["id"]
+            assert reminders.get(rid)["due"] == ahead, "kept in the bot's own reminders.json"
+
+            for bad in ({"action": "add", "note": " ", "due": ahead}, {"action": "add", "note": "x", "due": time.time() - 5},
+                        {"action": "add", "note": "x", "due": "tomorrow"}, {"action": "add", "note": "x", "due": True},
+                        {"action": "add", "note": "x" * (reminders.NOTE_LIMIT + 1), "due": ahead},
+                        {"action": "add", "note": "x", "due": time.time() + actions.MAX_AHEAD + 60},
+                        {"action": "delete", "id": "1"}, {"action": "delete", "id": True}, {"action": "drop", "id": rid},
+                        {"action": "delete", "id": 999}):
+                status, _, body = ask(bad)
+                assert status == 400 and json.loads(body)["error"], bad
+            assert len(reminders.pending()) == 1, "nothing bad was kept"
+
+            status, _, body = ask({"action": "snooze", "id": rid})
+            assert status == 200 and abs(reminders.get(rid)["due"] - (time.time() + reminders.SNOOZE.total_seconds())) < 5
+            status, _, body = ask({"action": "delete", "id": rid})
+            assert status == 200 and json.loads(body)["reminders"] == [] and reminders.get(rid) is None
+
+            # saved, but the screen cannot be built: still "saved" (never "failed": a retry would add it twice)
+            reported, keep_screen, keep_bug = [], data.tasks_screen, srv_failsafe().bug
+            data.tasks_screen = lambda: 1 / 0
+            srv_failsafe().bug = lambda *a, **k: reported.append(a[0])
+            try:
+                status, _, body = ask({"action": "add", "note": "Once only", "due": ahead})
+                assert status == 200 and json.loads(body) == {"saved": True} and reported == ["bot:web-tasks"]
+            finally:
+                data.tasks_screen, srv_failsafe().bug = keep_screen, keep_bug
+            assert [r["note"] for r in reminders.pending()] == ["Once only"]
+            reminders.remove(reminders.pending()[0]["id"])
+
+            # Slack and the app at the same moment: both kept (one read-modify-write at a time)
+            real_load, slow = reminders.load, []
+
+            def slow_load():
+                state = real_load()
+                slow.append(1)
+                time.sleep(0.05)
+                return state
+            reminders.load = slow_load
+            try:
+                workers = [threading.Thread(target=reminders.add, args=(f"note {n}", ahead)) for n in range(4)]
+                for w in workers:
+                    w.start()
+                for w in workers:
+                    w.join()
+            finally:
+                reminders.load = real_load
+            assert sorted(r["note"] for r in reminders.pending()) == [f"note {n}" for n in range(4)]
+            assert len({r["id"] for r in reminders.pending()}) == 4, "each its own id"
+            assert data.tasks_screen()["note_limit"] == reminders.NOTE_LIMIT
+        finally:
+            srv.close()
+            reminders.STATE_FILE = keep_file
+            auth.STATE_FILE = keep
+            auth._cache.update(mtime=None, state=None)
