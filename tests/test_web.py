@@ -864,3 +864,155 @@ def test_the_app_command_sends_a_one_time_link():
                 os.environ.pop(name, None)
             auth.STATE_FILE = keep
             auth._cache.update(mtime=None, state=None)
+
+
+def test_phone_notifications_are_encrypted_signed_and_sent_only_to_push_services():
+    """Web Push: each message is encrypted for its device as RFC 8291 says (its own test vector, byte for byte), signed
+    with this PC's key (VAPID, no personal e-mail in it), sent only to the known push services, every feed entry once,
+    oldest first, never a flood of old ones; a device its service says is gone is forgotten."""
+    import requests
+    from cryptography.hazmat.primitives import hashes
+    from cryptography.hazmat.primitives.asymmetric import ec
+    from cryptography.hazmat.primitives.asymmetric.utils import encode_dss_signature
+    from uninotifier.web import push
+
+    # RFC 8291, Appendix A
+    sender = ec.derive_private_key(int.from_bytes(push.unb64("yfWPiYE-n46HLnH0KqZOF1fJJU3MYrct3AELtAQ-oRw"), "big"), ec.SECP256R1())
+    body = push.encrypt(b"When I grow up, I want to be a watermelon",
+                        "BCVxsr7N_eNgVRqvHtD0zTZsEc6-VV-JvLexhqUzORcxaOzi6-AYWXvTBHm4bjyPjs7Vd8pZGH6SRpkNtoIAiw4",
+                        "BTBZMqHH6r4Tts7J_aSIgg", sender=sender, salt=push.unb64("DGv6ra1nlYgDCS1FRnbzlw"))
+    assert push.b64(body) == ("DGv6ra1nlYgDCS1FRnbzlwAAEABBBP4z9KsN6nGRTbVYI_c7VJSPQTBtkgcy27mlmlMoZIIgDll6e3vCYLocInmYWAmS6Tl"
+                              "zAC8wEqKK6PBru3jl7A_yl95bQpu6cVPTpK4Mqgkf1CXztLVBSt2Ks3oZwbuwXPXLWyouBWLVWGNWQexSgSxsj_Q"
+                              "ulcy4a-fN")
+
+    with tempfile.TemporaryDirectory() as tmp:
+        keep = (push.KEY_FILE, push.STATE_FILE, requests.post)
+        push.KEY_FILE, push.STATE_FILE = Path(tmp) / "web_push_key.pem", Path(tmp) / "web_push.json"
+        feed_mod, keep_feed = _isolated_feed(tmp)
+        os.environ.update(WEB_APP="true", WEB_HOST="app.example.invalid")
+        try:
+            assert push.public_key() == push.public_key() and push.KEY_FILE.exists(), "made once, then kept"
+            header = push.vapid_header("https://web.push.apple.com/QGuQyavXutnMOw", now=1000)
+            token, key = header[len("vapid t="):].split(", k=")
+            head, claims, signature = token.split(".")
+            claims = json.loads(push.unb64(claims))
+            assert claims == {"aud": "https://web.push.apple.com", "exp": 1000 + 12 * 3600, "sub": "https://app.example.invalid"}
+            raw = push.unb64(signature)
+            ec.EllipticCurvePublicKey.from_encoded_point(ec.SECP256R1(), push.unb64(key)).verify(
+                encode_dss_signature(int.from_bytes(raw[:32], "big"), int.from_bytes(raw[32:], "big")),
+                f"{head}.{token.split('.')[1]}".encode(), ec.ECDSA(hashes.SHA256()))       # raises if not this PC's
+
+            phone = ec.generate_private_key(ec.SECP256R1())
+            keys = {"p256dh": push.b64(push.raw_public(phone)), "auth": push.b64(os.urandom(16))}
+            apple = "https://web.push.apple.com/abc"
+            for bad in ("http://web.push.apple.com/abc", "https://evil.example/x", "https://push.apple.com.evil.example/x",
+                        "https://127.0.0.1/x", None, "https://web.push.apple.com/" + "x" * 1001):
+                assert push.subscribe(bad, keys), bad
+            assert push.subscribe(apple, {"p256dh": "short", "auth": keys["auth"]})
+            assert push.subscribe(apple, {"p256dh": keys["p256dh"], "auth": "QQ"}) and push.subscribe(apple, "x")
+            assert push.devices() == 0
+            assert push.subscribe(apple, keys, "iPhone Safari") == "" and push.devices() == 1
+            assert push.subscribe("https://fcm.googleapis.com/fcm/send/x", keys) == "" and push.devices() == 2
+
+            sent = []
+
+            def fake_post(url, data=None, timeout=None, headers=None):
+                assert timeout == push.TIMEOUT, "every push request has a timeout"
+                sent.append((url, data, headers))
+                status = 410 if "fcm" in url else 201
+                return type("R", (), {"status_code": status})()
+            requests.post = fake_post
+            assert push.test() == 1 and push.devices() == 1, "the gone device is forgotten"
+            assert push._load()["subs"][push._id(apple)]["key"] == push.public_key(), "kept with the key it used"
+            url, data, headers = sent[-1]
+            assert headers["Content-Encoding"] == "aes128gcm" and headers["Authorization"].startswith("vapid t=")
+            push.test()
+            assert sent[-1][1][21:86] != data[21:86], "a fresh sender key for every message (bytes 21-86 of the body)"
+
+            # the feed: only what came after the first device subscribed; each new entry once, by its id, oldest first
+            sent.clear()
+            push._seen_files.clear()
+            since = push._load()["since"]
+            feed_mod.add("moodle", "From before", now=since - 10)
+            feed_mod.add("message", "Doctor's message", "Hello", now=since + 20)
+            feed_mod.add("moodle", "New file", now=since + 10)
+            assert push.tick(now=since + 30) == 2 and [s[0] for s in sent] == [apple, apple]
+            assert json.loads(sent[0][1] and push.message({"title": "x"})) and push.tick(now=since + 31) == 0, "each once"
+            feed_mod.add("moodle", "Too old", now=since + 40)
+            assert push.tick(now=since + 40 + push.MAX_AGE + 1) == 0, "older than MAX_AGE: never pushed"
+
+            # no network: the entry waits for the next look, never lost, never doubled
+            def offline(*a, **k):
+                raise requests.ConnectionError("down")
+            requests.post = offline
+            feed_mod.add("message", "While offline", now=since + 5000)
+            assert push.tick(now=since + 5001) == 0 and push._seen_files["retry"]
+            requests.post = fake_post
+            sent.clear()
+            assert push.tick(now=since + 5002) == 1 and len(sent) == 1, "sent once the network is back"
+            payload = json.loads(push.message({"title": "T", "text": "x" * 999, "id": "7"}))
+            assert payload["url"] == "/#inbox" and len(payload["body"]) == push.TEXT_LIMIT
+
+            requests.post = offline
+            assert push.send_all(b"{}") == (0, 1) and push.devices() == 1, "no network: nothing forgotten"
+            assert push.unsubscribe(apple) and push.devices() == 0 and not push.unsubscribe(apple)
+            push._seen_files.clear()
+            assert push.tick(now=since + 6000) == 0, "no device: nothing to do"
+
+            # back on after a pause: nothing from the pause floods in
+            feed_mod.add("moodle", "During the pause", now=since + 7000)
+            requests.post = fake_post
+            sent.clear()
+            assert push.subscribe(apple, keys, now=since + 8000) == ""
+            push._seen_files.clear()
+            assert push.tick(now=since + 8001) == 0 and not sent
+
+            # a key the device subscribed with that this PC no longer has, or a service saying 401/403: forgotten
+            state = push._load()
+            next(iter(state["subs"].values()))["key"] = "another key"
+            push._save(state)
+            assert push.send_all(b"{}") == (0, 0) and push.devices() == 0
+            assert push.allowed("https://[") is False and push.allowed(5) is False
+        finally:
+            push.KEY_FILE, push.STATE_FILE, requests.post = keep
+            push._key_cache.clear()
+            push._seen_files.clear()
+            feed_mod.FEED_FILE = keep_feed
+            for name in ("WEB_APP", "WEB_HOST"):
+                os.environ.pop(name, None)
+
+
+
+def test_the_app_subscribes_a_device_through_the_server():
+    """Subscribe, test and unsubscribe go through the paired session, the exact Origin and JSON, like every action."""
+    from cryptography.hazmat.primitives.asymmetric import ec
+    from uninotifier.web import push
+    with tempfile.TemporaryDirectory() as tmp:
+        auth, keep = _isolated_auth(tmp)
+        keep_push = (push.KEY_FILE, push.STATE_FILE, push.send_all)
+        push.KEY_FILE, push.STATE_FILE = Path(tmp) / "key.pem", Path(tmp) / "push.json"
+        push.send_all = lambda payload, urgent=False, budget=None: (push.devices(), 0)
+        srv = _Server()
+        try:
+            jar = {"Cookie": srv.pair(auth.new_pairing())[1]["set-cookie"].split(";")[0]}
+            post = {**jar, **srv.origin, "Content-Type": "application/json"}
+            state = json.loads(srv.ask("GET", "/api/settings", headers=jar)[2])
+            assert state["push"]["public_key"] == push.public_key() and state["push"]["devices"] == 0
+            keys = {"p256dh": push.b64(push.raw_public(ec.generate_private_key(ec.SECP256R1()))), "auth": push.b64(os.urandom(16))}
+            ask = lambda path, body: srv.ask("POST", path, headers=post, body=json.dumps(body).encode())
+            assert ask("/api/push/subscribe", {"endpoint": "https://evil.example/x", "keys": keys})[0] == 400
+            status, _, body = ask("/api/push/subscribe", {"endpoint": "https://web.push.apple.com/x", "keys": keys})
+            assert status == 200 and json.loads(body)["devices"] == 1
+            assert json.loads(ask("/api/push/test", {})[2])["sent"] == 1
+            assert json.loads(ask("/api/push/unsubscribe", {"endpoint": "https://web.push.apple.com/x"})[2])["devices"] == 0
+            push.KEY_FILE.write_text("not a key", encoding="utf-8")
+            push._key_cache.clear()
+            status, _, body = srv.ask("GET", "/api/settings", headers=jar)
+            assert status == 200 and json.loads(body)["push"] is None, "an unreadable key never breaks Settings"
+            assert srv.ask("POST", "/api/push/test", headers={**srv.origin, "Content-Type": "application/json"}, body=b"{}")[0] == 401
+        finally:
+            srv.close()
+            push.KEY_FILE, push.STATE_FILE, push.send_all = keep_push
+            push._key_cache.clear()
+            auth.STATE_FILE = keep
+            auth._cache.update(mtime=None, state=None)

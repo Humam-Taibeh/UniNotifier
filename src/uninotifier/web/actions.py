@@ -31,8 +31,13 @@ def is_on(name: str) -> bool:
 
 def state() -> dict:
     """The Settings screen: every switch, whether a check is running, the paired devices."""
+    from uninotifier.web import push
+    try:
+        notifications = {"public_key": push.public_key(), "devices": push.devices()}
+    except (OSError, ValueError):                      # an unreadable push key: Settings still work, without push
+        notifications = None
     return {"switches": [{"name": name, "on": is_on(name)} for name in SWITCHES],
-            "checking": checks.running(), "devices": auth.devices()}
+            "checking": checks.running(), "devices": auth.devices(), "push": notifications}
 
 
 def switch(name: str, on: bool) -> tuple[bool, str]:

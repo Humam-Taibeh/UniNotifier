@@ -15,10 +15,13 @@ This is a plain-language notice of what the program does with data. It is not le
 | What the bot found: tasks, grades, your timetable and its picture | `data\` | The same; never in Git |
 | Pages and screenshots kept for checking later (portal pages, sign-in steps, check-in pages, lecture links, pinned posts, a maintenance notice) | `data\` (`portal_debug\`, `mfa_debug\`, `checkin_pages\`, `lecture_link_shots\`, `reminder_shots\`, `maintenance_snapshot.png`) | The same; never in Git |
 | Logs | `data\logs\` | The same. Every value from `.env` is masked in them |
-| With the web app on (`WEB_APP=true`): the devices you paired (only a hash of each one's key and the browser's name) and the last 200 messages it sent you, as plain text, for its Inbox | `data\web_auth.json`, `data\web_feed.json` | The same; never in Git. The app is served on this PC only and opens only on devices you paired |
+| With the web app on (`WEB_APP=true`): the devices you paired (only a hash of each one's key and the browser's name) and the last 200 messages it sent you, as plain text, for its Inbox | `data\web_auth.json`, `data\web_feed.json`; for notifications, this PC's push key and each device's push address (`data\web_push_key.pem`, `data\web_push.json`) | The same; never in Git. The app is served on this PC only and opens only on devices you paired |
 | The messages it sent you (marks, balance, screenshots) | your own Slack workspace (or Telegram chat) | You — like any message you receive there; Slack or Telegram stores it on their servers |
 | The course files it downloads | `ARCHIVE_ROOT` (`Documents\University` by default) | Your Windows account |
 | The optional backup | your own **private** GitHub repository | You. Only `saved_items.json`, `gpa.json` and `reminders.json`, added by name: never a session, a cookie or a password |
+
+With phone notifications on, each message also goes, encrypted for your device alone, to that device's push service
+(Apple for an iPhone), which carries it and cannot read it.
 
 What leaves the PC, and to whom: the sign-ins go to the university's own sites (Moodle, Microsoft,
 the portal, the exams site) and to Cambridge One, and the messages to **your** Slack app (or Telegram bot),

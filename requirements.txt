@@ -13,3 +13,5 @@ pypdf==7.1.1
 lxml==6.1.3
 certifi==2026.11.20
 slack_sdk==3.48.0
+# cryptography: the web app's push notifications (signing to Apple/Google, encrypting each notification).
+cryptography==50.0.2

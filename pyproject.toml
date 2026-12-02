@@ -19,6 +19,7 @@ dependencies = [
     "pypdf>=5.0",
     "lxml>=5.0",
     "slack_sdk>=3.33",
+    "cryptography>=46.0",
 ]
 
 [project.optional-dependencies]

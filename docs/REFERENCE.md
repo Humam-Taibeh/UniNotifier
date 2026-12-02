@@ -838,6 +838,14 @@ devices, language, theme, motion, and signing this device out. A switch goes thr
 (`settings_flow.switch`, `exams_watch.set_enabled`, `checks.start_check` — `web/actions.py`), only from a paired
 device and only as a JSON POST from the app's own origin (no HTML form can send one).
 
+- **Phone notifications** (`web/push.py`, Web Push). Settings → Notifications switches them on for the device
+  (on an iPhone, in the app on the Home Screen). The browser subscribes at its push service (Apple, Google,
+  Mozilla, Microsoft — no other address is accepted) with this PC's public key; the bot's push thread then sends
+  every new feed entry, oldest first, each once: encrypted for that device alone (RFC 8291 aes128gcm, checked
+  against the RFC's own test vector) and signed with this PC's key (VAPID ES256, a 12-hour token whose `sub` is
+  the app's https name, never an e-mail). A device its service reports gone (404/410) is forgotten. The key is
+  `data/web_push_key.pem`, made once; the devices `data/web_push.json`. It uses the `cryptography` package
+  (PyCA). A tap opens the app on the Inbox.
 - **The Inbox's feed** (`feed.py`, `data/web_feed.json`): every notification the scheduled check delivered
   (`monitor/notify.deliver`) and every Moodle message or notification the Inbox Watch forwarded is kept once it
   went out — as plain text, its leading emoji dropped, the last 200 only, https links only. Kept only while

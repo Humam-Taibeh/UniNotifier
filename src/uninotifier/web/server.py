@@ -40,6 +40,9 @@ STATIC = {                                     # the request path -> (the file i
     "/sw.js": ("sw.js", "text/javascript; charset=utf-8"),
     "/manifest.webmanifest": ("manifest.webmanifest", "application/manifest+json"),
     "/icon.svg": ("icon.svg", "image/svg+xml"),
+    "/icon-180.png": ("icon-180.png", "image/png"),          # the iPhone's Home Screen icon (it takes no SVG)
+    "/icon-192.png": ("icon-192.png", "image/png"),          # notifications, Android
+    "/icon-512.png": ("icon-512.png", "image/png"),
 }
 CSP = ("default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; "
        "manifest-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'; "
@@ -47,7 +50,8 @@ CSP = ("default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' 
 SCREENS = {"/api/today": "today", "/api/inbox": "inbox", "/api/degree": "degree",       # the path -> data.<function>
            "/api/settings": "settings", "/api/tasks": "tasks_screen", "/api/week": "week",
            "/api/plan": "registration_plan", "/api/finals": "finals_screen"}
-ACTIONS = ("/api/settings", "/api/check", "/api/reminders", "/api/absences", "/api/finals-check")   # POST: web/actions.py
+ACTIONS = ("/api/settings", "/api/check", "/api/reminders", "/api/absences", "/api/finals-check",
+           "/api/push/subscribe", "/api/push/unsubscribe", "/api/push/test")   # POST: web/actions.py
 LOCAL_HOSTS = {"localhost", "127.0.0.1"}
 MAX_BODY = 16 * 1024
 PAIR_PAGE = """<!doctype html>
@@ -251,6 +255,15 @@ class Handler(BaseHTTPRequestHandler):
                 if not saved:
                     return self._json(400, {"error": note or "Not saved."})
                 return self._json(200, {**actions.state(), "note": note})     # saved; a note says what still blocks it
+            if path.startswith("/api/push/"):
+                from uninotifier.web import push
+                if path == "/api/push/subscribe":
+                    problem = push.subscribe(request.get("endpoint"), request.get("keys"), self.headers.get("User-Agent", ""))
+                    return self._json(400, {"error": problem}) if problem else self._json(200, {"devices": push.devices()})
+                if path == "/api/push/unsubscribe":
+                    push.unsubscribe(request.get("endpoint"))
+                    return self._json(200, {"devices": push.devices()})
+                return self._json(200, {"sent": push.test()})
             if path == "/api/finals-check":
                 started, problem = actions.finals_check()
                 return self._json(200, {"started": True}) if started else self._json(409, {"error": problem})

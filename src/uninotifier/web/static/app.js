@@ -66,6 +66,15 @@ const STRINGS = {
     reason_military: "graduation term only", reason_status: "check its status on the portal",
     reason_if: "if you pass {x} this term", unknownPrereq: "a prerequisite is not on your plan — check it",
     kind_retake: "retake", kind_remedial: "remedial", kind_elective: "elective", approval: "needs approval",
+    pushTitle: "Notifications", pushThisDevice: "Notifications on this device",
+    pushOnSub: "On — everything the chat gets, even with the app closed.", pushOffSub: "Off on this device.",
+    pushUnsupported: "This browser cannot get notifications.",
+    pushHomeScreen: "On iPhone, notifications work in the app on your Home Screen: Share → Add to Home Screen, then open it from there.",
+    pushBlocked: "Notifications are blocked for this app. Allow them in the phone's Settings → Notifications.",
+    pushDenied: "Notifications were not allowed.", pushOnNow: "Notifications are on for this device.",
+    pushOffNow: "Notifications are off for this device.", pushTest: "Send a test notification",
+    pushTestSent: "Sent — it should arrive in a few seconds.", pushTestNone: "No device took it. Switch notifications on first.",
+    pushKeyBroken: "Notifications cannot start: this PC's push key file cannot be read (data/web_push_key.pem).",
   },
   ar: {
     today: "اليوم", inbox: "الإشعارات", grades: "العلامات", degree: "خطتي", settings: "الإعدادات",
@@ -130,6 +139,15 @@ const STRINGS = {
     reason_military: "بالفصل الأخير بس", reason_status: "شوف حالتها على البوابة",
     reason_if: "إذا نجحت بـ {x} هالفصل", unknownPrereq: "في متطلب سابق مش بخطتك، تأكد منه",
     kind_retake: "إعادة", kind_remedial: "استدراكي", kind_elective: "اختياري", approval: "بدها موافقة",
+    pushTitle: "الإشعارات", pushThisDevice: "الإشعارات على هالجهاز",
+    pushOnSub: "شغّالة: كل إشي بيوصل عالشات، حتى لو التطبيق مسكّر.", pushOffSub: "مطفية على هالجهاز.",
+    pushUnsupported: "هالمتصفح ما بيقدر يستقبل إشعارات.",
+    pushHomeScreen: "على الآيفون، الإشعارات بتشتغل بس بالتطبيق يلي على الشاشة الرئيسية: مشاركة ← إضافة للشاشة الرئيسية، وافتحه من هناك.",
+    pushBlocked: "الإشعارات مسكّرة لهالتطبيق. افتحها من إعدادات التلفون ← الإشعارات.",
+    pushDenied: "ما سمحت بالإشعارات.", pushOnNow: "الإشعارات صارت شغّالة على هالجهاز.",
+    pushOffNow: "الإشعارات انطفت على هالجهاز.", pushTest: "ابعت إشعار تجريبي",
+    pushTestSent: "انبعت، لازم يوصل خلال ثواني.", pushTestNone: "ما في جهاز استقبله. شغّل الإشعارات أول.",
+    pushKeyBroken: "الإشعارات ما بتقدر تشتغل: ملف مفتاح الإشعارات على الكمبيوتر خربان (data/web_push_key.pem).",
   },
 };
 
@@ -855,7 +873,107 @@ function switchRow(s) {
     warn ? h("div", { class: "warn" }, t(sub)) : null);
 }
 
+// ------------------------------------------------------------------ phone notifications (web/push.py)
+
+function pushSupported() {
+  return "serviceWorker" in navigator && "PushManager" in window && "Notification" in window;
+}
+
+function needsHomeScreen() {
+  return /iPhone|iPad/.test(navigator.userAgent) && !navigator.standalone;      // iOS: only an app on the Home Screen
+}
+
+function keyBytes(text) {
+  const raw = atob(text.replace(/-/g, "+").replace(/_/g, "/") + "=".repeat((4 - (text.length % 4)) % 4));
+  return Uint8Array.from(raw, (c) => c.charCodeAt(0));
+}
+
+async function readPush() {
+  if (!pushSupported()) { app.push = { state: "unsupported" }; return; }
+  if (needsHomeScreen()) { app.push = { state: "homescreen" }; return; }
+  if (Notification.permission === "denied") { app.push = { state: "denied" }; return; }
+  const registration = await navigator.serviceWorker.ready;
+  const sub = await registration.pushManager.getSubscription();
+  if (sub) {                                          // the PC must know it too (it may have forgotten it): tell it again
+    const json = sub.toJSON();
+    const answer = await post("/api/push/subscribe", { endpoint: json.endpoint, keys: json.keys });
+    if (!answer.ok) { await sub.unsubscribe(); app.push = { state: "off" }; return; }
+  }
+  app.push = { state: sub ? "on" : "off" };
+}
+
+async function enablePush() {
+  app.busy.push = true; render();
+  try {
+    if (await Notification.requestPermission() !== "granted") { notify(t("pushDenied")); return; }
+    const registration = await navigator.serviceWorker.ready;
+    const sub = await registration.pushManager.subscribe({ userVisibleOnly: true,
+      applicationServerKey: keyBytes(app.settings.push.public_key) });
+    const json = sub.toJSON();
+    const answer = await post("/api/push/subscribe", { endpoint: json.endpoint, keys: json.keys });
+    if (!answer.ok) await sub.unsubscribe();       // never "on" here while the PC does not know this device
+    notify(answer.ok ? t("pushOnNow") : answer.body.error || t("actionFailed"));
+  } catch (e) {
+    notify(t("actionFailed"));
+  } finally {
+    app.busy.push = false;
+    await readPush();
+    render();
+  }
+}
+
+async function disablePush() {
+  app.busy.push = true; render();
+  try {
+    const registration = await navigator.serviceWorker.ready;
+    const sub = await registration.pushManager.getSubscription();
+    if (sub) {
+      await post("/api/push/unsubscribe", { endpoint: sub.endpoint });
+      await sub.unsubscribe();
+    }
+    notify(t("pushOffNow"));
+  } catch (e) {
+    notify(t("actionFailed"));
+  } finally {
+    app.busy.push = false;
+    await readPush();
+    render();
+  }
+}
+
+async function testPush() {
+  try {
+    const answer = await post("/api/push/test");
+    notify(answer.ok && answer.body.sent ? t("pushTestSent") : t("pushTestNone"));
+  } catch (e) {
+    notify(t("offline"));
+  }
+}
+
+function pushSection(s) {
+  const p = app.push || { state: "loading" };
+  const busy = !!app.busy.push;
+  let body;
+  if (p.state === "unsupported") body = h("span", { class: "small", text: t("pushUnsupported") });
+  else if (p.state === "homescreen") body = h("div", { class: "warn", text: t("pushHomeScreen") });
+  else if (p.state === "denied") body = h("div", { class: "warn", text: t("pushBlocked") });
+  else if (p.state === "loading" || !s) body = h("span", { class: "small", text: "…" });
+  else if (!s.push) body = h("div", { class: "warn", text: t("pushKeyBroken") });
+  else {
+    body = h("div", { class: "setting-line" },
+      h("div", { class: "stat" }, h("span", { class: "name", text: t("pushThisDevice") }),
+        h("span", { class: "small", text: p.state === "on" ? t("pushOnSub") : t("pushOffSub") })),
+      h("button", { type: "button", class: "switch", role: "switch", "aria-checked": String(p.state === "on"),
+        "aria-label": t("pushThisDevice"), "aria-busy": busy ? "true" : null, disabled: busy || null,
+        onClick: () => (p.state === "on" ? disablePush() : enablePush()) }, h("span", {})));
+  }
+  return h("section", { class: "section" }, h("h2", { class: "group-title", text: t("pushTitle") }),
+    h("div", { class: "card" }, h("div", { class: "setting" }, body,
+      p.state === "on" ? h("button", { type: "button", class: "btn", onClick: testPush }, icon("bell", 18), t("pushTest")) : null)));
+}
+
 function viewSettings(s) {
+  if (!app.push) readPush().then(render).catch(() => { app.push = { state: "unsupported" }; render(); });
   const devices = (s && s.devices) || [];
   return h("div", { class: "grid" },
     enter(h("header", { class: "header wide" }, h("h1", { class: "display", text: t("settings") })), 0),
@@ -864,6 +982,7 @@ function viewSettings(s) {
         h("span", { class: "pill" + (s && s.checking ? " pulse" : "") }, h("span", { class: "dot" }), s && s.checking ? t("checking") : t("allRunning")),
         h("button", { type: "button", class: "btn primary", style: "flex:0 0 auto", onClick: checkNow }, icon("refresh", 18), t("checkNow"))),
       h("span", { class: "small", text: t("checkSub") })), 0),
+    enter(pushSection(s), 1),
     enter(h("section", { class: "section" }, h("h2", { class: "group-title", text: t("doesForYou") }),
       h("div", { class: "card" }, s ? s.switches.map(switchRow) : app.failed.settings
         ? h("div", { class: "empty", text: t("offline") }) : h("div", { class: "loading small-loading" }, h("span", { class: "spinner" })))), 1),

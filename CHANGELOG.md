@@ -18,7 +18,10 @@ All notable changes to this project are documented here. The format follows
   changes are serialised the same way.
   Finals Watch on the Grades screen and the Registration Plan on Degree, as on Slack.
   `/app` (the word `app` on Slack) sends a one-time link that opens the app on the phone; with a Tailscale Funnel
-  name in `WEB_HOST` it opens from anywhere. Only devices paired with a one-time link (`python -m uninotifier.web pair`) get in; it serves
+  name in `WEB_HOST` it opens from anywhere.
+  Phone notifications (Web Push): every message the chat gets, on the phone even with the app closed —
+  encrypted for the device, signed with this PC's key, sent only to the known push services. New package:
+  `cryptography` (PyCA). Only devices paired with a one-time link (`python -m uninotifier.web pair`) get in; it serves
   this PC only for now; no new package, no request to the university. Reaching it from anywhere, push
   notifications and the remaining screens follow.
 - **Moodle Inbox Watch** (`inbox.py`): private and group messages on Moodle and the bell's notifications are
