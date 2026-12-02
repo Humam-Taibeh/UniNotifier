@@ -12,8 +12,6 @@ const STRINGS = {
     left: "{x} left", overdue: "Overdue, still accepted", opens: "Opens {x}",
     gpa: "Cumulative GPA", thisTerm: "This term so far", projected: "With this term",
     outOf: "of 100", notYet: "Not known yet",
-    soonTitle: "Coming in the next update", soonInbox: "Your Moodle messages, files and notifications will live here.",
-    soonDegree: "Your degree plan and remaining courses will live here.",
     language: "Language", theme: "Theme", midnight: "Midnight", light: "Light", auto: "Auto",
     motion: "Reduce motion", motionSub: "Fewer animations",
     appearance: "Appearance & language", device: "This device", signOut: "Sign out of this device",
@@ -24,6 +22,17 @@ const STRINGS = {
     pairStep3: "That's it — add the app to your Home Screen for notifications.",
     offline: "Can't reach your PC right now. Showing nothing rather than old data.", retry: "Try again",
     updated: "Updated {x}",
+    all: "All", messages: "Messages", moodle: "Moodle", notifications: "Notifications", open: "Open",
+    inboxEmpty: "Nothing here yet. New files, posts and doctors' messages appear here as they arrive.",
+    hoursLeftAfter: "hours left after this term", hoursLeft: "hours left",
+    passed: "passed", thisTermShort: "this term", leftShort: "left",
+    stillToTake: "Still to take", thisTermTitle: "This term", completes: "Done once this term is passed",
+    retake: "Retake", failedBefore: "failed before", pickN: "pick {n} courses from", pickOne: "pick 1 course from",
+    pickH: "pick {h} hrs from", hrs: "{h} hrs", hr: "1 hr", placementTitle: "Placement exams", placementDone: "all done",
+    exempt: "exempt (passed the exam)", tookPassed: "took the course and passed it",
+    takingNow: "taking the course this term", mustRetake: "failed the course: must retake",
+    toTake: "the course is still to take",
+    degreeMissing: "Open 📜 Transcript once in Slack, then your plan shows here.", readOn: "From the transcript read {x}",
   },
   ar: {
     today: "اليوم", inbox: "الإشعارات", grades: "العلامات", degree: "خطتي", settings: "الإعدادات",
@@ -34,8 +43,6 @@ const STRINGS = {
     left: "باقي {x}", overdue: "متأخر، بس لسا بينقبل", opens: "بيفتح {x}",
     gpa: "المعدل التراكمي", thisTerm: "هالفصل لحد هسا", projected: "مع هالفصل",
     outOf: "من 100", notYet: "لسا مش معروف",
-    soonTitle: "جاي بالتحديث الجاي", soonInbox: "رسائل الدكاترة وملفات وإشعارات Moodle رح تكون هون.",
-    soonDegree: "خطتك الدراسية والمواد الضايلة رح تكون هون.",
     language: "اللغة", theme: "الشكل", midnight: "غامق", light: "فاتح", auto: "تلقائي",
     motion: "تقليل الحركة", motionSub: "أنيميشن أقل",
     appearance: "الشكل واللغة", device: "هالجهاز", signOut: "سجّل خروج من هالجهاز",
@@ -46,6 +53,17 @@ const STRINGS = {
     pairStep3: "خلص! ضيف التطبيق للشاشة الرئيسية عشان الإشعارات.",
     offline: "مش قادر أوصل لكمبيوترك هسا. ما رح أعرض بيانات قديمة.", retry: "جرّب كمان مرة",
     updated: "تحدّث {x}",
+    all: "الكل", messages: "الرسائل", moodle: "Moodle", notifications: "الإشعارات", open: "افتح",
+    inboxEmpty: "لسا ما في إشي. الملفات والمنشورات ورسائل الدكاترة بتطلع هون أول ما توصل.",
+    hoursLeftAfter: "ساعة ضايلة بعد هالفصل", hoursLeft: "ساعة ضايلة",
+    passed: "ناجح", thisTermShort: "هالفصل", leftShort: "ضايل",
+    stillToTake: "ضايل تاخذ", thisTermTitle: "هالفصل", completes: "بيخلصوا لما تنجح هالفصل",
+    retake: "إعادة", failedBefore: "راسب قبل", pickN: "اختار {n} مواد من", pickOne: "اختار مادة وحدة من",
+    pickH: "اختار {h} ساعات من", hrs: "{h} ساعات", hr: "ساعة", placementTitle: "امتحانات المستوى", placementDone: "كلهم خالصين",
+    exempt: "معفى (نجح بالامتحان)", tookPassed: "أخذ المادة ونجح فيها",
+    takingNow: "بياخذ المادة هالفصل", mustRetake: "رسب بالمادة: لازم يعيدها",
+    toTake: "المادة لسا ضايلة",
+    degreeMissing: "افتح 📜 Transcript مرة وحدة بـ Slack، وبعدها خطتك بتطلع هون.", readOn: "من كشف العلامات يلي انقرأ {x}",
   },
 };
 
@@ -59,6 +77,9 @@ const ICONS = {
   clock: ["M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18z", "M12 7v5l3 2"],
   book: ["M4 19.5A2.5 2.5 0 0 1 6.5 17H20", "M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"],
   bell: ["M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"],
+  chat: ["M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"],
+  check: ["M20 6L9 17l-5-5"],
+  out: ["M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6", "M15 3h6v6", "M10 14L21 3"],
 };
 
 const TABS = ["today", "inbox", "grades", "degree", "settings"];
@@ -168,6 +189,10 @@ function courseName(item) {
   return prefs.lang === "ar" && item.course_ar ? item.course_ar : item.course;
 }
 
+function hours(n) {
+  return Number(n) === 1 ? t("hr") : t("hrs", { h: n });
+}
+
 function safeUrl(url) {
   try { return new URL(url).protocol === "https:" ? url : null; } catch (e) { return null; }
 }
@@ -183,7 +208,9 @@ function fmtNumber(value, digits) {
 
 // ------------------------------------------------------------------ data
 
-const app = { tab: "today", data: null, paired: null, error: false, loadedAt: 0 };
+const app = { tab: "today", data: null, inbox: null, degree: null, failed: {}, filter: "all", paired: null, error: false,
+              loadedAt: 0 };
+const EXTRA = { inbox: "/api/inbox", degree: "/api/degree" };     // a tab's own data, read when it is open
 
 async function api(path, options) {
   const response = await fetch(path, Object.assign({ credentials: "same-origin", headers: { Accept: "application/json" } }, options || {}));
@@ -197,6 +224,15 @@ async function refresh() {
   try {
     const data = await api("/api/today");
     if (data) { app.data = data; app.error = false; app.loadedAt = Date.now(); }
+    const tab = app.tab;                              // the tab asked for, even if another is open when it answers
+    if (data && EXTRA[tab]) {
+      try {
+        const extra = await api(EXTRA[tab]);
+        if (extra) { app[tab] = extra; app.failed[tab] = false; }
+      } catch (e) {
+        app.failed[tab] = true;
+      }
+    }
   } catch (e) {
     app.error = true;
   }
@@ -282,10 +318,104 @@ function viewGrades(d) {
     enter(gpaCard(d.gpa), 1));
 }
 
-function viewSoon(title, text) {
+const FEED_ICON = { message: "chat", notification: "bell", moodle: "file", grade: "grades", reminder: "clock", other: "bell" };
+const FEED_TILE = { message: "", notification: " urgent", moodle: " calm", grade: " urgent", reminder: "", other: " calm" };
+const FILTERS = [["all", (e) => true], ["messages", (e) => e.kind === "message"],
+                 ["moodle", (e) => e.kind === "moodle"], ["notifications", (e) => e.kind !== "message" && e.kind !== "moodle"]];
+
+function viewInbox(d, now) {
+  const pass = (FILTERS.find(([name]) => name === app.filter) || FILTERS[0])[1];
+  const items = (d && Array.isArray(d.items) ? d.items : []).filter(pass);
+  const cards = items.map((e, n) => {
+    const link = safeUrl(e.url);
+    return enter(h("article", { class: "card feed" },
+      h("div", { class: "feed-head" },
+        h("div", { class: "row-tile" + (FEED_TILE[e.kind] || "") }, icon(FEED_ICON[e.kind] || "bell", 20)),
+        h("div", { class: "body" }, h("span", { class: "title", dir: "auto", text: e.title }),
+          h("span", { class: "sub", text: fmtSpan(e.at - now) }))),
+      e.text ? h("p", { class: "feed-text", dir: "auto", text: e.text }) : null,
+      link ? h("a", { class: "chip", href: link, target: "_blank", rel: "noopener noreferrer" }, icon("out", 16), t("open")) : null),
+      Math.min(n + 2, 10));
+  });
   return h("div", { class: "grid" },
-    enter(h("header", { class: "header wide" }, h("h1", { class: "display", text: title })), 0),
-    enter(h("section", { class: "card soon wide" }, h("span", { class: "pill", text: t("soonTitle") }), h("p", { class: "muted", text })), 1));
+    enter(h("header", { class: "header wide" }, h("h1", { class: "display", text: t("inbox") })), 0),
+    enter(h("div", { class: "wide" }, segmented(t("inbox"), FILTERS.map(([name]) => [name, t(name)]), app.filter,
+      (v) => { app.filter = v; render(); })), 1),
+    cards.length ? h("div", { class: "feed-list wide" }, cards)
+      : enter(h("section", { class: "card empty wide", text: t("inboxEmpty") }), 2));
+}
+
+function examLine(exam) {
+  const words = { exempt: t("exempt"), passed: t("tookPassed"), in_progress: t("takingNow"), failed: t("mustRetake") }[exam.status] || t("toTake");
+  const done = exam.status === "exempt" || exam.status === "passed";
+  return h("div", { class: "row" },
+    h("div", { class: "row-tile" + (done ? "" : " urgent") }, icon(done ? "check" : "clock", 18)),
+    h("div", { class: "body" }, h("span", { class: "title", text: exam.subject }), h("span", { class: "sub", text: words })),
+    exam.status === "exempt" ? null : h("span", { class: "end num", text: hours(exam.hours) }));
+}
+
+function courseRow(c, choice) {
+  const failed = c.status === "failed";
+  return h("div", { class: "row slim" },
+    failed ? h("span", { class: "tag", text: choice ? t("failedBefore") : t("retake") }) : h("span", { class: "bullet", "aria-hidden": "true" }),
+    h("span", { class: "title grow", dir: "auto", text: c.name }),
+    h("span", { class: "end num", text: hours(c.hours) }));
+}
+
+function viewDegree(d) {
+  let i = 0;
+  const head = enter(h("header", { class: "header wide" }, h("h1", { class: "display", text: t("degree") })), i++);
+  if (!d || !d.available) {
+    return h("div", { class: "grid" }, head, enter(h("section", { class: "card empty wide", text: t("degreeMissing") }), i++));
+  }
+  const p = d.progress;
+  const term = p.term > 0;
+  const counted = Number(p.term_counted ?? p.term) || 0;      // this term's hours that count towards the degree
+  const left = Math.max(term ? p.after : p.remaining, 0);
+  const bar = h("div", { class: "stack", role: "img",
+    "aria-label": `${p.passed} ${t("passed")}, ${counted} ${t("thisTermShort")}, ${left} ${t("leftShort")}` },
+    h("span", { class: "s-pass", style: `flex:${Number(p.passed) || 0}` }), term ? h("span", { class: "s-term", style: `flex:${counted}` }) : null,
+    h("span", { class: "s-left", style: `flex:${left || 0.001}` }));
+  const parts = [head,
+    enter(h("section", { class: "hero wide" },
+      h("div", { class: "big" }, h("b", { class: "num display", text: String(left) }),
+        h("span", { class: "muted", text: term ? t("hoursLeftAfter") : t("hoursLeft") })),
+      bar,
+      h("div", { class: "legend" },
+        h("span", {}, h("i", { class: "s-pass" }), `${p.passed} ${t("passed")}`),
+        term ? h("span", {}, h("i", { class: "s-term" }), `${counted} ${t("thisTermShort")}`) : null,
+        h("span", {}, h("i", { class: "s-left" }), `${left} ${t("leftShort")}`)),
+      d.read_at ? h("span", { class: "small", text: t("readOn", { x: fmtSpan(d.read_at - Date.now() / 1000) }) }) : null), i++)];
+
+  if (d.groups.length) {
+    parts.push(enter(h("h2", { class: "group-title wide", text: t("stillToTake") }), i++));
+    for (const g of d.groups) {
+      const label = g.choice ? (g.pick === 1 ? t("pickOne") : g.pick ? t("pickN", { n: g.pick }) : t("pickH", { h: g.left }))
+        : hours(g.left);
+      parts.push(enter(h("section", { class: "card group" },
+        h("div", { class: "group-head" }, h("span", { class: "group-name", dir: "auto", text: prefs.lang === "ar" ? g.title_ar : g.title }),
+          h("span", { class: "small", text: label })),
+        h("div", {}, g.courses.map((c) => courseRow(c, g.choice)))), i++));
+    }
+  }
+  if (d.this_term.length) {
+    parts.push(enter(h("section", { class: "section" }, h("h2", { class: "group-title", text: t("thisTermTitle") }),
+      h("div", { class: "card" }, d.this_term.map((c) => h("div", { class: "row slim" },
+        h("span", { class: "bullet now", "aria-hidden": "true" }),
+        h("div", { class: "body" }, h("span", { class: "title", dir: "auto", text: c.name }),
+          h("span", { class: "sub", dir: "auto", text: prefs.lang === "ar" ? c.group_ar : c.group })),
+        h("span", { class: "end num", text: hours(c.hours) }))))), i++));
+  }
+  if (d.completes.length) {
+    parts.push(enter(h("div", { class: "note wide" }, icon("check", 18),
+      `${t("completes")}: ${d.completes.map((c) => (prefs.lang === "ar" ? c.title_ar : c.title)).join(" · ")}`), i++));
+  }
+  if (d.placement) {
+    parts.push(enter(h("section", { class: "section" },
+      h("h2", { class: "group-title", text: `${t("placementTitle")} · +${d.placement.extra}${d.placement.left ? "" : " · " + t("placementDone")}` }),
+      h("div", { class: "card" }, d.placement.exams.map(examLine))), i++));
+  }
+  return h("div", { class: "grid" }, parts);
 }
 
 function segmented(label, options, current, pick) {
@@ -356,10 +486,12 @@ function render() {
   if (app.paired === false) view = viewPair();
   else if (app.error && !app.data) view = viewError();
   else if (!app.data) return;
+  else if (EXTRA[app.tab] && app.failed[app.tab] && !app[app.tab]) view = viewError();
+  else if (EXTRA[app.tab] && !app[app.tab]) view = h("div", { class: "loading", "aria-live": "polite" }, h("span", { class: "spinner" }));
   else if (app.tab === "settings") view = viewSettings();
   else if (app.tab === "grades") view = viewGrades(app.data);
-  else if (app.tab === "inbox") view = viewSoon(t("inbox"), t("soonInbox"));
-  else if (app.tab === "degree") view = viewSoon(t("degree"), t("soonDegree"));
+  else if (app.tab === "inbox") view = viewInbox(app.inbox, app.data.now);
+  else if (app.tab === "degree") view = viewDegree(app.degree);
   else view = viewToday(app.data);
   main.replaceChildren(view);
 }
@@ -368,6 +500,7 @@ function route() {
   const tab = location.hash.replace("#", "");
   app.tab = TABS.includes(tab) ? tab : "today";
   render();
+  if (EXTRA[app.tab]) refresh();                      // its own data, fresh
   document.getElementById("main").focus({ preventScroll: true });
   window.scrollTo(0, 0);
 }

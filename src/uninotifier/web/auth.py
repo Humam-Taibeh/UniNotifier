@@ -33,6 +33,7 @@ SEEN_EVERY = 3600                  # "last seen" is written (and the cookie rene
 MAX_SESSIONS = 10                  # the oldest device is signed out beyond this many
 DEVICE_LIMIT = 80                  # characters of the browser's name kept to tell devices apart
 
+FRESH_SECONDS = 2                  # a file changed this recently is always read again (not trusted to the cache)
 OK, RENEW = "ok", "renew"          # check(): a live session; one whose cookie should be sent again
 
 _lock = threading.Lock()
@@ -57,12 +58,14 @@ def _number(value) -> float:
 def _load() -> dict:
     """The state (a fresh copy). Missing file: empty. Unreadable or not an object: Unreadable."""
     try:
-        mtime = STATE_FILE.stat().st_mtime_ns
+        info = STATE_FILE.stat()
     except FileNotFoundError:
         return {"sessions": {}}
     except OSError as e:
         raise Unreadable(type(e).__name__) from e
-    if _cache["mtime"] != mtime:
+    mtime = (info.st_mtime_ns, info.st_size)
+    fresh = time.time() - info.st_mtime < FRESH_SECONDS     # Windows' clock ticks ~15 ms: two quick writes look alike
+    if _cache["mtime"] != mtime or fresh:
         try:
             state = json.loads(STATE_FILE.read_text(encoding="utf-8"))
         except FileNotFoundError:

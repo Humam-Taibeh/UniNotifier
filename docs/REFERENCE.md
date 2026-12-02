@@ -819,8 +819,17 @@ anyone else in the workspace is a stranger to `access.py`. The app's **Home** pa
 A third way in, beside Telegram and Slack: the app in a browser, on the phone (added to the Home Screen) and on
 the computer, in English or Arabic (right to left), Midnight or Light. It is on with `WEB_APP=true` in `.env`; the
 bot then serves it on this PC only, `http://127.0.0.1:WEB_PORT` (8765 by default). Reaching it from anywhere
-(a tunnel with its own https name, `WEB_HOST`) and push notifications come next; so do the Inbox and Degree
-screens. Today: the next lecture, the open tasks, the GPA, and the settings of the look.
+(a tunnel with its own https name, `WEB_HOST`) and push notifications come next. The screens: **Today** (the next
+lecture, the open tasks, the GPA), **Inbox** (what the bot told you lately, filtered by Messages / Moodle /
+Notifications, each with an Open link), **Grades** (the GPA), **Degree** (the plan from the last transcript the bot
+read, laid out as Remaining Courses: what is left after this term, this term, the groups this term completes, the
+placement exams) and **Settings** (language, theme, motion, signing this device out).
+
+- **The Inbox's feed** (`feed.py`, `data/web_feed.json`): every notification the scheduled check delivered
+  (`monitor/notify.deliver`) and every Moodle message or notification the Inbox Watch forwarded is kept once it
+  went out — as plain text, its leading emoji dropped, the last 200 only, https links only. Kept only while
+  `WEB_APP=true`; both processes write it under a file lock; an unreadable feed reads as empty and is never
+  overwritten. It is also what the push notifications will be sent from.
 
 - **Only your devices.** `python -m uninotifier.web pair` prints a one-time link (10 minutes, once): this PC's
   own address until the tunnel gives the app its https name (`WEB_HOST`), then that one. The link opens a page

@@ -12,6 +12,7 @@ import logging
 
 from uninotifier import archive
 from uninotifier import failsafe
+from uninotifier import feed
 from uninotifier import grades
 from uninotifier import lecturelinks
 from uninotifier import lectures
@@ -35,7 +36,16 @@ def deliver(header: str, body: str = "", url: str | None = None, rows: list | No
       * the screenshot goes as an uncompressed PNG file — captioned with the
         whole message when it fits, otherwise followed by the full text;
       * long text is split into parts; buttons ride on the last message.
-    Returns whether the text reached Telegram (that is what gets retried)."""
+    Returns whether the text reached Telegram (that is what gets retried). What went out is also kept in the
+    web app's feed (feed.py), once, when it was delivered."""
+    sent = _send(header, body, url, rows, shots, shot_name, document)
+    if sent:
+        feed.record("moodle", media.compose(header, body), url)     # never raises: the message is out
+    return sent
+
+
+def _send(header: str, body: str, url: str | None, rows: list | None, shots, shot_name: str,
+          document: Path | None) -> bool:
     full = media.compose(header, body)
     if document is not None:
         if len(full) <= notifier.CAPTION_LIMIT:

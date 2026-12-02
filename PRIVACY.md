@@ -15,6 +15,7 @@ This is a plain-language notice of what the program does with data. It is not le
 | What the bot found: tasks, grades, your timetable and its picture | `data\` | The same; never in Git |
 | Pages and screenshots kept for checking later (portal pages, sign-in steps, check-in pages, lecture links, pinned posts, a maintenance notice) | `data\` (`portal_debug\`, `mfa_debug\`, `checkin_pages\`, `lecture_link_shots\`, `reminder_shots\`, `maintenance_snapshot.png`) | The same; never in Git |
 | Logs | `data\logs\` | The same. Every value from `.env` is masked in them |
+| With the web app on (`WEB_APP=true`): the devices you paired (only a hash of each one's key and the browser's name) and the last 200 messages it sent you, as plain text, for its Inbox | `data\web_auth.json`, `data\web_feed.json` | The same; never in Git. The app is served on this PC only and opens only on devices you paired |
 | The messages it sent you (marks, balance, screenshots) | your own Slack workspace (or Telegram chat) | You — like any message you receive there; Slack or Telegram stores it on their servers |
 | The course files it downloads | `ARCHIVE_ROOT` (`Documents\University` by default) | Your Windows account |
 | The optional backup | your own **private** GitHub repository | You. Only `saved_items.json`, `gpa.json` and `reminders.json`, added by name: never a session, a cookie or a password |
@@ -39,6 +40,8 @@ anything else, and nothing is collected about how you use the bot.
 - **Daily copies of the bot's state** (`data\backups\`): one per day for 14 days, plus the latest.
 - **The portal session:** reused for up to 15 minutes after its last use, and deleted when a read fails.
 - **Portal pages kept for checking** (`portal_debug\`): the latest page of each section; each read replaces it.
+- **The web app's Inbox** (`web_feed.json`): the last 200 messages; older ones are dropped. A paired device is
+  forgotten after 90 days without a visit, or when you sign it out.
 - **Everything else in `data\`, your course files and your Slack or Telegram messages:** until you delete them.
 
 ## Deleting everything

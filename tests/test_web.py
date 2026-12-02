@@ -131,7 +131,7 @@ def test_the_server_serves_only_paired_devices():
             assert status == 200 and b"<title>UniNotifier</title>" in body
             assert "script-src 'self'" in headers["content-security-policy"] and "frame-ancestors 'none'" in headers["content-security-policy"]
             assert headers["x-frame-options"] == "DENY" and headers["x-content-type-options"] == "nosniff"
-            assert headers["referrer-policy"] == "no-referrer"
+            assert headers["referrer-policy"] == "same-origin", "no-referrer would make every POST carry Origin: null"
             for path in ("/app.css", "/app.js", "/sw.js", "/manifest.webmanifest", "/icon.svg"):
                 assert srv.ask("GET", path)[0] == 200, path
             assert srv.ask("HEAD", "/app.css")[2] == b""
@@ -165,6 +165,9 @@ def test_the_server_serves_only_paired_devices():
             assert status == 200 and headers["cache-control"] == "no-store" and "set-cookie" not in headers
             assert {"now", "next", "today", "tasks", "task_count", "gpa"} <= set(today)
             assert srv.ask("GET", "/api/session", headers=jar)[0] == 200 and srv.ask("GET", "/api/nothing", headers=jar)[0] == 404
+            assert "items" in json.loads(srv.ask("GET", "/api/inbox", headers=jar)[2])
+            assert "available" in json.loads(srv.ask("GET", "/api/degree", headers=jar)[2])
+            assert srv.ask("GET", "/api/inbox")[0] == 401 and srv.ask("GET", "/api/degree")[0] == 401
 
             # a device in use gets its cookie renewed (the session is idle-based, so is the cookie)
             state = json.loads(auth.STATE_FILE.read_text(encoding="utf-8"))
@@ -330,3 +333,153 @@ def test_the_app_files_are_safe_and_complete():
     english, arabic = (set(re.findall(r"\b(\w+): \"", block)) for block in blocks.groups())
     assert english and english == arabic, english ^ arabic
     assert "/api/" in (static / "sw.js").read_text(encoding="utf-8"), "the service worker never caches data"
+    # a tab's answer is stored under the tab that asked (switching tabs meanwhile must not mix them up)
+    assert "const extra = await api(EXTRA[tab]);" in script and "app[tab] = extra" in script
+    assert "app.failed[app.tab]" in script, "Inbox and Degree have an error state, and a loading one"
+
+
+def feed_failsafe():
+    from uninotifier import failsafe
+    return failsafe
+
+
+def _isolated_feed(tmp: str):
+    from uninotifier import feed
+    keep = feed.FEED_FILE
+    feed.FEED_FILE = Path(tmp) / "web_feed.json"
+    return feed, keep
+
+
+def test_the_feed_keeps_what_was_told_only_while_the_app_is_on():
+    """Nothing is kept unless WEB_APP=true; then each delivered message is kept once as plain text (its leading
+    emoji dropped: the app shows its own icon), newest first, the last KEEP only; only https links; an unreadable
+    feed reads as empty and is never overwritten."""
+    with tempfile.TemporaryDirectory() as tmp:
+        feed, keep = _isolated_feed(tmp)
+        try:
+            assert not feed.add("moodle", "New file") and not feed.FEED_FILE.exists(), "off: nothing written"
+            os.environ["WEB_APP"] = "true"
+            assert not feed.add("moodle", "", "")
+            assert feed.add_message("message", "💬 *New Moodle Message*\n\n👤 *From:* Dr\\_X\n\nHello", "https://m.example.invalid/1")
+            assert feed.add("weird-kind", "🔔 Graded", "Quiz", "javascript:alert(1)", now=1)
+            newest, oldest = feed.recent()
+            assert newest["title"] == "New Moodle Message" and "From: Dr_X" in newest["text"] and newest["kind"] == "message"
+            assert newest["url"] == "https://m.example.invalid/1"
+            assert oldest["title"] == "Graded" and oldest["kind"] == "other" and oldest["url"] is None
+            for n in range(feed.KEEP + 5):
+                feed.add("moodle", f"Item {n}", now=1000 + n)
+            assert len(json.loads(feed.FEED_FILE.read_text(encoding="utf-8"))) == feed.KEEP
+            assert feed.recent(1)[0]["title"] == f"Item {feed.KEEP + 4}"
+            assert feed.add("moodle", "Token xoxb-1234567890-abcdefghij")
+            assert "xoxb-" not in feed.recent(1)[0]["title"], "redacted like every log line"
+            feed.FEED_FILE.write_text("not json", encoding="utf-8")
+            reported, keep_bug = [], feed_failsafe().bug
+            feed_failsafe().bug = lambda *a, **k: reported.append(a[0])
+            try:
+                assert feed.recent() == [] and not feed.add("moodle", "x")
+                assert reported == ["feed:unreadable"], "a feed that stopped is told, not silent"
+            finally:
+                feed_failsafe().bug = keep_bug
+            assert feed.FEED_FILE.read_text(encoding="utf-8") == "not json", "never overwritten"
+            feed.FEED_FILE.write_text('{"a": 1}', encoding="utf-8")
+            assert feed.recent() == []
+            feed.FEED_FILE.write_text('[{"at": "soon", "title": "odd"}, 5]', encoding="utf-8")
+            assert [e["title"] for e in feed.recent()] == ["odd"]
+        finally:
+            os.environ.pop("WEB_APP", None)
+            feed.FEED_FILE = keep
+
+
+def test_delivered_messages_reach_the_feed():
+    """The scheduled check's notifications (notify.deliver) and the Moodle Inbox Watch's messages are kept once
+    they went out; one that failed to go out is not (it is sent again later)."""
+    from uninotifier import inbox, notifier
+    from uninotifier.monitor import notify
+    with tempfile.TemporaryDirectory() as tmp:
+        feed, keep = _isolated_feed(tmp)
+        os.environ["WEB_APP"] = "true"
+        keep_send = notifier.send_long_message, notifier.send_message
+        outcome = [True]
+        notifier.send_long_message = lambda *a, **k: outcome[0]
+        notifier.send_message = lambda *a, **k: outcome[0]
+        try:
+            assert notify.deliver("📄 *New File*", "Week 9", "https://moodle.example.invalid/f")
+            outcome[0] = False
+            assert not notify.deliver("📄 *Not sent*", "", None)
+            assert [(e["kind"], e["title"]) for e in feed.recent()] == [("moodle", "New File")]
+            outcome[0] = True
+            assert inbox._send("💬 *New Moodle Message*\n\nHi", "https://moodle.example.invalid/m", "Open")
+            assert inbox._send("🔔 *New Moodle Notification*\n\nGraded", "https://moodle.example.invalid/n", "Open")
+            assert [e["kind"] for e in feed.recent()][:2] == ["notification", "message"]
+
+            # keeping it can never make a delivered message look failed (it would be sent again)
+            reported, keep_add, keep_bug = [], feed.add_message, feed_failsafe().bug
+            feed.add_message = lambda *a, **k: 1 / 0
+            feed_failsafe().bug = lambda *a, **k: reported.append(a[0])
+            try:
+                assert notify.deliver("📄 *New File*", "Week 10", None) and inbox._send("💬 *Hi*", "https://x.invalid/", "Open")
+                assert reported == ["feed:record", "feed:record"]
+            finally:
+                feed.add_message, feed_failsafe().bug = keep_add, keep_bug
+        finally:
+            notifier.send_long_message, notifier.send_message = keep_send
+            os.environ.pop("WEB_APP", None)
+            feed.FEED_FILE = keep
+
+
+def test_the_inbox_and_degree_screens():
+    """The Inbox is the feed; Degree is the plan from the last transcript read, the way a student plans it — what is
+    still to take after this term (a failed course first; an elective list says how many to pick), this term apart,
+    the groups this term completes, the placement exams when they added hours. No transcript yet: not available."""
+    from support import PLAN_CATEGORIES, _plan_html
+    from uninotifier import degreeplan
+    from uninotifier.web import data
+    with tempfile.TemporaryDirectory() as tmp:
+        feed, keep_feed = _isolated_feed(tmp)
+        keep = data.TRANSCRIPT_FILE
+        data.TRANSCRIPT_FILE = Path(tmp) / "transcript.json"
+        os.environ["WEB_APP"] = "true"
+        try:
+            feed.add("message", "Hello", now=5)
+            assert [e["title"] for e in data.inbox()["items"]] == ["Hello"]
+
+            assert data.degree() == {"available": False}
+            data.TRANSCRIPT_FILE.write_text("broken", encoding="utf-8")
+            assert data.degree() == {"available": False}
+            data.TRANSCRIPT_FILE.write_text(json.dumps({"at": 100, "result": {"data": {}}}), encoding="utf-8")
+            assert data.degree() == {"available": False}
+
+            pick = [list(c) for c in PLAN_CATEGORIES]
+            pick[1] = ["متطلبات تخصص (اختيارية)", 9, 3, 6, [("مجتازة", "0900201", "تصميم الواجهات", 3),
+                                                           ("قيد الدراسة", "0900202", "أمن الشبكات", 3),
+                                                           ("راسب", "0900203", "الحوسبة السحابية", 3),
+                                                           ("", "0900204", "تطوير الألعاب", 3)]]
+            pick[3] = ["مواد استدراكية (اجبارية)", 9, 3, 6, [("مجتازة", "0900001", "اللغة الانجليزية الاستدراكية", 3),
+                                                            ("قيد الدراسة", "0900002", "مهارات الحاسوب الاستدراكية", 3),
+                                                            ("", "0900003", "مادة استدراكية أخرى", 3)]]
+            plan = degreeplan.parse(_plan_html(pick))
+            data.TRANSCRIPT_FILE.write_text(json.dumps({"at": 100, "result": {"data": {"plan": plan}}}, ensure_ascii=False),
+                                            encoding="utf-8")
+            d = data.degree()
+            assert d["available"] and d["read_at"] == 100
+            assert d["progress"]["after"] == degreeplan.progress(plan)["after"]
+            assert d["progress"]["term_counted"] == d["progress"]["remaining"] - d["progress"]["after"]
+            groups = {g["title"]: g for g in d["groups"]}
+            elective = groups["Major · Elective"]
+            assert elective["choice"] and elective["pick"] == 1 and elective["left"] == 3
+            assert [c["status"] for c in elective["courses"]] == ["failed", "open"], "the failed choice first, nothing this term"
+            compulsory = groups["Major · Compulsory"]
+            assert not compulsory["choice"] and compulsory["pick"] is None and compulsory["courses"][0]["status"] == "failed"
+            assert {c["name"] for c in d["this_term"]} == {"الكتابة الأكاديمية", "أمن الشبكات"}
+            assert d["placement"]["extra"] == 9 and [e["subject"] for e in d["placement"]["exams"]] == [
+                "English", "Computer Skills", "مادة استدراكية أخرى"]
+            json.dumps(d)
+            covered = degreeplan.parse(_plan_html())
+            data.TRANSCRIPT_FILE.write_text(json.dumps({"at": 1, "result": {"data": {"plan": covered}}}, ensure_ascii=False),
+                                            encoding="utf-8")
+            d = data.degree()
+            assert [c["title"] for c in d["completes"]] == ["Major · Elective"] and d["placement"] is None
+        finally:
+            os.environ.pop("WEB_APP", None)
+            data.TRANSCRIPT_FILE = keep
+            feed.FEED_FILE = keep_feed

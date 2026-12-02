@@ -203,9 +203,12 @@ def skipped(item: dict) -> bool:
 
 
 def _send(text: str, url: str, button: str) -> bool:
-    from uninotifier import notifier
+    from uninotifier import feed, notifier
     from uninotifier.bot import chat                    # the bot's chat (the probe runs in the bot)
-    return bool(notifier.send_message(chat.BOT_TOKEN, chat.CHAT_ID, text, rows=[[{"text": button, "url": url}]]))
+    sent = bool(notifier.send_message(chat.BOT_TOKEN, chat.CHAT_ID, text, rows=[[{"text": button, "url": url}]]))
+    if sent:                                            # the web app's Inbox shows it too
+        feed.record("message" if text.startswith("💬") else "notification", text, url)
+    return sent
 
 
 def _full_reads(http, sesskey: str, me: int, stale: list[int]) -> list:

@@ -44,6 +44,7 @@ STATIC = {                                     # the request path -> (the file i
 CSP = ("default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; "
        "manifest-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'; "
        "object-src 'none'")
+SCREENS = {"/api/today": "today", "/api/inbox": "inbox", "/api/degree": "degree"}   # the path -> data.<function>
 LOCAL_HOSTS = {"localhost", "127.0.0.1"}
 MAX_BODY = 16 * 1024
 PAIR_PAGE = """<!doctype html>
@@ -106,7 +107,7 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Content-Security-Policy", CSP)
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("X-Frame-Options", "DENY")
-        self.send_header("Referrer-Policy", "no-referrer")
+        self.send_header("Referrer-Policy", "same-origin")   # "no-referrer" makes a browser send Origin: null on a POST
         self.send_header("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
         for name, value in extra or []:
             self.send_header(name, value)
@@ -184,14 +185,16 @@ class Handler(BaseHTTPRequestHandler):
             if not state:
                 return self._json(401, {"error": "not paired"})
             renew = [self._set_cookie(self._token())] if state == auth.RENEW else None
-            if url.path == "/api/today":
+            screen = SCREENS.get(url.path)
+            if screen:
                 try:
-                    return self._json(200, data.today(), extra=renew)
+                    payload = getattr(data, screen)()
                 except Exception as e:                # one unreadable file must not leave the app blank
-                    log.exception("Web app: the Today data failed")
-                    failsafe.bug("bot:web-today", "The web app's Today screen is failing", e,
+                    log.exception("Web app: the %s data failed", screen)
+                    failsafe.bug(f"bot:web-{screen}", f"The web app's {screen.title()} screen is failing", e,
                                  "Slack still has everything; the app shows an error until it is fixed.")
                     return self._json(500, {"error": "unavailable"})
+                return self._json(200, payload, extra=renew)      # a browser gone meanwhile is no bug (handle_error)
             if url.path == "/api/session":
                 return self._json(200, {"paired": True}, extra=renew)
             return self._json(404, {"error": "not found"})
