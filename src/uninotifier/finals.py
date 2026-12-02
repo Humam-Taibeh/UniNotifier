@@ -27,6 +27,7 @@ reports how many grades are already out; later ones announce what's new.
 """
 
 import json
+import threading
 import logging
 import time
 from datetime import date, datetime
@@ -66,6 +67,52 @@ def load() -> dict:
 
 def save(state: dict) -> None:
     fileio.write_json_atomic(STATE_FILE, state)
+
+
+# finals.json is changed by a reading (10 s to minutes long), by the switch (Slack, the app) and by the code notice.
+# A reading keeps what changed on disk while it read — never undoing a switch or a notice — and every change is made
+# under `lock`.
+lock = threading.RLock()
+
+
+def set_enabled(on: bool, sch: dict | None = None, now: float | None = None) -> dict:
+    """/finals on|off (and the app's switch). On: watch now, the first check at once. Off: stop — also inside the
+    timetable's finals window, which then stays paused (as when every grade is out)."""
+    now = time.time() if now is None else now
+    with lock:
+        state = load()
+        state["enabled"], state["last_check"], state["switched_at"] = bool(on), 0, now
+        if on:
+            state["paused_for"] = None
+        elif in_window(datetime.fromtimestamp(now).date(), sch):
+            state["paused_for"] = window(sch).get("from")
+        save(state)
+    return state
+
+
+def save_reading(state: dict, started: float, disarmed: bool = False) -> None:
+    """Save what a reading found, keeping what was changed on disk while it read: a switch made after it started
+    (enabled, paused_for, the check-now mark) — unless the reading itself paused the watch — and the latest code
+    notice."""
+    with lock:
+        disk = load()
+        if float(disk.get("switched_at") or 0) > started and not disarmed:
+            for key in ("enabled", "paused_for", "last_check", "switched_at"):
+                state[key] = disk.get(key)
+        state["code_notice"] = max(float(state.get("code_notice") or 0), float(disk.get("code_notice") or 0))
+        save(state)
+
+
+def note_code_asked(now: float | None = None) -> bool:
+    """The unattended check's "a code is needed" notice: True when it is due now (it is then recorded)."""
+    now = time.time() if now is None else now
+    with lock:
+        state = load()
+        if now - float(state.get("code_notice") or 0) <= FAILURE_NOTICE_SECONDS:
+            return False
+        state["code_notice"] = now
+        save(state)
+    return True
 
 
 def window(sch: dict | None = None) -> dict:
@@ -248,15 +295,18 @@ def check(fetch, state: dict | None = None, sch: dict | None = None) -> tuple[li
     state is saved here, so a failed reading leaves it as it was. Grades are
     compared with the last reading kept in finals.json ("seen"); when the
     term is complete, polling pauses itself."""
+    started = time.time()
     state = state or load()
     results = fetch(["grades", "transcript"])
     messages = evaluate(state, results.get("grades"), results["transcript"])
+    disarmed = False
     if state["complete"] and active(state=state, sch=sch):
         disarm(state, sch)
         messages.append(paused_message(state))
+        disarmed = True
     state["last_check"] = time.time()
     state["failure_notice"] = 0
-    save(state)
+    save_reading(state, started, disarmed)
     return messages, state
 
 
