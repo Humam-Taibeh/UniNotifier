@@ -16,7 +16,9 @@ All notable changes to this project are documented here. The format follows
   changes are now serialised, so the chat and the app changing them at once cannot lose one.
   Week & absences: the timetable and each course's absences, one more or fewer, as on Slack; attendance
   changes are serialised the same way.
-  Finals Watch on the Grades screen and the Registration Plan on Degree, as on Slack. Only devices paired with a one-time link (`python -m uninotifier.web pair`) get in; it serves
+  Finals Watch on the Grades screen and the Registration Plan on Degree, as on Slack.
+  `/app` (the word `app` on Slack) sends a one-time link that opens the app on the phone; with a Tailscale Funnel
+  name in `WEB_HOST` it opens from anywhere. Only devices paired with a one-time link (`python -m uninotifier.web pair`) get in; it serves
   this PC only for now; no new package, no request to the university. Reaching it from anywhere, push
   notifications and the remaining screens follow.
 - **Moodle Inbox Watch** (`inbox.py`): private and group messages on Moodle and the bell's notifications are

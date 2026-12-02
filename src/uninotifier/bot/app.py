@@ -34,6 +34,7 @@ from uninotifier import slackbot
 from uninotifier import tasks
 from uninotifier import telegram
 from uninotifier.web import server as web_server
+from uninotifier.bot import web_flow
 from uninotifier.bot import (attendance_flow, balance_flow, chat, exams_flow, checks, finals_flow, gpa_flow, guest_flow, portal_flow, registration_flow,
                              registration_watch_flow, reminder_flow, settings_flow, update_flow, views)
 
@@ -101,6 +102,7 @@ COMMANDS = [
     ("update", "🆕 Check for a New Version"),
     ("finals", "🏁 Finals Watch"),
     ("settings", "⚙️ Settings"),
+    ("app", "📱 Open the App on Your Phone"),
 ]
 
 
@@ -153,6 +155,8 @@ def handle_command(text: str, message_id: int | None = None) -> None:
     elif command in views.PORTAL_COMMANDS:
         if not portal_flow.start_portal(views.PORTAL_COMMANDS[command]):
             chat.send_view("⏳ *A portal request is already running.*", [chat.BACK_ROW])
+    elif command == "/app":
+        web_flow.start()
     elif command == "/check":
         if not checks.start_check(None):
             chat.send_view("⏳ *A check is already running.*", [chat.BACK_ROW])

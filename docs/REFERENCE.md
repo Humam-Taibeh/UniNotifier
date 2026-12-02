@@ -844,6 +844,12 @@ device and only as a JSON POST from the app's own origin (no HTML form can send 
   `WEB_APP=true`; both processes write it under a file lock; an unreadable feed reads as empty and is never
   overwritten. It is also what the push notifications will be sent from.
 
+- **From anywhere (the tunnel).** Tailscale Funnel (free for personal use) gives this PC a fixed https name,
+  `<pc>.<tailnet>.ts.net`, and relays it to `127.0.0.1:WEB_PORT`: `tailscale funnel --bg 8765` (approved once in
+  the Tailscale admin page), then `WEB_HOST=<that name>` in `.env`. The original Host reaches the server, so the
+  Host check and the Secure cookie work as they should. Nothing is opened on the router.
+- **Pairing a phone.** `/app` (the word `app` on Slack) sends a 📱 Open the App button with a one-time link to
+  the tunnel's name; tapping it on the phone shows the Pair page.
 - **Only your devices.** `python -m uninotifier.web pair` prints a one-time link (10 minutes, once): this PC's
   own address until the tunnel gives the app its https name (`WEB_HOST`), then that one. The link opens a page
   with a Pair button, and only the press spends the code: a link preview or a scanner that fetches the link

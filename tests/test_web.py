@@ -834,3 +834,31 @@ def test_finals_watch_and_the_registration_plan_in_the_app():
             assert data.registration_plan() == {"available": False}, "an odd plan: none, never a crash"
         finally:
             finals.STATE_FILE, data.TRANSCRIPT_FILE, portal.credentials, finals_flow.run_finals_check = keep
+
+
+def test_the_app_command_sends_a_one_time_link():
+    """📱 /app (the word "app" on Slack): the web app off -> what to set; no tunnel name -> this PC's pair command;
+    else a button with a one-time https link that only shows the Pair page (a link preview spends nothing)."""
+    from uninotifier.bot import app as bot_app, web_flow
+    assert ("app", "📱 Open the App on Your Phone") in bot_app.COMMANDS
+    with tempfile.TemporaryDirectory() as tmp:
+        auth, keep = _isolated_auth(tmp)
+        try:
+            text, rows = web_flow.view()
+            assert "WEB_APP=true" in text and rows[-1] == web_flow.chat.BACK_ROW
+            os.environ["WEB_APP"] = "true"
+            text, rows = web_flow.view()
+            assert "WEB_HOST" in text and "uninotifier.web pair" in text
+            os.environ["WEB_HOST"] = "app.example.invalid"
+            text, rows = web_flow.view()
+            link = rows[0][0]["url"]
+            assert link.startswith("https://app.example.invalid/pair?code=") and "once" in text
+            code = link.split("code=", 1)[1]
+            assert auth.pairing_open(code) and auth.redeem(code) and not auth.pairing_open(code)
+            auth.STATE_FILE.write_text("not json", encoding="utf-8")
+            assert "could not be made" in web_flow.view()[0]
+        finally:
+            for name in ("WEB_APP", "WEB_HOST"):
+                os.environ.pop(name, None)
+            auth.STATE_FILE = keep
+            auth._cache.update(mtime=None, state=None)
