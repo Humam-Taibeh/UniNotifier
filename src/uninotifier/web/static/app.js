@@ -326,7 +326,7 @@ function notify(text) {
 function showToast() {
   const main = document.getElementById("main");
   main.querySelectorAll(".toast").forEach((old) => old.remove());
-  showToast();
+  if (app.notice) main.append(h("div", { class: "toast", role: "status", "aria-live": "polite", text: app.notice }));
 }
 
 async function checkNow() {

@@ -11,6 +11,8 @@ GPA, attendance. Python 3.11+, Windows. Read `docs/PROJECT_MAP.md` to find the c
   `.venv\Scripts\python.exe -m coverage run tests\test_architecture.py`, then `... -m coverage report`.
 - The pre-commit hook runs both plus gitleaks; the `commit-msg` hook refuses `Co-authored-by` lines. Never
   bypass hooks (`--no-verify`).
+- After changing the web app's pages (`src/uninotifier/web/static/`), run the browser check too (the offline suite
+  cannot start a browser): `.venv\Scripts\python.exe -m uninotifier.tools.web_smoke`.
 - After changing bot code, restart the bot: `Stop-ScheduledTask` then `Start-ScheduledTask UniNotifier_BotListener`.
 
 ## Layout

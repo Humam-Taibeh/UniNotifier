@@ -146,6 +146,8 @@ All notable changes to this project are documented here. The format follows
 - `SECURITY.md` says what is kept, where, and who can see it.
 
 ### Fixed
+- Web app: moving to another screen could leave it on its spinner until a reload (a notice that called
+  itself). `tools.web_smoke` now clicks through every screen in a real browser and fails on any page error.
 - Finals Watch: a reading no longer undoes a switch made while it read (turning it off during a check could
   turn it back on), the "needs a verification code" notice is not repeated every 15 minutes, and turning it off
   inside the timetable's finals window now pauses that window. Its file is changed under a lock.
