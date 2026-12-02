@@ -30,7 +30,9 @@ Finals Watch): it is locked — it wins over anything typed — and plan()
 spreads the rest of a target over the courses still without a grade.
 """
 
+import functools
 import re
+import threading
 
 from uninotifier import paths
 from uninotifier import userdata
@@ -40,6 +42,19 @@ DEFAULT_HOURS = 3
 HOUR_CHOICES = (1, 2, 3)
 STATE_FILE = paths.DATA / "gpa.json"
 FINAL_RE = re.compile(r"final|نهائي|نهائى", re.I)
+
+# gpa.json is changed by more than one of the bot's threads (the Midterm Watch, the web app's server): a change is
+# one load-modify-save under `lock`, so two at once cannot lose one.
+lock = threading.RLock()
+
+
+def _locked(change):
+    """A load-modify-save of gpa.json, run under `lock`."""
+    @functools.wraps(change)
+    def run(*args, **kwargs):
+        with lock:
+            return change(*args, **kwargs)
+    return run
 
 
 class InputError(ValueError):
@@ -70,6 +85,7 @@ def load() -> dict:
     return state
 
 
+@_locked
 def set_base(cgpa: float, hours: float, source: str = "portal", at: float | None = None) -> bool:
     """The CGPA base the targets build on: the record *before* this semester —
     every attempted course, failures at 35, a retake counted once (gradebook).
@@ -318,6 +334,7 @@ def share_out(open_: list[tuple[str, dict]], needed: float) -> tuple[dict[str, f
             capped[n] = ceiling(c)
 
 
+@_locked
 def record_portal_grades(marks: dict[str, float]) -> list[str]:
     """Lock the official marks the portal published ({course name: mark});
     courses not in the calculator are ignored. Returns the names that changed."""
@@ -331,6 +348,7 @@ def record_portal_grades(marks: dict[str, float]) -> list[str]:
     return changed
 
 
+@_locked
 def sync_retakes(old_grades: dict[str, float]) -> list[str]:
     """This term's courses that repeat an earlier attempt, from the portal record
     ({course name: the old attempt as recorded, floor 35 included}): flagged as

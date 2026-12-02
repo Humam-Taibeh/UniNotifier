@@ -26,12 +26,22 @@ Callbacks (all start with "gpa:"):
   gpa:use:<h>:<c>   take the record hours / CGPA found on the portal
 """
 
+import functools
 from dataclasses import dataclass
 
 from uninotifier import gpa
 from uninotifier import slack
 from uninotifier.gpa import fmt
 from uninotifier.notifier import escape_md
+
+
+def _locked(screen):
+    """A screen that may save gpa.json runs under gpa.lock: the Midterm Watch and the web app change it too."""
+    @functools.wraps(screen)
+    def run(*args, **kwargs):
+        with gpa.lock:
+            return screen(*args, **kwargs)
+    return run
 
 DIVIDER = "━━━━━━━━━━━━━━━━━━"
 MENU_BUTTON = {"text": "🏠 Main Menu", "callback_data": "menu"}
@@ -61,6 +71,7 @@ def _label(name: str, course: dict) -> str:
 
 # ------------------------------------------------------------------- views
 
+@_locked
 def view_home(names: list[str]) -> tuple[str, list]:
     state = gpa.load()
     order = gpa.sync_courses(state, names)
@@ -208,6 +219,7 @@ def view_targets(scope: str) -> tuple[str, list]:
     return text, [buttons, [{"text": "🔙 Back", "callback_data": "gpa:need"}, MENU_BUTTON]]
 
 
+@_locked
 def view_plan(names: list[str], scope: str, target: float) -> tuple[str, list]:
     """Step 3: what every course still needs."""
     state = gpa.load()
@@ -284,6 +296,7 @@ def _requirement(need: dict) -> str:
 
 # --------------------------------------------------------------- callbacks
 
+@_locked
 def on_callback(names: list[str], action: str):
     """The screen (text, rows) or Prompt for a "gpa:…" callback."""
     state = gpa.load()
@@ -360,6 +373,7 @@ def on_callback(names: list[str], action: str):
     return view_course(names, i)
 
 
+@_locked
 def on_text(names: list[str], pending: Prompt, text: str) -> tuple[str, list] | str:
     """Apply a typed answer. Returns the screen to show next, or an error
     message (str) when the answer was unusable and the question stays open."""
