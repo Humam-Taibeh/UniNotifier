@@ -77,6 +77,12 @@ def _gpa() -> dict:
             "semester": gpa.semester_average(courses)}
 
 
+def settings() -> dict:
+    """The switches the app can change, whether a check runs, the paired devices (web/actions.py)."""
+    from uninotifier.web import actions                 # imports the bot's Settings: only when asked
+    return actions.state()
+
+
 def inbox(limit: int = 60) -> dict:
     """What the bot told you lately (feed.py), newest first."""
     return {"items": feed.recent(limit), "generated": time.time()}

@@ -44,7 +44,9 @@ STATIC = {                                     # the request path -> (the file i
 CSP = ("default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; "
        "manifest-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'; "
        "object-src 'none'")
-SCREENS = {"/api/today": "today", "/api/inbox": "inbox", "/api/degree": "degree"}   # the path -> data.<function>
+SCREENS = {"/api/today": "today", "/api/inbox": "inbox", "/api/degree": "degree",       # the path -> data.<function>
+           "/api/settings": "settings"}
+ACTIONS = ("/api/settings", "/api/check")      # POST: change a switch, start a check (web/actions.py)
 LOCAL_HOSTS = {"localhost", "127.0.0.1"}
 MAX_BODY = 16 * 1024
 PAIR_PAGE = """<!doctype html>
@@ -226,7 +228,32 @@ class Handler(BaseHTTPRequestHandler):
             auth.sign_out(token)
             gone = f"{self._cookie_name()}=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0" + ("; Secure" if self._secure() else "")
             return self._json(200, {"signed_out": True}, extra=[("Set-Cookie", gone)])
+        if path in ACTIONS:
+            if not (self.headers.get("Content-Type") or "").startswith("application/json"):
+                return self._json(415, {"error": "json only"})        # no HTML form can send this
+            try:
+                request = json.loads(body or b"{}")
+            except ValueError:
+                return self._json(400, {"error": "bad json"})
+            if not isinstance(request, dict):
+                return self._json(400, {"error": "bad json"})
+            return self._act(path, request)
         return self._json(404, {"error": "not found"})
+
+    def _act(self, path: str, request: dict) -> None:
+        from uninotifier.web import actions                 # the bot's own Settings and /check
+        try:
+            if path == "/api/settings":
+                saved, note = actions.switch(request.get("name"), request.get("on"))
+                if not saved:
+                    return self._json(400, {"error": note or "Not saved."})
+                return self._json(200, {**actions.state(), "note": note})     # saved; a note says what still blocks it
+            started = actions.check_now()
+            return self._json(200 if started else 409, {"started": started})
+        except Exception as e:
+            log.exception("Web app: %s failed", path)
+            failsafe.bug("bot:web-action", f"The web app's {path} failed", e, "Use Slack for it until it is fixed.")
+            return self._json(500, {"error": "unavailable"})
 
 
 class Server(ThreadingHTTPServer):

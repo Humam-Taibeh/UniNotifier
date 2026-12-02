@@ -14,11 +14,13 @@ its next run. A value in .env wins over an "auto_check_in" a schedule.json of yo
 
 import logging
 import os
+import threading
 
 from uninotifier import envcheck, media, schedule
 from uninotifier.bot import chat
 
 log = logging.getLogger("uninotifier")
+_write_lock = threading.Lock()
 
 # (.env name, button label, what it does — said on the screen)
 SWITCHES = (
@@ -59,7 +61,8 @@ def switch(name: str, on: bool) -> str:
     from uninotifier import setup
     value = "true" if on else "false"
     try:
-        setup.write_env({name: value})
+        with _write_lock:                          # Slack and the web app may switch at once: one .env write at a time
+            setup.write_env({name: value})
     except (setup.SetupError, OSError) as e:
         log.warning("Settings: %s could not be saved (%s)", name, type(e).__name__)
         return "⚠️ The settings file could not be saved — nothing was changed."

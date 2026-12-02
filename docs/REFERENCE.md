@@ -823,7 +823,11 @@ bot then serves it on this PC only, `http://127.0.0.1:WEB_PORT` (8765 by default
 lecture, the open tasks, the GPA), **Inbox** (what the bot told you lately, filtered by Messages / Moodle /
 Notifications, each with an Open link), **Grades** (the GPA), **Degree** (the plan from the last transcript the bot
 read, laid out as Remaining Courses: what is left after this term, this term, the groups this term completes, the
-placement exams) and **Settings** (language, theme, motion, signing this device out).
+placement exams) and **Settings**: 🔄 Check now (an ordinary /check; its result arrives in the chat), the same
+switches as Slack's Settings (Auto Check-In with its warning, Auto Mark as done) and Midterm Watch, the paired
+devices, language, theme, motion, and signing this device out. A switch goes through the bot's own code
+(`settings_flow.switch`, `exams_watch.set_enabled`, `checks.start_check` — `web/actions.py`), only from a paired
+device and only as a JSON POST from the app's own origin (no HTML form can send one).
 
 - **The Inbox's feed** (`feed.py`, `data/web_feed.json`): every notification the scheduled check delivered
   (`monitor/notify.deliver`) and every Moodle message or notification the Inbox Watch forwarded is kept once it

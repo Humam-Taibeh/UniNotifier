@@ -10,7 +10,8 @@ All notable changes to this project are documented here. The format follows
 - **Web app, first part** (`web/`, `WEB_APP=true`): UniNotifier in the browser, on the phone (Add to Home Screen)
   and the computer, English or Arabic (right to left), Midnight or Light. Today shows the next lecture, the open
   tasks and the GPA; Inbox, what the bot told you lately (a feed kept only while the app is on); Degree, the plan
-  from the last transcript, laid out as Remaining Courses. Only devices paired with a one-time link (`python -m uninotifier.web pair`) get in; it serves
+  from the last transcript, laid out as Remaining Courses; Settings, with Check now and the same switches as
+  Slack (Auto Check-In, Auto Mark as done, Midterm Watch) through the bot's own code. Only devices paired with a one-time link (`python -m uninotifier.web pair`) get in; it serves
   this PC only for now; no new package, no request to the university. Reaching it from anywhere, push
   notifications and the remaining screens follow.
 - **Moodle Inbox Watch** (`inbox.py`): private and group messages on Moodle and the bell's notifications are

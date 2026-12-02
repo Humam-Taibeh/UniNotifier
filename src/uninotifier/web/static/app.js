@@ -33,6 +33,15 @@ const STRINGS = {
     takingNow: "taking the course this term", mustRetake: "failed the course: must retake",
     toTake: "the course is still to take",
     degreeMissing: "Open 📜 Transcript once in Slack, then your plan shows here.", readOn: "From the transcript read {x}",
+    checkNow: "Check now", checking: "Checking now…", allRunning: "Everything is running",
+    checkSub: "Looks at Moodle and the portal now, like /check. The result arrives in your chat.",
+    checkStarted: "Checking now — the result arrives in your chat.", checkBusy: "A check is already running.",
+    actionFailed: "That did not work. Try again, or use Slack.", saved: "Saved.",
+    doesForYou: "Does it for you", devices: "Signed-in devices", seen: "Last seen {x}",
+    autoCheckIn: "Auto check-in",
+    autoCheckInSub: "Checks you in to your online lectures. It marks you Present whether or not you attend — turn it off for a lecture you will miss.",
+    autoMarkDone: "Auto Mark as done", autoMarkDoneSub: "Ticks saved lecture files as done. Your instructor sees it.",
+    midtermWatch: "Midterm Watch", midtermSub: "Looks at the exams site every 2 minutes for new marks.",
   },
   ar: {
     today: "اليوم", inbox: "الإشعارات", grades: "العلامات", degree: "خطتي", settings: "الإعدادات",
@@ -64,6 +73,15 @@ const STRINGS = {
     takingNow: "بياخذ المادة هالفصل", mustRetake: "رسب بالمادة: لازم يعيدها",
     toTake: "المادة لسا ضايلة",
     degreeMissing: "افتح 📜 Transcript مرة وحدة بـ Slack، وبعدها خطتك بتطلع هون.", readOn: "من كشف العلامات يلي انقرأ {x}",
+    checkNow: "افحص هسا", checking: "عم يفحص هسا…", allRunning: "كل إشي شغّال",
+    checkSub: "بيفحص Moodle والبوابة هسا، زي /check. النتيجة بتوصلك عالشات.",
+    checkStarted: "بلّش الفحص، والنتيجة بتوصلك عالشات.", checkBusy: "في فحص شغّال أصلاً.",
+    actionFailed: "ما زبطت. جرّب كمان مرة، أو استخدم Slack.", saved: "انحفظ.",
+    doesForYou: "بيعملها عنك", devices: "الأجهزة المربوطة", seen: "آخر مرة {x}",
+    autoCheckIn: "تسجيل الحضور تلقائياً",
+    autoCheckInSub: "بيسجّل حضورك بمحاضرات الأونلاين. بيحطك حاضر سواء حضرت أو لأ، فطفّيه لما تغيب عن محاضرة.",
+    autoMarkDone: "Mark as done تلقائياً", autoMarkDoneSub: "بيعلّم ملفات المحاضرات المحفوظة إنها خالصة. الدكتور بيشوفها.",
+    midtermWatch: "مراقبة علامات الميد", midtermSub: "بيطّلع على موقع الامتحانات كل دقيقتين عشان العلامات الجديدة.",
   },
 };
 
@@ -80,6 +98,7 @@ const ICONS = {
   chat: ["M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"],
   check: ["M20 6L9 17l-5-5"],
   out: ["M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6", "M15 3h6v6", "M10 14L21 3"],
+  refresh: ["M21 12a9 9 0 1 1-3-6.7L21 8", "M21 3v5h-5"],
 };
 
 const TABS = ["today", "inbox", "grades", "degree", "settings"];
@@ -214,9 +233,61 @@ function fmtNumber(value, digits) {
 
 // ------------------------------------------------------------------ data
 
-const app = { tab: "today", data: null, inbox: null, degree: null, failed: {}, filter: "all", paired: null, error: false,
-              loadedAt: 0 };
-const EXTRA = { inbox: "/api/inbox", degree: "/api/degree" };     // a tab's own data, read when it is open
+const app = { tab: "today", data: null, inbox: null, degree: null, settings: null, failed: {}, filter: "all", paired: null,
+              error: false, loadedAt: 0, notice: "", busy: {} };
+
+function deviceName(agent) {
+  const ua = String(agent || "");
+  const system = /iPhone/.test(ua) ? "iPhone" : /iPad/.test(ua) ? "iPad" : /Android/.test(ua) ? "Android"
+    : /Windows/.test(ua) ? "Windows" : /Mac OS X/.test(ua) ? "Mac" : "";
+  const browser = /Edg\//.test(ua) ? "Edge" : /CriOS|Chrome\//.test(ua) ? "Chrome" : /Firefox|FxiOS/.test(ua) ? "Firefox"
+    : /Safari\//.test(ua) ? "Safari" : "";
+  return [system, browser].filter(Boolean).join(" · ") || ua.slice(0, 40) || "?";
+}
+const EXTRA = { inbox: "/api/inbox", degree: "/api/degree", settings: "/api/settings" };   // a tab's own data
+
+async function post(path, payload) {
+  const response = await fetch(path, { method: "POST", credentials: "same-origin",
+    headers: { "Content-Type": "application/json", Accept: "application/json" }, body: JSON.stringify(payload || {}) });
+  if (response.status === 401) { app.paired = false; render(); return { ok: false, status: 401, body: {} }; }
+  let body = {};
+  try { body = await response.json(); } catch (e) { body = {}; }
+  return { ok: response.ok, status: response.status, body };
+}
+
+let noticeTimer = null;
+function notify(text) {
+  app.notice = text;
+  render();
+  clearTimeout(noticeTimer);
+  noticeTimer = setTimeout(() => { app.notice = ""; render(); }, 5000);
+}
+
+async function checkNow() {
+  try {
+    const answer = await post("/api/check");
+    notify(answer.ok ? t("checkStarted") : answer.status === 409 ? t("checkBusy") : t("actionFailed"));
+    if (answer.ok || answer.status === 409) refresh();          // the status pill says "Checking now…"
+  } catch (e) {
+    notify(t("offline"));
+  }
+}
+
+async function flip(name, on) {
+  if (app.busy[name]) return;                            // one change at a time per switch
+  app.busy[name] = true;
+  render();
+  try {
+    const answer = await post("/api/settings", { name, on });
+    if (answer.ok) { app.settings = answer.body; notify(answer.body.note || t("saved")); }
+    else notify(answer.body.error || t("actionFailed"));
+  } catch (e) {
+    notify(t("offline"));
+  } finally {
+    app.busy[name] = false;
+    render();
+  }
+}
 
 async function api(path, options) {
   const response = await fetch(path, Object.assign({ credentials: "same-origin", headers: { Accept: "application/json" } }, options || {}));
@@ -252,7 +323,9 @@ function viewToday(d) {
   const parts = [];
   parts.push(enter(h("header", { class: "header" },
     h("div", {}, h("div", { class: "over", text: fmtDay(d.now) }), h("h1", { class: "display", text: greeting(d.now) })),
-    h("a", { class: "icon-btn", href: "#settings", "aria-label": t("settings") }, icon("settings", 20))), i++));
+    h("div", { class: "actions-row" },
+      h("button", { type: "button", class: "icon-btn", "aria-label": t("checkNow"), title: t("checkNow"), onClick: checkNow }, icon("refresh", 20)),
+      h("a", { class: "icon-btn", href: "#settings", "aria-label": t("settings") }, icon("settings", 20)))), i++));
 
   const next = d.next;
   if (next) {
@@ -430,9 +503,37 @@ function segmented(label, options, current, pick) {
       onClick: () => pick(value) }, text)));
 }
 
-function viewSettings() {
+const SWITCH_TEXT = { AUTO_CHECK_IN: ["autoCheckIn", "autoCheckInSub", true], AUTO_MARK_DONE: ["autoMarkDone", "autoMarkDoneSub", false],
+                      MIDTERM_WATCH: ["midtermWatch", "midtermSub", false] };
+
+function switchRow(s) {
+  const [name, sub, warn] = SWITCH_TEXT[s.name] || [s.name, "", false];
+  return h("div", { class: "setting" },
+    h("div", { class: "setting-line" },
+      h("div", { class: "stat" }, h("span", { class: "name", text: t(name) }), warn ? null : h("span", { class: "small", text: t(sub) })),
+      h("button", { type: "button", class: "switch", role: "switch", "aria-checked": String(s.on), "aria-label": t(name),
+        "aria-busy": app.busy[s.name] ? "true" : null, disabled: app.busy[s.name] || null,
+        onClick: () => flip(s.name, !s.on) }, h("span", {}))),
+    warn ? h("div", { class: "warn" }, t(sub)) : null);
+}
+
+function viewSettings(s) {
+  const devices = (s && s.devices) || [];
   return h("div", { class: "grid" },
     enter(h("header", { class: "header wide" }, h("h1", { class: "display", text: t("settings") })), 0),
+    enter(h("section", { class: "hero wide" },
+      h("div", { class: "setting-line" },
+        h("span", { class: "pill" + (s && s.checking ? " pulse" : "") }, h("span", { class: "dot" }), s && s.checking ? t("checking") : t("allRunning")),
+        h("button", { type: "button", class: "btn primary", style: "flex:0 0 auto", onClick: checkNow }, icon("refresh", 18), t("checkNow"))),
+      h("span", { class: "small", text: t("checkSub") })), 0),
+    enter(h("section", { class: "section" }, h("h2", { class: "group-title", text: t("doesForYou") }),
+      h("div", { class: "card" }, s ? s.switches.map(switchRow) : app.failed.settings
+        ? h("div", { class: "empty", text: t("offline") }) : h("div", { class: "loading small-loading" }, h("span", { class: "spinner" })))), 1),
+    enter(h("section", { class: "section" }, h("h2", { class: "group-title", text: t("devices") }),
+      h("div", { class: "card" }, devices.map((d) => h("div", { class: "row slim" },
+        h("span", { class: "bullet now", "aria-hidden": "true" }),
+        h("div", { class: "body" }, h("span", { class: "title", text: deviceName(d.device) }),
+          h("span", { class: "sub", text: t("seen", { x: fmtSpan(d.seen - Date.now() / 1000) }) })))))), 2),
     enter(h("section", { class: "section" }, h("h2", { class: "group-title", text: t("appearance") }),
       h("div", { class: "card" },
         h("div", { class: "setting" }, h("span", { class: "name", text: t("language") }),
@@ -492,14 +593,15 @@ function render() {
   if (app.paired === false) view = viewPair();
   else if (app.error && !app.data) view = viewError();
   else if (!app.data) return;
-  else if (EXTRA[app.tab] && app.failed[app.tab] && !app[app.tab]) view = viewError();
-  else if (EXTRA[app.tab] && !app[app.tab]) view = h("div", { class: "loading", "aria-live": "polite" }, h("span", { class: "spinner" }));
-  else if (app.tab === "settings") view = viewSettings();
+  else if (app.tab !== "settings" && EXTRA[app.tab] && app.failed[app.tab] && !app[app.tab]) view = viewError();
+  else if (app.tab !== "settings" && EXTRA[app.tab] && !app[app.tab]) view = h("div", { class: "loading", "aria-live": "polite" }, h("span", { class: "spinner" }));
+  else if (app.tab === "settings") view = viewSettings(app.settings);
   else if (app.tab === "grades") view = viewGrades(app.data);
   else if (app.tab === "inbox") view = viewInbox(app.inbox, app.data.now);
   else if (app.tab === "degree") view = viewDegree(app.degree);
   else view = viewToday(app.data);
   main.replaceChildren(view);
+  if (app.notice) main.append(h("div", { class: "toast", role: "status", "aria-live": "polite", text: app.notice }));
 }
 
 function route() {

@@ -247,6 +247,25 @@ a.row:hover { background: var(--accent-soft); }
 .legend span { display: inline-flex; align-items: center; gap: 6px; }
 .legend i { width: 8px; height: 8px; border-radius: 2px; display: inline-block; }
 
+/* ------------------------------------------------------------------ settings and actions */
+.actions-row { display: flex; gap: 10px; }
+.setting-line { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.setting-line .stat { flex: 1; min-width: 0; }
+.hero .setting-line { flex-wrap: wrap; }
+.warn {
+  padding: 10px 12px; border-radius: 12px; background: var(--urgent-soft); color: var(--urgent);
+  font-size: 13px; line-height: 1.5;
+}
+.switch[aria-busy="true"] { opacity: .55; cursor: progress; }
+.small-loading { min-height: 120px; }
+.toast {
+  position: fixed; z-index: 20; left: 50%; transform: translateX(-50%);
+  bottom: calc(env(safe-area-inset-bottom) + 96px); max-width: min(92vw, 480px);
+  padding: 12px 18px; border-radius: 16px; background: var(--text); color: var(--bg);
+  font-size: 14px; font-weight: 600; box-shadow: var(--shadow); animation: rise .3s cubic-bezier(.2,.8,.2,1) both;
+}
+@media (min-width: 960px) { .toast { bottom: 32px; } }
+
 /* ------------------------------------------------------------------ motion */
 .loading { min-height: 60vh; display: flex; align-items: center; justify-content: center; }
 .spinner { width: 28px; height: 28px; border-radius: 50%; border: 3px solid var(--line-strong); border-top-color: var(--accent); animation: spin .8s linear infinite; }

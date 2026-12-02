@@ -7,6 +7,7 @@ import os
 import re
 import tempfile
 import threading
+import time
 from contextlib import redirect_stdout
 from datetime import datetime
 from pathlib import Path
@@ -495,3 +496,98 @@ def test_the_inbox_and_degree_screens():
             os.environ.pop("WEB_APP", None)
             data.TRANSCRIPT_FILE = keep
             feed.FEED_FILE = keep_feed
+
+
+def test_the_app_changes_the_same_settings_as_slack():
+    """Settings and Check now go through Slack's own code (settings_flow.switch, exams_watch, checks.start_check):
+    only a paired device, only a JSON POST from the app's origin (no HTML form can send one), only known switches."""
+    from uninotifier import exams_watch
+    from uninotifier.bot import checks, settings_flow
+    from uninotifier.web import actions
+    with tempfile.TemporaryDirectory() as tmp:
+        auth, keep = _isolated_auth(tmp)
+        srv = _Server()
+        switched, started = [], []
+        keep_calls = (settings_flow.switch, exams_watch.set_enabled, checks.start_check, exams_watch.enabled)
+        midterm = {"on": True}
+        exams_watch.enabled = lambda state=None: midterm["on"]
+        def fake_switch(name, on):                     # like the real one: saved, with a warning when it cannot act yet
+            switched.append((name, on))
+            os.environ[name] = "true" if on else "false"
+            return "⚠️ Auto Check-In needs the portal login (`PORTAL_USERNAME`)." if name == "AUTO_CHECK_IN" and on else ""
+        settings_flow.switch = fake_switch
+        exams_watch.set_enabled = lambda on: switched.append(("MIDTERM_WATCH", on)) or midterm.update(on=on)
+        checks.start_check = lambda message_id: started.append(message_id) or len(started) == 1
+        try:
+            jar = {"Cookie": srv.pair(auth.new_pairing())[1]["set-cookie"].split(";")[0]}
+            post = {**jar, **srv.origin, "Content-Type": "application/json"}
+            state = json.loads(srv.ask("GET", "/api/settings", headers=jar)[2])
+            assert [s["name"] for s in state["switches"]] == list(actions.SWITCHES) and len(state["devices"]) == 1
+            assert state["checking"] is False
+
+            ask = lambda body, headers=post: srv.ask("POST", "/api/settings", headers=headers, body=json.dumps(body).encode())
+            status, _, body = ask({"name": "AUTO_MARK_DONE", "on": True})
+            assert status == 200 and "switches" in json.loads(body) and switched[-1] == ("AUTO_MARK_DONE", True)
+            status, _, body = ask({"name": "AUTO_CHECK_IN", "on": True})
+            answer = json.loads(body)
+            assert status == 200, "saved with a warning is saved: the app must show it On, never Off"
+            assert answer["note"].startswith("Auto Check-In needs") and "`" not in answer["note"], "Slack's own warning, plain"
+            assert {s["name"]: s["on"] for s in answer["switches"]}["AUTO_CHECK_IN"] is True
+            assert ask({"name": "AUTO_CHECK_IN", "on": False})[0] == 200
+            assert ask({"name": "MIDTERM_WATCH", "on": False})[0] == 200 and switched[-1] == ("MIDTERM_WATCH", False)
+            before = list(switched)
+            assert ask({"name": "SLACK_BOT_TOKEN", "on": True})[0] == 400, "only the app's switches, never another setting"
+            assert ask({"name": "AUTO_MARK_DONE", "on": "yes"})[0] == 400 and switched == before
+            assert ask({"name": "AUTO_MARK_DONE", "on": True}, {**jar, **srv.origin})[0] == 415, "a form post: refused"
+            assert ask({"name": "AUTO_MARK_DONE", "on": True}, {**jar, "Content-Type": "application/json"})[0] == 403
+            assert ask({"name": "AUTO_MARK_DONE", "on": True}, {**srv.origin, "Content-Type": "application/json"})[0] == 401
+            assert srv.ask("POST", "/api/settings", headers=post, body=b"not json")[0] == 400
+            assert srv.ask("POST", "/api/settings", headers=post, body=b"[1]")[0] == 400
+            assert switched == before
+
+            assert srv.ask("POST", "/api/check", headers=post, body=b"{}")[0] == 200 and started == [None]
+            assert srv.ask("POST", "/api/check", headers=post, body=b"{}")[0] == 409, "one check at a time"
+
+            reported, keep_bug = [], srv_failsafe().bug
+            srv_failsafe().bug = lambda *a, **k: reported.append(a[0])
+            checks.start_check = lambda message_id: 1 / 0
+            try:
+                assert srv.ask("POST", "/api/check", headers=post, body=b"{}")[0] == 500 and reported == ["bot:web-action"]
+            finally:
+                srv_failsafe().bug = keep_bug
+        finally:
+            settings_flow.switch, exams_watch.set_enabled, checks.start_check, exams_watch.enabled = keep_calls
+            for name in ("AUTO_CHECK_IN", "AUTO_MARK_DONE"):
+                os.environ.pop(name, None)
+            srv.close()
+            auth.STATE_FILE = keep
+            auth._cache.update(mtime=None, state=None)
+    # the real switch text, plain (no Markdown) and without its warning sign
+    assert actions.switch("NOT_A_SWITCH", True) == (False, "That setting is not known.")
+
+    # Slack and the app may switch at the same moment: one .env write at a time (no lost update)
+    from uninotifier import setup
+    inside, overlaps, keep_write = [0], [], setup.write_env
+
+    def slow_write(values):
+        inside[0] += 1
+        overlaps.append(inside[0])
+        time.sleep(0.05)
+        inside[0] -= 1
+    setup.write_env = slow_write
+    try:
+        workers = [threading.Thread(target=settings_flow.switch, args=(name, False)) for name in ("AUTO_CHECK_IN", "AUTO_MARK_DONE") * 2]
+        for w in workers:
+            w.start()
+        for w in workers:
+            w.join()
+        assert overlaps and max(overlaps) == 1, overlaps
+    finally:
+        setup.write_env = keep_write
+        for name in ("AUTO_CHECK_IN", "AUTO_MARK_DONE"):
+            os.environ.pop(name, None)
+
+
+def srv_failsafe():
+    from uninotifier.web import server
+    return server.failsafe
