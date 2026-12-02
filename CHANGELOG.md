@@ -7,6 +7,10 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Added
+- **Moodle Inbox Watch** (`inbox.py`): private and group messages on Moodle and the bell's notifications are
+  forwarded to the chat within 2 minutes, with an *Open on Moodle* button. The reads ride on the 2-minute probe's
+  request (no new polling); forum-post notifications (already told), your own replies and notifications already
+  read are skipped; nothing from before the first look is sent; nothing is marked as read on Moodle.
 - **Slack is the way in**: the setup asks where the messages go (Enter = Slack: it works on every network) and a
   Slack-only install needs no Telegram at all. The README is written around Slack.
 - **Midterm Watch** (`/midterms`): with the portal login, the exams site (`exams.zuj.edu.jo`, the same sign-in) is

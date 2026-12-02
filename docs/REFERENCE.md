@@ -313,6 +313,25 @@ make each message — and each attempt — happen once. The check-in page of eve
 kept, its session key removed, in `data/checkin_pages/`. Checking in says you are
 there: switch it off (`false`) for a lecture you will miss.
 
+### Moodle messages and notifications
+
+A doctor's private message on Moodle, a group conversation, or a notification from the bell (an
+assignment graded, a quiz opening, ...) is forwarded as **💬 New Moodle Message** (who, when, the text)
+or **🔔 New Moodle Notification** (the subject and its text), with an *Open on Moodle* button
+(`inbox.py`). The phone's Moodle app does not always ring; this does.
+
+It costs no request of its own: the two reads (`core_message_get_conversations`,
+`message_popup_get_popup_notifications`) ride on the 2-minute probe's batched request, last, so a
+refusal stops only them. Only when a conversation has a new message are its last 10 messages read (one
+more request), so several messages sent between two looks all arrive, in order. The Moodle user id the
+reads need comes from the dashboard page that already gives the session key.
+
+Not forwarded: your own replies, forum-post notifications (the scheduled check tells each post), due-date
+reminders (the bot's own reminders tell those), and a
+notification you already read on Moodle. The first look only remembers what is there, and nothing
+older than it is ever sent. A message that could not be sent is sent at the next look. Reading never
+marks anything as read on Moodle. State: `data/inbox_watch.json`.
+
 ### Mark as done
 
 | Item | Behaviour |
@@ -929,7 +948,7 @@ UniNotifier/
 │   ├── bot/                  the bot (Slack or Telegram): chat · views · gpa_flow · reminder_flow · portal_flow ·
 │   │                         guest_flow · finals_flow · registration_flow · registration_watch_flow ·
 │   │                         exams_flow · balance_flow · attendance_flow · update_flow · checks · app
-│   ├── moodle.py, httpctx.py, richtext.py, media.py, activities.py, probe.py   reading Moodle, wording messages
+│   ├── moodle.py, httpctx.py, richtext.py, media.py, activities.py, probe.py, inbox.py   reading Moodle, wording messages
 │   ├── archive.py, grades.py                                           the archive and marks in files
 │   ├── lectures.py, lecturelinks.py, schedule.py, reminders.py, daily.py   time-based messages (daily.py: the once-only claims)
 │   ├── tasks.py              every open task: the Upcoming Tasks list and the noon digest

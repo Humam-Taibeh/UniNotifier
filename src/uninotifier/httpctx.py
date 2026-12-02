@@ -66,6 +66,7 @@ class HttpContext:
         self._cookies = cookies
         self._local = threading.local()
         self.request = self                       # context.request.get(...) works too
+        self.user_id: int | None = None           # the signed-in Moodle user, learnt by sesskey()
 
     # ------------------------------------------------------------ building
 
@@ -136,7 +137,11 @@ class HttpContext:
         if resp.status >= 500:              # the portal is failing: not an ended session (no needless sign-in, no false alert)
             raise requests.ConnectionError(f"the portal answered HTTP {resp.status}")
         match = SESSKEY_RE.search(resp.text()) if resp.ok else None
-        return match.group(1) if match and "/login/" not in resp.url else None
+        if match and "/login/" not in resp.url:
+            from uninotifier import inbox
+            self.user_id = inbox.user_id_in(resp.text())     # the same page names the user (Moodle Inbox Watch)
+            return match.group(1)
+        return None
 
     def save_cookies(self, path: Path) -> None:
         """Write refreshed cookie values back into the saved browser state, so

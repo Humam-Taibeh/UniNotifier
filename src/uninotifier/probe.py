@@ -7,7 +7,9 @@ at once instead of leaving it to the next 15-minute slot.
   what counts   an activity added or changed (configuration), a file uploaded or replaced
                 (contentfiles, introfiles), a forum discussion (discussions, posts), a new or
                 moved deadline (the calendar). Not "completion": that is our own Mark as done.
-  what it is not  a check: it reads nothing else, notifies nothing, downloads nothing. The
+  the inbox     the same request also reads Moodle's messages and notifications (inbox.py), which
+                are forwarded to you as they arrive.
+  what it is not  a check: it notifies nothing else, downloads nothing. The
                 scheduled check stays the full safety net (layout changes, visibility, ...).
 
 It never signs in: without a valid saved session it waits (SESSION_RETRY) and leaves the sign-in
@@ -27,7 +29,7 @@ import time
 
 import requests
 
-from uninotifier import failsafe, moodle, paths
+from uninotifier import failsafe, inbox, moodle, paths
 from uninotifier.httpctx import HttpContext
 
 log = logging.getLogger("uninotifier")
@@ -58,6 +60,7 @@ class Probe:
         self.last_trigger = float("-inf")
         self.wait_until = 0.0
         self.process: subprocess.Popen | None = None
+        self.no_user_logged = False                # "no Moodle user id: Inbox Watch off" said once
 
 
 def course_ids() -> list[str]:
@@ -107,7 +110,22 @@ def look(probe: Probe, now: float) -> bool:
     since = int((probe.since if probe.since is not None else now) - OVERLAP)
     calls = [("core_course_get_updates_since", {"courseid": int(c), "since": since}) for c in courses]
     calls.append(("core_calendar_get_action_events_by_timesort", {"timesortfrom": 0, "limitnum": 50}))
-    found, calendar, refused = signals(moodle.ajax_batch(http, probe.sesskey, calls), courses)
+    me = getattr(http, "user_id", None)
+    if me:
+        calls += inbox.calls(me)
+    elif not probe.no_user_logged:
+        probe.no_user_logged = True
+        log.warning("Moodle inbox watch: the dashboard does not name the user — messages are not forwarded")                   # Moodle Inbox Watch rides on the same request (last: a refusal stops only it)
+    results = moodle.ajax_batch(http, probe.sesskey, calls)
+    head = results[:len(courses) + 1] if isinstance(results, list) else results
+    found, calendar, refused = signals(head, courses)
+    if me and not refused:
+        try:
+            inbox.handle(http, probe.sesskey, me, results[len(courses) + 1:])
+        except Exception as e:                     # the inbox must never stop the probe
+            log.exception("Moodle inbox watch failed")
+            failsafe.bug("bot:inbox", "The Moodle Inbox Watch is failing", e,
+                         "Moodle messages and notifications are not forwarded until it is fixed; open Moodle to see them.")
     if refused:                                    # an expired key or session: both read afresh next time
         probe.http = probe.sesskey = None
         return False
