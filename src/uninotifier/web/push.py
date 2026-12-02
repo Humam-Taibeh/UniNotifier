@@ -203,7 +203,7 @@ def message(entry: dict) -> bytes:
     """The notification's content (the service worker shows it): title, body, where a tap goes."""
     return json.dumps({"title": str(entry.get("title") or "UniNotifier")[:120],
                        "body": str(entry.get("text") or "")[:TEXT_LIMIT],
-                       "url": "/#inbox", "tag": str(entry.get("id") or "")}, ensure_ascii=False).encode("utf-8")
+                       "url": "/#updates", "tag": str(entry.get("id") or "")}, ensure_ascii=False).encode("utf-8")
 
 
 def send(sub: dict, payload: bytes, urgent: bool = False) -> int:

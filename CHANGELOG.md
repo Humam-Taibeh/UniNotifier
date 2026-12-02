@@ -7,8 +7,20 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Added
+- **The web app, redesigned** around four places — Today, Courses, Updates, Me — in an olive look (light and dark,
+  Readex Pro, a new icon). Today is the day as a rail with the next lecture as a card (with Join when the bot has
+  saved its meeting link), *Did you attend today?*
+  (All / Missed some / None, one save for the whole day) and what is coming up; Week shows one day at a time.
+  Each course has its own page (next lecture, absences with one more / one fewer, marks and the best it can still
+  reach, its tasks with Remind me, the updates that name it). Updates are grouped New / Today / Earlier with a
+  count on the bar. Me leads to Grades (marks as bars, typing your marks before the final, Finals Watch), What do
+  I need? (the final mark needed in one course; what a target GPA needs, through `gpa.plan`), the Degree plan,
+  Reminders (a sheet with quick times), Attendance (record a whole day of the last 14), Transcript & balance
+  (from the portal answers the bot keeps) and Settings. New server data: `/api/courses`, `/api/grades`,
+  `/api/record`; actions `/api/attend-day`, `/api/marks`, `/api/gpa-plan`. Nothing new is read from the
+  university. Phone notifications now open Updates.
 - **Web app, first part** (`web/`, `WEB_APP=true`): UniNotifier in the browser, on the phone (Add to Home Screen)
-  and the computer, English or Arabic (right to left), Midnight or Light. Today shows the next lecture, the open
+  and the computer, English or Arabic (right to left), light or dark. Today shows the next lecture, the open
   tasks and the GPA; Inbox, what the bot told you lately (a feed kept only while the app is on); Degree, the plan
   from the last transcript, laid out as Remaining Courses; Settings, with Check now and the same switches as
   Slack (Auto Check-In, Auto Mark as done, Midterm Watch) through the bot's own code.
@@ -151,6 +163,8 @@ All notable changes to this project are documented here. The format follows
 - `SECURITY.md` says what is kept, where, and who can see it.
 
 ### Fixed
+- `gpa.json` is changed under one lock (`gpa.lock`) by the Midterm Watch, Slack's GPA screen and the web app: a
+  mark typed while the watch saves is no longer lost.
 - Web app: moving to another screen could leave it on its spinner until a reload (a notice that called
   itself). `tools.web_smoke` now clicks through every screen in a real browser and fails on any page error.
 - Finals Watch: a reading no longer undoes a switch made while it read (turning it off during a check could

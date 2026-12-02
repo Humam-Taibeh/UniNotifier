@@ -1,72 +1,103 @@
 // UniNotifier web app. No framework, no build step: every element is made with createElement and every text goes
 // in with textContent, so nothing read from Moodle can ever run as code (the server's CSP forbids inline script too).
+//
+// Four places on the phone — Today, Courses, Updates, Me — and a sidebar on a wide screen. Everything about one
+// course is on its own page; grades, the degree plan, reminders, attendance and settings are reached from Me.
 "use strict";
 
 const STRINGS = {
   en: {
-    today: "Today", inbox: "Inbox", grades: "Grades", degree: "Degree", settings: "Settings",
-    morning: "Good morning", afternoon: "Good afternoon", evening: "Good evening",
-    nextUp: "Next up", liveNow: "On now", inMin: "in {n} min", inHours: "in {h} h {m} min",
-    online: "Online", inPerson: "In person", noLectures: "No more lectures this week.",
-    dueSoon: "Due soon", allTasks: "All tasks", noTasks: "Nothing due. Enjoy it.",
-    left: "{x} left", overdue: "Overdue, still accepted", opens: "Opens {x}",
-    gpa: "Cumulative GPA", thisTerm: "This term so far", projected: "With this term",
-    outOf: "of 100", notYet: "Not known yet",
-    language: "Language", theme: "Theme", midnight: "Midnight", light: "Light", auto: "Auto",
-    motion: "Reduce motion", motionSub: "Fewer animations",
-    appearance: "Appearance & language", device: "This device", signOut: "Sign out of this device",
-    signOutSub: "You will need a new pairing link to come back.",
-    pairTitle: "Pair this device", pairLead: "UniNotifier only opens on devices you paired yourself.",
-    pairStep1: "On your PC, run: .venv\\Scripts\\python -m uninotifier.web pair",
-    pairStep2: "Open the link it prints on this device within 10 minutes, then press Pair.",
-    pairStep3: "That's it — add the app to your Home Screen for notifications.",
-    offline: "Can't reach your PC right now. Showing nothing rather than old data.", retry: "Try again",
-    updated: "Updated {x}",
-    all: "All", messages: "Messages", moodle: "Moodle", notifications: "Notifications", open: "Open",
-    inboxEmpty: "Nothing here yet. New files, posts and doctors' messages appear here as they arrive.",
-    hoursLeftAfter: "hours left after this term", hoursLeft: "hours left",
-    passed: "passed", thisTermShort: "this term", leftShort: "left",
-    stillToTake: "Still to take", thisTermTitle: "This term", completes: "Done once this term is passed",
-    retake: "Retake", failedBefore: "failed before", pickN: "pick {n} courses from", pickOne: "pick 1 course from",
-    pickH: "pick {h} hrs from", hrs: "{h} hrs", hr: "1 hr", placementTitle: "Placement exams", placementDone: "all done",
-    exempt: "exempt (passed the exam)", tookPassed: "took the course and passed it",
-    takingNow: "taking the course this term", mustRetake: "failed the course: must retake",
-    toTake: "the course is still to take",
-    degreeMissing: "Open 📜 Transcript once in Slack, then your plan shows here.", readOn: "From the transcript read {x}",
+    today: "Today", week: "Week", courses: "Courses", updates: "Updates", me: "Me", grades: "Grades",
+    need: "What do I need?", plan: "Degree plan", reminders: "Reminders", attendance: "Attendance",
+    record: "Transcript & balance", settings: "Settings", back: "Back",
     checkNow: "Check now", checking: "Checking now…", allRunning: "Everything is running",
-    checkSub: "Looks at Moodle and the portal now, like /check. The result arrives in your chat.",
-    checkStarted: "Checking now — the result arrives in your chat.", checkBusy: "A check is already running.",
+    checkSub: "Looks at Moodle and the portal now. Anything new arrives in Updates and as a notification.",
+    checkTitle: "Checking Moodle", checkStep1: "Started", checkStep2: "Reading Moodle and the portal",
+    checkStep3: "New things arrive in Updates", checkDone: "Done. Anything new is in Updates.",
+    checkBusy: "A check is already running.", close: "Close",
+    offline: "Can't reach your PC right now. Showing nothing rather than old data.", retry: "Try again",
     actionFailed: "That did not work. Try again, or use Slack.", saved: "Saved.",
-    doesForYou: "Does it for you", devices: "Signed-in devices", seen: "Last seen {x}",
-    autoCheckIn: "Auto check-in",
-    autoCheckInSub: "Checks you in to your online lectures. It marks you Present whether or not you attend — turn it off for a lecture you will miss.",
-    autoMarkDone: "Auto Mark as done", autoMarkDoneSub: "Ticks saved lecture files as done. Your instructor sees it.",
-    midtermWatch: "Midterm Watch", midtermSub: "Looks at the exams site every 2 minutes for new marks.",
-    tasks: "Tasks", tasksTitle: "Tasks & reminders", newReminder: "New reminder",
-    reminderPlaceholder: "What should I remind you of?", campusDay: "Next campus day · {x}",
-    beforeLecture: "Before the next lecture · {x}", pickTime: "Pick a time", add: "Set reminder",
-    remindersTitle: "Your reminders", noReminders: "No reminders yet.", allTasksTitle: "All open tasks",
-    snooze: "Remind me in an hour", delete: "Delete", deleteConfirm: "Delete this reminder?",
-    reminderSet: "Reminder set for {x}.", deleted: "Deleted.", snoozed: "Moved one hour later.",
-    writeFirst: "Write the reminder first.", pickFirst: "Pick when first.",
-    week: "Week", weekTitle: "Week & absences", activity: "Activity", section: "Section {s}",
-    noTimetable: "No timetable yet. With the portal login set, it is read by itself.",
-    absencesTitle: "Absences", noAbsences: "No counted courses yet.", absOf: "{n} of {m}",
-    abs_ok: "{n} left", abs_last: "one left", abs_limit: "none left: the next one deprives", abs_deprived: "over the limit",
-    absMore: "One absence more", absLess: "One absence fewer", quickWeek: "Week & absences",
-    finalsWatch: "Finals Watch", finalsSub: "Tells you the moment each final grade is published.",
+    leftToday: "{n} things left today", oneLeftToday: "1 thing left today", nothingLeftToday: "Nothing left today",
+    newUpdates: "New: {n} updates", newUpdate: "New: 1 update", now: "Now", liveNow: "On now",
+    inMin: "In {n} min", inHours: "In {h} h {m} min", online: "online", onCampus: "on campus", activity: "activity",
+    nextClass: "Next class", join: "Join", due: "{x} is due", reminderAt: "Reminder", noLectures: "No more lectures this week.",
+    attendQ: "Did you attend today?", attendQOn: "Did you attend on {d}?", attendAll: "All", attendSome: "Missed some",
+    attendNone: "None", attendPick: "Tap the ones you missed", attendSave: "Save", attendSaved: "Attendance saved.",
+    comingUp: "Coming up", allTasks: "All tasks", noTasks: "Nothing due. Enjoy it.",
+    left: "{x} left", overdue: "Overdue, still accepted", opens: "Opens {x}",
+    yourWeek: "Your week", termLine: "{n} courses", onCampusDays: "On campus: {d}", noTimetable: "No timetable yet. With the portal login set, it is read by itself.",
+    noClassesDay: "No lectures this day.", section: "Section {s}",
+    yourCourses: "Your courses", coursesHint: "The colour on the left says how a course is going: olive is fine, amber needs you soon.",
+    noCourses: "No courses yet. They appear once the timetable is read.",
+    nextOn: "Next: {x}", todayAt: "Today {x}", nothingDue: "Nothing due", soFar: "so far", midterm: "midterm",
+    finalMark: "final mark", yourMark: "your mark", noMarks: "no marks yet",
+    absences: "Absences", absOf: "{n} of {m} absences", abs_ok: "{n} more allowed.", abs_last: "One more is allowed.",
+    abs_limit: "None left: the next one fails the course.", abs_deprived: "Over the limit.",
+    absMore: "One absence more", absLess: "One absence fewer", notCounted: "Absences are not counted for this course.",
+    marksSoFar: "Marks so far", midtermRow: "Midterm", courseworkRow: "Before the final", officialRow: "Final mark",
+    bestReach: "Best you can still reach", changeMarks: "Change marks", toDo: "To do", latest: "Latest on Moodle",
+    remindMe: "Remind me", clearMarks: "Clear mine", open: "Open", courseMissing: "That course is not in this term's list.",
+    nOfTotal: "{n} new since you last looked", allCaught: "All caught up", markAllRead: "Mark all read",
+    all: "All", messages: "Messages", moodle: "Moodle", marksFilter: "Marks", other: "Other",
+    groupNew: "New", groupToday: "Today", groupEarlier: "Earlier",
+    inboxEmpty: "Nothing here yet. New files, posts and doctors' messages appear here as they arrive.",
+    updatesNote: "Everything here also arrived as a phone notification when they are on.",
+    meSub: "Your degree, grades and settings", gpaNow: "GPA", hoursDone: "hours done · {n} left",
+    gradesSub: "Midterms, finals, GPA", needSub: "Plan a mark or a GPA", planSub: "{n} hours left · next term",
+    remindersSub: "{n} coming up", attendanceSub: "Every course at once", recordSub: "Every term, fees and payments",
+    settingsSub: "Notifications, automatic help, look",
+    gpaWith: "With this term so far: {x}", termAverage: "This term so far", outOf100: "of 100",
+    termMarks: "This term's marks", addMark: "Add or change a mark yourself", notYet: "Not known yet",
     finalsTitle: "Finals Watch", finalsOn: "On · checks every {n} min", finalsOff: "Off · switch on in finals season",
     finalsWindow: "Switches on by itself {a} – {b}", finalsComplete: "Every grade of the term is out — paused by itself.",
-    termGrades: "This term's grades", notPublished: "Not published yet", passedMark: "Passed",
-    belowPass: "Below the {p} pass mark", gradesNotRead: "Not read yet — check your grades now.",
-    checkGrades: "Check my grades now", checkGradesStarted: "Reading your grades — the result arrives in your chat (if the portal asks for a code, answer there).",
-    planTitle: "Plan next term · {term}", planLeft: "{h} hrs left · {o} open now", planShort: "Only {h} hrs could be filled with open courses.",
-    notYet: "Not yet ({n})", planNote: "Advice only — you register on the portal yourself.", planDone: "Nothing left to register — congratulations!",
+    finalsWatch: "Final marks", finalsSub: "Tells you the moment each final mark is published.",
+    notPublished: "Not published yet", passedMark: "Passed", belowPass: "Below the {p} pass mark",
+    gradesNotRead: "Not read yet — check your grades now.", checkGrades: "Check my grades now",
+    checkGradesStarted: "Reading your grades — the result arrives in your chat (if the portal asks for a code, answer there).",
+    inOneCourse: "In one course", forGpa: "For a GPA", course: "Course", beforeFinal: "Your marks before the final",
+    outOf: "out of", wantMark: "Mark you want", needInFinal: "For {t} you need", ofFinal: "of {w} in the final",
+    needPct: "That is {p}% of the final.", secured: "Already secured, whatever the final.",
+    outOfReach: "Out of reach: the final is only {w}.", typeMarks: "Type your marks before the final to see it.",
+    atGlance: "Every mark at a glance", needs: "needs {x}", hard: "hard", stretch: "stretch", reachable: "reachable", safe: "safe",
+    needNote: "ZUJ marks are out of 100 and 50 passes. The final is the rest of the 100.",
+    thisTermScope: "This term", cumulativeScope: "Cumulative", targetGpa: "Target", calculate: "Calculate",
+    st_secured: "Already secured.", st_reachable: "Reachable.", st_out_of_reach: "Out of reach this term.",
+    st_done: "Every course has its mark already.", st_no_base: "Needs your cumulative GPA: open Transcript once in Slack.",
+    eachNeeds: "Each course without a mark needs about {x}.", anything: "anything", maxIs: "at most {x} possible",
+    endsAt: "Ends at {s} this term, {c} cumulative.",
+    yourDegree: "Your degree", hoursLeft: "{n} hours left", hoursLeftAfter: "{n} hours left after this term",
+    ofDegree: "{a} of {b}", passed: "passed", thisTermShort: "this term", leftShort: "left",
+    nextTerm: "Next term", suggest: "Suggested for {h} hours", hours: "Hours", notYetWhy: "Not yet, and why",
+    planNote: "The app never registers for you. It only plans; you register on the portal.",
+    openPortal: "Open the registration portal", planDone: "Nothing left to register — congratulations!",
+    planShort: "Only {h} hrs could be filled with open courses.", stillToTake: "Everything still to take",
+    thisTermTitle: "This term", completes: "Done once this term is passed", placementTitle: "Placement exams",
+    placementDone: "all done", degreeMissing: "Open 📜 Transcript once in Slack, then your plan shows here.",
+    readOn: "From the transcript read {x}", retake: "Retake", failedBefore: "failed before",
+    pickN: "pick {n} courses", pickOne: "pick 1 course", pickH: "pick {h} hrs", hrs: "{h} hrs", hr: "1 hr",
+    exempt: "exempt (passed the exam)", tookPassed: "took the course and passed it", takingNow: "taking the course this term",
+    mustRetake: "failed the course: must retake", toTake: "the course is still to take",
     reason_prereq: "after {x}", reason_senior: "after 90 hrs passed, with the department head's approval",
     reason_military: "graduation term only", reason_status: "check its status on the portal",
     reason_if: "if you pass {x} this term", unknownPrereq: "a prerequisite is not on your plan — check it",
     kind_retake: "retake", kind_remedial: "remedial", kind_elective: "elective", approval: "needs approval",
-    pushTitle: "Notifications", pushThisDevice: "Notifications on this device",
+    comingUpN: "{n} coming up", noReminders: "No reminders yet. Tap + to add one.", later: "Later",
+    snooze: "Later by 1 h", delete: "Delete", deleteConfirm: "Delete this reminder?", deleted: "Deleted.",
+    snoozed: "Moved one hour later.", openTasks: "Open tasks",
+    newReminder: "New reminder", reminderPlaceholder: "What should I remind you of?", when: "When",
+    in1h: "In 1 hour", tonight: "Tonight", tomorrow: "Tomorrow", beforeDue: "Before it's due",
+    campusDay: "Next campus day", beforeLecture: "Before the next lecture", pickTime: "Pick a day and time",
+    setFor: "Remind me {x}", setReminder: "Set reminder", reminderSet: "Reminder set for {x}.",
+    writeFirst: "Write the reminder first.", pickFirst: "Pick when first.",
+    attendanceSum: "{n} absences this term", attendanceSum1: "1 absence this term", attendanceClose: "{n} absences this term · a course is close",
+    recordDay: "Record a whole day", recordDayHint: "Tap a lecture you missed. One save for the whole day.",
+    saveAbsences: "Save {n} absences", saveAbsence: "Save 1 absence", attendedAll: "I attended them all",
+    everyCourse: "Every course", noAbsences: "No counted courses yet.", attendanceNote: "Each course allows absences in proportion to its hours. Today also asks after your last lecture.",
+    answered_all: "attended all", answered_some: "missed some", answered_none: "missed all",
+    balance: "Balance", balanceUpdated: "updated {x}", nothingDue: "Nothing due.", amountDue: "{x} JD due",
+    credit: "{x} JD in credit", everyTerm: "Every term", termGpa: "term · total", failedNote: "Failed and not retaken yet: {x}.",
+    recordMissing: "Open 📜 Transcript and 💰 Balance once in Slack, then they show here.",
+    pushTitle: "Notifications", pushThisDevice: "Phone notifications",
     pushOnSub: "On — everything the chat gets, even with the app closed.", pushOffSub: "Off on this device.",
     pushUnsupported: "This browser cannot get notifications.",
     pushHomeScreen: "On iPhone, notifications work in the app on your Home Screen: Share → Add to Home Screen, then open it from there.",
@@ -75,71 +106,112 @@ const STRINGS = {
     pushOffNow: "Notifications are off for this device.", pushTest: "Send a test notification",
     pushTestSent: "Sent — it should arrive in a few seconds.", pushTestNone: "No device took it. Switch notifications on first.",
     pushKeyBroken: "Notifications cannot start: this PC's push key file cannot be read (data/web_push_key.pem).",
+    helpTitle: "Automatic help", watchesTitle: "Watches",
+    autoCheckIn: "Check in to attendance for me",
+    autoCheckInSub: "Checks you in to your online lectures. It marks you Present whether or not you attend — turn it off for a lecture you will miss.",
+    autoMarkDone: "Mark files as done", autoMarkDoneSub: "Ticks saved lecture files as done. Your instructor sees it. Never quizzes or assignments.",
+    midtermWatch: "Midterm marks", midtermSub: "Tells you the moment a midterm mark appears.",
+    look: "Look", language: "Language", theme: "Theme", auto: "Auto", light: "Light", dark: "Dark",
+    motion: "Reduce motion", motionSub: "Fewer animations", devices: "Devices", seen: "Last used {x}",
+    thisDevice: "this device", signOut: "Sign out of this device", signOutSub: "You will need a new pairing link to come back.",
+    footNote: "Your passwords stay on your PC and are never shown here.",
+    pairTitle: "Pair this device", pairLead: "UniNotifier only opens on devices you paired yourself.",
+    pairStep1: "In Slack, send: app — or on your PC run: .venv\\Scripts\\python -m uninotifier.web pair",
+    pairStep2: "Open the link on this device within 10 minutes, then press Pair.",
+    pairStep3: "That's it — add the app to your Home Screen for notifications.",
   },
   ar: {
-    today: "اليوم", inbox: "الإشعارات", grades: "العلامات", degree: "خطتي", settings: "الإعدادات",
-    morning: "صباح الخير", afternoon: "مساء الخير", evening: "مساء الخير",
-    nextUp: "المحاضرة الجاية", liveNow: "هسا", inMin: "بعد {n} دقيقة", inHours: "بعد {h} س و{m} د",
-    online: "أونلاين", inPerson: "وجاهي", noLectures: "ما في محاضرات زيادة هالأسبوع.",
-    dueSoon: "قريب التسليم", allTasks: "كل المهام", noTasks: "ما في إشي مطلوب. استمتع.",
-    left: "باقي {x}", overdue: "متأخر، بس لسا بينقبل", opens: "بيفتح {x}",
-    gpa: "المعدل التراكمي", thisTerm: "هالفصل لحد هسا", projected: "مع هالفصل",
-    outOf: "من 100", notYet: "لسا مش معروف",
-    language: "اللغة", theme: "الشكل", midnight: "غامق", light: "فاتح", auto: "تلقائي",
-    motion: "تقليل الحركة", motionSub: "أنيميشن أقل",
-    appearance: "الشكل واللغة", device: "هالجهاز", signOut: "سجّل خروج من هالجهاز",
-    signOutSub: "رح تحتاج رابط ربط جديد عشان ترجع.",
-    pairTitle: "اربط هالجهاز", pairLead: "UniNotifier بيفتح بس على الأجهزة يلي إنت ربطتها بنفسك.",
-    pairStep1: "على كمبيوترك شغّل: .venv\\Scripts\\python -m uninotifier.web pair",
-    pairStep2: "افتح الرابط يلي بيطلع على هالجهاز خلال 10 دقايق، واكبس اربط.",
-    pairStep3: "خلص! ضيف التطبيق للشاشة الرئيسية عشان الإشعارات.",
-    offline: "مش قادر أوصل لكمبيوترك هسا. ما رح أعرض بيانات قديمة.", retry: "جرّب كمان مرة",
-    updated: "تحدّث {x}",
-    all: "الكل", messages: "الرسائل", moodle: "Moodle", notifications: "الإشعارات", open: "افتح",
-    inboxEmpty: "لسا ما في إشي. الملفات والمنشورات ورسائل الدكاترة بتطلع هون أول ما توصل.",
-    hoursLeftAfter: "ساعة ضايلة بعد هالفصل", hoursLeft: "ساعة ضايلة",
-    passed: "ناجح", thisTermShort: "هالفصل", leftShort: "ضايل",
-    stillToTake: "ضايل تاخذ", thisTermTitle: "هالفصل", completes: "بيخلصوا لما تنجح هالفصل",
-    retake: "إعادة", failedBefore: "راسب قبل", pickN: "اختار {n} مواد من", pickOne: "اختار مادة وحدة من",
-    pickH: "اختار {h} ساعات من", hrs: "{h} ساعات", hr: "ساعة", placementTitle: "امتحانات المستوى", placementDone: "كلهم خالصين",
-    exempt: "معفى (نجح بالامتحان)", tookPassed: "أخذ المادة ونجح فيها",
-    takingNow: "بياخذ المادة هالفصل", mustRetake: "رسب بالمادة: لازم يعيدها",
-    toTake: "المادة لسا ضايلة",
-    degreeMissing: "افتح 📜 Transcript مرة وحدة بـ Slack، وبعدها خطتك بتطلع هون.", readOn: "من كشف العلامات يلي انقرأ {x}",
+    today: "اليوم", week: "الأسبوع", courses: "المواد", updates: "التحديثات", me: "أنا", grades: "العلامات",
+    need: "شو بدي أجيب؟", plan: "خطة التخرج", reminders: "التذكيرات", attendance: "الحضور",
+    record: "الكشف والرصيد", settings: "الإعدادات", back: "رجوع",
     checkNow: "افحص هسا", checking: "عم يفحص هسا…", allRunning: "كل إشي شغّال",
-    checkSub: "بيفحص Moodle والبوابة هسا، زي /check. النتيجة بتوصلك عالشات.",
-    checkStarted: "بلّش الفحص، والنتيجة بتوصلك عالشات.", checkBusy: "في فحص شغّال أصلاً.",
+    checkSub: "بيفحص Moodle والبوابة هسا. أي إشي جديد بيطلع بالتحديثات وبإشعار.",
+    checkTitle: "عم نفحص Moodle", checkStep1: "بلّش", checkStep2: "عم يقرأ Moodle والبوابة",
+    checkStep3: "الجديد بيوصل عالتحديثات", checkDone: "خلص. أي إشي جديد موجود بالتحديثات.",
+    checkBusy: "في فحص شغّال أصلاً.", close: "سكّر",
+    offline: "مش قادر أوصل لكمبيوترك هسا. ما رح أعرض بيانات قديمة.", retry: "جرّب كمان مرة",
     actionFailed: "ما زبطت. جرّب كمان مرة، أو استخدم Slack.", saved: "انحفظ.",
-    doesForYou: "بيعملها عنك", devices: "الأجهزة المربوطة", seen: "آخر مرة {x}",
-    autoCheckIn: "تسجيل الحضور تلقائياً",
-    autoCheckInSub: "بيسجّل حضورك بمحاضرات الأونلاين. بيحطك حاضر سواء حضرت أو لأ، فطفّيه لما تغيب عن محاضرة.",
-    autoMarkDone: "Mark as done تلقائياً", autoMarkDoneSub: "بيعلّم ملفات المحاضرات المحفوظة إنها خالصة. الدكتور بيشوفها.",
-    midtermWatch: "مراقبة علامات الميد", midtermSub: "بيطّلع على موقع الامتحانات كل دقيقتين عشان العلامات الجديدة.",
-    tasks: "المهام", tasksTitle: "المهام والتذكيرات", newReminder: "تذكير جديد",
-    reminderPlaceholder: "بشو بدك أذكّرك؟", campusDay: "يوم الدوام الجاي · {x}",
-    beforeLecture: "قبل المحاضرة الجاية · {x}", pickTime: "اختار وقت", add: "حط التذكير",
-    remindersTitle: "تذكيراتك", noReminders: "ما في تذكيرات لسا.", allTasksTitle: "كل المهام المفتوحة",
-    snooze: "ذكّرني بعد ساعة", delete: "احذف", deleteConfirm: "أحذف هالتذكير؟",
-    reminderSet: "انحط التذكير على {x}.", deleted: "انحذف.", snoozed: "تأجّل ساعة.",
-    writeFirst: "اكتب التذكير أول.", pickFirst: "اختار الوقت أول.",
-    week: "الأسبوع", weekTitle: "الأسبوع والغياب", activity: "نشاط", section: "شعبة {s}",
-    noTimetable: "لسا ما في جدول. لما يكون باسورد البوابة محطوط، البوت بيقرأه لحاله.",
-    absencesTitle: "الغياب", noAbsences: "لسا ما في مواد بينحسبلها غياب.", absOf: "{n} من {m}",
-    abs_ok: "باقي {n}", abs_last: "باقي وحدة", abs_limit: "ما في ولا وحدة: الجاي بيحرمك", abs_deprived: "فوق الحد",
-    absMore: "غياب زيادة", absLess: "غياب أقل", quickWeek: "الأسبوع والغياب",
-    finalsWatch: "مراقبة علامات الفاينل", finalsSub: "بيحكيلك أول ما تنزل علامة أي فاينل.",
-    finalsTitle: "مراقبة علامات الفاينل", finalsOn: "شغّالة · بتفحص كل {n} دقيقة", finalsOff: "مطفية · شغّلها بوقت الفاينلز",
+    leftToday: "ضايلك {n} أشياء اليوم", oneLeftToday: "ضايلك إشي واحد اليوم", nothingLeftToday: "ما ضايلك إشي اليوم",
+    newUpdates: "جديد: {n} تحديثات", newUpdate: "جديد: تحديث واحد", now: "هسا", liveNow: "شغّالة هسا",
+    inMin: "بعد {n} دقيقة", inHours: "بعد {h} س و{m} د", online: "أونلاين", onCampus: "بالجامعة", activity: "نشاط",
+    nextClass: "المحاضرة الجاية", join: "ادخل", due: "تسليم {x}", reminderAt: "تذكير", noLectures: "ما في محاضرات زيادة هالأسبوع.",
+    attendQ: "حضرت محاضرات اليوم؟", attendQOn: "حضرت محاضرات {d}؟", attendAll: "كلهم", attendSome: "غبت عن بعضهم",
+    attendNone: "ولا وحدة", attendPick: "اكبس عالمحاضرات يلي غبت عنها", attendSave: "احفظ", attendSaved: "انحفظ الحضور.",
+    comingUp: "الجاي", allTasks: "كل المهام", noTasks: "ما في إشي مطلوب. استمتع.",
+    left: "باقي {x}", overdue: "متأخر، بس لسا بينقبل", opens: "بيفتح {x}",
+    yourWeek: "أسبوعك", termLine: "{n} مواد", onCampusDays: "دوام بالجامعة: {d}", noTimetable: "لسا ما في جدول. لما يكون باسورد البوابة محطوط، البوت بيقرأه لحاله.",
+    noClassesDay: "ما في محاضرات هاليوم.", section: "شعبة {s}",
+    yourCourses: "موادك", coursesHint: "اللون عاليسار بيحكيلك وضع المادة: الزيتي تمام، والبرتقالي بدها انتباهك قريب.",
+    noCourses: "لسا ما في مواد. بتطلع لما ينقرأ الجدول.",
+    nextOn: "الجاية: {x}", todayAt: "اليوم {x}", nothingDue: "ما في إشي مطلوب", soFar: "لحد هسا", midterm: "ميد",
+    finalMark: "العلامة النهائية", yourMark: "علامتك", noMarks: "لسا ما في علامات",
+    absences: "الغياب", absOf: "{n} من {m} غيابات", abs_ok: "مسموحلك {n} كمان.", abs_last: "مسموحلك وحدة كمان بس.",
+    abs_limit: "خلصوا: الغياب الجاي بيحرمك من المادة.", abs_deprived: "فوق الحد.",
+    absMore: "غياب زيادة", absLess: "غياب أقل", notCounted: "هالمادة ما بينحسبلها غياب.",
+    marksSoFar: "علاماتك لحد هسا", midtermRow: "الميد", courseworkRow: "قبل الفاينل", officialRow: "العلامة النهائية",
+    bestReach: "أعلى علامة لسا بتقدر توصلها", changeMarks: "عدّل العلامات", toDo: "المطلوب", latest: "آخر إشي على Moodle",
+    remindMe: "ذكّرني", clearMarks: "امسح يلي كتبته", open: "افتح", courseMissing: "هالمادة مش من مواد هالفصل.",
+    nOfTotal: "{n} جديد من آخر مرة فتحت", allCaught: "ما في إشي جديد", markAllRead: "علّم الكل مقروء",
+    all: "الكل", messages: "الرسائل", moodle: "Moodle", marksFilter: "العلامات", other: "غيره",
+    groupNew: "جديد", groupToday: "اليوم", groupEarlier: "قبل",
+    inboxEmpty: "لسا ما في إشي. الملفات والمنشورات ورسائل الدكاترة بتطلع هون أول ما توصل.",
+    updatesNote: "كل إشي هون وصلك كمان كإشعار عالتلفون إذا الإشعارات شغّالة.",
+    meSub: "خطتك وعلاماتك وإعداداتك", gpaNow: "المعدل", hoursDone: "ساعة خلصت · باقي {n}",
+    gradesSub: "الميد والفاينل والمعدل", needSub: "خطط لعلامة أو معدل", planSub: "باقي {n} ساعة · الفصل الجاي",
+    remindersSub: "{n} جايين", attendanceSub: "كل المواد مع بعض", recordSub: "كل فصل، والرسوم والدفعات",
+    settingsSub: "الإشعارات، المساعدة التلقائية، الشكل",
+    gpaWith: "مع هالفصل لحد هسا: {x}", termAverage: "هالفصل لحد هسا", outOf100: "من 100",
+    termMarks: "علامات هالفصل", addMark: "ضيف أو عدّل علامة بنفسك", notYet: "لسا مش معروف",
+    finalsTitle: "مراقبة الفاينل", finalsOn: "شغّالة · بتفحص كل {n} دقيقة", finalsOff: "مطفية · شغّلها بوقت الفاينلز",
     finalsWindow: "بتشتغل لحالها من {a} لـ {b}", finalsComplete: "نزلت كل علامات الفصل، فوقفت لحالها.",
-    termGrades: "علامات هالفصل", notPublished: "لسا ما نزلت", passedMark: "ناجح",
-    belowPass: "أقل من علامة النجاح {p}", gradesNotRead: "لسا ما انقرأت. افحص علاماتك هسا.",
-    checkGrades: "افحص علاماتي هسا", checkGradesStarted: "عم بقرأ علاماتك، والنتيجة بتوصلك عالشات (وإذا البوابة طلبت كود، جاوب هناك).",
-    planTitle: "خطة الفصل الجاي · {term}", planLeft: "باقي {h} ساعة · {o} مفتوحة هسا", planShort: "قدرت أعبّي {h} ساعة بس من المواد المفتوحة.",
-    notYet: "لسا مش هلأ ({n})", planNote: "نصيحة بس، والتسجيل إنت بتعمله على البوابة.", planDone: "ما ضايلك إشي تسجّله، مبروك!",
+    finalsWatch: "علامات الفاينل", finalsSub: "بتحكيلك أول ما تنزل علامة أي فاينل.",
+    notPublished: "لسا ما نزلت", passedMark: "ناجح", belowPass: "أقل من علامة النجاح {p}",
+    gradesNotRead: "لسا ما انقرأت. افحص علاماتك هسا.", checkGrades: "افحص علاماتي هسا",
+    checkGradesStarted: "عم بقرأ علاماتك، والنتيجة بتوصلك عالشات (وإذا البوابة طلبت كود، جاوب هناك).",
+    inOneCourse: "بمادة وحدة", forGpa: "لمعدل", course: "المادة", beforeFinal: "علاماتك قبل الفاينل",
+    outOf: "من", wantMark: "العلامة يلي بدك ياها", needInFinal: "عشان {t} بدك", ofFinal: "من {w} بالفاينل",
+    needPct: "يعني {p}% من الفاينل.", secured: "مضمونة، مهما جبت بالفاينل.",
+    outOfReach: "مش ممكنة: الفاينل كله {w} بس.", typeMarks: "اكتب علاماتك قبل الفاينل عشان تشوف.",
+    atGlance: "كل العلامات بنظرة", needs: "بدها {x}", hard: "صعبة", stretch: "بدها جهد", reachable: "ممكنة", safe: "مضمونة تقريباً",
+    needNote: "علامات الزيتونة من 100 والنجاح 50. الفاينل هو الباقي من الـ100.",
+    thisTermScope: "هالفصل", cumulativeScope: "التراكمي", targetGpa: "الهدف", calculate: "احسب",
+    st_secured: "مضمون.", st_reachable: "ممكن.", st_out_of_reach: "مش ممكن هالفصل.",
+    st_done: "كل المواد إلها علامة أصلاً.", st_no_base: "بدها معدلك التراكمي: افتح Transcript مرة بـ Slack.",
+    eachNeeds: "كل مادة لسا ما إلها علامة بدها تقريباً {x}.", anything: "أي علامة", maxIs: "أعلى إشي ممكن {x}",
+    endsAt: "بتخلص على {s} بهالفصل، و{c} تراكمي.",
+    yourDegree: "تخرّجك", hoursLeft: "باقي {n} ساعة", hoursLeftAfter: "باقي {n} ساعة بعد هالفصل",
+    ofDegree: "{a} من {b}", passed: "ناجح", thisTermShort: "هالفصل", leftShort: "ضايل",
+    nextTerm: "الفصل الجاي", suggest: "اقتراح لـ {h} ساعة", hours: "الساعات", notYetWhy: "لسا مش هلأ، وليش",
+    planNote: "التطبيق ما بيسجّل عنك أبداً. بيخطط بس، والتسجيل إنت بتعمله على البوابة.",
+    openPortal: "افتح بوابة التسجيل", planDone: "ما ضايلك إشي تسجّله، مبروك!",
+    planShort: "قدرت أعبّي {h} ساعة بس من المواد المفتوحة.", stillToTake: "كل إشي ضايلك تاخذه",
+    thisTermTitle: "هالفصل", completes: "بيخلصوا لما تنجح هالفصل", placementTitle: "امتحانات المستوى",
+    placementDone: "كلهم خالصين", degreeMissing: "افتح 📜 Transcript مرة وحدة بـ Slack، وبعدها خطتك بتطلع هون.",
+    readOn: "من كشف العلامات يلي انقرأ {x}", retake: "إعادة", failedBefore: "راسب قبل",
+    pickN: "اختار {n} مواد", pickOne: "اختار مادة وحدة", pickH: "اختار {h} ساعات", hrs: "{h} ساعات", hr: "ساعة",
+    exempt: "معفى (نجح بالامتحان)", tookPassed: "أخذ المادة ونجح فيها", takingNow: "بياخذ المادة هالفصل",
+    mustRetake: "رسب بالمادة: لازم يعيدها", toTake: "المادة لسا ضايلة",
     reason_prereq: "بعد {x}", reason_senior: "بعد ما تنجح 90 ساعة، وبموافقة رئيس القسم",
     reason_military: "بالفصل الأخير بس", reason_status: "شوف حالتها على البوابة",
     reason_if: "إذا نجحت بـ {x} هالفصل", unknownPrereq: "في متطلب سابق مش بخطتك، تأكد منه",
     kind_retake: "إعادة", kind_remedial: "استدراكي", kind_elective: "اختياري", approval: "بدها موافقة",
-    pushTitle: "الإشعارات", pushThisDevice: "الإشعارات على هالجهاز",
+    comingUpN: "{n} جايين", noReminders: "ما في تذكيرات لسا. اكبس + عشان تضيف.", later: "بعدين",
+    snooze: "أجّل ساعة", delete: "احذف", deleteConfirm: "أحذف هالتذكير؟", deleted: "انحذف.",
+    snoozed: "تأجّل ساعة.", openTasks: "المهام المفتوحة",
+    newReminder: "تذكير جديد", reminderPlaceholder: "بشو بدك أذكّرك؟", when: "إمتى",
+    in1h: "بعد ساعة", tonight: "الليلة", tomorrow: "بكرا", beforeDue: "قبل التسليم",
+    campusDay: "يوم الدوام الجاي", beforeLecture: "قبل المحاضرة الجاية", pickTime: "اختار يوم ووقت",
+    setFor: "ذكّرني {x}", setReminder: "حط التذكير", reminderSet: "انحط التذكير على {x}.",
+    writeFirst: "اكتب التذكير أول.", pickFirst: "اختار الوقت أول.",
+    attendanceSum: "{n} غيابات هالفصل", attendanceSum1: "غياب واحد هالفصل", attendanceClose: "{n} غيابات هالفصل · في مادة قربت",
+    recordDay: "سجّل يوم كامل", recordDayHint: "اكبس عالمحاضرة يلي غبت عنها. حفظة وحدة لليوم كله.",
+    saveAbsences: "احفظ {n} غيابات", saveAbsence: "احفظ غياب واحد", attendedAll: "حضرتهم كلهم",
+    everyCourse: "كل المواد", noAbsences: "لسا ما في مواد بينحسبلها غياب.", attendanceNote: "كل مادة إلها غيابات مسموحة حسب ساعاتها. وصفحة اليوم بتسألك بعد آخر محاضرة.",
+    answered_all: "حضرت الكل", answered_some: "غبت عن بعضها", answered_none: "غبت عن الكل",
+    balance: "الرصيد", balanceUpdated: "تحدّث {x}", nothingDue: "ما عليك إشي.", amountDue: "عليك {x} دينار",
+    credit: "إلك {x} دينار", everyTerm: "كل الفصول", termGpa: "الفصل · التراكمي", failedNote: "راسب ولسا ما أعدتها: {x}.",
+    recordMissing: "افتح 📜 Transcript و💰 Balance مرة بـ Slack، وبعدها بيطلعوا هون.",
+    pushTitle: "الإشعارات", pushThisDevice: "إشعارات التلفون",
     pushOnSub: "شغّالة: كل إشي بيوصل عالشات، حتى لو التطبيق مسكّر.", pushOffSub: "مطفية على هالجهاز.",
     pushUnsupported: "هالمتصفح ما بيقدر يستقبل إشعارات.",
     pushHomeScreen: "على الآيفون، الإشعارات بتشتغل بس بالتطبيق يلي على الشاشة الرئيسية: مشاركة ← إضافة للشاشة الرئيسية، وافتحه من هناك.",
@@ -148,32 +220,74 @@ const STRINGS = {
     pushOffNow: "الإشعارات انطفت على هالجهاز.", pushTest: "ابعت إشعار تجريبي",
     pushTestSent: "انبعت، لازم يوصل خلال ثواني.", pushTestNone: "ما في جهاز استقبله. شغّل الإشعارات أول.",
     pushKeyBroken: "الإشعارات ما بتقدر تشتغل: ملف مفتاح الإشعارات على الكمبيوتر خربان (data/web_push_key.pem).",
+    helpTitle: "مساعدة تلقائية", watchesTitle: "المراقبة",
+    autoCheckIn: "سجّل حضوري عني",
+    autoCheckInSub: "بيسجّل حضورك بمحاضرات الأونلاين. بيحطك حاضر سواء حضرت أو لأ، فطفّيه لما تغيب عن محاضرة.",
+    autoMarkDone: "علّم الملفات إنها خالصة", autoMarkDoneSub: "بيعلّم ملفات المحاضرات المحفوظة إنها خالصة. الدكتور بيشوفها. أبداً مش الكويزات أو الواجبات.",
+    midtermWatch: "علامات الميد", midtermSub: "بيحكيلك أول ما تنزل علامة ميد.",
+    look: "الشكل", language: "اللغة", theme: "الألوان", auto: "تلقائي", light: "فاتح", dark: "غامق",
+    motion: "تقليل الحركة", motionSub: "أنيميشن أقل", devices: "الأجهزة", seen: "آخر استخدام {x}",
+    thisDevice: "هالجهاز", signOut: "سجّل خروج من هالجهاز", signOutSub: "رح تحتاج رابط ربط جديد عشان ترجع.",
+    footNote: "باسورداتك بتضل على كمبيوترك وما بتطلع هون أبداً.",
+    pairTitle: "اربط هالجهاز", pairLead: "UniNotifier بيفتح بس على الأجهزة يلي إنت ربطتها بنفسك.",
+    pairStep1: "ابعت app بـ Slack، أو على كمبيوترك شغّل: .venv\\Scripts\\python -m uninotifier.web pair",
+    pairStep2: "افتح الرابط على هالجهاز خلال 10 دقايق، واكبس اربط.",
+    pairStep3: "خلص! ضيف التطبيق للشاشة الرئيسية عشان الإشعارات.",
   },
 };
 
 const ICONS = {
-  today: ["M3 10.5L12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1z"],
-  inbox: ["M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9", "M13.73 21a2 2 0 0 1-3.46 0"],
-  grades: ["M3 3v18h18", "M7 15l4-4 3 3 5-6"],
-  degree: ["M22 10L12 5 2 10l10 5 10-5z", "M6 12v5c3 2 9 2 12 0v-5"],
-  settings: ["M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z", "M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"],
-  file: ["M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z", "M14 2v6h6"],
-  clock: ["M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18z", "M12 7v5l3 2"],
-  book: ["M4 19.5A2.5 2.5 0 0 1 6.5 17H20", "M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"],
-  bell: ["M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"],
+  today: ["M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18z", "M12 7v5l3 2"],
+  week: ["M3 5h18v16H3z", "M16 3v4", "M8 3v4", "M3 10h18"],
+  courses: ["M4 19.5A2.5 2.5 0 0 1 6.5 17H20", "M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"],
+  updates: ["M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9", "M13.7 21a2 2 0 0 1-3.4 0"],
+  me: ["M12 4a4 4 0 1 0 0 8 4 4 0 0 0 0-8z", "M4 21c0-4 4-6 8-6s8 2 8 6"],
+  grades: ["M12 3l2.6 5.6 6 .7-4.5 4.1 1.2 6L12 16.5 6.7 19.4l1.2-6L3.4 9.3l6-.7z"],
+  need: ["M4 20h16", "M7 16v-6", "M12 16V5", "M17 16v-4"],
+  plan: ["M3 7l9-4 9 4-9 4z", "M7 9v5c0 1.7 2.2 3 5 3s5-1.3 5-3V9"],
+  reminders: ["M12 8v4l2 2", "M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18z", "M4 4l3-1", "M20 4l-3-1"],
+  attendance: ["M9 11l3 3 8-8", "M20 12v7a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h9"],
+  record: ["M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z", "M14 3v5h5", "M9 13h6", "M9 17h6"],
+  settings: ["M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6z", "M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"],
+  file: ["M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z", "M14 3v5h5"],
+  task: ["M9 11l3 3 8-8", "M20 12v7a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h9"],
   chat: ["M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"],
-  check: ["M20 6L9 17l-5-5"],
+  bell: ["M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"],
+  clock: ["M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18z", "M12 7v5l3 2"],
+  check: ["M5 12l5 5 9-10"],
   cross: ["M18 6L6 18", "M6 6l12 12"],
-  out: ["M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6", "M15 3h6v6", "M10 14L21 3"],
+  plus: ["M12 5v14", "M5 12h14"],
+  minus: ["M5 12h14"],
+  out: ["M14 4h6v6", "M20 4l-9 9", "M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"],
   refresh: ["M21 12a9 9 0 1 1-3-6.7L21 8", "M21 3v5h-5"],
-  tasks: ["M9 11l3 3L22 4", "M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"],
   trash: ["M3 6h18", "M8 6V4h8v2", "M19 6l-1 14H6L5 6"],
-  week: ["M3 4h18v18H3z", "M16 2v4", "M8 2v4", "M3 10h18"],
   snooze: ["M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18z", "M12 7v5l3 2", "M16 3h5v5"],
+  chevron: ["M9 6l6 6-6 6"],
+  backArrow: ["M15 18l-6-6 6-6"],
+  down: ["M6 9l6 6 6-6"],
 };
 
-const TABS = ["today", "inbox", "tasks", "week", "grades", "degree", "settings"];
-const PHONE_HIDDEN = ["tasks", "week"];                  // on the phone: reached from Today (its bar holds five)
+// Each address: the place of the bar it belongs to, the data it needs (and may show without), where Back goes.
+const ROUTES = {
+  today: { place: "today", needs: [] },
+  week: { place: "today", needs: ["week"] },
+  courses: { place: "courses", needs: ["courses"] },
+  course: { place: "courses", needs: ["courses"], back: "courses" },
+  updates: { place: "updates", needs: ["inbox"] },
+  me: { place: "me", needs: [], optional: ["degree", "grades", "tasks"] },
+  grades: { place: "me", needs: ["grades"], back: "me" },
+  need: { place: "me", needs: ["grades"], back: "grades" },
+  plan: { place: "me", needs: ["degree"], optional: ["plan"], back: "me" },
+  reminders: { place: "me", needs: ["tasks"], back: "me" },
+  attendance: { place: "me", needs: ["week"], back: "me" },
+  record: { place: "me", needs: ["record"], back: "me" },
+  settings: { place: "me", needs: ["settings"], back: "me" },
+};
+const ALIASES = { inbox: "updates", tasks: "reminders", degree: "plan", finals: "grades" };    // the old addresses
+const PLACES = ["today", "courses", "updates", "me"];
+const DESK = ["today", "week", "courses", "updates", null, "grades", "attendance", "plan", "reminders", "record"];
+const EXTRA = { inbox: "/api/inbox", degree: "/api/degree", settings: "/api/settings", tasks: "/api/tasks", week: "/api/week",
+                courses: "/api/courses", grades: "/api/grades", plan: "/api/plan", record: "/api/record" };
 const REFRESH_MS = 60 * 1000;
 
 // ------------------------------------------------------------------ preferences (this device only)
@@ -182,7 +296,8 @@ function loadPrefs() {
   let saved = {};
   try { saved = JSON.parse(localStorage.getItem("prefs") || "{}") || {}; } catch (e) { saved = {}; }
   const lang = saved.lang || ((navigator.language || "").startsWith("ar") ? "ar" : "en");
-  return { lang: lang === "ar" ? "ar" : "en", theme: ["midnight", "light", "auto"].includes(saved.theme) ? saved.theme : "midnight",
+  const theme = saved.theme === "midnight" ? "dark" : saved.theme;            // the first version's name for it
+  return { lang: lang === "ar" ? "ar" : "en", theme: ["dark", "light", "auto"].includes(theme) ? theme : "auto",
            motion: saved.motion === "reduce" ? "reduce" : "full" };
 }
 let prefs = loadPrefs();
@@ -197,11 +312,11 @@ function applyPrefs() {
   const root = document.documentElement;
   root.lang = prefs.lang;
   root.dir = prefs.lang === "ar" ? "rtl" : "ltr";
-  const dark = prefs.theme === "midnight" || (prefs.theme === "auto" && matchMedia("(prefers-color-scheme: dark)").matches);
-  root.dataset.theme = dark ? "midnight" : "light";
+  const dark = prefs.theme === "dark" || (prefs.theme === "auto" && matchMedia("(prefers-color-scheme: dark)").matches);
+  root.dataset.theme = dark ? "dark" : "light";
   root.dataset.motion = prefs.motion;
   const meta = document.querySelector('meta[name="theme-color"]');
-  if (meta) meta.setAttribute("content", dark ? "#07090D" : "#F5F7FA");
+  if (meta) meta.setAttribute("content", dark ? "#10140D" : "#F3F5EE");
 }
 
 function t(key, vars) {
@@ -253,16 +368,70 @@ function enter(el, index) {
   return el;
 }
 
+function card(props, ...kids) {
+  return h("section", Object.assign({ class: "card" }, props), ...kids);
+}
+
+function sectionTitle(text, extra) {
+  return h("div", { class: "section-head" }, h("h2", { text }), extra || null);
+}
+
+function link(href, text, cls) {
+  return h("a", { href, class: cls || "small-link", text });
+}
+
+function row(props, ...kids) {
+  const href = props && props.href;
+  const external = href && /^https:/.test(href);
+  return h(href ? "a" : "div", Object.assign({}, props, { class: "row" + (props && props.class ? " " + props.class : ""),
+    target: external ? "_blank" : null, rel: external ? "noopener noreferrer" : null }), ...kids);
+}
+
+function rowText(title, sub, subClass) {
+  return h("span", { class: "body" }, h("span", { class: "title", dir: "auto", text: title }),
+    sub ? h("span", { class: "sub" + (subClass ? " " + subClass : ""), dir: "auto", text: sub }) : null);
+}
+
+function chevron() {
+  return h("span", { class: "chev" }, icon("chevron", 16));
+}
+
+function switchButton(on, label, busy, onClick) {
+  return h("button", { type: "button", class: "switch", role: "switch", "aria-checked": String(!!on), "aria-label": label,
+    "aria-busy": busy ? "true" : null, disabled: busy || null, onClick }, h("span", {}));
+}
+
+function segmented(label, options, current, pick) {
+  return h("div", { class: "seg", role: "radiogroup", "aria-label": label },
+    options.map(([value, text]) => h("button", { type: "button", role: "radio", "aria-checked": String(value === current),
+      onClick: () => pick(value) }, text)));
+}
+
+function emptyCard(text) {
+  return card({ class: "card empty" }, h("p", { text }));
+}
+
 // ------------------------------------------------------------------ formatting
 
+function locale() {
+  return prefs.lang === "ar" ? "ar-JO-u-nu-latn" : "en-GB";
+}
+
 function fmtTime(ts) {
-  return new Intl.DateTimeFormat(prefs.lang === "ar" ? "ar-JO" : "en-GB", { hour: "numeric", minute: "2-digit", hour12: true })
-    .format(new Date(ts * 1000));
+  return new Intl.DateTimeFormat(locale(), { hour: "numeric", minute: "2-digit", hour12: true }).format(new Date(ts * 1000));
 }
 
 function fmtDay(ts) {
-  return new Intl.DateTimeFormat(prefs.lang === "ar" ? "ar-JO" : "en-GB", { weekday: "long", day: "numeric", month: "long" })
-    .format(new Date(ts * 1000));
+  return new Intl.DateTimeFormat(locale(), { weekday: "long", day: "numeric", month: "long" }).format(new Date(ts * 1000));
+}
+
+function fmtWeekday(ts) {
+  return new Intl.DateTimeFormat(locale(), { weekday: "long" }).format(new Date(ts * 1000));
+}
+
+function fmtWhen(ts) {
+  return new Intl.DateTimeFormat(locale(),
+    { weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit", hour12: true }).format(new Date(ts * 1000));
 }
 
 function fmtSpan(seconds) {
@@ -277,6 +446,24 @@ function fmtLeft(seconds) {
   const hours = Math.floor(seconds / 3600);
   if (hours < 48) return t("left", { x: prefs.lang === "ar" ? `${hours} س` : `${hours} h` });
   return t("left", { x: prefs.lang === "ar" ? `${Math.floor(hours / 24)} يوم` : `${Math.floor(hours / 24)} days` });
+}
+
+function dayName(index) {
+  return new Intl.DateTimeFormat(locale(), { weekday: "long" }).format(new Date(2026, 10, 29 + index));   // 29 Nov 2026 is a Sunday
+}
+
+function dayShort(index) {
+  return new Intl.DateTimeFormat(locale(), { weekday: "short" }).format(new Date(2026, 10, 29 + index));
+}
+
+function clock(hhmm) {
+  const [hh, mm] = String(hhmm).split(":").map(Number);
+  return fmtTime(new Date(2026, 0, 1, hh, mm).getTime() / 1000);
+}
+
+function isoDay(stamp) {
+  const [y, m, d] = String(stamp).split("-").map(Number);
+  return new Date(y, m - 1, d).getTime() / 1000;
 }
 
 // A name in the language of the app: English on the English app, Arabic on the Arabic one. Only when the other is
@@ -297,20 +484,41 @@ function safeUrl(url) {
   try { return new URL(url).protocol === "https:" ? url : null; } catch (e) { return null; }
 }
 
-function greeting(now) {
-  const hour = new Date(now * 1000).getHours();
-  return t(hour < 12 ? "morning" : hour < 18 ? "afternoon" : "evening");
-}
-
 function fmtNumber(value, digits) {
   return value === null || value === undefined ? "—" : Number(value).toFixed(digits === undefined ? 1 : digits);
 }
 
+function num(value) {
+  if (value === null || value === undefined) return "—";
+  const n = Number(value);
+  return Number.isInteger(n) ? String(n) : n.toFixed(1).replace(/\.0$/, "");
+}
+
+function modeText(mode, place) {
+  if (/online/i.test(mode || "")) return t("online");
+  if (/activity/i.test(mode || "")) return t("activity");
+  return place || t("onCampus");
+}
+
+function modeClass(mode) {
+  return /online/i.test(mode || "") ? "online" : /activity/i.test(mode || "") ? "activity" : "campus";
+}
+
+function joinNames(list) {
+  return list.join(prefs.lang === "ar" ? "، " : ", ");
+}
+
 // ------------------------------------------------------------------ data
 
-const app = { tab: "today", data: null, inbox: null, degree: null, settings: null, failed: {}, filter: "all", paired: null,
-              error: false, loadedAt: 0, notice: "", busy: {}, changedAt: {}, seen: {}, prefetched: false, tasks: null, week: null, grades: null, plan: null, planHours: null,
-              draft: { note: "", due: null, pick: false } };
+const app = { tab: "today", arg: "", data: null, failed: {}, filter: "all", paired: null, error: false, loadedAt: 0,
+              notice: "", busy: {}, changedAt: {}, seen: {}, prefetched: false, inbox: null, degree: null, settings: null,
+              tasks: null, week: null, courses: null, grades: null, plan: null, record: null, planHours: null,
+              weekDay: null, attendPick: null, recordPick: null, sheet: null, need: null, updatesSince: 0,
+              seenAt: readSeen() };
+
+function readSeen() {
+  try { return Number(localStorage.getItem("seenUpdates") || 0) || 0; } catch (e) { return 0; }   // storage blocked: no memory
+}
 
 function deviceName(agent) {
   const ua = String(agent || "");
@@ -320,9 +528,6 @@ function deviceName(agent) {
     : /Safari\//.test(ua) ? "Safari" : "";
   return [system, browser].filter(Boolean).join(" · ") || ua.slice(0, 40) || "?";
 }
-const EXTRA = { inbox: "/api/inbox", degree: "/api/degree", settings: "/api/settings", tasks: "/api/tasks", week: "/api/week",
-                grades: "/api/finals" };                          // a tab's own data, read when it is open
-const MORE = { degree: [["plan", "/api/plan"]] };               // and what else that tab shows (optional: never blocks it)
 
 async function post(path, payload) {
   const response = await fetch(path, { method: "POST", credentials: "same-origin",
@@ -331,46 +536,6 @@ async function post(path, payload) {
   let body = {};
   try { body = await response.json(); } catch (e) { body = {}; }
   return { ok: response.ok, status: response.status, body };
-}
-
-let noticeTimer = null;
-function notify(text) {
-  app.notice = text;
-  showToast();                                      // only the toast: a full render would close the phone's keyboard
-  clearTimeout(noticeTimer);
-  noticeTimer = setTimeout(() => { app.notice = ""; showToast(); }, 5000);
-}
-
-function showToast() {
-  const main = document.getElementById("main");
-  main.querySelectorAll(".toast").forEach((old) => old.remove());
-  if (app.notice) main.append(h("div", { class: "toast", role: "status", "aria-live": "polite", text: app.notice }));
-}
-
-async function checkNow() {
-  try {
-    const answer = await post("/api/check");
-    notify(answer.ok ? t("checkStarted") : answer.status === 409 ? t("checkBusy") : t("actionFailed"));
-    if (answer.ok || answer.status === 409) refresh();          // the status pill says "Checking now…"
-  } catch (e) {
-    notify(t("offline"));
-  }
-}
-
-async function flip(name, on) {
-  if (app.busy[name]) return;                            // one change at a time per switch
-  app.busy[name] = true;
-  render();
-  try {
-    const answer = await post("/api/settings", { name, on });
-    if (answer.ok) { app.settings = answer.body; notify(answer.body.note || t("saved")); }
-    else notify(answer.body.error || t("actionFailed"));
-  } catch (e) {
-    notify(t("offline"));
-  } finally {
-    app.busy[name] = false;
-    render();
-  }
 }
 
 async function api(path, options) {
@@ -382,27 +547,28 @@ async function api(path, options) {
 }
 
 async function loadTab(tab) {
-  /* One tab's own data (and what else it shows), all at once. Never throws. */
+  /* One kind of data (a key of EXTRA), stored under the key that asked for it. Never throws. */
   const asked = Date.now();
-  const jobs = [];
-  if (EXTRA[tab]) {
-    jobs.push(api(EXTRA[tab]).then((extra) => {
-      if (!extra || (app.changedAt[tab] || 0) > asked) return;     // a change landed meanwhile: this answer is older
-      app[tab] = extra;
-      app.failed[tab] = false;
-      if (tab === "tasks") forgetStaleChoice(extra);
-    }).catch(() => { app.failed[tab] = true; }));
+  if (!EXTRA[tab]) return;
+  try {
+    const extra = await api(EXTRA[tab]);
+    if (!extra || (app.changedAt[tab] || 0) > asked) return;          // a change landed meanwhile: this answer is older
+    app[tab] = extra;
+    app.failed[tab] = false;
+  } catch (e) {
+    app.failed[tab] = true;
   }
-  for (const [key, path] of MORE[tab] || []) {
-    jobs.push(api(path).then((more) => { if (more) app[key] = more; }).catch(() => {}));
-  }
-  await Promise.all(jobs);
+}
+
+function needsOf(route) {
+  const r = ROUTES[route] || ROUTES.today;
+  return r.needs.concat(r.optional || []);
 }
 
 async function refresh() {
-  const tab = app.tab;                                // the tab asked for, even if another is open when it answers
+  const route = app.tab;                              // the screen asked for, even if another is open when it answers
   try {
-    const [data] = await Promise.all([api("/api/today"), loadTab(tab)]);
+    const [data] = await Promise.all([api("/api/today"), ...needsOf(route).map(loadTab), loadTab("inbox")]);
     if (data) { app.data = data; app.error = false; app.loadedAt = Date.now(); }
   } catch (e) {
     app.error = true;
@@ -413,101 +579,248 @@ async function refresh() {
 }
 
 async function prefetch() {
-  /* Every other screen, quietly, once: moving between screens then shows them at once. */
+  /* Every other screen's data, quietly, once: moving between screens then shows them at once. */
   app.prefetched = true;
-  await Promise.all(Object.keys(EXTRA).filter((tab) => tab !== app.tab).map(loadTab));
-}
-
-function forgetStaleChoice(d) {
-  const c = d.choices || {};
-  const offered = [c.campus, c.lecture && c.lecture.at].filter(Boolean);
-  if (!app.draft.pick && app.draft.due && !offered.includes(app.draft.due)) app.draft.due = null;    // that time has moved on
+  await Promise.all(Object.keys(EXTRA).filter((key) => !needsOf(app.tab).includes(key) && key !== "inbox").map(loadTab));
+  if (!typing() && !app.sheet) render();
 }
 
 function typing() {
   const el = document.activeElement;
-  return !!el && /^(INPUT|TEXTAREA)$/.test(el.tagName) && document.getElementById("main").contains(el);
+  return !!el && /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName) && document.getElementById("main").contains(el);
 }
 
-// ------------------------------------------------------------------ views
+let noticeTimer = null;
+function notify(text) {
+  app.notice = text;
+  showToast();                                      // only the toast: a full render would close the phone's keyboard
+  clearTimeout(noticeTimer);
+  noticeTimer = setTimeout(() => { app.notice = ""; showToast(); }, 5000);
+}
 
-function viewToday(d) {
-  let i = 0;
-  const parts = [];
-  parts.push(enter(h("header", { class: "header" },
-    h("div", {}, h("div", { class: "over", text: fmtDay(d.now) }), h("h1", { class: "display", text: greeting(d.now) })),
-    h("div", { class: "actions-row" },
-      h("button", { type: "button", class: "icon-btn", "aria-label": t("checkNow"), title: t("checkNow"), onClick: checkNow }, icon("refresh", 20)),
-      h("a", { class: "icon-btn", href: "#settings", "aria-label": t("settings") }, icon("settings", 20)))), i++));
+function showToast() {
+  document.querySelectorAll(".toast").forEach((old) => old.remove());
+  if (app.notice) document.body.append(h("div", { class: "toast", role: "status", "aria-live": "polite", text: app.notice }));
+}
 
-  const next = d.next;
-  if (next) {
-    const when = next.live ? t("liveNow") : next.in_minutes < 60 ? t("inMin", { n: next.in_minutes })
-      : next.in_minutes < 24 * 60 ? t("inHours", { h: Math.floor(next.in_minutes / 60), m: next.in_minutes % 60 })
-      : fmtDay(next.starts);
-    const mode = /online/i.test(next.mode) ? t("online") : next.place || t("inPerson");
-    parts.push(enter(h("section", { class: "hero", "aria-label": t("nextUp") },
-      h("div", { class: "glow", "aria-hidden": "true" }),
-      h("span", { class: "pill" + (next.live || next.in_minutes < 60 ? " pulse" : "") }, h("span", { class: "dot" }), `${t("nextUp")} · ${when}`),
-      h("div", {}, h("h2", { class: "display", dir: "auto", text: courseName(next) }),
-        h("div", { class: "muted num", text: `${fmtTime(next.starts)} – ${fmtTime(next.ends)} · ${mode}` }))), i++));
-  } else {
-    parts.push(enter(h("section", { class: "hero" }, h("h2", { class: "display", text: t("noLectures") })), i++));
+function unreadCount() {
+  const items = (app.inbox && app.inbox.items) || [];
+  return items.filter((e) => e.at > app.seenAt).length;
+}
+
+function markRead() {
+  const items = (app.inbox && app.inbox.items) || [];
+  const newest = items.reduce((top, e) => Math.max(top, e.at || 0), 0);
+  app.seenAt = Math.max(app.seenAt, newest, Date.now() / 1000);
+  try { localStorage.setItem("seenUpdates", String(app.seenAt)); } catch (e) { /* kept for this visit */ }
+}
+
+// ------------------------------------------------------------------ actions
+
+async function checkNow() {
+  try {
+    const answer = await post("/api/check");
+    if (answer.ok || answer.status === 409) {
+      openSheet({ kind: "check", done: false, busy: answer.status === 409 });
+      pollCheck();
+    } else if (answer.status !== 401) notify(t("actionFailed"));
+  } catch (e) {
+    notify(t("offline"));
   }
-  parts.push(enter(h("a", { href: "#week", class: "quick-link" }, icon("week", 18), t("quickWeek")), i++));
-
-  const rows = d.tasks.map((task) => {
-    const seconds = task.due ? task.due - d.now : null;
-    const urgent = task.late || (seconds !== null && seconds < 24 * 3600);
-    const end = task.late ? t("overdue") : seconds !== null ? fmtLeft(seconds)
-      : task.opens ? t("opens", { x: fmtSpan(task.opens - d.now) }) : "";
-    const link = safeUrl(task.url);
-    const tag = link ? "a" : "div";
-    return h(tag, { class: "row", href: link, target: link ? "_blank" : null, rel: link ? "noopener noreferrer" : null },
-      h("div", { class: "tile" + (urgent ? " urgent" : task.kind === "quiz" ? "" : " calm") }, icon(task.kind === "quiz" ? "clock" : "file", 20)),
-      h("div", { class: "body" }, h("span", { class: "title", dir: "auto", text: task.name }),
-        h("span", { class: "sub", dir: "auto", text: inLang(task.course, task.course_ar) })),
-      h("span", { class: "end" + (urgent ? " urgent" : ""), text: end }));
-  });
-  parts.push(enter(h("section", { class: "section" },
-    h("div", { class: "section-head" }, h("h3", { text: t("dueSoon") }),
-      h("a", { href: "#tasks", class: "small-link", text: d.task_count > d.tasks.length ? `${t("allTasks")} (+${d.task_count - d.tasks.length})` : t("allTasks") })),
-    h("div", { class: "card list" }, rows.length ? rows : h("div", { class: "empty", text: t("noTasks") }))), i++));
-
-  parts.push(enter(gpaCard(d.gpa), i++));
-  return h("div", { class: "grid" }, parts.map((p, n) => (n < 2 ? (p.classList.add("wide"), p) : p)));
 }
 
-function gpaCard(g) {
-  const value = g.cumulative;
-  const radius = 54, length = 2 * Math.PI * radius;
-  const ring = h("div", { class: "ring" });
-  const ns = "http://www.w3.org/2000/svg";
-  const svg = document.createElementNS(ns, "svg");
-  svg.setAttribute("width", "120"); svg.setAttribute("height", "120"); svg.setAttribute("viewBox", "0 0 128 128");
-  svg.setAttribute("role", "img"); svg.setAttribute("aria-label", `${t("gpa")} ${fmtNumber(value)}`);
-  for (const cls of ["track", "value"]) {
-    const c = document.createElementNS(ns, "circle");
-    c.setAttribute("class", cls); c.setAttribute("cx", "64"); c.setAttribute("cy", "64"); c.setAttribute("r", String(radius));
-    if (cls === "value") {
-      c.setAttribute("stroke-dasharray", String(length));
-      c.setAttribute("stroke-dashoffset", String(length));
-      requestAnimationFrame(() => requestAnimationFrame(() =>
-        c.setAttribute("stroke-dashoffset", String(length * (1 - Math.min(Math.max((value || 0) / 100, 0), 1))))));
+function pollCheck() {
+  setTimeout(async () => {
+    if (!app.sheet || app.sheet.kind !== "check") return;
+    try {
+      const s = await api("/api/settings");
+      if (s) app.settings = s;
+      if (s && s.checking) { pollCheck(); return; }
+      app.sheet.done = true;
+      renderSheet();
+      refresh();
+    } catch (e) {
+      pollCheck();
     }
-    svg.append(c);
-  }
-  ring.append(svg, h("div", { class: "label" }, h("b", { class: "num display", text: fmtNumber(value) }), h("span", { class: "small", text: t("outOf") })));
-  return h("section", { class: "card gpa", "aria-label": t("gpa") }, ring,
-    h("div", { style: "display:flex;flex-direction:column;gap:12px" },
-      h("div", { class: "stat" }, h("span", { class: "small", text: t("gpa") }), h("b", { class: "num", text: value === null ? t("notYet") : fmtNumber(value, 2) })),
-      h("div", { class: "stat" }, h("span", { class: "small", text: t("thisTerm") }), h("b", { class: "num", text: fmtNumber(g.semester) })),
-      h("div", { class: "stat" }, h("span", { class: "small", text: t("projected") }), h("b", { class: "num", style: "color:var(--accent)", text: fmtNumber(g.projected, 2) }))));
+  }, 3000);
 }
 
-function fmtWhen(ts) {
-  return new Intl.DateTimeFormat(prefs.lang === "ar" ? "ar-JO" : "en-GB",
-    { weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit", hour12: true }).format(new Date(ts * 1000));
+async function flip(name, on) {
+  if (app.busy[name]) return;                            // one change at a time per switch
+  app.busy[name] = true;
+  render();
+  try {
+    const answer = await post("/api/settings", { name, on });
+    if (answer.ok) { app.settings = answer.body; notify(answer.body.note || t("saved")); }
+    else if (answer.status !== 401) notify(answer.body.error || t("actionFailed"));
+  } catch (e) {
+    notify(t("offline"));
+  } finally {
+    app.busy[name] = false;
+    if (name === "FINALS_WATCH") await loadTab("grades");       // the Grades screen shows the new state
+    render();
+  }
+}
+
+async function reminderAction(payload, done) {
+  try {
+    const answer = await post("/api/reminders", payload);
+    if (answer.ok) {
+      app.changedAt.tasks = Date.now();
+      if (answer.body.tasks) app.tasks = answer.body;
+      refresh();                                                 // Today and Me count them too
+      notify(done);
+      return true;
+    }
+    if (answer.status !== 401) notify(answer.body.error || t("actionFailed"));
+  } catch (e) {
+    notify(t("offline"));
+  }
+  return false;
+}
+
+async function changeAbsence(course, delta) {
+  const key = "abs:" + course;
+  if (app.busy[key]) return;
+  app.busy[key] = true;
+  render();
+  try {
+    const answer = await post("/api/absences", { course, delta });
+    if (answer.ok) {
+      app.changedAt.week = Date.now();
+      if (answer.body.days) app.week = answer.body;
+      await loadTab("courses");
+      notify(t("saved"));
+    } else if (answer.status !== 401) notify(answer.body.error || t("actionFailed"));
+  } catch (e) {
+    notify(t("offline"));
+    refresh();                                      // it may have been saved: show what the PC has, never guess
+  } finally {
+    app.busy[key] = false;
+    render();
+  }
+}
+
+async function recordDay(day, absent) {
+  if (app.busy.attend) return;
+  app.busy.attend = true;
+  render();
+  try {
+    const answer = await post("/api/attend-day", { day, absent });
+    if (answer.ok) {
+      app.changedAt.week = Date.now();
+      if (answer.body.days) app.week = answer.body;
+      app.attendPick = null;
+      app.recordPick = null;
+      await Promise.all([loadTab("courses"), refresh()]);
+      notify(t("attendSaved"));
+    } else if (answer.status !== 401) notify(answer.body.error || t("actionFailed"));
+  } catch (e) {
+    notify(t("offline"));
+    refresh();
+  } finally {
+    app.busy.attend = false;
+    render();
+  }
+}
+
+async function checkGrades() {
+  try {
+    const answer = await post("/api/finals-check");
+    if (answer.status !== 401) notify(answer.ok ? t("checkGradesStarted") : answer.body.error || t("actionFailed"));
+  } catch (e) {
+    notify(t("offline"));
+  }
+}
+
+async function signOut() {
+  try {
+    await fetch("/api/sign-out", { method: "POST", credentials: "same-origin" });
+  } finally {
+    app.paired = false; app.data = null; render();
+  }
+}
+
+// ------------------------------------------------------------------ sheets (a reminder, a check, a mark)
+
+function openSheet(sheet) {
+  app.sheet = sheet;
+  renderSheet();
+  const first = document.querySelector("#sheet textarea, #sheet input, #sheet button");
+  if (first) first.focus({ preventScroll: true });
+}
+
+function closeSheet() {
+  app.sheet = null;
+  renderSheet();
+  if (app.stale) { app.stale = false; render(); }
+}
+
+function renderSheet() {
+  const holder = document.getElementById("sheet");
+  document.body.classList.toggle("sheet-open", !!app.sheet);
+  if (!app.sheet) { holder.replaceChildren(); return; }
+  const s = app.sheet;
+  const body = s.kind === "check" ? sheetCheck(s) : s.kind === "marks" ? sheetMarks(s) : sheetReminder(s);
+  holder.replaceChildren(
+    h("div", { class: "scrim", onClick: closeSheet }),
+    h("section", { class: "sheet", role: "dialog", "aria-modal": "true", "aria-label": body.label },
+      h("span", { class: "grabber", "aria-hidden": "true" }), body.el));
+}
+
+function quickTimes(s) {
+  const now = Date.now() / 1000;
+  const at = (days, hour) => { const d = new Date(); d.setDate(d.getDate() + days); d.setHours(hour, 0, 0, 0); return d.getTime() / 1000; };
+  const times = [["in1h", Math.ceil((now + 3600) / 300) * 300]];
+  if (at(0, 21) > now + 1800) times.push(["tonight", at(0, 21)]);
+  times.push(["tomorrow", at(1, 8)]);
+  if (s.dueAt && s.dueAt - 3 * 3600 > now + 600) times.push(["beforeDue", s.dueAt - 3 * 3600]);
+  const c = (app.tasks && app.tasks.choices) || {};
+  if (c.campus && c.campus > now) times.push(["campusDay", c.campus]);
+  if (c.lecture && c.lecture.at > now) times.push(["beforeLecture", c.lecture.at]);
+  return times.slice(0, 6);
+}
+
+function sheetReminder(s) {
+  const note = h("textarea", { class: "field", rows: 2, maxlength: (app.tasks && app.tasks.note_limit) || 500, dir: "auto",
+    placeholder: t("reminderPlaceholder"), "aria-label": t("newReminder") });
+  note.value = s.note || "";
+  note.addEventListener("input", () => { s.note = note.value; });
+  const picker = h("input", { type: "datetime-local", class: "field", "aria-label": t("pickTime") });
+  if (s.pick && s.due) picker.value = localInput(s.due);
+  picker.addEventListener("change", () => {
+    const [day, time] = picker.value.split("T");          // read as local time, in every browser
+    const [y, mo, d] = (day || "").split("-").map(Number), [hh, mm] = (time || "").split(":").map(Number);
+    const at = new Date(y, mo - 1, d, hh, mm).getTime() / 1000;
+    s.due = Number.isFinite(at) ? at : null;
+    submit.textContent = s.due ? t("setFor", { x: fmtWhen(s.due) }) : t("setReminder");
+  });
+  const chips = timeChips(s);
+  const submit = h("button", { type: "button", class: "btn primary", disabled: app.busy.reminder || null,
+    text: s.due ? t("setFor", { x: fmtWhen(s.due) }) : t("setReminder"),
+    onClick: async () => {
+      if (!(s.note || "").trim()) { notify(t("writeFirst")); return; }
+      if (!s.due) { notify(t("pickFirst")); return; }
+      app.busy.reminder = true;
+      const done = await reminderAction({ action: "add", note: s.note, due: s.due }, t("reminderSet", { x: fmtWhen(s.due) }));
+      app.busy.reminder = false;
+      if (done) closeSheet(); else renderSheet();
+    } });
+  return { label: t("newReminder"), el: h("div", { class: "sheet-body" },
+    h("h2", { text: t("newReminder") }), note,
+    h("span", { class: "label", text: t("when") }),
+    h("div", { class: "time-grid" }, chips),
+    h("button", { type: "button", class: "text-btn" + (s.pick ? " on" : ""), onClick: () => { s.pick = true; s.due = null; renderSheet(); } }, t("pickTime")),
+    s.pick ? picker : null, submit) };
+}
+
+function timeChips(s) {
+  return quickTimes(s).map(([key, due]) => {
+    const chosen = !s.pick && s.due === due;
+    return h("button", { type: "button", class: "time-chip" + (chosen ? " on" : ""), "aria-pressed": String(chosen),
+      onClick: () => { s.due = due; s.pick = false; renderSheet(); } },
+      h("b", { text: t(key) }), h("span", { text: fmtWhen(due) }));
+  });
 }
 
 function localInput(ts) {
@@ -515,202 +828,631 @@ function localInput(ts) {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
 
-async function reminderAction(payload, done) {
-  try {
-    const answer = await post("/api/reminders", payload);
-    if (answer.ok) {
-      if (answer.body.tasks) app.tasks = answer.body; else refresh();     // saved; the list follows
-      notify(done);
-      return true;
+function sheetCheck(s) {
+  const steps = [[t("checkStep1"), "done"], [t("checkStep2"), s.done ? "done" : "now"], [t("checkStep3"), s.done ? "done" : "wait"]];
+  return { label: t("checkTitle"), el: h("div", { class: "sheet-body" },
+    h("h2", { text: t("checkTitle") }),
+    s.busy ? h("p", { class: "muted", text: t("checkBusy") }) : null,
+    h("ol", { class: "steps" }, steps.map(([text, state]) => h("li", { class: "step " + state },
+      h("span", { class: "step-dot", "aria-hidden": "true" }, state === "done" ? icon("check", 14) : null), text))),
+    h("p", { class: "muted", text: s.done ? t("checkDone") : t("checkSub") }),
+    h("button", { type: "button", class: "btn", onClick: closeSheet, text: t("close") })) };
+}
+
+function sheetMarks(s) {
+  const grades = app.grades && app.grades.courses || [];
+  const select = h("select", { class: "field", "aria-label": t("course") },
+    grades.map((c) => h("option", { value: c.name, text: inLang(c.name, c.name_ar), selected: c.name === s.course || null })));
+  select.addEventListener("change", () => {
+    s.course = select.value;
+    const c = grades.find((x) => x.name === s.course);
+    const base = c && (c.coursework || c.midterm);
+    s.got = base ? base.got : ""; s.out_of = base ? base.out_of : "";
+    renderSheet();
+  });
+  const got = h("input", { type: "number", inputmode: "decimal", class: "field", min: 0, max: 99, step: "0.5", "aria-label": t("beforeFinal") });
+  const outOf = h("input", { type: "number", inputmode: "decimal", class: "field", min: 1, max: 99, step: "1", "aria-label": t("outOf") });
+  got.value = s.got === undefined || s.got === null ? "" : s.got;
+  outOf.value = s.out_of === undefined || s.out_of === null ? "" : s.out_of;
+  got.addEventListener("input", () => { s.got = got.value; });
+  outOf.addEventListener("input", () => { s.out_of = outOf.value; });
+  const save = async (clear) => {
+    if (app.busy.marks) return;
+    const payload = clear ? { course: s.course, clear: true } : { course: s.course, got: Number(s.got), out_of: Number(s.out_of) };
+    if (!clear && (s.got === "" || s.out_of === "")) { notify(t("typeMarks")); return; }
+    app.busy.marks = true;
+    try {
+      const answer = await post("/api/marks", payload);
+      if (answer.ok) {
+        app.changedAt.grades = Date.now();
+        if (answer.body.courses) app.grades = answer.body;
+        await loadTab("courses");
+        notify(t("saved"));
+        closeSheet();
+        render();
+      } else if (answer.status !== 401) notify(answer.body.error || t("actionFailed"));
+    } catch (e) {
+      notify(t("offline"));
+    } finally {
+      app.busy.marks = false;
     }
-    notify(answer.body.error || t("actionFailed"));
-  } catch (e) {
-    notify(t("offline"));
+  };
+  return { label: t("changeMarks"), el: h("div", { class: "sheet-body" },
+    h("h2", { text: t("changeMarks") }),
+    h("label", { class: "label" }, t("course"), select),
+    h("span", { class: "label", text: t("beforeFinal") }),
+    h("div", { class: "pair-fields" }, got, h("span", { class: "muted", text: t("outOf") }), outOf),
+    h("p", { class: "muted", text: t("needNote") }),
+    h("div", { class: "btn-row" },
+      h("button", { type: "button", class: "btn primary", onClick: () => save(false), text: t("attendSave") }),
+      h("button", { type: "button", class: "btn", onClick: () => save(true), text: t("clearMarks") }))) };
+}
+
+function remindSheet(note, dueAt) {
+  if (!app.tasks) {
+    loadTab("tasks").then(() => {             // only the quick times change: the note being typed keeps its keyboard
+      const grid = document.querySelector("#sheet .time-grid");
+      if (grid && app.sheet && app.sheet.kind === "reminder") grid.replaceChildren(...timeChips(app.sheet));
+    });
   }
-  return false;
+  openSheet({ kind: "reminder", note: note || "", due: null, pick: false, dueAt: dueAt || null });
 }
 
-async function addReminder() {
-  const draft = app.draft;
-  if (!draft.note.trim()) { notify(t("writeFirst")); return; }
-  if (!draft.due) { notify(t("pickFirst")); return; }
-  if (await reminderAction({ action: "add", note: draft.note, due: draft.due }, t("reminderSet", { x: fmtWhen(draft.due) }))) {
-    app.draft = { note: "", due: null, pick: false };
-    render();
+// ------------------------------------------------------------------ the parts screens share
+
+function pageHead(title, sub, actions) {
+  const r = ROUTES[app.tab] || {};
+  const back = r.back ? h("a", { href: "#" + r.back, class: "back" }, icon("backArrow", 18), t(r.back)) : null;
+  return enter(h("header", { class: "page-head" }, back,
+    h("div", { class: "head-line" },
+      h("div", { class: "head-text" }, sub && !r.back ? h("div", { class: "over", text: sub }) : null,
+        h("h1", { text: title }), sub && r.back ? h("div", { class: "under", text: sub }) : null),
+      actions ? h("div", { class: "head-actions" }, actions) : null)), 0);
+}
+
+function iconButton(name, label, onClick, cls) {
+  return h("button", { type: "button", class: "icon-btn" + (cls ? " " + cls : ""), "aria-label": label, title: label, onClick }, icon(name, 20));
+}
+
+function plusButton() {
+  return iconButton("plus", t("newReminder"), () => remindSheet(""), "ink");
+}
+
+function taskRow(task, now) {
+  const seconds = task.due ? task.due - now : null;
+  const urgent = task.late || (seconds !== null && seconds < 24 * 3600);
+  const end = task.late ? t("overdue") : seconds !== null ? fmtLeft(seconds) : task.opens ? t("opens", { x: fmtSpan(task.opens - now) }) : "";
+  return row({ href: safeUrl(task.url) },
+    h("span", { class: "tile" + (urgent ? " amber" : "") }, icon(task.kind === "quiz" ? "clock" : "task", 18)),
+    rowText(task.name, inLang(task.course, task.course_ar)),
+    h("span", { class: "end" + (urgent ? " amber" : ""), text: end }));
+}
+
+function joinButton(url, cls) {
+  /* The online lecture's meeting link, as the bot saved it from Moodle; nothing when there is none yet. */
+  const href = safeUrl(url);
+  return href ? h("a", { class: cls || "btn primary join", href, target: "_blank", rel: "noopener noreferrer" }, icon("out", 16), t("join")) : null;
+}
+
+function remindButton(note, dueAt) {
+  return h("button", { type: "button", class: "mini-btn", onClick: (e) => { e.preventDefault(); remindSheet(note, dueAt); } }, t("remindMe"));
+}
+
+function absenceCells(a) {
+  return h("span", { class: "cells state-" + a.state, role: "img", "aria-label": t("absOf", { n: a.count, m: a.allowed }) },
+    Array.from({ length: Math.max(a.allowed, a.count) }, (_, n) => h("i", { class: n < a.count ? (n < a.allowed ? "used" : "over") : "" })));
+}
+
+function absenceText(a) {
+  return t("abs_" + a.state, { n: a.left });
+}
+
+function stepper(course, a) {
+  const busy = !!app.busy["abs:" + course];
+  return h("div", { class: "stepper" },
+    h("button", { type: "button", "aria-label": t("absLess"), title: t("absLess"), disabled: busy || a.count === 0 || null,
+      onClick: () => changeAbsence(course, -1) }, icon("minus", 18)),
+    h("button", { type: "button", "aria-label": t("absMore"), title: t("absMore"), disabled: busy || null,
+      onClick: () => changeAbsence(course, 1) }, icon("plus", 18)));
+}
+
+function marksSummary(m) {
+  if (!m) return ["—", t("noMarks")];
+  if (m.grade !== null && m.grade !== undefined) return [num(m.grade), m.official ? t("finalMark") : t("yourMark")];
+  if (m.coursework) return [`${num(m.coursework.got)}/${num(m.coursework.out_of)}`, t("soFar")];
+  if (m.midterm) return [`${num(m.midterm.got)}/${num(m.midterm.out_of)}`, t("midterm")];
+  return ["—", t("noMarks")];
+}
+
+function nextText(lec, now) {
+  if (!lec) return "";
+  const where = modeText(lec.mode, lec.place);
+  const sameDay = new Date(lec.starts * 1000).toDateString() === new Date(now * 1000).toDateString();
+  const when = sameDay ? t("todayAt", { x: fmtTime(lec.starts) }) : `${fmtWeekday(lec.starts)} ${fmtTime(lec.starts)}`;
+  return sameDay ? `${when} · ${where}` : t("nextOn", { x: `${when} · ${where}` });
+}
+
+// ------------------------------------------------------------------ Today
+
+function attendCard(q, now) {
+  if (!q || !q.courses.length) return null;
+  const isToday = new Date(isoDay(q.day) * 1000).toDateString() === new Date(now * 1000).toDateString();
+  const picking = app.attendPick && app.attendPick.day === q.day;
+  const busy = !!app.busy.attend;
+  const names = q.courses.map((c) => courseName(c));
+  const parts = [h("h2", { text: isToday ? t("attendQ") : t("attendQOn", { d: fmtWeekday(isoDay(q.day)) }) }),
+    h("p", { class: "muted", dir: "auto", text: picking ? t("attendPick") : joinNames(names) })];
+  if (picking) {
+    parts.push(h("div", { class: "chips" }, q.courses.map((c) => {
+      const on = app.attendPick.absent.includes(c.course);
+      return h("button", { type: "button", class: "chip" + (on ? " missed" : ""), "aria-pressed": String(on), onClick: () => {
+        const list = app.attendPick.absent;
+        app.attendPick.absent = on ? list.filter((x) => x !== c.course) : list.concat(c.course);
+        render();
+      } }, on ? icon("cross", 14) : null, courseName(c));
+    })));
+    parts.push(h("button", { type: "button", class: "btn primary", disabled: busy || null,
+      onClick: () => recordDay(q.day, app.attendPick.absent), text: t("attendSave") }));
+  } else {
+    parts.push(h("div", { class: "btn-row three" },
+      h("button", { type: "button", class: "btn soft", disabled: busy || null, onClick: () => recordDay(q.day, []), text: t("attendAll") }),
+      h("button", { type: "button", class: "btn", disabled: busy || null, onClick: () => { app.attendPick = { day: q.day, absent: [] }; render(); }, text: t("attendSome") }),
+      h("button", { type: "button", class: "btn", disabled: busy || null, onClick: () => recordDay(q.day, q.courses.map((c) => c.course)), text: t("attendNone") })));
   }
+  return card({ class: "card attend", "aria-label": t("attendance") }, parts);
 }
 
-function choiceChip(label, due) {
-  const chosen = app.draft.due === due && !app.draft.pick;
-  return h("button", { type: "button", class: "chip-btn" + (chosen ? " on" : ""), "aria-pressed": String(chosen),
-    onClick: () => { app.draft.due = due; app.draft.pick = false; render(); } }, label);
+function dayRail(d) {
+  const now = d.now;
+  const endOfDay = new Date(now * 1000); endOfDay.setHours(24, 0, 0, 0);
+  const events = [];
+  for (const lec of d.today || []) events.push({ at: lec.starts, end: lec.ends, kind: "lecture", lec });
+  for (const task of d.tasks || []) {
+    if (task.due && task.due < endOfDay.getTime() / 1000 && task.due > now - 3600) events.push({ at: task.due, kind: "task", task });
+  }
+  for (const r of d.reminders_today || []) events.push({ at: r.due, kind: "reminder", r });
+  events.sort((a, b) => a.at - b.at);
+  const upcoming = events.find((e) => e.kind === "lecture" && e.end > now);
+  const items = [];
+  let nowShown = false;
+  const nowMark = () => h("li", { class: "rail-item now-mark" }, h("span", { class: "rail-time", text: fmtTime(now) }),
+    h("span", { class: "rail-dot", "aria-hidden": "true" }), h("span", { class: "now-label", text: t("now") }));
+  for (const e of events) {
+    const past = (e.end || e.at) <= now;
+    if (!nowShown && !past && e.at > now) { items.push(nowMark()); nowShown = true; }
+    if (e === upcoming) {
+      const live = e.at <= now;
+      const mins = Math.round((e.at - now) / 60);
+      const when = live ? t("liveNow") : mins < 60 ? t("inMin", { n: mins }) : t("inHours", { h: Math.floor(mins / 60), m: mins % 60 });
+      if (live && !nowShown) nowShown = true;
+      items.push(h("li", { class: "rail-item next" + (live ? " live" : "") },
+        h("span", { class: "rail-time", text: fmtTime(e.at) }), h("span", { class: "rail-dot", "aria-hidden": "true" }),
+        h("div", { class: "next-card" },
+          h("span", { class: "next-when", text: `${when} · ${modeText(e.lec.mode, e.lec.place)}` }),
+          h("strong", { dir: "auto", text: courseName(e.lec) }),
+          h("span", { class: "muted", text: [`${fmtTime(e.lec.starts)} – ${fmtTime(e.lec.ends)}`, e.lec.section ? t("section", { s: e.lec.section }) : ""].filter(Boolean).join(" · ") }),
+          joinButton(e.lec.join))));
+      continue;
+    }
+    const kindClass = e.kind === "task" ? " task" : e.kind === "reminder" ? " reminder" : "";
+    let title, sub;
+    if (e.kind === "lecture") { title = courseName(e.lec); sub = modeText(e.lec.mode, e.lec.place); }
+    else if (e.kind === "task") { title = t("due", { x: e.task.name }); sub = inLang(e.task.course, e.task.course_ar); }
+    else { title = e.r.note.split("\n")[0]; sub = t("reminderAt"); }
+    items.push(h("li", { class: "rail-item" + kindClass + (past ? " past" : "") },
+      h("span", { class: "rail-time", text: fmtTime(e.at) }), h("span", { class: "rail-dot", "aria-hidden": "true" }),
+      h("div", { class: "rail-text" }, h("span", { class: "title", dir: "auto", text: title }), h("span", { class: "sub", dir: "auto", text: sub }))));
+  }
+  if (!events.length || !events.some((e) => (e.end || e.at) > now)) {
+    if (events.length) items.push(nowMark());          // the day's lectures stay, faded; then the next one to come
+    const next = d.next;
+    if (next) {
+      items.push(h("li", { class: "rail-item next" },
+        h("span", { class: "rail-time", text: dayShort(new Date(next.starts * 1000).getDay()) }), h("span", { class: "rail-dot", "aria-hidden": "true" }),
+        h("div", { class: "next-card" },
+          h("span", { class: "next-when", text: `${t("nextClass")} · ${modeText(next.mode, next.place)}` }),
+          h("strong", { dir: "auto", text: courseName(next) }),
+          h("span", { class: "muted", text: `${fmtDay(next.starts)} · ${fmtTime(next.starts)}` }))));
+    } else {
+      items.push(h("li", { class: "rail-item" }, h("span", { class: "rail-time" }), h("span", { class: "rail-dot", "aria-hidden": "true" }),
+        h("div", { class: "rail-text" }, h("span", { class: "sub", text: t("noLectures") }))));
+    }
+  } else if (!nowShown) items.push(nowMark());
+  return h("ol", { class: "rail", "aria-label": t("today") }, items);
 }
 
-function viewTasks(d) {
-  if (!d) return h("div", { class: "loading", "aria-live": "polite" }, h("span", { class: "spinner" }));
-  const c = d.choices || {};
-  const note = h("textarea", { class: "note-input", rows: 3, maxlength: d.note_limit, dir: "auto",
-    placeholder: t("reminderPlaceholder"), "aria-label": t("newReminder") });
-  note.value = app.draft.note;
-  note.addEventListener("input", () => { app.draft.note = note.value; });
-  const picker = h("input", { type: "datetime-local", class: "time-input", "aria-label": t("pickTime"), min: localInput(d.now + 60) });
-  if (app.draft.pick && app.draft.due) picker.value = localInput(app.draft.due);
-  picker.addEventListener("change", () => {
-    const [day, time] = picker.value.split("T");          // read as local time, in every browser
-    const [y, mo, d] = (day || "").split("-").map(Number), [hh, mm] = (time || "").split(":").map(Number);
-    const at = new Date(y, mo - 1, d, hh, mm).getTime() / 1000;
-    app.draft.due = Number.isFinite(at) ? at : null;
+function leftToday(d) {
+  const endOfDay = new Date(d.now * 1000); endOfDay.setHours(24, 0, 0, 0);
+  const end = endOfDay.getTime() / 1000;
+  const n = (d.today || []).filter((l) => l.ends > d.now).length
+    + (d.tasks || []).filter((task) => task.due && task.due > d.now && task.due < end).length
+    + (d.reminders_today || []).filter((r) => r.due > d.now).length;
+  return n === 0 ? t("nothingLeftToday") : n === 1 ? t("oneLeftToday") : t("leftToday", { n });
+}
+
+function todayWeekSwitch() {
+  return h("div", { class: "seg small", role: "tablist", "aria-label": t("week") },
+    h("a", { href: "#today", role: "tab", "aria-selected": String(app.tab === "today"), text: t("today") }),
+    h("a", { href: "#week", role: "tab", "aria-selected": String(app.tab === "week"), text: t("week") }));
+}
+
+function topActions() {
+  return [iconButton("refresh", t("checkNow"), checkNow), plusButton()];
+}
+
+function viewToday(d) {
+  let i = 0;
+  const unread = unreadCount();
+  const head = enter(h("header", { class: "page-head" },
+    h("div", { class: "head-line" }, todayWeekSwitch(), h("div", { class: "head-actions" }, topActions())),
+    h("div", { class: "head-text" }, h("div", { class: "over", text: fmtDay(d.now) }), h("h1", { text: leftToday(d) }))), i++);
+  const later = (d.tasks || []).filter((task) => {
+    const endOfDay = new Date(d.now * 1000); endOfDay.setHours(24, 0, 0, 0);
+    return !task.due || task.due >= endOfDay.getTime() / 1000 || task.late;
   });
-  const chips = [c.campus ? choiceChip(t("campusDay", { x: fmtWhen(c.campus) }), c.campus) : null,
-    c.lecture ? choiceChip(t("beforeLecture", { x: fmtWhen(c.lecture.at) }), c.lecture.at) : null,
-    h("button", { type: "button", class: "chip-btn" + (app.draft.pick ? " on" : ""), "aria-pressed": String(app.draft.pick),
-      onClick: () => { app.draft.pick = true; app.draft.due = null; render(); } }, t("pickTime"))];
+  const main = h("div", { class: "col" },
+    unread ? enter(h("a", { href: "#updates", class: "banner" }, h("span", { class: "dot", "aria-hidden": "true" }),
+      h("span", { class: "grow", text: unread === 1 ? t("newUpdate") : t("newUpdates", { n: unread }) }), icon("chevron", 16)), i++) : null,
+    enter(dayRail(d), i++));
+  const side = h("div", { class: "col" },
+    enter(attendCard(d.attend, d.now), i++),
+    enter(h("section", { class: "stack" }, sectionTitle(t("comingUp"), link("#reminders", t("allTasks"))),
+      card({ class: "card list" }, later.length ? later.slice(0, 5).map((task) => taskRow(task, d.now)) : h("p", { class: "empty", text: t("noTasks") }))), i++));
+  return h("div", { class: "page" }, head, h("div", { class: "cols" }, main, side));
+}
 
-  const reminderRows = d.reminders.map((r) => h("div", { class: "row" },
-    h("div", { class: "row-tile" }, icon("bell", 18)),
-    h("div", { class: "body" }, h("span", { class: "title", dir: "auto", text: r.note.split("\n")[0] }),
-      h("span", { class: "sub", text: fmtWhen(r.due) })),
-    h("div", { class: "actions-row" },
-      h("button", { type: "button", class: "icon-btn small", "aria-label": t("snooze"), title: t("snooze"),
-        onClick: () => reminderAction({ action: "snooze", id: r.id }, t("snoozed")) }, icon("snooze", 18)),
-      h("button", { type: "button", class: "icon-btn small danger", "aria-label": t("delete"), title: t("delete"),
-        onClick: () => { if (confirm(t("deleteConfirm"))) reminderAction({ action: "delete", id: r.id }, t("deleted")); } },
-        icon("trash", 18)))));
+// ------------------------------------------------------------------ Week (the timetable)
 
-  const taskRows = d.tasks.map((task) => {
-    const seconds = task.due ? task.due - d.now : null;
-    const urgent = task.late || (seconds !== null && seconds < 24 * 3600);
-    const link = safeUrl(task.url);
-    return h(link ? "a" : "div", { class: "row", href: link, target: link ? "_blank" : null, rel: link ? "noopener noreferrer" : null },
-      h("div", { class: "row-tile" + (urgent ? " urgent" : " calm") }, icon(task.kind === "quiz" ? "clock" : "file", 20)),
-      h("div", { class: "body" }, h("span", { class: "title", dir: "auto", text: task.name }),
-        h("span", { class: "sub", dir: "auto", text: inLang(task.course, task.course_ar) })),
-      h("span", { class: "end" + (urgent ? " urgent" : ""), text: task.late ? t("overdue") : seconds !== null ? fmtLeft(seconds)
-        : task.opens ? t("opens", { x: fmtSpan(task.opens - d.now) }) : "" }));
+function viewWeek(w) {
+  const days = w.days;
+  const todayIndex = days.findIndex((day) => day.today);
+  const shownDays = days.map((day, n) => ({ day, n })).filter(({ day }) => day.lectures.length || day.today);
+  if (app.weekDay === null || !days[app.weekDay]) app.weekDay = todayIndex >= 0 ? todayIndex : (shownDays[0] || { n: 0 }).n;
+  const chosen = days[app.weekDay];
+  const campus = days.map((day, n) => ({ day, n })).filter(({ day }) => day.lectures.some((l) => modeClass(l.mode) === "campus")).map(({ n }) => dayName(n));
+  const courseCount = new Set(days.flatMap((day) => day.lectures.map((l) => l.course))).size;
+  const head = enter(h("header", { class: "page-head" },
+    h("div", { class: "head-line" }, todayWeekSwitch(), h("div", { class: "head-actions" }, topActions())),
+    h("div", { class: "head-text" }, h("div", { class: "over", text: t("termLine", { n: courseCount }) }), h("h1", { text: t("yourWeek") }))), 0);
+  if (!days.some((day) => day.lectures.length)) return h("div", { class: "page" }, head, enter(emptyCard(t("noTimetable")), 1));
+  const picker = enter(h("div", { class: "day-picker", role: "tablist", "aria-label": t("week") },
+    shownDays.map(({ day, n }) => h("button", { type: "button", role: "tab", "aria-selected": String(n === app.weekDay),
+      class: day.today ? "is-today" : null, onClick: () => { app.weekDay = n; render(); } },
+      h("span", { class: "dn", text: dayShort(n) }), h("span", { class: "dc", text: String(day.lectures.length) })))), 1);
+  const lectures = chosen.lectures.map((lec, n) => enter(h("div", { class: "slot" },
+    h("span", { class: "slot-time" }, h("b", { text: clock(lec.start) }), h("span", { text: clock(lec.end) })),
+    h("div", { class: "slot-card mode-" + modeClass(lec.mode) },
+      h("strong", { dir: "auto", text: courseName(lec) }),
+      h("span", { class: "muted", text: [modeText(lec.mode, lec.place), lec.section ? t("section", { s: lec.section }) : ""].filter(Boolean).join(" · ") }))), n + 2));
+  return h("div", { class: "page" }, head, picker,
+    h("h2", { class: "day-title", text: dayName(app.weekDay) }),
+    lectures.length ? h("div", { class: "slots" }, lectures) : emptyCard(t("noClassesDay")),
+    campus.length ? h("p", { class: "foot", text: t("onCampusDays", { d: joinNames(campus) }) }) : null);
+}
+
+// ------------------------------------------------------------------ Courses and one course
+
+function courseTone(c, now) {
+  const a = c.absences;
+  if (a && a.state !== "ok") return "amber";
+  if ((c.tasks || []).some((task) => task.late || (task.due && task.due - now < 24 * 3600))) return "amber";
+  return "olive";
+}
+
+function courseNote(c, now) {
+  const a = c.absences;
+  if (a && a.state !== "ok") return [`${t("absOf", { n: a.count, m: a.allowed })}: ${absenceText(a)}`, "amber"];
+  const task = (c.tasks || [])[0];
+  if (task) {
+    const seconds = task.due ? task.due - now : null;
+    const end = task.late ? t("overdue") : seconds !== null ? fmtLeft(seconds) : task.opens ? t("opens", { x: fmtSpan(task.opens - now) }) : "";
+    return [[task.name, end].filter(Boolean).join(" · "), seconds !== null && seconds < 24 * 3600 ? "amber" : ""];
+  }
+  return [t("nothingDue"), ""];
+}
+
+function courseHref(name) {
+  return "#course/" + encodeURIComponent(name);
+}
+
+function viewCourses(cs) {
+  const now = cs.now;
+  const head = pageHead(t("yourCourses"), t("termLine", { n: cs.courses.length }), topActions());
+  if (!cs.courses.length) return h("div", { class: "page" }, head, enter(emptyCard(t("noCourses")), 1));
+  const rows = cs.courses.map((c) => {
+    const [note, noteTone] = courseNote(c, now);
+    const [mark, markLabel] = marksSummary(c.marks);
+    return h("a", { href: courseHref(c.name), class: "course-row tone-" + courseTone(c, now) },
+      h("span", { class: "tone-bar", "aria-hidden": "true" }),
+      h("span", { class: "body" },
+        h("span", { class: "title", dir: "auto", text: inLang(c.name, c.name_ar) }),
+        c.next ? h("span", { class: "sub", text: nextText(c.next, now) }) : null,
+        h("span", { class: "cnote " + noteTone, dir: "auto", text: note })),
+      h("span", { class: "mark" }, h("b", { text: mark }), h("span", { text: markLabel })));
   });
-
-  return h("div", { class: "grid" },
-    enter(h("header", { class: "header wide" }, h("h1", { class: "display", text: t("tasksTitle") })), 0),
-    enter(h("section", { class: "card new-reminder" },
-      h("h2", { class: "group-title", text: t("newReminder") }), note,
-      h("div", { class: "chips" }, chips), app.draft.pick ? picker : null,
-      h("button", { type: "button", class: "btn primary", onClick: addReminder }, icon("bell", 18), t("add"))), 1),
-    enter(h("section", { class: "section" }, h("h2", { class: "group-title", text: t("remindersTitle") }),
-      h("div", { class: "card list" }, reminderRows.length ? reminderRows : h("div", { class: "empty", text: t("noReminders") }))), 2),
-    enter(h("section", { class: "section wide" }, h("h2", { class: "group-title", text: t("allTasksTitle") }),
-      h("div", { class: "card list" }, taskRows.length ? taskRows : h("div", { class: "empty", text: t("noTasks") }))), 3));
+  return h("div", { class: "page" }, head, enter(card({ class: "card list courses-list" }, rows), 1),
+    enter(h("p", { class: "foot", text: t("coursesHint") }), 2));
 }
 
-function dayName(index) {
-  return new Intl.DateTimeFormat(prefs.lang === "ar" ? "ar-JO" : "en-GB", { weekday: "long" })
-    .format(new Date(2026, 10, 29 + index));                     // 29 Nov 2026 is a Sunday: the week starts there
-}
-
-function clock(hhmm) {
-  const [hh, mm] = String(hhmm).split(":").map(Number);
-  return fmtTime(new Date(2026, 0, 1, hh, mm).getTime() / 1000);
-}
-
-async function changeAbsence(course, delta) {
-  if (app.busy["abs:" + course]) return;
-  app.busy["abs:" + course] = true;
-  render();
-  try {
-    const answer = await post("/api/absences", { course, delta });
-    if (answer.ok) {
-      app.changedAt.week = Date.now();
-      if (answer.body.days) app.week = answer.body; else refresh();
-      notify(t("saved"));
-    } else notify(answer.body.error || t("actionFailed"));
-  } catch (e) {
-    notify(t("offline"));
-    refresh();                                      // it may have been saved: show what the PC has, never guess
-  } finally {
-    app.busy["abs:" + course] = false;
-    render();
+function viewCourse(cs, name) {
+  const c = cs.courses.find((x) => x.name === name);
+  if (!c) return h("div", { class: "page" }, pageHead(t("courses")), emptyCard(t("courseMissing")));
+  const now = cs.now;
+  const slots = c.slots || [];
+  const section = (slots.find((s) => s.section) || {}).section;
+  const sub = [Array.from(new Set(slots.map((s) => dayShort(["sun", "mon", "tue", "wed", "thu", "fri", "sat"].indexOf(s.day))))).join(prefs.lang === "ar" ? "، " : ", "),
+    section ? t("section", { s: section }) : "", c.marks && c.marks.hours ? hours(c.marks.hours) : ""].filter(Boolean).join(" · ");
+  let i = 1;
+  const parts = [pageHead(inLang(c.name, c.name_ar), sub, [plusButton()])];
+  if (c.next) {
+    parts.push(enter(card({ class: "card next-class", "aria-label": t("nextClass") },
+      h("div", { class: "grow" }, h("span", { class: "label", text: t("nextClass") }),
+        h("strong", { text: `${fmtWeekday(c.next.starts)} ${fmtTime(c.next.starts)} – ${fmtTime(c.next.ends)}` }),
+        h("span", { class: "muted", text: modeText(c.next.mode, c.next.place) })),
+      h("div", { class: "row-actions" }, joinButton(c.next.join, "mini-btn strong"), h("a", { href: "#week", class: "mini-btn", text: t("week") }))), i++));
   }
-}
-
-function absenceRow(a) {
-  const dots = [];
-  for (let n = 0; n < Math.max(a.allowed, a.count); n++) {
-    dots.push(h("span", { class: "abs-dot" + (n < a.count ? (n < a.allowed ? " used" : " over") : "") }));
+  const a = c.absences;
+  if (a) {
+    parts.push(enter(card({ class: "card absence-card state-" + a.state, "aria-label": t("absences") },
+      h("div", { class: "line" },
+        h("div", { class: "grow" }, h("strong", { text: t("absOf", { n: a.count, m: a.allowed }) }), h("span", { text: absenceText(a) })),
+        stepper(c.name, a)),
+      absenceCells(a)), i++));
   }
-  const busy = !!app.busy["abs:" + a.course];
-  return h("div", { class: "row abs-row state-" + a.state },
-    h("div", { class: "body" },
-      h("span", { class: "title", dir: "auto", text: inLang(a.course, a.course_ar) }),
-      h("div", { class: "abs-dots", role: "img", "aria-label": t("absOf", { n: a.count, m: a.allowed }) }, dots),
-      h("span", { class: "sub abs-state", text: `${t("absOf", { n: a.count, m: a.allowed })} · ${t("abs_" + a.state, { n: a.left })}` })),
-    h("div", { class: "actions-row" },
-      h("button", { type: "button", class: "icon-btn small", "aria-label": t("absLess"), title: t("absLess"),
-        disabled: busy || a.count === 0 || null, onClick: () => changeAbsence(a.course, -1) }, "−"),
-      h("button", { type: "button", class: "icon-btn small", "aria-label": t("absMore"), title: t("absMore"),
-        disabled: busy || null, onClick: () => changeAbsence(a.course, 1) }, "+")));
-}
-
-function viewWeek(d) {
-  if (!d) return h("div", { class: "loading", "aria-live": "polite" }, h("span", { class: "spinner" }));
-  const days = d.days.filter((day) => day.lectures.length);
-  const dayCards = days.map((day, n) => enter(h("section", { class: "card day" + (day.today ? " today" : "") },
-    h("div", { class: "day-head" }, h("span", { class: "day-name", text: dayName(d.days.indexOf(day)) }),
-      day.today ? h("span", { class: "pill", text: t("today") }) : null),
-    day.lectures.map((lec) => h("div", { class: "lecture mode-" + (/online/i.test(lec.mode) ? "online" : /activity/i.test(lec.mode) ? "activity" : "campus") },
-      h("span", { class: "lec-time num", text: `${clock(lec.start)} – ${clock(lec.end)}` }),
-      h("span", { class: "title", dir: "auto", text: inLang(lec.course, lec.course_ar) }),
-      h("span", { class: "sub", text: [/online/i.test(lec.mode) ? t("online") : /activity/i.test(lec.mode) ? t("activity") : (lec.place || t("inPerson")),
-        lec.section ? t("section", { s: lec.section }) : ""].filter(Boolean).join(" · ") })))), n + 1));
-  return h("div", { class: "grid" },
-    enter(h("header", { class: "header wide" }, h("h1", { class: "display", text: t("weekTitle") })), 0),
-    days.length ? dayCards : enter(h("section", { class: "card empty wide", text: t("noTimetable") }), 1),
-    enter(h("section", { class: "section wide" }, h("h2", { class: "group-title", text: t("absencesTitle") }),
-      h("div", { class: "card list" }, d.attendance.length ? d.attendance.map(absenceRow)
-        : h("div", { class: "empty", text: t("noAbsences") }))), days.length + 1));
-}
-
-async function checkGrades() {
-  try {
-    const answer = await post("/api/finals-check");
-    notify(answer.ok ? t("checkGradesStarted") : answer.body.error || t("actionFailed"));
-  } catch (e) {
-    notify(t("offline"));
+  const m = c.marks;
+  if (m) {
+    const lines = [];
+    if (m.midterm) lines.push([t("midtermRow"), `${num(m.midterm.got)} / ${num(m.midterm.out_of)}`]);
+    if (m.coursework) lines.push([t("courseworkRow"), `${num(m.coursework.got)} / ${num(m.coursework.out_of)}`]);
+    if (m.grade !== null && m.grade !== undefined) lines.push([m.official ? t("officialRow") : t("yourMark"), `${num(m.grade)} / 100`]);
+    parts.push(enter(card({ class: "card marks-card", "aria-label": t("marksSoFar") },
+      h("div", { class: "line head" }, h("strong", { text: t("marksSoFar") }),
+        h("button", { type: "button", class: "text-btn", onClick: () => openMarks(m.key), text: t("changeMarks") })),
+      lines.length ? lines.map(([k, v]) => h("div", { class: "line kv" }, h("span", { text: k }), h("span", { class: "num", text: v })))
+        : h("p", { class: "muted", text: t("noMarks") }),
+      h("div", { class: "line foot-line" }, h("span", {}, `${t("bestReach")}: `, h("b", { text: num(m.ceiling) })),
+        link("#need/" + encodeURIComponent(m.key), t("need")))), i++));
   }
+  parts.push(enter(h("section", { class: "stack" }, sectionTitle(t("toDo")),
+    card({ class: "card list" }, c.tasks.length ? c.tasks.map((task) => h("div", { class: "row-wrap" }, taskRow(task, now),
+      h("div", { class: "row-actions" }, remindButton(`${task.name} · ${inLang(c.name, c.name_ar)}`, task.due))))
+      : h("p", { class: "empty", text: t("nothingDue") }))), i++));
+  if (c.updates.length) {
+    parts.push(enter(h("section", { class: "stack" }, sectionTitle(t("latest")),
+      card({ class: "card list" }, c.updates.map((e) => row({ href: safeUrl(e.url) },
+        h("span", { class: "tile " + (FEED_TONE[e.kind] || "") }, icon(FEED_ICON[e.kind] || "bell", 18)),
+        rowText(e.title, fmtSpan(e.at - Date.now() / 1000)))))), i++));
+  }
+  return h("div", { class: "page narrow" }, parts);
 }
 
-async function flipFinals(on) {
-  await flip("FINALS_WATCH", on);
-  refresh();                                            // the Grades screen shows the new state
+function openMarks(key) {
+  /* The marks sheet for one course of gpa.json (by its key there), or for the first when none is named. */
+  if (!app.grades) { loadTab("grades").then(() => { if (app.grades) openMarks(key); }); return; }
+  const list = app.grades.courses || [];
+  const c = key ? list.find((x) => x.name === key) : list[0];
+  if (!c) { notify(t("courseMissing")); return; }             // never a different course than the one tapped
+  const base = c.coursework || c.midterm;
+  openSheet({ kind: "marks", course: c.name, got: base ? base.got : "", out_of: base ? base.out_of : "" });
 }
 
-function viewGrades(d, f) {
-  const parts = [enter(h("header", { class: "header wide" }, h("h1", { class: "display", text: t("grades") })), 0),
-    enter(gpaCard(d.gpa), 1)];
+// ------------------------------------------------------------------ Updates
+
+const FEED_ICON = { message: "chat", notification: "bell", moodle: "file", grade: "grades", reminder: "clock", other: "bell" };
+const FEED_TONE = { message: "info", notification: "amber", moodle: "olive", grade: "amber", reminder: "", other: "" };
+const FILTERS = [["all", () => true], ["messages", (e) => e.kind === "message"], ["moodle", (e) => e.kind === "moodle"],
+                 ["marksFilter", (e) => e.kind === "grade"], ["other", (e) => !["message", "moodle", "grade"].includes(e.kind)]];
+
+function feedCard(e, now, fresh) {
+  const url = safeUrl(e.url);
+  return h("article", { class: "card feed" + (fresh ? " fresh" : "") },
+    h("span", { class: "tile " + (FEED_TONE[e.kind] || "") }, icon(FEED_ICON[e.kind] || "bell", 18)),
+    h("div", { class: "feed-body" },
+      h("div", { class: "feed-top" }, h("strong", { dir: "auto", text: e.title }), h("span", { class: "time", text: fmtSpan(e.at - now) })),
+      e.text ? h("p", { class: "feed-text", dir: "auto", text: e.text }) : null,
+      h("div", { class: "row-actions" },
+        url ? h("a", { class: "mini-btn strong", href: url, target: "_blank", rel: "noopener noreferrer" }, icon("out", 14), t("open")) : null,
+        remindButton(e.title))));
+}
+
+function viewUpdates(d) {
+  const now = Date.now() / 1000;
+  const pass = (FILTERS.find(([name]) => name === app.filter) || FILTERS[0])[1];
+  const all = (d && Array.isArray(d.items) ? d.items : []);
+  const items = all.filter(pass);
+  const since = app.updatesSince;
+  const fresh = all.filter((e) => e.at > since).length;
+  const startOfDay = new Date(); startOfDay.setHours(0, 0, 0, 0);
+  const groups = [[t("groupNew"), items.filter((e) => e.at > since)],
+    [t("groupToday"), items.filter((e) => e.at <= since && e.at >= startOfDay.getTime() / 1000)],
+    [t("groupEarlier"), items.filter((e) => e.at <= since && e.at < startOfDay.getTime() / 1000)]];
+  let i = 2;
+  const head = pageHead(t("updates"), fresh ? t("nOfTotal", { n: fresh }) : t("allCaught"),
+    [h("button", { type: "button", class: "mini-btn", onClick: () => { markRead(); app.updatesSince = app.seenAt; render(); }, text: t("markAllRead") })]);
+  const filters = enter(h("div", { class: "chips filters", role: "tablist", "aria-label": t("updates") },
+    FILTERS.map(([name]) => h("button", { type: "button", role: "tab", "aria-selected": String(app.filter === name),
+      class: "chip" + (app.filter === name ? " on" : ""), onClick: () => { app.filter = name; render(); }, text: t(name) }))), 1);
+  const blocks = groups.filter(([, list]) => list.length).map(([title, list]) => enter(h("section", { class: "stack" },
+    h("h2", { class: "group-title", text: title }),
+    h("div", { class: "feed-list" }, list.map((e) => feedCard(e, now, e.at > since)))), i++));
+  return h("div", { class: "page narrow" }, head, filters,
+    blocks.length ? blocks : enter(emptyCard(t("inboxEmpty")), i),
+    h("p", { class: "foot", text: t("updatesNote") }));
+}
+
+// ------------------------------------------------------------------ Me and its places
+
+function viewMe(d) {
+  const g = d.gpa || {};
+  const deg = app.degree && app.degree.available ? app.degree.progress : null;
+  const left = deg ? Math.max(deg.term > 0 ? deg.after : deg.remaining, 0) : null;
+  const waiting = d.reminders || 0;
+  const head = pageHead(t("me"), t("meSub"), [h("a", { href: "#settings", class: "icon-btn", "aria-label": t("settings"), title: t("settings") }, icon("settings", 20))]);
+  const stats = enter(card({ class: "card stats" },
+    h("div", { class: "stat" }, h("b", { class: "num", text: fmtNumber(g.cumulative, 2) }), h("span", { text: t("gpaNow") })),
+    h("div", { class: "stat" }, h("b", { class: "num" }, deg ? String(deg.passed) : "—", deg ? h("small", { text: ` / ${deg.degree}` }) : null),
+      h("span", { text: deg ? t("hoursDone", { n: left }) : t("notYet") }))), 1);
+  const tiles = [["grades", t("gradesSub")], ["need", t("needSub")], ["plan", left !== null ? t("planSub", { n: left }) : t("notYet")],
+    ["reminders", t("remindersSub", { n: waiting })]].map(([name, sub]) => h("a", { href: "#" + name, class: "tile-card" },
+    h("span", { class: "tile olive" }, icon(name, 18)), h("span", { class: "tile-text" }, h("strong", { text: t(name) }), h("span", { text: sub }))));
+  const rows = [["attendance", t("attendanceSub")], ["record", t("recordSub")], ["settings", t("settingsSub")]].map(([name, sub]) =>
+    row({ href: "#" + name }, h("span", { class: "tile" }, icon(name, 18)), rowText(t(name), sub), chevron()));
+  return h("div", { class: "page narrow" }, head, stats, enter(h("div", { class: "tiles" }, tiles), 2),
+    enter(card({ class: "card list" }, rows), 3));
+}
+
+function viewGrades(gr) {
+  const f = gr.finals;
+  const parts = [pageHead(t("grades"), t("gradesSub"))];
+  parts.push(enter(card({ class: "card summary" },
+    h("div", { class: "grow" }, h("span", { class: "label", text: t("gpaNow") }), h("b", { class: "big num", text: fmtNumber(gr.cumulative, 2) }),
+      h("span", { class: "muted", text: t("gpaWith", { x: fmtNumber(gr.projected, 2) }) })),
+    h("a", { href: "#need", class: "btn primary inline", text: t("need") })), 1));
+  const rows = gr.courses.map((c) => {
+    const [mark] = marksSummary(c);
+    const base = c.grade !== null && c.grade !== undefined ? c.grade : c.coursework ? c.coursework.got : c.midterm ? c.midterm.got : null;
+    const outOf = c.grade !== null && c.grade !== undefined ? 100 : c.coursework ? c.coursework.out_of : c.midterm ? c.midterm.out_of : null;
+    const pct = base !== null && outOf ? Math.max(0, Math.min(100, (base / outOf) * 100)) : 0;
+    const low = base !== null && outOf && base / outOf < 0.5;
+    return h("a", { href: courseHref(c.page || c.name), class: "row bar-row" },
+      h("span", { class: "body" }, h("span", { class: "title", dir: "auto", text: inLang(c.name, c.name_ar) }),
+        h("span", { class: "bar" + (low ? " amber" : "") }, h("i", { style: `width:${pct.toFixed(0)}%` }))),
+      h("span", { class: "end num" + (base === null ? " muted" : low ? " amber" : ""), text: base === null ? t("notYet") : mark }));
+  });
+  parts.push(enter(h("section", { class: "stack" }, sectionTitle(t("termMarks")),
+    card({ class: "card list" }, rows.length ? rows : h("p", { class: "empty", text: t("noMarks") })),
+    rows.length ? h("button", { type: "button", class: "btn dashed", onClick: () => openMarks(null), text: "+ " + t("addMark") }) : null), 2));
   if (f) {
     const busy = !!app.busy.FINALS_WATCH;
-    const status = f.on ? t("finalsOn", { n: f.interval_minutes }) : t("finalsOff");
-    const rows = (f.courses || []).map((c) => {
+    const finals = (f.courses || []).map((c) => {
       const mark = c.mark === null || c.mark === undefined ? null : Number(c.mark);
       const passed = mark !== null && mark >= f.pass_mark;
-      return h("div", { class: "row slim" },
-        h("div", { class: "row-tile" + (mark === null ? " calm" : passed ? "" : " urgent") }, icon(mark === null ? "clock" : passed ? "check" : "cross", 18)),
-        h("div", { class: "body" }, h("span", { class: "title", dir: "auto", text: inLang(c.name_en, c.name_ar) }),
-          h("span", { class: "sub", text: mark === null ? t("notPublished") : passed ? t("passedMark") : t("belowPass", { p: f.pass_mark }) })),
-        mark === null ? null : h("span", { class: "end num" + (passed ? "" : " urgent"), text: `${fmtNumber(mark, 0)} / 100` }));
+      return h("div", { class: "row" },
+        h("span", { class: "tile" + (mark === null ? "" : passed ? " olive" : " amber") }, icon(mark === null ? "clock" : passed ? "check" : "cross", 16)),
+        rowText(inLang(c.name_en, c.name_ar), mark === null ? t("notPublished") : passed ? t("passedMark") : t("belowPass", { p: f.pass_mark })),
+        mark === null ? null : h("span", { class: "end num" + (passed ? "" : " amber"), text: `${num(mark)} / 100` }));
     });
-    parts.push(enter(h("section", { class: "card finals wide" },
-      h("div", { class: "setting-line" },
-        h("div", { class: "stat" }, h("span", { class: "name", text: t("finalsTitle") }), h("span", { class: "small", text: status })),
-        h("button", { type: "button", class: "switch", role: "switch", "aria-checked": String(!!f.on), "aria-label": t("finalsWatch"),
-          "aria-busy": busy ? "true" : null, disabled: busy || null, onClick: () => flipFinals(!f.on) }, h("span", {}))),
-      f.window && f.window.from ? h("span", { class: "small", text: t("finalsWindow", { a: f.window.from, b: f.window.to }) }) : null,
-      f.complete ? h("span", { class: "small", text: t("finalsComplete") }) : null,
-      rows.length ? h("div", { class: "card list inner" },
-        h("div", { class: "group-head" }, h("span", { class: "group-name", text: t("termGrades") }),
-          h("span", { class: "small num", text: `${f.published} / ${f.total}` })), rows)
-        : h("span", { class: "small", text: t("gradesNotRead") }),
-      h("button", { type: "button", class: "btn", onClick: checkGrades }, icon("refresh", 18), t("checkGrades"))), 2));
+    parts.push(enter(h("section", { class: "stack" }, sectionTitle(t("finalsTitle")),
+      card({ class: "card padded" },
+        h("div", { class: "line" }, h("div", { class: "grow" }, h("strong", { text: t("finalsWatch") }),
+          h("span", { class: "muted", text: f.on ? t("finalsOn", { n: f.interval_minutes }) : t("finalsOff") })),
+          switchButton(f.on, t("finalsWatch"), busy, () => flip("FINALS_WATCH", !f.on))),
+        f.window && f.window.from ? h("span", { class: "muted small", text: t("finalsWindow", { a: f.window.from, b: f.window.to }) }) : null,
+        f.complete ? h("span", { class: "muted small", text: t("finalsComplete") }) : null),
+      finals.length ? card({ class: "card list" }, finals) : emptyCard(t("gradesNotRead")),
+      h("button", { type: "button", class: "btn", onClick: checkGrades }, icon("refresh", 18), t("checkGrades"))), 3));
   }
-  return h("div", { class: "grid" }, parts);
+  return h("div", { class: "page narrow" }, parts);
+}
+
+function needCalc(n) {
+  const got = Number(n.got), outOf = Number(n.out_of);
+  if (n.got === "" || n.out_of === "" || !Number.isFinite(got) || !Number.isFinite(outOf) || outOf <= 0 || outOf >= 100 || got > outOf || got < 0) return null;
+  const weight = 100 - outOf;
+  return (target) => ({ need: target - got, weight });
+}
+
+function needResult(n) {
+  const calc = needCalc(n);
+  if (!calc) return h("div", { class: "result" }, h("p", { class: "muted", text: t("typeMarks") }));
+  const r = calc(n.target);
+  let line;
+  if (r.need <= 0) line = h("p", { text: t("secured") });
+  else if (r.need > r.weight) line = h("p", { text: t("outOfReach", { w: num(r.weight) }) });
+  else line = h("p", { text: t("needPct", { p: Math.round((r.need / r.weight) * 100) }) });
+  const table = [90, 80, 70, 60, 50].map((target) => {
+    const x = calc(target);
+    const share = x.need / x.weight;
+    const word = x.need <= 0 ? t("safe") : share > 1 ? t("outOfReach", { w: num(x.weight) }) : share > 0.85 ? t("hard") : share > 0.7 ? t("stretch") : t("reachable");
+    const tone = share > 1 || share > 0.85 ? "danger" : share > 0.7 ? "amber" : "";
+    return h("div", { class: "line kv" }, h("b", { text: String(target) }),
+      h("span", { class: "grow muted", text: x.need <= 0 ? "—" : t("needs", { x: `${num(Math.max(x.need, 0))} / ${num(x.weight)}` }) }),
+      h("span", { class: "small " + tone, text: word }));
+  });
+  return h("div", { class: "result-wrap" },
+    h("div", { class: "result" }, h("span", { class: "label", text: t("needInFinal", { t: num(n.target) }) }),
+      h("div", { class: "big-line" }, h("b", { class: "num", text: r.need <= 0 ? "0" : num(r.need) }), h("span", { text: t("ofFinal", { w: num(r.weight) }) })),
+      line),
+    h("h2", { class: "group-title", text: t("atGlance") }),
+    card({ class: "card padded table" }, table));
+}
+
+async function gpaPlan() {
+  const n = app.need;
+  if (app.busy.gpaPlan) return;
+  app.busy.gpaPlan = true;
+  try {
+    const answer = await post("/api/gpa-plan", { target: Number(n.gtarget), scope: n.scope });
+    if (answer.ok) n.result = answer.body;
+    else if (answer.status !== 401) notify(answer.body.error || t("actionFailed"));
+  } catch (e) {
+    notify(t("offline"));
+  } finally {
+    app.busy.gpaPlan = false;
+    render();
+  }
+}
+
+function viewNeed(gr, wanted) {
+  const courses = gr.courses;
+  if (!app.need || (wanted && app.need.from !== wanted)) {
+    const c = courses.find((x) => x.name === wanted) || courses.find((x) => x.grade === null || x.grade === undefined) || courses[0];
+    const base = c && (c.coursework || c.midterm);
+    app.need = { from: wanted, mode: "course", course: c ? c.name : "", got: base ? base.got : "", out_of: base ? base.out_of : "",
+                 target: 70, scope: "cgpa", gtarget: gr.cumulative ? Math.ceil(gr.cumulative) : 75, result: null };
+  }
+  const n = app.need;
+  const parts = [pageHead(t("need"), t("needSub")),
+    enter(segmented(t("need"), [["course", t("inOneCourse")], ["gpa", t("forGpa")]], n.mode, (v) => { n.mode = v; render(); }), 1)];
+  if (n.mode === "course") {
+    if (!courses.length) return h("div", { class: "page narrow" }, parts, emptyCard(t("noMarks")));
+    const select = h("select", { class: "field", "aria-label": t("course") },
+      courses.map((c) => h("option", { value: c.name, text: inLang(c.name, c.name_ar), selected: c.name === n.course || null })));
+    select.addEventListener("change", () => {
+      n.course = select.value;
+      const c = courses.find((x) => x.name === n.course);
+      const base = c && (c.coursework || c.midterm);
+      n.got = base ? base.got : ""; n.out_of = base ? base.out_of : "";
+      render();
+    });
+    const result = h("div", { id: "need-result" }, needResult(n));
+    const update = () => result.replaceChildren(needResult(n));
+    const got = h("input", { type: "number", inputmode: "decimal", class: "field", min: 0, max: 99, step: "0.5", "aria-label": t("beforeFinal") });
+    const outOf = h("input", { type: "number", inputmode: "decimal", class: "field", min: 1, max: 99, step: "1", "aria-label": t("outOf") });
+    got.value = n.got; outOf.value = n.out_of;
+    got.addEventListener("input", () => { n.got = got.value; update(); });
+    outOf.addEventListener("input", () => { n.out_of = outOf.value; update(); });
+    const targets = h("div", { class: "chips" }, [50, 60, 70, 80, 90].map((v) => h("button", { type: "button",
+      class: "chip" + (n.target === v ? " on" : ""), "aria-pressed": String(n.target === v), onClick: () => { n.target = v; render(); }, text: String(v) })));
+    parts.push(enter(card({ class: "card padded form" },
+      h("label", { class: "label" }, t("course"), select),
+      h("span", { class: "label", text: t("beforeFinal") }),
+      h("div", { class: "pair-fields" }, got, h("span", { class: "muted", text: t("outOf") }), outOf),
+      h("span", { class: "label", text: t("wantMark") }), targets), 2), enter(result, 3));
+  } else {
+    const target = h("input", { type: "number", inputmode: "decimal", class: "field", min: 1, max: 100, step: "0.1", "aria-label": t("targetGpa") });
+    target.value = n.gtarget;
+    target.addEventListener("input", () => { n.gtarget = target.value; });
+    parts.push(enter(card({ class: "card padded form" },
+      segmented(t("targetGpa"), [["cgpa", t("cumulativeScope")], ["semester", t("thisTermScope")]], n.scope, (v) => { n.scope = v; n.result = null; render(); }),
+      h("label", { class: "label" }, t("targetGpa"), target),
+      h("button", { type: "button", class: "btn primary", disabled: app.busy.gpaPlan || null, onClick: gpaPlan, text: t("calculate") })), 2));
+    const r = n.result;
+    if (r) {
+      const names = Object.fromEntries(courses.map((c) => [c.name, inLang(c.name, c.name_ar)]));
+      const each = Object.entries(r.each || {}).map(([name, mark]) => h("div", { class: "line kv" },
+        h("span", { class: "grow", dir: "auto", text: names[name] || name }),
+        h("b", { class: "num", text: mark <= 0 ? t("anything") : mark > (r.ceilings || {})[name] ? t("maxIs", { x: num(r.ceilings[name]) }) : num(Math.ceil(mark)) })));
+      parts.push(enter(h("div", { class: "result-wrap" },
+        h("div", { class: "result" + (r.status === "out_of_reach" ? " bad" : "") },
+          h("strong", { text: t("st_" + r.status) }),
+          r.needed !== null && r.needed !== undefined && r.status !== "secured" ? h("p", { text: t("eachNeeds", { x: num(Math.ceil(r.needed)) }) }) : null,
+          r.semester !== null && r.semester !== undefined ? h("p", { class: "muted", text: t("endsAt", { s: fmtNumber(r.semester, 1), c: fmtNumber(r.cgpa, 2) }) }) : null),
+        each.length ? card({ class: "card padded table" }, each) : null), 3));
+    }
+  }
+  parts.push(h("p", { class: "foot", text: t("needNote") }));
+  return h("div", { class: "page narrow" }, parts);
 }
 
 function reasonText(e) {
@@ -725,67 +1467,11 @@ function reasonText(e) {
 
 function planEntryRow(e, open) {
   const notes = [hours(e.hours), e.kind !== "compulsory" && e.kind !== "retake" ? t("kind_" + e.kind) : "",
-    e.approval ? t("approval") : "", e.state === "if" ? reasonText(e) : "",
-    (e.unknown || []).length ? t("unknownPrereq") : ""].filter(Boolean);
-  return h("div", { class: "row slim" },
-    e.kind === "retake" ? h("span", { class: "tag", text: t("retake") }) : h("span", { class: "bullet" + (open ? " now" : ""), "aria-hidden": "true" }),
-    h("div", { class: "body" }, h("span", { class: "title", dir: "auto", text: inLang(e.name_en, e.name_ar) }),
-      h("span", { class: "sub", text: open ? notes.join(" · ") : reasonText(e) })));
-}
-
-function planSection(p) {
-  if (!p || !p.available) return null;
-  if (!p.left) return enter(h("section", { class: "card empty wide", text: t("planDone") }), 20);
-  const offers = p.proposals || [];
-  const chosen = offers.find((o) => o.hours === app.planHours) || offers[0];
-  const byCode = Object.fromEntries(p.entries.map((e) => [e.code, e]));
-  const held = p.entries.filter((e) => e.state === "blocked");
-  return enter(h("section", { class: "card plan wide" },
-    h("div", { class: "group-head" }, h("span", { class: "group-name", text: t("planTitle", { term: p.term }) }),
-      h("span", { class: "small", text: t("planLeft", { h: p.left, o: p.open_hours }) })),
-    offers.length ? h("div", { class: "chips" }, offers.map((o) => h("button", { type: "button", class: "chip-btn" + (o === chosen ? " on" : ""),
-      "aria-pressed": String(o === chosen), onClick: () => { app.planHours = o.hours; render(); } }, hours(o.hours)))) : null,
-    chosen ? h("div", {}, chosen.codes.map((code) => byCode[code] ? planEntryRow(byCode[code], true) : null),
-      chosen.short ? h("span", { class: "small", text: t("planShort", { h: chosen.total }) }) : null) : null,
-    held.length ? h("details", { class: "held" }, h("summary", { text: t("notYet", { n: held.length }) }),
-      held.map((e) => planEntryRow(e, false))) : null,
-    h("span", { class: "small", text: t("planNote") })), 20);
-}
-
-const FEED_ICON = { message: "chat", notification: "bell", moodle: "file", grade: "grades", reminder: "clock", other: "bell" };
-const FEED_TILE = { message: "", notification: " urgent", moodle: " calm", grade: " urgent", reminder: "", other: " calm" };
-const FILTERS = [["all", (e) => true], ["messages", (e) => e.kind === "message"],
-                 ["moodle", (e) => e.kind === "moodle"], ["notifications", (e) => e.kind !== "message" && e.kind !== "moodle"]];
-
-function viewInbox(d, now) {
-  const pass = (FILTERS.find(([name]) => name === app.filter) || FILTERS[0])[1];
-  const items = (d && Array.isArray(d.items) ? d.items : []).filter(pass);
-  const cards = items.map((e, n) => {
-    const link = safeUrl(e.url);
-    return enter(h("article", { class: "card feed" },
-      h("div", { class: "feed-head" },
-        h("div", { class: "row-tile" + (FEED_TILE[e.kind] || "") }, icon(FEED_ICON[e.kind] || "bell", 20)),
-        h("div", { class: "body" }, h("span", { class: "title", dir: "auto", text: e.title }),
-          h("span", { class: "sub", text: fmtSpan(e.at - now) }))),
-      e.text ? h("p", { class: "feed-text", dir: "auto", text: e.text }) : null,
-      link ? h("a", { class: "chip", href: link, target: "_blank", rel: "noopener noreferrer" }, icon("out", 16), t("open")) : null),
-      Math.min(n + 2, 10));
-  });
-  return h("div", { class: "grid" },
-    enter(h("header", { class: "header wide" }, h("h1", { class: "display", text: t("inbox") })), 0),
-    enter(h("div", { class: "wide" }, segmented(t("inbox"), FILTERS.map(([name]) => [name, t(name)]), app.filter,
-      (v) => { app.filter = v; render(); })), 1),
-    cards.length ? h("div", { class: "feed-list wide" }, cards)
-      : enter(h("section", { class: "card empty wide", text: t("inboxEmpty") }), 2));
-}
-
-function examLine(exam) {
-  const words = { exempt: t("exempt"), passed: t("tookPassed"), in_progress: t("takingNow"), failed: t("mustRetake") }[exam.status] || t("toTake");
-  const done = exam.status === "exempt" || exam.status === "passed";
+    e.approval ? t("approval") : "", e.state === "if" ? reasonText(e) : "", (e.unknown || []).length ? t("unknownPrereq") : ""].filter(Boolean);
   return h("div", { class: "row" },
-    h("div", { class: "row-tile" + (done ? "" : " urgent") }, icon(done ? "check" : "clock", 18)),
-    h("div", { class: "body" }, h("span", { class: "title", text: inLang(exam.subject, exam.subject_ar) }), h("span", { class: "sub", text: words })),
-    exam.status === "exempt" ? null : h("span", { class: "end num", text: hours(exam.hours) }));
+    open ? h("span", { class: "tick", "aria-hidden": "true" }, icon("check", 13)) : h("span", { class: "tile small amber", "aria-hidden": "true" }, icon("clock", 14)),
+    rowText(inLang(e.name_en, e.name_ar), open ? notes.join(" · ") : reasonText(e), open ? "" : "amber"),
+    e.kind === "retake" ? h("span", { class: "tag", text: t("retake") }) : null);
 }
 
 function courseRow(c, choice) {
@@ -796,81 +1482,173 @@ function courseRow(c, choice) {
     h("span", { class: "end num", text: hours(c.hours) }));
 }
 
-function viewDegree(d, plan) {
-  let i = 0;
-  const head = enter(h("header", { class: "header wide" }, h("h1", { class: "display", text: t("degree") })), i++);
-  if (!d || !d.available) {
-    return h("div", { class: "grid" }, head, enter(h("section", { class: "card empty wide", text: t("degreeMissing") }), i++));
-  }
-  const p = d.progress;
-  const term = p.term > 0;
-  const counted = Number(p.term_counted ?? p.term) || 0;      // this term's hours that count towards the degree
-  const left = Math.max(term ? p.after : p.remaining, 0);
-  const bar = h("div", { class: "stack", role: "img",
-    "aria-label": `${p.passed} ${t("passed")}, ${counted} ${t("thisTermShort")}, ${left} ${t("leftShort")}` },
-    h("span", { class: "s-pass", style: `flex:${Number(p.passed) || 0}` }), term ? h("span", { class: "s-term", style: `flex:${counted}` }) : null,
-    h("span", { class: "s-left", style: `flex:${left || 0.001}` }));
-  const parts = [head,
-    enter(h("section", { class: "hero wide" },
-      h("div", { class: "big" }, h("b", { class: "num display", text: String(left) }),
-        h("span", { class: "muted", text: term ? t("hoursLeftAfter") : t("hoursLeft") })),
-      bar,
-      h("div", { class: "legend" },
-        h("span", {}, h("i", { class: "s-pass" }), `${p.passed} ${t("passed")}`),
-        term ? h("span", {}, h("i", { class: "s-term" }), `${counted} ${t("thisTermShort")}`) : null,
-        h("span", {}, h("i", { class: "s-left" }), `${left} ${t("leftShort")}`)),
-      d.read_at ? h("span", { class: "small", text: t("readOn", { x: fmtSpan(d.read_at - Date.now() / 1000) }) }) : null), i++)];
+function examLine(exam) {
+  const words = { exempt: t("exempt"), passed: t("tookPassed"), in_progress: t("takingNow"), failed: t("mustRetake") }[exam.status] || t("toTake");
+  const done = exam.status === "exempt" || exam.status === "passed";
+  return h("div", { class: "row slim" },
+    h("span", { class: "tile small" + (done ? " olive" : " amber") }, icon(done ? "check" : "clock", 14)),
+    rowText(inLang(exam.subject, exam.subject_ar), words),
+    exam.status === "exempt" ? null : h("span", { class: "end num", text: hours(exam.hours) }));
+}
 
-  if (d.groups.length) {
-    parts.push(enter(h("h2", { class: "group-title wide", text: t("stillToTake") }), i++));
-    for (const g of d.groups) {
-      const label = g.choice ? (g.pick === 1 ? t("pickOne") : g.pick ? t("pickN", { n: g.pick }) : t("pickH", { h: g.left }))
-        : hours(g.left);
-      parts.push(enter(h("section", { class: "card group" },
-        h("div", { class: "group-head" }, h("span", { class: "group-name", dir: "auto", text: prefs.lang === "ar" ? g.title_ar : g.title }),
-          h("span", { class: "small", text: label })),
-        h("div", {}, g.courses.map((c) => courseRow(c, g.choice)))), i++));
+function viewPlan(d, p) {
+  const parts = [pageHead(t("yourDegree"), t("plan"))];
+  if (!d || !d.available) return h("div", { class: "page narrow" }, parts, emptyCard(t("degreeMissing")));
+  let i = 1;
+  const g = d.progress;
+  const term = g.term > 0;
+  const counted = Number(g.term_counted ?? g.term) || 0;
+  const left = Math.max(term ? g.after : g.remaining, 0);
+  parts.push(enter(card({ class: "card padded progress" },
+    h("div", { class: "line" }, h("b", { class: "big", text: term ? t("hoursLeftAfter", { n: left }) : t("hoursLeft", { n: left }) }),
+      h("span", { class: "muted", text: t("ofDegree", { a: g.passed, b: g.degree }) })),
+    h("div", { class: "stackbar", role: "img", "aria-label": `${g.passed} ${t("passed")}, ${counted} ${t("thisTermShort")}, ${left} ${t("leftShort")}` },
+      h("span", { class: "s-pass", style: `flex:${Number(g.passed) || 0}` }), term ? h("span", { class: "s-term", style: `flex:${counted}` }) : null,
+      h("span", { class: "s-left", style: `flex:${left || 0.001}` })),
+    h("div", { class: "legend" },
+      h("span", {}, h("i", { class: "s-pass" }), `${t("passed")} ${g.passed}`),
+      term ? h("span", {}, h("i", { class: "s-term" }), `${t("thisTermShort")} ${counted}`) : null,
+      h("span", {}, h("i", { class: "s-left" }), `${t("leftShort")} ${left}`)),
+    d.read_at ? h("span", { class: "muted small", text: t("readOn", { x: fmtSpan(d.read_at - Date.now() / 1000) }) }) : null), i++));
+
+  if (p && p.available) {
+    if (!p.left) parts.push(enter(emptyCard(t("planDone")), i++));
+    else {
+      const offers = p.proposals || [];
+      const chosen = offers.find((o) => o.hours === app.planHours) || offers[0];
+      const byCode = Object.fromEntries(p.entries.map((e) => [e.code, e]));
+      const held = p.entries.filter((e) => e.state === "blocked");
+      parts.push(enter(h("section", { class: "stack" },
+        sectionTitle(t("nextTerm"), h("span", { class: "muted small", dir: "auto", text: p.term })),
+        offers.length ? h("div", { class: "chips" }, h("span", { class: "muted small", text: t("hours") }),
+          offers.map((o) => h("button", { type: "button", class: "chip" + (o === chosen ? " on" : ""), "aria-pressed": String(o === chosen),
+            onClick: () => { app.planHours = o.hours; render(); }, text: String(o.hours) }))) : null,
+        chosen ? card({ class: "card list" }, chosen.codes.map((code) => byCode[code] ? planEntryRow(byCode[code], true) : null)) : null,
+        chosen && chosen.short ? h("span", { class: "muted small", text: t("planShort", { h: chosen.total }) }) : null), i++));
+      if (held.length) {
+        parts.push(enter(h("section", { class: "stack" }, sectionTitle(t("notYetWhy")),
+          card({ class: "card list" }, held.map((e) => planEntryRow(e, false)))), i++));
+      }
     }
   }
-  if (d.this_term.length) {
-    parts.push(enter(h("section", { class: "section" }, h("h2", { class: "group-title", text: t("thisTermTitle") }),
-      h("div", { class: "card" }, d.this_term.map((c) => h("div", { class: "row slim" },
-        h("span", { class: "bullet now", "aria-hidden": "true" }),
-        h("div", { class: "body" }, h("span", { class: "title", dir: "auto", text: inLang(c.name_en, c.name_ar || c.name) }),
-          h("span", { class: "sub", dir: "auto", text: prefs.lang === "ar" ? c.group_ar : c.group })),
-        h("span", { class: "end num", text: hours(c.hours) }))))), i++));
+  if (d.portal_url && safeUrl(d.portal_url)) {
+    parts.push(enter(h("a", { class: "btn primary", href: d.portal_url, target: "_blank", rel: "noopener noreferrer" }, t("openPortal"), icon("out", 16)), i++));
   }
-  if (d.completes.length) {
-    parts.push(enter(h("div", { class: "note wide" }, icon("check", 18),
-      `${t("completes")}: ${d.completes.map((c) => (prefs.lang === "ar" ? c.title_ar : c.title)).join(" · ")}`), i++));
+  parts.push(h("p", { class: "foot", text: t("planNote") }));
+  if (d.groups.length) {
+    parts.push(h("details", { class: "more" }, h("summary", {}, t("stillToTake"), icon("down", 16)),
+      d.groups.map((grp) => {
+        const label = grp.choice ? (grp.pick === 1 ? t("pickOne") : grp.pick ? t("pickN", { n: grp.pick }) : t("pickH", { h: grp.left })) : hours(grp.left);
+        return card({ class: "card list group" },
+          h("div", { class: "group-head" }, h("strong", { dir: "auto", text: prefs.lang === "ar" ? grp.title_ar : grp.title }), h("span", { class: "muted small", text: label })),
+          grp.courses.map((c) => courseRow(c, grp.choice)));
+      })));
+  }
+  if (d.this_term.length) {
+    parts.push(h("details", { class: "more" }, h("summary", {}, t("thisTermTitle"), icon("down", 16)),
+      card({ class: "card list" }, d.this_term.map((c) => h("div", { class: "row slim" }, h("span", { class: "bullet now", "aria-hidden": "true" }),
+        rowText(inLang(c.name_en, c.name_ar || c.name), prefs.lang === "ar" ? c.group_ar : c.group), h("span", { class: "end num", text: hours(c.hours) })))),
+      d.completes.length ? h("p", { class: "foot", text: `${t("completes")}: ${d.completes.map((c) => (prefs.lang === "ar" ? c.title_ar : c.title)).join(" · ")}` }) : null));
   }
   if (d.placement) {
-    parts.push(enter(h("section", { class: "section" },
-      h("h2", { class: "group-title", text: `${t("placementTitle")} · +${d.placement.extra}${d.placement.left ? "" : " · " + t("placementDone")}` }),
-      h("div", { class: "card" }, d.placement.exams.map(examLine))), i++));
+    parts.push(h("details", { class: "more" }, h("summary", {}, `${t("placementTitle")} · +${d.placement.extra}${d.placement.left ? "" : " · " + t("placementDone")}`, icon("down", 16)),
+      card({ class: "card list" }, d.placement.exams.map(examLine))));
   }
-  parts.push(planSection(plan));
-  return h("div", { class: "grid" }, parts);
+  return h("div", { class: "page narrow" }, parts);
 }
 
-function segmented(label, options, current, pick) {
-  return h("div", { class: "seg", role: "radiogroup", "aria-label": label },
-    options.map(([value, text]) => h("button", { type: "button", role: "radio", "aria-checked": String(value === current),
-      onClick: () => pick(value) }, text)));
+function viewReminders(d) {
+  const now = d.now;
+  const endOfDay = new Date(now * 1000); endOfDay.setHours(24, 0, 0, 0);
+  const soon = d.reminders.filter((r) => r.due < endOfDay.getTime() / 1000);
+  const later = d.reminders.filter((r) => r.due >= endOfDay.getTime() / 1000);
+  const reminderRow = (r) => h("div", { class: "row reminder-row" },
+    h("span", { class: "when" }, h("b", { text: fmtTime(r.due) }), h("span", { text: fmtWeekday(r.due) })),
+    rowText(r.note.split("\n")[0], r.course ? r.course : r.note.split("\n").slice(1).join(" ")),
+    h("div", { class: "row-actions" },
+      iconButton("snooze", t("snooze"), () => reminderAction({ action: "snooze", id: r.id }, t("snoozed")), "small"),
+      iconButton("trash", t("delete"), () => { if (confirm(t("deleteConfirm"))) reminderAction({ action: "delete", id: r.id }, t("deleted")); }, "small danger")));
+  let i = 1;
+  const parts = [pageHead(t("reminders"), t("comingUpN", { n: d.reminders.length }), [plusButton()])];
+  if (!d.reminders.length) parts.push(enter(emptyCard(t("noReminders")), i++));
+  if (soon.length) parts.push(enter(h("section", { class: "stack" }, h("h2", { class: "group-title", text: t("groupToday") }), card({ class: "card list" }, soon.map(reminderRow))), i++));
+  if (later.length) parts.push(enter(h("section", { class: "stack" }, h("h2", { class: "group-title", text: t("later") }), card({ class: "card list" }, later.map(reminderRow))), i++));
+  parts.push(enter(h("section", { class: "stack" }, sectionTitle(t("openTasks")),
+    card({ class: "card list" }, d.tasks.length ? d.tasks.map((task) => h("div", { class: "row-wrap" }, taskRow(task, now),
+      h("div", { class: "row-actions" }, remindButton(`${task.name} · ${inLang(task.course, task.course_ar)}`, task.due))))
+      : h("p", { class: "empty", text: t("noTasks") }))), i++));
+  return h("div", { class: "page narrow" }, parts);
 }
 
-const SWITCH_TEXT = { AUTO_CHECK_IN: ["autoCheckIn", "autoCheckInSub", true], AUTO_MARK_DONE: ["autoMarkDone", "autoMarkDoneSub", false],
-                      MIDTERM_WATCH: ["midtermWatch", "midtermSub", false], FINALS_WATCH: ["finalsWatch", "finalsSub", false] };
+function viewAttendance(w) {
+  const total = w.attendance.reduce((sum, a) => sum + a.count, 0);
+  const close = w.attendance.some((a) => a.state !== "ok");
+  const parts = [pageHead(t("attendance"), close ? t("attendanceClose", { n: total }) : total === 1 ? t("attendanceSum1") : t("attendanceSum", { n: total }))];
+  let i = 1;
+  if (w.question) parts.push(enter(attendCard(w.question, w.now), i++));
+  const recent = w.recent || [];
+  if (recent.length) {
+    if (!app.recordPick || !recent.some((day) => day.day === app.recordPick.day)) {
+      const first = recent[0];
+      app.recordPick = { day: first.day, absent: first.courses.filter((c) => c.absent).map((c) => c.course) };
+    }
+    const pick = app.recordPick;
+    const day = recent.find((x) => x.day === pick.day);
+    const busy = !!app.busy.attend;
+    parts.push(enter(card({ class: "card padded", "aria-label": t("recordDay") },
+      h("div", { class: "line" }, h("strong", { text: t("recordDay") }),
+        day.answered ? h("span", { class: "muted small", text: t("answered_" + day.answered) }) : null),
+      h("div", { class: "chips scroll" }, recent.map((x) => h("button", { type: "button", class: "chip" + (x.day === pick.day ? " on" : ""),
+        "aria-pressed": String(x.day === pick.day), onClick: () => {
+          app.recordPick = { day: x.day, absent: x.courses.filter((c) => c.absent).map((c) => c.course) }; render();
+        } }, `${dayShort(new Date(isoDay(x.day) * 1000).getDay())} ${new Date(isoDay(x.day) * 1000).getDate()}`))),
+      h("p", { class: "muted", text: t("recordDayHint") }),
+      h("div", { class: "chips" }, day.courses.map((c) => {
+        const on = pick.absent.includes(c.course);
+        return h("button", { type: "button", class: "chip" + (on ? " missed" : ""), "aria-pressed": String(on), onClick: () => {
+          pick.absent = on ? pick.absent.filter((x) => x !== c.course) : pick.absent.concat(c.course); render();
+        } }, on ? icon("cross", 14) : null, courseName(c));
+      })),
+      h("button", { type: "button", class: "btn primary", disabled: busy || null, onClick: () => recordDay(pick.day, pick.absent),
+        text: pick.absent.length === 0 ? t("attendedAll") : pick.absent.length === 1 ? t("saveAbsence") : t("saveAbsences", { n: pick.absent.length }) })), i++));
+  }
+  parts.push(enter(h("section", { class: "stack" }, sectionTitle(t("everyCourse")),
+    card({ class: "card list" }, w.attendance.length ? w.attendance.map((a) => h("div", { class: "row abs-row state-" + a.state },
+      h("span", { class: "body" },
+        h("span", { class: "line" }, h("span", { class: "title", dir: "auto", text: inLang(a.course, a.course_ar) }),
+          h("span", { class: "count", text: `${a.count} / ${a.allowed}` })),
+        absenceCells(a), h("span", { class: "sub", text: absenceText(a) })),
+      stepper(a.course, a))) : h("p", { class: "empty", text: t("noAbsences") }))), i++));
+  parts.push(h("p", { class: "foot", text: t("attendanceNote") }));
+  return h("div", { class: "page narrow" }, parts);
+}
 
-function switchRow(s) {
-  const [name, sub, warn] = SWITCH_TEXT[s.name] || [s.name, "", false];
-  return h("div", { class: "setting" },
-    h("div", { class: "setting-line" },
-      h("div", { class: "stat" }, h("span", { class: "name", text: t(name) }), warn ? null : h("span", { class: "small", text: t(sub) })),
-      h("button", { type: "button", class: "switch", role: "switch", "aria-checked": String(s.on), "aria-label": t(name),
-        "aria-busy": app.busy[s.name] ? "true" : null, disabled: app.busy[s.name] || null,
-        onClick: () => flip(s.name, !s.on) }, h("span", {}))),
-    warn ? h("div", { class: "warn" }, t(sub)) : null);
+function viewRecord(r) {
+  const parts = [pageHead(t("record"), t("recordSub"))];
+  if (!r.transcript && !r.balance) return h("div", { class: "page narrow" }, parts, emptyCard(t("recordMissing")));
+  let i = 1;
+  if (r.balance) {
+    const total = Number(r.balance.total);
+    const text = Math.abs(total) < 0.005 ? t("nothingDue") : total > 0 ? t("amountDue", { x: total.toFixed(2) }) : t("credit", { x: Math.abs(total).toFixed(2) });
+    parts.push(enter(card({ class: "card padded" + (total > 0.005 ? " amber-card" : "") },
+      h("div", { class: "line" }, h("strong", { text: t("balance") }), h("span", { class: "muted small", text: t("balanceUpdated", { x: fmtSpan(r.balance.at - Date.now() / 1000) }) })),
+      h("b", { class: "big", text })), i++));
+  }
+  if (r.transcript) {
+    const failed = [];
+    const terms = r.transcript.terms.map((term, n) => {
+      for (const c of term.courses) if (c.passed === false && !c.repeated) failed.push(inLang(c.name_en, c.name_ar));
+      return h("details", { class: "term", open: n === 0 || null },
+        h("summary", {}, h("span", { class: "grow", dir: "auto", text: term.term }),
+          h("b", { class: "num", text: fmtNumber(term.average, 1) }), h("span", { class: "muted num", text: fmtNumber(term.cumulative, 2) }), icon("down", 14)),
+        term.courses.map((c) => h("div", { class: "line kv" }, h("span", { class: "grow", dir: "auto", text: inLang(c.name_en, c.name_ar) }),
+          h("b", { class: "num" + (c.passed === false ? " danger" : ""), text: c.mark === null || c.mark === undefined ? "—" : num(c.mark) }))));
+    });
+    parts.push(enter(h("section", { class: "stack" }, sectionTitle(t("everyTerm"), h("span", { class: "muted small", text: t("termGpa") })),
+      card({ class: "card list terms" }, terms)), i++));
+    if (failed.length) parts.push(enter(h("div", { class: "note amber", text: t("failedNote", { x: joinNames(Array.from(new Set(failed))) }) }), i++));
+  }
+  return h("div", { class: "page narrow" }, parts);
 }
 
 // ------------------------------------------------------------------ phone notifications (web/push.py)
@@ -950,67 +1728,59 @@ async function testPush() {
   }
 }
 
-function pushSection(s) {
+function pushRows(s) {
   const p = app.push || { state: "loading" };
   const busy = !!app.busy.push;
-  let body;
-  if (p.state === "unsupported") body = h("span", { class: "small", text: t("pushUnsupported") });
-  else if (p.state === "homescreen") body = h("div", { class: "warn", text: t("pushHomeScreen") });
-  else if (p.state === "denied") body = h("div", { class: "warn", text: t("pushBlocked") });
-  else if (p.state === "loading" || !s) body = h("span", { class: "small", text: "…" });
-  else if (!s.push) body = h("div", { class: "warn", text: t("pushKeyBroken") });
-  else {
-    body = h("div", { class: "setting-line" },
-      h("div", { class: "stat" }, h("span", { class: "name", text: t("pushThisDevice") }),
-        h("span", { class: "small", text: p.state === "on" ? t("pushOnSub") : t("pushOffSub") })),
-      h("button", { type: "button", class: "switch", role: "switch", "aria-checked": String(p.state === "on"),
-        "aria-label": t("pushThisDevice"), "aria-busy": busy ? "true" : null, disabled: busy || null,
-        onClick: () => (p.state === "on" ? disablePush() : enablePush()) }, h("span", {})));
-  }
-  return h("section", { class: "section" }, h("h2", { class: "group-title", text: t("pushTitle") }),
-    h("div", { class: "card" }, h("div", { class: "setting" }, body,
-      p.state === "on" ? h("button", { type: "button", class: "btn", onClick: testPush }, icon("bell", 18), t("pushTest")) : null)));
+  if (p.state === "unsupported") return [h("div", { class: "row" }, rowText(t("pushThisDevice"), t("pushUnsupported")))];
+  if (p.state === "homescreen") return [h("div", { class: "warn", text: t("pushHomeScreen") })];
+  if (p.state === "denied") return [h("div", { class: "warn", text: t("pushBlocked") })];
+  if (p.state === "loading" || !s) return [h("div", { class: "row" }, rowText(t("pushThisDevice"), "…"))];
+  if (!s.push) return [h("div", { class: "warn", text: t("pushKeyBroken") })];
+  return [h("div", { class: "row" }, rowText(t("pushThisDevice"), p.state === "on" ? t("pushOnSub") : t("pushOffSub")),
+      switchButton(p.state === "on", t("pushThisDevice"), busy, () => (p.state === "on" ? disablePush() : enablePush()))),
+    p.state === "on" ? h("div", { class: "row" }, h("button", { type: "button", class: "text-btn", onClick: testPush }, icon("bell", 16), t("pushTest"))) : null];
+}
+
+const SWITCH_TEXT = { AUTO_CHECK_IN: ["autoCheckIn", "autoCheckInSub"], AUTO_MARK_DONE: ["autoMarkDone", "autoMarkDoneSub"],
+                      MIDTERM_WATCH: ["midtermWatch", "midtermSub"], FINALS_WATCH: ["finalsWatch", "finalsSub"] };
+
+function switchRow(s) {
+  const [name, sub] = SWITCH_TEXT[s.name] || [s.name, ""];
+  return h("div", { class: "row" }, rowText(t(name), t(sub)),
+    switchButton(s.on, t(name), app.busy[s.name], () => flip(s.name, !s.on)));
 }
 
 function viewSettings(s) {
   if (!app.push) readPush().then(render).catch(() => { app.push = { state: "unsupported" }; render(); });
+  const switches = (s && s.switches) || [];
+  const help = switches.filter((x) => x.name === "AUTO_CHECK_IN" || x.name === "AUTO_MARK_DONE");
+  const watches = switches.filter((x) => x.name === "MIDTERM_WATCH" || x.name === "FINALS_WATCH");
   const devices = (s && s.devices) || [];
-  return h("div", { class: "grid" },
-    enter(h("header", { class: "header wide" }, h("h1", { class: "display", text: t("settings") })), 0),
-    enter(h("section", { class: "hero wide" },
-      h("div", { class: "setting-line" },
-        h("span", { class: "pill" + (s && s.checking ? " pulse" : "") }, h("span", { class: "dot" }), s && s.checking ? t("checking") : t("allRunning")),
-        h("button", { type: "button", class: "btn primary", style: "flex:0 0 auto", onClick: checkNow }, icon("refresh", 18), t("checkNow"))),
-      h("span", { class: "small", text: t("checkSub") })), 0),
-    enter(pushSection(s), 1),
-    enter(h("section", { class: "section" }, h("h2", { class: "group-title", text: t("doesForYou") }),
-      h("div", { class: "card" }, s ? s.switches.map(switchRow) : app.failed.settings
-        ? h("div", { class: "empty", text: t("offline") }) : h("div", { class: "loading small-loading" }, h("span", { class: "spinner" })))), 1),
-    enter(h("section", { class: "section" }, h("h2", { class: "group-title", text: t("devices") }),
-      h("div", { class: "card" }, devices.map((d) => h("div", { class: "row slim" },
-        h("span", { class: "bullet now", "aria-hidden": "true" }),
-        h("div", { class: "body" }, h("span", { class: "title", text: deviceName(d.device) }),
-          h("span", { class: "sub", text: t("seen", { x: fmtSpan(d.seen - Date.now() / 1000) }) })))))), 2),
-    enter(h("section", { class: "section" }, h("h2", { class: "group-title", text: t("appearance") }),
-      h("div", { class: "card" },
-        h("div", { class: "setting" }, h("span", { class: "name", text: t("language") }),
-          segmented(t("language"), [["en", "English"], ["ar", "العربية"]], prefs.lang, (v) => { prefs.lang = v; savePrefs(); })),
-        h("div", { class: "setting" }, h("span", { class: "name", text: t("theme") }),
-          segmented(t("theme"), [["midnight", t("midnight")], ["light", t("light")], ["auto", t("auto")]], prefs.theme,
-            (v) => { prefs.theme = v; savePrefs(); })),
-        h("div", { class: "setting inline" },
-          h("div", { class: "stat" }, h("span", { class: "name", text: t("motion") }), h("span", { class: "small", text: t("motionSub") })),
-          h("button", { type: "button", class: "switch", role: "switch", "aria-checked": String(prefs.motion === "reduce"), "aria-label": t("motion"),
-            onClick: () => { prefs.motion = prefs.motion === "reduce" ? "full" : "reduce"; savePrefs(); } }, h("span", {}))))), 1),
-    enter(h("section", { class: "section" }, h("h2", { class: "group-title", text: t("device") }),
-      h("div", { class: "card" }, h("div", { class: "setting" },
-        h("button", { type: "button", class: "btn", style: "color:var(--danger)", onClick: signOut, text: t("signOut") }),
-        h("span", { class: "small", text: t("signOutSub") })))), 2));
+  const group = (title, kids, n) => enter(h("section", { class: "stack" }, h("h2", { class: "group-title", text: title }), card({ class: "card list" }, kids)), n);
+  return h("div", { class: "page narrow" },
+    pageHead(t("settings")),
+    enter(card({ class: "card status-card" },
+      h("span", { class: "status-dot" + (s && s.checking ? " pulse" : ""), "aria-hidden": "true" }),
+      h("div", { class: "grow" }, h("strong", { text: s && s.checking ? t("checking") : t("allRunning") }), h("span", { class: "muted small", text: t("checkSub") })),
+      h("button", { type: "button", class: "mini-btn strong", onClick: checkNow, text: t("checkNow") })), 1),
+    group(t("pushTitle"), pushRows(s), 2),
+    help.length ? group(t("helpTitle"), help.map(switchRow), 3) : null,
+    watches.length ? group(t("watchesTitle"), watches.map(switchRow), 4) : null,
+    group(t("look"), [
+      h("div", { class: "row" }, rowText(t("language")), segmented(t("language"), [["en", "English"], ["ar", "العربية"]], prefs.lang, (v) => { prefs.lang = v; savePrefs(); })),
+      h("div", { class: "row" }, rowText(t("theme")), segmented(t("theme"), [["auto", t("auto")], ["light", t("light")], ["dark", t("dark")]], prefs.theme, (v) => { prefs.theme = v; savePrefs(); })),
+      h("div", { class: "row" }, rowText(t("motion"), t("motionSub")),
+        switchButton(prefs.motion === "reduce", t("motion"), false, () => { prefs.motion = prefs.motion === "reduce" ? "full" : "reduce"; savePrefs(); }))], 5),
+    group(t("devices"), devices.map((d) => h("div", { class: "row" }, h("span", { class: "tile small" }, icon("me", 14)),
+      rowText(deviceName(d.device), t("seen", { x: fmtSpan(d.seen - Date.now() / 1000) })))).concat([
+      h("div", { class: "row" }, h("button", { type: "button", class: "text-btn danger", onClick: signOut, text: t("signOut") }))]), 6),
+    h("p", { class: "foot", text: `${t("signOutSub")} ${t("footNote")}` }));
 }
 
 function viewPair() {
   return h("section", { class: "pair" },
-    enter(h("h1", { class: "display", text: t("pairTitle") }), 0),
+    h("img", { src: "/icon.svg", alt: "", width: 64, height: 64 }),
+    enter(h("h1", { text: t("pairTitle") }), 0),
     enter(h("p", { class: "muted", text: t("pairLead") }), 1),
     enter(h("ol", {}, h("li", { dir: "auto", text: t("pairStep1") }), h("li", { text: t("pairStep2") }), h("li", { text: t("pairStep3") })), 2),
     enter(segmented(t("language"), [["en", "English"], ["ar", "العربية"]], prefs.lang, (v) => { prefs.lang = v; savePrefs(); }), 3));
@@ -1018,16 +1788,13 @@ function viewPair() {
 
 function viewError() {
   return h("section", { class: "pair" },
+    h("h1", { text: "UniNotifier" }),
     h("p", { class: "muted", text: t("offline") }),
-    h("button", { type: "button", class: "btn primary", style: "flex:0", onClick: refresh, text: t("retry") }));
+    h("button", { type: "button", class: "btn primary", onClick: refresh, text: t("retry") }));
 }
 
-async function signOut() {
-  try {
-    await fetch("/api/sign-out", { method: "POST", credentials: "same-origin" });
-  } finally {
-    app.paired = false; app.data = null; render();
-  }
+function viewLoading() {
+  return h("div", { class: "loading", "aria-live": "polite" }, h("span", { class: "spinner" }));
 }
 
 // ------------------------------------------------------------------ the frame
@@ -1035,18 +1802,29 @@ async function signOut() {
 function renderNav() {
   const nav = document.getElementById("nav");
   nav.hidden = !app.paired;
+  const place = (ROUTES[app.tab] || ROUTES.today).place;
+  const unread = unreadCount();
+  const badge = (name) => name === "updates" && unread ? h("span", { class: "badge", text: unread > 99 ? "99+" : String(unread) }) : null;
+  const phone = PLACES.map((name) => h("a", { href: "#" + name, class: "phone-only", "aria-current": name === place ? "page" : null },
+    icon(name), h("span", { text: t(name) }), badge(name)));
+  const desk = DESK.map((name) => name === null ? h("span", { class: "desk-only sep", "aria-hidden": "true" })
+    : h("a", { href: "#" + name, class: "desk-only", "aria-current": name === app.tab || (name === "courses" && app.tab === "course")
+      || (name === "grades" && app.tab === "need") ? "page" : null }, icon(name), h("span", { text: t(name) }), badge(name)));
+  const s = app.settings;
   nav.replaceChildren(
-    h("div", { class: "brand" }, h("img", { src: "/icon.svg", alt: "", width: 32, height: 32 }), "UniNotifier"),
-    ...TABS.filter((tab) => tab !== "settings").map((tab) => h("a", { href: "#" + tab, "aria-current": tab === app.tab ? "page" : null,
-      class: PHONE_HIDDEN.includes(tab) ? "desk-only" : null },
-      icon(tab), h("span", { text: t(tab) }))),
+    h("div", { class: "brand" }, h("img", { src: "/icon.svg", alt: "", width: 30, height: 30 }), "UniNotifier"),
+    ...phone, ...desk,
     h("div", { class: "grow" }),
-    h("a", { href: "#settings", "aria-current": app.tab === "settings" ? "page" : null }, icon("settings"), h("span", { text: t("settings") })));
+    h("a", { href: "#settings", class: "desk-only", "aria-current": app.tab === "settings" ? "page" : null }, icon("settings"), h("span", { text: t("settings") })),
+    h("div", { class: "desk-only status" }, h("span", { class: "muted small", text: s && s.checking ? t("checking") : t("allRunning") }),
+      h("button", { type: "button", class: "text-btn", onClick: checkNow, text: t("checkNow") })));
 }
 
 function render() {
   const main = document.getElementById("main");
-  const shown = !!(app.data && (!EXTRA[app.tab] || app[app.tab] || app.tab === "settings"));
+  const r = ROUTES[app.tab] || ROUTES.today;
+  const missing = r.needs.filter((key) => !app[key]);
+  const shown = !!(app.data && !missing.length);
   animating = shown && !app.seen[app.tab] && prefs.motion !== "reduce";
   if (shown) app.seen[app.tab] = true;
   renderNav();
@@ -1054,36 +1832,61 @@ function render() {
   if (app.paired === false) view = viewPair();
   else if (app.error && !app.data) view = viewError();
   else if (!app.data) return;
-  else if (app.tab !== "settings" && EXTRA[app.tab] && app.failed[app.tab] && !app[app.tab]) view = viewError();
-  else if (app.tab !== "settings" && EXTRA[app.tab] && !app[app.tab]) view = h("div", { class: "loading", "aria-live": "polite" }, h("span", { class: "spinner" }));
-  else if (app.tab === "settings") view = viewSettings(app.settings);
-  else if (app.tab === "grades") view = viewGrades(app.data, app.grades);
-  else if (app.tab === "tasks") view = viewTasks(app.tasks);
+  else if (missing.some((key) => app.failed[key])) view = viewError();          // e.g. app.failed[app.tab]: its own error state
+  else if (missing.length) view = viewLoading();
   else if (app.tab === "week") view = viewWeek(app.week);
-  else if (app.tab === "inbox") view = viewInbox(app.inbox, app.data.now);
-  else if (app.tab === "degree") view = viewDegree(app.degree, app.plan);
+  else if (app.tab === "courses") view = viewCourses(app.courses);
+  else if (app.tab === "course") view = viewCourse(app.courses, app.arg);
+  else if (app.tab === "updates") view = viewUpdates(app.inbox);
+  else if (app.tab === "me") view = viewMe(app.data);
+  else if (app.tab === "grades") view = viewGrades(app.grades);
+  else if (app.tab === "need") view = viewNeed(app.grades, app.arg);
+  else if (app.tab === "plan") view = viewPlan(app.degree, app.plan);
+  else if (app.tab === "reminders") view = viewReminders(app.tasks);
+  else if (app.tab === "attendance") view = viewAttendance(app.week);
+  else if (app.tab === "record") view = viewRecord(app.record);
+  else if (app.tab === "settings") view = viewSettings(app.settings);
   else view = viewToday(app.data);
   main.replaceChildren(view);
   showToast();
 }
 
+function parseHash() {
+  const raw = location.hash.replace(/^#/, "");
+  const [head, ...rest] = raw.split("/");
+  const name = ALIASES[head] || head;
+  let arg = "";
+  try { arg = decodeURIComponent(rest.join("/")); } catch (e) { arg = ""; }
+  return ROUTES[name] ? { name, arg } : { name: "today", arg: "" };
+}
+
 function route() {
-  const tab = location.hash.replace("#", "");
-  app.tab = TABS.includes(tab) ? tab : "today";
+  const { name, arg } = parseHash();
+  const before = app.tab;
+  app.tab = name;
+  app.arg = arg;
+  if (name === "updates" && before !== "updates") { app.updatesSince = app.seenAt; markRead(); }
+  if (name !== before || arg !== app.lastArg) app.need = null;            // the calculator starts afresh each visit
+  app.lastArg = arg;
+  if (app.sheet) closeSheet();
   render();                                           // what it has, at once; then fresh data behind it
-  if (EXTRA[app.tab]) loadTab(app.tab).then(() => { if (typing()) app.stale = true; else render(); });
+  Promise.all(needsOf(name).map(loadTab)).then(() => { if (typing()) app.stale = true; else render(); });
   document.getElementById("main").focus({ preventScroll: true });
   window.scrollTo(0, 0);
 }
 
 applyPrefs();
+if (!app.seenAt) { app.seenAt = Date.now() / 1000; try { localStorage.setItem("seenUpdates", String(app.seenAt)); } catch (e) { /* this visit */ } }
 window.addEventListener("hashchange", route);
 document.getElementById("main").addEventListener("focusout", () => setTimeout(() => {
   if (app.stale && !typing()) { app.stale = false; render(); }
 }, 0));
+document.addEventListener("keydown", (e) => { if (e.key === "Escape" && app.sheet) closeSheet(); });
 matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => { if (prefs.theme === "auto") applyPrefs(); });
 document.addEventListener("visibilitychange", () => { if (!document.hidden && Date.now() - app.loadedAt > REFRESH_MS / 2) refresh(); });
-setInterval(() => { if (!document.hidden) refresh(); }, REFRESH_MS);
+setInterval(() => { if (!document.hidden && !app.sheet) refresh(); }, REFRESH_MS);
 if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").catch(() => {});
-app.tab = TABS.includes(location.hash.replace("#", "")) ? location.hash.replace("#", "") : "today";
+({ name: app.tab, arg: app.arg } = parseHash());
+app.lastArg = app.arg;
+if (app.tab === "updates") { app.updatesSince = app.seenAt; markRead(); }
 refresh();

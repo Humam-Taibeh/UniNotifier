@@ -814,29 +814,63 @@ anyone else in the workspace is a stranger to `access.py`. The app's **Home** pa
 (message number `HOME_ID`): drawn with the main menu at start and when opened empty, redrawn by
 `views.publish` at every press there. The menu state for Slack is kept apart (`data/ui_state.slack.json`).
 
-### The web app (`web/`, in progress)
+### The web app (`web/`)
 
 A third way in, beside Telegram and Slack: the app in a browser, on the phone (added to the Home Screen) and on
-the computer, in English or Arabic (right to left), Midnight or Light. It is on with `WEB_APP=true` in `.env`; the
-bot then serves it on this PC only, `http://127.0.0.1:WEB_PORT` (8765 by default). Reaching it from anywhere
-(a tunnel with its own https name, `WEB_HOST`) and push notifications come next. The screens: **Today** (the next
-lecture, the open tasks, the GPA), **Grades** (the GPA, and 🏁 Finals Watch: on/off as `/finals on|off`, this
-term's grades as last read, Check my grades now through `finals_flow.run_finals_check` — one portal reading at a
-time, its result in the chat), **Tasks & reminders** (every open task; your reminders, each snoozed an hour or
-deleted; a new one with a note and a time — the next campus day, before the next lecture, or one you pick — kept
-in the bot's own `reminders.json` through `reminders.py`, so it is delivered like any other; on the phone it
-opens from Today's All tasks), **Week & absences** (the timetable Sunday first, today marked; each counted
-course's absences as 🎒 Attendance counts them, with one more / one fewer through `attendance.adjust`;
-attendance.json's changes are serialised under `attendance.lock`), **Inbox** (what the bot told you lately, filtered by Messages / Moodle /
-Notifications, each with an Open link), **Grades** (the GPA), **Degree** (the plan from the last transcript the bot
-read, laid out as Remaining Courses: what is left after this term, this term, the groups this term completes, the
-placement exams, and the 🗓️ Registration Plan for the next term: a suggestion for each number of hours offered
-and the courses not open yet with their reasons — pure rules over the saved plan, `registration.py`; nothing is
-ever registered) and **Settings**: 🔄 Check now (an ordinary /check; its result arrives in the chat), the same
-switches as Slack's Settings (Auto Check-In with its warning, Auto Mark as done) and Midterm Watch, the paired
-devices, language, theme, motion, and signing this device out. A switch goes through the bot's own code
-(`settings_flow.switch`, `exams_watch.set_enabled`, `checks.start_check` — `web/actions.py`), only from a paired
-device and only as a JSON POST from the app's own origin (no HTML form can send one).
+the computer, in English or Arabic (right to left), light or dark (or as the device is), in Readex Pro (SIL OFL
+1.1, `web/static/fonts/OFL.txt`). It is on with `WEB_APP=true` in `.env`; the bot then serves it on this PC,
+`http://127.0.0.1:WEB_PORT` (8765 by default), and through the tunnel below from anywhere.
+
+**Four places** on the phone's bar — Today, Courses, Updates, Me — and a sidebar on a wide screen that lists every
+screen. Each thing has one home:
+
+- **Today**: the day as a rail — the day's lectures (past ones faded), the deadlines and reminders due today, a
+  Now mark, and the next lecture as a card (when nothing is left today, the next day's first lecture), with Join
+  for an online lecture whose meeting link the bot saved (`lecturelinks.py`, https only; also on its course page).
+  A banner counts the updates that are new since you last opened Updates. **Did you attend today?** comes once the day's
+  last counted lecture is over (the day of the last three still unanswered): All, None, or Missed some (tap the
+  ones you missed) — one save for the whole day, `attendance.record_day`, as Slack's 🎒 question records it.
+  Coming up lists the tasks due later. A Today / Week switch, 🔄 Check now and + (a new reminder) sit on top.
+- **Week**: the timetable one day at a time (a day picker, today marked), each lecture with its room or online.
+- **Courses**: each course of the term (the timetable's, then any other in `gpa.json`) with its next lecture, the
+  one thing it needs from you (an absence limit close, or the nearest task) and its marks so far; the colour bar is
+  olive when fine, amber when it needs you soon. **One course** has everything about it on one page: the next
+  lecture, the absences with one more / one fewer (`attendance.adjust`), the marks (midterm from the Midterm
+  Watch, your marks before the final, the official mark) with the best it can still reach (`gpa.ceiling`) and
+  Change marks, its open tasks (each with Remind me), and the latest updates that name it.
+- **Updates**: what the bot told you lately (the feed below), grouped New / Today / Earlier, filtered by Messages,
+  Moodle, Marks or Other; each with Open and Remind me; Mark all read. What was seen is remembered on the device.
+- **Me**: the GPA and the hours done, then Grades, What do I need?, Degree plan, Reminders, Attendance,
+  Transcript & balance and Settings.
+- **Grades**: the GPA and with this term so far; this term's marks as bars (each opens its course); + Add or change
+  a mark yourself (your marks before the final and what they are out of — the final is the rest of the 100 —
+  `gpa.set_coursework`, as Slack's Coursework); 🏁 Finals Watch (on/off as `/finals on|off`, this term's grades as
+  last read, Check my grades now through `finals_flow.run_finals_check` — one portal reading at a time).
+- **What do I need?**: in one course, the final mark needed for 50…90 from your marks before the final (worked out
+  on the device as you type); for a GPA, what this term's courses without a grade need for a target — this term or
+  cumulative — through `gpa.plan` (a course that already lost marks gives all it can, the others make up for it).
+  Nothing is saved.
+- **Degree plan**: the hours left, the 🗓️ Registration Plan for the next term (a suggestion for each number of
+  hours offered; the courses not open yet with their reasons — pure rules over the saved plan, `registration.py`;
+  nothing is ever registered), Open the registration portal, and, folded away, everything still to take, this
+  term's courses and the placement exams.
+- **Reminders**: today's and later ones (snooze an hour, delete), + New reminder in a sheet with quick times (in an
+  hour, tonight, tomorrow, before it is due, the next campus day, before the next lecture, or one you pick), kept
+  in the bot's own `reminders.json` through `reminders.py`; and every open task with Remind me.
+- **Attendance**: Did you attend? when it is due; Record a whole day (any day of the last 14 with counted
+  lectures: tap the ones you missed, save once; answering a day again replaces its answer); every course's
+  absences with one more / one fewer.
+- **Transcript & balance**: the tuition balance and every term (its average and the cumulative, each course's
+  mark) from the portal answers the bot keeps (`portal_cache/`, the same saved copies Slack answers from) —
+  nothing is read from the portal here.
+- **Settings**: 🔄 Check now (an ordinary /check; a sheet follows it until it is done), phone notifications, the
+  same switches as Slack's Settings (Auto Check-In with its warning, Auto Mark as done), Midterm and Finals
+  Watch, language, theme, motion, the paired devices, and signing this device out.
+
+A change goes through the bot's own code (`settings_flow.switch`, `exams_watch.set_enabled`, `checks.start_check`,
+`attendance`, `gpa`, `reminders` — `web/actions.py`), only from a paired device and only as a JSON POST from the
+app's own origin (no HTML form can send one). `gpa.json` is changed under `gpa.lock` (the Midterm Watch, Slack's
+GPA screen and the app), `attendance.json` under `attendance.lock`.
 
 - **Phone notifications** (`web/push.py`, Web Push). Settings → Notifications switches them on for the device
   (on an iPhone, in the app on the Home Screen). The browser subscribes at its push service (Apple, Google,
@@ -845,8 +879,8 @@ device and only as a JSON POST from the app's own origin (no HTML form can send 
   against the RFC's own test vector) and signed with this PC's key (VAPID ES256, a 12-hour token whose `sub` is
   the app's https name, never an e-mail). A device its service reports gone (404/410) is forgotten. The key is
   `data/web_push_key.pem`, made once; the devices `data/web_push.json`. It uses the `cryptography` package
-  (PyCA). A tap opens the app on the Inbox.
-- **The Inbox's feed** (`feed.py`, `data/web_feed.json`): every notification the scheduled check delivered
+  (PyCA). A tap opens the app on Updates.
+- **The Updates feed** (`feed.py`, `data/web_feed.json`): every notification the scheduled check delivered
   (`monitor/notify.deliver`) and every Moodle message or notification the Inbox Watch forwarded is kept once it
   went out — as plain text, its leading emoji dropped, the last 200 only, https links only. Kept only while
   `WEB_APP=true`; both processes write it under a file lock; an unreadable feed reads as empty and is never
@@ -874,7 +908,8 @@ device and only as a JSON POST from the app's own origin (no HTML form can send 
   Content-Security-Policy (no inline script or style, nothing from other sites), no framing, no referrer. No
   request line is logged (a pairing code travels in one).
 - **No cost to the university.** A screen reads the bot's own files (`web/data.py`: the timetable, the last
-  check's deadlines, `gpa.json`); it never signs in anywhere. The app refreshes every minute while open.
+  check's deadlines, `gpa.json`, `attendance.json`, the saved portal answers); it never signs in anywhere. The
+  app refreshes every minute while open.
 - **Built safely.** The app (`web/static/`) has no framework and no build step; every text goes in with
   `textContent`, so nothing from Moodle can run as code. The service worker keeps the app's own files only,
   never data.

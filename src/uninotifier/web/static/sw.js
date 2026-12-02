@@ -1,7 +1,7 @@
 // The app's service worker: keeps the app's own files so it opens at once (and offline, with the last view).
 // Data (/api/...) is never cached here: it always comes fresh from your PC.
-const CACHE = "uninotifier-shell-v2";
-const SHELL = ["/", "/app.css", "/app.js", "/icon.svg", "/icon-192.png", "/manifest.webmanifest"];
+const CACHE = "uninotifier-shell-v3";
+const SHELL = ["/", "/app.css", "/app.js", "/icon.svg", "/icon-192.png", "/manifest.webmanifest", "/fonts/ReadexPro.ttf"];
 
 self.addEventListener("install", (event) => {
   event.waitUntil(caches.open(CACHE).then((cache) => cache.addAll(SHELL)).then(() => self.skipWaiting()));

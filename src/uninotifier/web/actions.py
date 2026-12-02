@@ -95,6 +95,75 @@ def absence(request: dict) -> tuple[bool, str]:
     return True, ""
 
 
+def attend_day(request: dict, now: float | None = None) -> tuple[bool, str]:
+    """A whole day's attendance at once, as Slack's 🎒 question records it (attendance.record_day): the courses
+    missed that day; every other counted course of that day is attended. {"day": "YYYY-MM-DD", "absent": [names]}.
+    Only a day of the last RECORD_DAYS that had counted lectures; answering it again replaces the earlier answer."""
+    from datetime import date, datetime, timedelta
+    from uninotifier import attendance
+    from uninotifier.web import data
+    stamp, absent = request.get("day"), request.get("absent")
+    try:
+        day = date.fromisoformat(stamp) if isinstance(stamp, str) else None
+    except ValueError:
+        day = None
+    moment = datetime.fromtimestamp(time.time() if now is None else now)
+    today = moment.date()
+    if day is None or not today - timedelta(days=data.RECORD_DAYS - 1) <= day <= today:
+        return False, "Pick a day of the last two weeks."
+    courses = attendance.courses_on(day)
+    if not courses:
+        return False, "That day had no lectures that count."
+    first = attendance.classes_on(day)[0]
+    if datetime.combine(day, datetime.min.time()) + timedelta(minutes=data._minutes(first["start"]) or 0) > moment:
+        return False, "That day's lectures have not started yet."       # the same days the app offers (recent_days)
+    if not isinstance(absent, list) or len(absent) > 50 or any(not isinstance(c, str) or c not in courses for c in absent):
+        return False, "Pick the lectures of that day you missed."
+    attendance.record_day(day, list(dict.fromkeys(absent)))        # each course once
+    return True, ""
+
+
+def marks(request: dict) -> tuple[bool, str]:
+    """Your marks before the final in one course, typed by you (as the GPA screen's Coursework on Slack):
+    {"course": name, "got": 42, "out_of": 60} — the final is the rest of the 100 — or {"course": name, "clear": true}."""
+    from uninotifier import gpa
+    course = request.get("course")
+    with gpa.lock:
+        state = gpa.load()
+        found = state["courses"].get(course) if isinstance(course, str) else None
+        if found is None:
+            return False, "That course is not one of this term's."
+        if request.get("clear") is True:
+            gpa.clear_coursework(found)
+        else:
+            got, out_of = request.get("got"), request.get("out_of")
+            if any(isinstance(v, bool) or not isinstance(v, (int, float)) for v in (got, out_of)):
+                return False, "Type your marks and what they are out of."
+            if not 0 < out_of < 100:
+                return False, "The marks before the final are out of less than 100 (the final is the rest)."
+            if not 0 <= got <= out_of:
+                return False, "Your marks cannot be more than what they are out of."
+            gpa.set_coursework(found, float(got), float(out_of))
+        gpa.save(state)
+    return True, ""
+
+
+def gpa_plan(request: dict) -> tuple[dict | None, str]:
+    """What this term's courses without a grade need for a target (gpa.plan, as Slack's 🎯 Grade Needed):
+    {"target": 0-100, "scope": "semester" | "cgpa"}. Changes nothing."""
+    from uninotifier import gpa
+    target, scope = request.get("target"), request.get("scope")
+    if isinstance(target, bool) or not isinstance(target, (int, float)) or not 0 < target <= 100:
+        return None, "Pick a target between 1 and 100."
+    if scope not in ("semester", "cgpa"):
+        return None, "Pick this term or the cumulative GPA."
+    state = gpa.load()
+    found = gpa.plan(state["courses"], float(target), scope, state.get("cgpa"), state.get("passed_hours"))
+    return {"target": float(target), "scope": scope, "status": found["status"], "needed": found["needed"],
+            "each": found["each"], "semester": found["semester"], "cgpa": found["cgpa"],
+            "ceilings": {name: gpa.ceiling(c) for name, c in found["open"]}}, ""
+
+
 def _finals_switch(on: bool) -> str:
     """/finals on|off, as finals_flow.handle_finals does it: the first check comes at once."""
     from uninotifier import finals, portal

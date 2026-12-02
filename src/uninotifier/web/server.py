@@ -43,14 +43,17 @@ STATIC = {                                     # the request path -> (the file i
     "/icon-180.png": ("icon-180.png", "image/png"),          # the iPhone's Home Screen icon (it takes no SVG)
     "/icon-192.png": ("icon-192.png", "image/png"),          # notifications, Android
     "/icon-512.png": ("icon-512.png", "image/png"),
+    "/fonts/ReadexPro.ttf": ("fonts/ReadexPro.ttf", "font/ttf"),    # Readex Pro (SIL OFL 1.1, fonts/OFL.txt)
 }
 CSP = ("default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; "
        "manifest-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'; "
        "object-src 'none'")
 SCREENS = {"/api/today": "today", "/api/inbox": "inbox", "/api/degree": "degree",       # the path -> data.<function>
            "/api/settings": "settings", "/api/tasks": "tasks_screen", "/api/week": "week",
-           "/api/plan": "registration_plan", "/api/finals": "finals_screen"}
+           "/api/plan": "registration_plan", "/api/finals": "finals_screen", "/api/courses": "courses_screen",
+           "/api/grades": "grades_screen", "/api/record": "record"}
 ACTIONS = ("/api/settings", "/api/check", "/api/reminders", "/api/absences", "/api/finals-check",
+           "/api/attend-day", "/api/marks", "/api/gpa-plan",
            "/api/push/subscribe", "/api/push/unsubscribe", "/api/push/test")   # POST: web/actions.py
 LOCAL_HOSTS = {"localhost", "127.0.0.1"}
 MAX_BODY = 16 * 1024
@@ -277,6 +280,19 @@ class Handler(BaseHTTPRequestHandler):
                     log.exception("Web app: the week screen failed after an absence change")
                     failsafe.bug("bot:web-week", "The web app's Week screen is failing", e, "The absence itself was saved.")
                     return self._json(200, {"saved": True})
+            if path == "/api/attend-day":
+                done, problem = actions.attend_day(request)
+                if not done:
+                    return self._json(400, {"error": problem})
+                return self._after_change("week", "The absences themselves were saved.")
+            if path == "/api/marks":
+                done, problem = actions.marks(request)
+                if not done:
+                    return self._json(400, {"error": problem})
+                return self._after_change("grades_screen", "The mark itself was saved.")
+            if path == "/api/gpa-plan":
+                answer, problem = actions.gpa_plan(request)
+                return self._json(200, answer) if answer else self._json(400, {"error": problem})
             if path == "/api/reminders":
                 done, problem = actions.reminder(request)
                 if not done:
@@ -293,6 +309,17 @@ class Handler(BaseHTTPRequestHandler):
             log.exception("Web app: %s failed", path)
             failsafe.bug("bot:web-action", f"The web app's {path} failed", e, "Use Slack for it until it is fixed.")
             return self._json(500, {"error": "unavailable"})
+
+
+    def _after_change(self, screen: str, saved: str) -> None:
+        """A change was saved: answer with the screen it shows on. A screen that fails to build is reported, and the
+        answer is still a success (the change is in; a retry would make it twice)."""
+        try:
+            return self._json(200, getattr(data, screen)())
+        except Exception as e:
+            log.exception("Web app: the %s screen failed after a change", screen)
+            failsafe.bug(f"bot:web-{screen}", f"The web app's {screen} screen is failing", e, saved)
+            return self._json(200, {"saved": True})
 
 
 class Server(ThreadingHTTPServer):

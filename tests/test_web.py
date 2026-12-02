@@ -347,6 +347,21 @@ def test_the_app_files_are_safe_and_complete():
     # a tab's answer is stored under the tab that asked (switching tabs meanwhile must not mix them up)
     assert "async function loadTab(tab)" in script and "app[tab] = extra" in script and "api(EXTRA[tab])" in script
     assert "app.failed[app.tab]" in script, "Inbox and Degree have an error state, and a loading one"
+    # every address has a screen, the old ones (and a notification's link) still open the right place, every screen's
+    # data is one the server serves, and the font the page asks for is one of its own files
+    routes = re.search(r"const ROUTES = \{(.*?)\n\};", script, re.S).group(1)
+    names = re.findall(r"^  (\w+): \{", routes, re.M)
+    assert {"today", "week", "courses", "course", "updates", "me", "grades", "need", "plan", "reminders",
+            "attendance", "record", "settings"} == set(names)
+    for name in names:
+        assert name == "today" or f'app.tab === "{name}"' in script, name
+    assert re.search(r'ALIASES = \{ inbox: "updates", tasks: "reminders", degree: "plan"', script)
+    served = {path for path in server.SCREENS}
+    for path in re.findall(r'"(/api/\w+)"', re.search(r"const EXTRA = \{(.*?)\};", script, re.S).group(1)):
+        assert path in served, path
+    from uninotifier.web import push
+    assert '"url": "/#updates"' in Path(push.__file__).read_text(encoding="utf-8")
+    assert "/fonts/ReadexPro.ttf" in server.STATIC and (static / "fonts" / "OFL.txt").is_file()
 
 
 def feed_failsafe():
@@ -951,7 +966,7 @@ def test_phone_notifications_are_encrypted_signed_and_sent_only_to_push_services
             sent.clear()
             assert push.tick(now=since + 5002) == 1 and len(sent) == 1, "sent once the network is back"
             payload = json.loads(push.message({"title": "T", "text": "x" * 999, "id": "7"}))
-            assert payload["url"] == "/#inbox" and len(payload["body"]) == push.TEXT_LIMIT
+            assert payload["url"] == "/#updates" and len(payload["body"]) == push.TEXT_LIMIT
 
             requests.post = offline
             assert push.send_all(b"{}") == (0, 1) and push.devices() == 1, "no network: nothing forgotten"
@@ -1016,3 +1031,259 @@ def test_the_app_subscribes_a_device_through_the_server():
             push._key_cache.clear()
             auth.STATE_FILE = keep
             auth._cache.update(mtime=None, state=None)
+
+
+def _isolated_term(tmp: str):
+    """gpa.json, attendance.json, the feed, Moodle's saved state and the portal cache, all in `tmp`."""
+    from uninotifier import attendance, feed, gpa
+    from uninotifier.web import data
+    keep = (gpa.STATE_FILE, attendance.FILE, feed.FEED_FILE, data.STATE_FILE, data.TRANSCRIPT_FILE)
+    gpa.STATE_FILE = Path(tmp) / "gpa.json"
+    attendance.FILE = Path(tmp) / "attendance.json"
+    feed.FEED_FILE = Path(tmp) / "web_feed.json"
+    data.STATE_FILE = Path(tmp) / "saved_items.json"
+    data.TRANSCRIPT_FILE = Path(tmp) / "portal_cache" / "transcript.json"
+
+    def restore():
+        gpa.STATE_FILE, attendance.FILE, feed.FEED_FILE, data.STATE_FILE, data.TRANSCRIPT_FILE = keep
+    return restore
+
+
+def _a_counted_day(now: datetime):
+    """A day of the last two weeks with lectures that count (the fixture timetable), and its courses."""
+    from datetime import timedelta
+    from uninotifier import attendance
+    for back in range(1, 14):
+        day = (now - timedelta(days=back)).date()
+        if attendance.courses_on(day):
+            return day, attendance.courses_on(day)
+    raise AssertionError("the fixture timetable has counted lectures")
+
+
+def test_courses_grades_and_the_record_in_the_app():
+    """Courses: each course of the term with its next lecture, absences, marks (gpa.json), open tasks and the updates
+    that name it. Grades: the GPA and each course's marks. Record: every term and the balance from the portal answers
+    the bot keeps — nothing is read from the portal. Each needs a paired device."""
+    from uninotifier import gpa, schedule
+    from uninotifier.web import data
+    with tempfile.TemporaryDirectory() as tmp:
+        auth, keep = _isolated_auth(tmp)
+        restore = _isolated_term(tmp)
+        srv = _Server()
+        try:
+            name = sorted({lec["course"] for day in schedule.load_schedule()["days"].values() for lec in day})[0]
+            now = datetime(2026, 12, 1, 10, 0)
+            state = gpa.load()
+            state.update(cgpa=75.0, passed_hours=90)
+            state["courses"] = {name: {**gpa.new_course(), "midterm": {"got": 20.0, "out_of": 30.0}},
+                                "Course Not On The Timetable": gpa.new_course()}
+            gpa.save(state)
+            data.STATE_FILE.write_text(json.dumps({"deadlines": {"assign-1": {
+                "type": "assign", "name": "Invented Report", "course": name,
+                "url": "https://elearning.example.invalid/mod/assign/view.php?id=1", "timestamp": now.timestamp() + 7200}}}),
+                encoding="utf-8")
+            from uninotifier import feed
+            feed.FEED_FILE.write_text(json.dumps([{"id": "1", "at": now.timestamp(), "kind": "moodle", "title": f"New file in {name}",
+                                                   "text": "", "url": None}]), encoding="utf-8")
+
+            screen = data.courses_screen(now)
+            found = {c["name"]: c for c in screen["courses"]}
+            assert name in found and "Course Not On The Timetable" in found, "the timetable's, then the rest of gpa.json"
+            course = found[name]
+            assert course["marks"]["midterm"] == {"got": 20.0, "out_of": 30.0} and course["marks"]["ceiling"] == 90.0
+            assert course["marks"]["grade"] is None and course["marks"]["official"] is False
+            assert [t["name"] for t in course["tasks"]] == ["Invented Report"]
+            assert [u["title"] for u in course["updates"]] == [f"New file in {name}"]
+            assert course["next"] and course["next"]["starts"] > now.timestamp() and course["slots"]
+            assert found["Course Not On The Timetable"]["next"] is None and not found["Course Not On The Timetable"]["tasks"]
+            assert course["marks"]["key"] == name, "the marks sheet saves under gpa.json's own name"
+            json.dumps(screen)
+            assert data._owner({"title": "New file in Physics Lab"}, ["Physics", "Physics Lab"]) == "Physics Lab"
+            assert data._owner({"title": "Physics quiz", "text": ""}, ["Physics", "Physics Lab"]) == "Physics"
+            assert data._owner({"title": "Astrophysics news"}, ["Physics"]) is None, "whole words only"
+            from uninotifier import lecturelinks
+            keep_links = lecturelinks.LINKS_FILE
+            lecturelinks.LINKS_FILE = Path(tmp) / "lecture_links.json"
+            try:
+                assert data._join_links() == {}
+                lecturelinks.LINKS_FILE.write_text(json.dumps({
+                    "Online Course": {"url": "https://teams.microsoft.com/l/meetup-join/invented"},
+                    "Plain Course": {"url": "http://zoom.us/j/1"}, "Odd": "not an entry", "None": {"url": None}}), encoding="utf-8")
+                assert data._join_links() == {"Online Course": "https://teams.microsoft.com/l/meetup-join/invented"}, "https only"
+                lecturelinks.LINKS_FILE.write_text("[1]", encoding="utf-8")
+                assert data._join_links() == {}
+            finally:
+                lecturelinks.LINKS_FILE = keep_links
+
+            grades = data.grades_screen()
+            assert grades["cumulative"] == 75.0 and grades["pass_mark"] == 50 and "finals" in grades
+            assert {c["name"] for c in grades["courses"]} == {name, "Course Not On The Timetable"}
+            assert {c["name"]: c["page"] for c in grades["courses"]}[name] == name, "a row opens its course page"
+
+            assert data.record() == {"transcript": None, "balance": None, "pass_mark": 50.0}, "nothing read yet: none"
+            data.TRANSCRIPT_FILE.parent.mkdir()
+            data.TRANSCRIPT_FILE.write_text(json.dumps({"at": 5, "result": {"figures": {"cgpa": 75.0, "passed_hours": 90},
+                "data": {"semesters": [{"term": "First semester 2026/2027", "average": 80.5, "cumulative": 75.0,
+                                        "courses": [{"code": "0900101", "name": "مادة", "hours": 3, "mark": 81,
+                                                     "passed": True, "repeated": False}, "not a course"]}, "odd",
+                                       {"term": "Second semester 2025/2026", "average": 60.0, "cumulative": 70.0,
+                                        "courses": [{"code": "0900101", "name": "مادة", "hours": 3, "mark": 40,
+                                                     "passed": False, "repeated": False}]}]}}}),
+                encoding="utf-8")
+            (data.TRANSCRIPT_FILE.parent / "balance.json").write_text(json.dumps({"at": 6, "result": {"figures": {"balance": 0.0}}}),
+                                                                       encoding="utf-8")
+            record = data.record()
+            term = record["transcript"]["terms"][0]
+            assert len(record["transcript"]["terms"]) == 2 and term["average"] == 80.5 and len(term["courses"]) == 1
+            older = record["transcript"]["terms"][1]["courses"][0]
+            assert older["passed"] is False and older["repeated"] is True, "retaken in a newer term, as Slack says"
+            assert term["courses"][0]["name_ar"] == "مادة" and term["courses"][0]["mark"] == 81
+            assert record["balance"] == {"at": 6.0, "total": 0.0}
+            (data.TRANSCRIPT_FILE.parent / "balance.json").write_text("not json", encoding="utf-8")
+            assert data.record()["balance"] is None
+
+            jar = {"Cookie": srv.pair(auth.new_pairing())[1]["set-cookie"].split(";")[0]}
+            for path in ("/api/courses", "/api/grades", "/api/record"):
+                assert srv.ask("GET", path)[0] == 401, path
+                status, _, body = srv.ask("GET", path, headers=jar)
+                assert status == 200 and json.loads(body), path
+        finally:
+            srv.close()
+            restore()
+            auth.STATE_FILE = keep
+            auth._cache.update(mtime=None, state=None)
+
+
+def test_marks_whole_days_and_gpa_targets_from_the_app():
+    """The app types your marks before the final (as the GPA screen's Coursework on Slack), records a whole day's
+    attendance at once (as the 🎒 question does: idempotent, only a recent day that had counted lectures, only its
+    own lectures) and works out a GPA target (gpa.plan: changes nothing). Bad input is refused and changes nothing;
+    a mark typed while the Midterm Watch saves waits for it (gpa.lock) instead of being lost."""
+    from datetime import timedelta
+    from uninotifier import attendance, gpa
+    from uninotifier.web import actions, data
+    with tempfile.TemporaryDirectory() as tmp:
+        auth, keep = _isolated_auth(tmp)
+        restore = _isolated_term(tmp)
+        srv = _Server()
+        try:
+            state = gpa.load()
+            state.update(cgpa=75.0, passed_hours=90)
+            state["courses"] = {"Invented Course": gpa.new_course(), "Another Course": gpa.new_course()}
+            gpa.save(state)
+            assert actions.marks({"course": "Invented Course", "got": 42, "out_of": 60}) == (True, "")
+            assert gpa.coursework(gpa.load()["courses"]["Invented Course"]) == (42.0, 60.0)
+            before = json.dumps(gpa.load(), sort_keys=True)
+            for bad in ({"course": "Not A Course", "got": 1, "out_of": 60}, {"course": "Invented Course", "got": 61, "out_of": 60},
+                        {"course": "Invented Course", "got": 1, "out_of": 100}, {"course": "Invented Course", "got": True, "out_of": 60},
+                        {"course": "Invented Course", "got": "42", "out_of": 60}, {"course": None}, {"course": "Invented Course", "got": -1, "out_of": 60}):
+                done, problem = actions.marks(bad)
+                assert not done and problem, bad
+            assert json.dumps(gpa.load(), sort_keys=True) == before, "a refused mark changes nothing"
+            assert actions.marks({"course": "Invented Course", "clear": True}) == (True, "")
+            assert gpa.coursework(gpa.load()["courses"]["Invented Course"]) is None
+
+            gpa.lock.acquire()                                # the Midterm Watch is saving
+            worker = threading.Thread(target=actions.marks, args=({"course": "Another Course", "got": 30, "out_of": 50},))
+            try:
+                worker.start()
+                time.sleep(0.1)
+                assert worker.is_alive(), "waits for the other save"
+            finally:
+                gpa.lock.release()
+            worker.join(5)
+            assert gpa.coursework(gpa.load()["courses"]["Another Course"]) == (30.0, 50.0)
+            for writer, args in ((gpa.set_base, (76.0, 93)), (gpa.record_portal_grades, ({"Invented Course": 88.0},)),
+                                 (gpa.sync_retakes, ({"Another Course": 40.0},))):      # the Finals Watch, /transcript
+                gpa.lock.acquire()
+                worker = threading.Thread(target=writer, args=args)
+                try:
+                    worker.start()
+                    time.sleep(0.05)
+                    assert worker.is_alive(), f"{writer.__name__} waits for the lock"
+                finally:
+                    gpa.lock.release()
+                worker.join(5)
+            saved = gpa.load()
+            assert saved["cgpa"] == 76.0 and saved["courses"]["Invented Course"]["portal_grade"] == 88.0
+            assert saved["courses"]["Another Course"]["old_grade"] == 40.0
+            assert gpa.coursework(saved["courses"]["Another Course"]) == (30.0, 50.0), "the typed mark survived them all"
+            state = gpa.load()
+            state["courses"]["Invented Course"]["portal_grade"] = None
+            state["courses"]["Another Course"].update(retake=False, old_grade=None, retake_source=None)
+            gpa.save(state)
+
+            answer, problem = actions.gpa_plan({"target": 80, "scope": "semester"})
+            assert not problem and answer["status"] in ("secured", "reachable", "out_of_reach") and answer["needed"] is not None
+            assert set(answer["each"]) == {"Invented Course", "Another Course"}, "both still without a grade"
+            assert answer["ceilings"] == {"Invented Course": 100.0, "Another Course": 80.0}, "30 of 50 lost 20 already"
+            for bad in ({"target": 0, "scope": "semester"}, {"target": 101, "scope": "cgpa"}, {"target": True, "scope": "cgpa"},
+                        {"target": 80, "scope": "year"}, {}):
+                assert actions.gpa_plan(bad)[0] is None, bad
+
+            now = datetime.now()
+            day, courses = _a_counted_day(now)
+            stamp = day.isoformat()
+            assert any(d["day"] == stamp for d in data.week(now)["recent"]), "a recent day can be recorded"
+            assert actions.attend_day({"day": stamp, "absent": [courses[0]]}) == (True, "")
+            assert attendance.count(courses[0]) == 1 and attendance.load()["answered"][stamp] in ("some", "none")
+            assert actions.attend_day({"day": stamp, "absent": [courses[0], courses[0]]}) == (True, "")
+            assert attendance.count(courses[0]) == 1, "the same day twice counts once"
+            assert actions.attend_day({"day": stamp, "absent": []}) == (True, "")
+            assert attendance.count(courses[0]) == 0 and attendance.load()["answered"][stamp] == "all", "answered again: replaced"
+            before_class = datetime.combine(day, datetime.min.time()).timestamp() + 60
+            done, problem = actions.attend_day({"day": stamp, "absent": []}, now=before_class)
+            assert not done and "not started" in problem, "never a day whose lectures are still to come"
+            future = (now + timedelta(days=2)).date().isoformat()
+            for bad in ({"day": future, "absent": []}, {"day": "2020-01-01", "absent": []},
+                        {"day": "not a day", "absent": []}, {"day": stamp, "absent": ["Not That Day"]},
+                        {"day": stamp, "absent": "all"}, {"day": 5, "absent": []}):
+                done, problem = actions.attend_day(bad)
+                assert not done and problem, bad
+            assert attendance.count(courses[0]) == 0
+
+            jar = {"Cookie": srv.pair(auth.new_pairing())[1]["set-cookie"].split(";")[0]}
+            post = {**jar, **srv.origin, "Content-Type": "application/json"}
+            ask = lambda path, body: srv.ask("POST", path, headers=post, body=json.dumps(body).encode())
+            status, _, body = ask("/api/marks", {"course": "Invented Course", "got": 10, "out_of": 20})
+            assert status == 200 and json.loads(body)["courses"], "answers with the Grades screen"
+            assert ask("/api/marks", {"course": "Nope", "got": 1, "out_of": 2})[0] == 400
+            status, _, body = ask("/api/gpa-plan", {"target": 70, "scope": "cgpa"})
+            assert status == 200 and json.loads(body)["scope"] == "cgpa"
+            assert ask("/api/gpa-plan", {"target": "x", "scope": "cgpa"})[0] == 400
+            status, _, body = ask("/api/attend-day", {"day": stamp, "absent": courses[:1]})
+            assert status == 200 and json.loads(body)["attendance"] and attendance.count(courses[0]) == 1
+            assert ask("/api/attend-day", {"day": "2020-01-01", "absent": []})[0] == 400
+            assert srv.ask("POST", "/api/marks", headers={**srv.origin, "Content-Type": "application/json"}, body=b"{}")[0] == 401
+        finally:
+            srv.close()
+            restore()
+            auth.STATE_FILE = keep
+            auth._cache.update(mtime=None, state=None)
+
+
+def test_today_asks_about_attendance_once_the_day_is_over():
+    """Today's "Did you attend?" comes once the day's last counted lecture is over (as Slack asks), and goes away once
+    answered; today's reminders sit on the day's rail."""
+    from datetime import timedelta
+    from uninotifier import attendance, schedule
+    from uninotifier.web import data
+    with tempfile.TemporaryDirectory() as tmp:
+        restore = _isolated_term(tmp)
+        try:
+            sched = schedule.load_schedule()
+            day, courses = _a_counted_day(datetime.now())
+            over = attendance.day_over_at(day, sched)
+            names = data.Names()
+            before = attendance.load()
+            early = data.attend_question(over - timedelta(minutes=1), sched, before, names)
+            assert early is None or early["day"] != day.isoformat(), "not before its last lecture is over"
+            asked = data.attend_question(over, sched, before, names)
+            assert asked["day"] == day.isoformat() and [c["course"] for c in asked["courses"]] == courses
+            attendance.record_day(day, [])
+            again = data.attend_question(over, sched, attendance.load(), names)
+            assert again is None or again["day"] < day.isoformat(), "answered: not asked again (an older day may be)"
+            screen = data.today(over)
+            assert "attend" in screen and isinstance(screen["reminders_today"], list) and isinstance(screen["reminders"], int)
+        finally:
+            restore()
