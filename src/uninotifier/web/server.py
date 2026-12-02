@@ -112,6 +112,8 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("X-Frame-Options", "DENY")
         self.send_header("Referrer-Policy", "same-origin")   # "no-referrer" makes a browser send Origin: null on a POST
         self.send_header("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
+        if self._secure():                            # behind the tunnel's https name: https only, from now on
+            self.send_header("Strict-Transport-Security", "max-age=31536000")
         for name, value in extra or []:
             self.send_header(name, value)
         self.end_headers()

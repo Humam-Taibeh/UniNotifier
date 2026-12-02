@@ -205,7 +205,9 @@ def test_the_server_serves_only_paired_devices():
                 secure_jar = {"Cookie": headers["set-cookie"].split(";")[0]}
                 assert srv.ask("GET", "/api/session", host="app.example.invalid", headers=secure_jar)[0] == 200
                 assert srv.ask("GET", "/api/session", headers=secure_jar)[0] == 401, "the https cookie is not this PC's"
-                assert srv.ask("GET", "/", host="app.example.invalid")[0] == 200
+                status, headers, _ = srv.ask("GET", "/", host="app.example.invalid")
+                assert status == 200 and headers["strict-transport-security"] == "max-age=31536000"
+                assert "strict-transport-security" not in srv.ask("GET", "/")[1], "never on this PC's own http address"
             finally:
                 del os.environ["WEB_HOST"]
 
