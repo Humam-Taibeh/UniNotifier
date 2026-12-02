@@ -241,9 +241,12 @@ def placement(plan: dict) -> dict | None:
 
 
 _SUBJECTS = (("عربي", "Arabic"), ("نجليزي", "English"), ("حاسوب", "Computer Skills"))
-_OUTCOMES = {"exempt": ("✅", "exempt"), "passed": ("✅", "taken as a course and passed"),
-             "in_progress": ("⏳", "being taken this term"), "failed": ("❌", "failed — to retake"),
-             "open": ("▫️", "to take"), "other": ("▫️", "to take")}
+_OUTCOMES = {"exempt": ("✅", "exempt (passed the exam)"),
+             "passed": ("✅", "did not pass the exam, so took the course and passed it"),
+             "in_progress": ("⏳", "did not pass the exam: taking the course this term"),
+             "failed": ("❌", "did not pass the exam, failed the course: must retake it"),
+             "open": ("▫️", "did not pass the exam: the course is still to take"),
+             "other": ("▫️", "did not pass the exam: the course is still to take")}
 
 
 def _subject(course: dict) -> str:
@@ -254,7 +257,8 @@ def _subject(course: dict) -> str:
     return f"{FSI}{escape_md(course['name'] or course['code'])}{PDI}"
 
 
-_SHORT = {"exempt": "exempt", "passed": "passed", "in_progress": "this term", "failed": "failed", "open": "to take", "other": "to take"}
+_SHORT = {"exempt": "exempt", "passed": "course passed", "in_progress": "course this term", "failed": "course failed",
+          "open": "course to take", "other": "course to take"}
 
 
 def _mark(course: dict) -> str:
@@ -276,13 +280,13 @@ def placement_line(plan: dict) -> str | None:
 
 
 def placement_lines(plan: dict) -> list[str]:
-    """The exams one by one, for the list of what is left."""
+    """The exams one by one, for the list of what is left: each says in words what happened."""
     p = placement(plan)
     if not p:
         return []
     head = "nothing added to the plan" if not p["extra"] else (
-        f"+{_n(p['extra'])} hrs on top of the plan" + (f", {_n(p['left'])} still to pass" if p["left"] else ", all passed"))
-    lines = ["", f"*Placement Exams* — {head}"]
+        f"+{_n(p['extra'])} hrs on top of the plan" + (f", {_n(p['left'])} still to pass" if p["left"] else " — all done"))
+    lines = ["", f"📝 *Placement Exams* — {head}"]
     for course in p["courses"]:
         icon, outcome = _OUTCOMES[course["status"]]
         hours = "" if course["status"] == "exempt" else f" · {_n(course['hours'])}h"
@@ -298,6 +302,14 @@ def _count(n: int, word: str) -> str:
     return f"{n} {word}{'' if n == 1 else 's'}"
 
 
+MAX_NAMED = 3                     # the summary names up to this many failed courses, else counts them
+
+
+def failed_courses(plan: dict) -> list[dict]:
+    """The plan's courses failed and not registered again (remedial ones are the placement exams' line)."""
+    return [c for cat in _counted(plan) for c in cat["courses"] if c["status"] == "failed"]
+
+
 def progress_lines(plan: dict, retakes: int = 0, repeated: int = 0) -> list[str]:
     """The degree progress for the summary. `retakes`: how many of this term's courses are retakes;
     `repeated`: how many courses of the record were ever taken again (both from the transcript)."""
@@ -309,10 +321,13 @@ def progress_lines(plan: dict, retakes: int = 0, repeated: int = 0) -> list[str]
         again = f" ({_count(retakes, 'retake')})" if retakes else ""
         lines.append(f"⏳ *This Term:* {_n(p['term'])} hrs · {_count(p['term_courses'], 'course')}{again}")
     if p["failed_courses"]:
-        lines.append(f"❌ *Failed, Not Retaken Yet:* {_n(p['failed'])} hrs · {_count(p['failed_courses'], 'course')}")
+        failed = failed_courses(plan)
+        named = " · ".join(f"{_course_name(c)} ({_n(c['hours'])}h)" for c in failed) if len(failed) <= MAX_NAMED else \
+            f"{_n(p['failed'])} hrs · {_count(p['failed_courses'], 'course')}"
+        lines.append(f"❌ *Failed, Must Retake:* {named}")
     if repeated:
         passed_again = max(repeated - retakes, 0)
-        detail = " · ".join(part for part in (f"{passed_again} done" if passed_again else "",
+        detail = " · ".join(part for part in (f"{passed_again} already retaken" if passed_again else "",
                                               f"{retakes} this term" if retakes else "") if part)
         lines.append(f"🔁 *Repeated Courses:* {repeated}" + (f" ({detail})" if detail else ""))
     left = f"🏁 *Remaining:* {_n(max(p['remaining'], 0))} hrs"
@@ -324,37 +339,69 @@ def progress_lines(plan: dict, retakes: int = 0, repeated: int = 0) -> list[str]
     return lines + [left] + [line for line in (placement_line(plan), exempted_line(plan), unknown_line(plan)) if line]
 
 
-def _course(course: dict) -> str:
-    icon, note = {"in_progress": ("⏳", " — this term"), "failed": ("❌", " — failed, retake")}.get(
-        course["status"], ("▫️", ""))
+def _course(course: dict, choice: bool = False) -> str:
+    failed = " — failed before (you can pick it again)" if choice else " — failed: must retake"
+    icon, note = {"in_progress": ("⏳", ""), "failed": ("❌", failed)}.get(course["status"], ("▫️", ""))
     if course["status"] == "other":
         icon, note = "❔", f" — {FSI}{escape_md(course.get('status_text') or '?')}{PDI} on the portal"
     return f"{LRM}{icon} {FSI}{escape_md(course['name'] or course['code'])}{PDI} · {_n(course['hours'])}h{note}"
 
 
+def is_choice(category: dict) -> bool:
+    """A category that offers more than it requires: you pick some of its courses (an elective list)."""
+    return sum(c["hours"] for c in category["courses"]) > category["required"]
+
+
+def _pick(hours: float, options: list[dict]) -> str:
+    """'pick 1 course (3 hrs)' when the options all have the same hours, else 'pick 4 hrs'."""
+    sizes = {c["hours"] for c in options}
+    if len(sizes) == 1 and next(iter(sizes)) > 0:
+        n = -(-hours // next(iter(sizes)))
+        return f"pick {_count(int(n), 'course')} ({_n(hours)} hrs)"
+    return f"pick {_n(hours)} hrs"
+
+
 def remaining_lines(plan: dict) -> list[str]:
-    """What is still to take, category by category: this term's courses first, then the failed ones,
-    then the rest. A category that offers more than it requires is a choice ("choose from"); one
-    with nothing left is only named at the end."""
+    """What is left, in the order a student plans it:
+      1. what is still to take once this term is passed, category by category — a compulsory category
+         lists its courses (a failed one first, to retake); an elective list says how many to pick and
+         lists the choices, and only while something is still to pick;
+      2. this term's courses, apart (they count once passed);
+      3. the categories this term completes;
+      4. the placement exams, in words, when they added hours."""
     p = progress(plan)
-    head = f"🏁 *{_n(max(p['remaining'], 0))} hrs* left of {_n(p['degree'])}"
-    if p["term_courses"] and p["after"] != p["remaining"]:
-        head += f" · *{_n(max(p['after'], 0))} hrs* after this term"
+    term = p["term_courses"] > 0
+    after = max(p["after"], 0)
+    if term:
+        head = f"🏁 *{_n(after)} hrs* left after this term — {_n(max(p['remaining'], 0))} now, {_n(p['term'])} of them this term"
+    else:
+        head = f"🏁 *{_n(max(p['remaining'], 0))} hrs* left of {_n(p['degree'])}"
     lines = ["📚 *Remaining Courses*", head]
-    complete = []
-    order = {"in_progress": 0, "failed": 1}
+    todo, now, completes = [], [], []
     for category in _counted(plan):
         title = escape_md(english(category["name"]))
         if category["remaining"] <= 0:
-            complete.append(title)
             continue
-        open_courses = sorted((c for c in category["courses"] if c["status"] not in DONE),
-                              key=lambda c: order.get(c["status"], 2))
-        offered = sum(c["hours"] for c in category["courses"])
-        choice = " · choose from:" if offered > category["required"] else ""
-        lines += ["", f"*{title}* — {_n(category['remaining'])} of {_n(category['required'])} hrs left{choice}"]
-        lines += [_course(c) for c in open_courses]
+        current = [c for c in category["courses"] if c["status"] == "in_progress"]
+        now += [(c, title) for c in current]
+        left = after_term(category)
+        if left <= 0:
+            completes.append(title)
+            continue
+        others = sorted((c for c in category["courses"] if c["status"] not in DONE and c["status"] != "in_progress"),
+                        key=lambda c: c["status"] != "failed")
+        if is_choice(category):
+            todo += ["", f"*{title}* — {_n(left)} hrs: {_pick(left, others)} from:"] + [_course(c, choice=True) for c in others]
+        else:
+            todo += ["", f"*{title}* — {_n(left)} hrs"] + [_course(c) for c in others]
+    if todo:
+        lines += ["", f"📋 *Still to take{' after this term' if term else ''} — {_n(after if term else max(p['remaining'], 0))} hrs*"] + todo
+    if now:
+        lines += ["", f"⏳ *This Term — {_n(p['term'])} hrs* (they count once passed)"]
+        lines += [f"{LRM}⏳ {FSI}{escape_md(c['name'] or c['code'])}{PDI} · {_n(c['hours'])}h · {title}" for c, title in now]
+    if completes:
+        lines += ["", f"✅ *Complete once this term is passed:* {' · '.join(completes)}"]
     exams = placement(plan)
     if exams and exams["extra"]:                   # exempt in every exam: finished, nothing to show among what is left
         lines += placement_lines(plan)
-    return lines                                   # (no list of finished categories, no legend: the marks speak)
+    return lines

@@ -1171,8 +1171,8 @@ Good Standing) and the degree progress:
 📊 Degree Plan: 132 hrs
 ✅ Passed: 72 hrs
 ⏳ This Term: 15 hrs · 5 courses (1 retake)
-❌ Failed, Not Retaken Yet: 3 hrs · 1 course
-🔁 Repeated Courses: 3 (2 done · 1 this term)
+❌ Failed, Must Retake: Data Structures (3h)
+🔁 Repeated Courses: 3 (2 already retaken · 1 this term)
 🏁 Remaining: 60 hrs · 45 after this term
 📝 Placement Exams: all 3 exempt — nothing added to the plan
 📚 Total Attempted Hours: 81 hrs
@@ -1198,9 +1198,13 @@ Two buttons sit under it, answered from the transcript as last read (no new port
 **✅ Courses Taken** — the semester blocks: the term in progress first (⏳), then each semester with
 its average and cumulative, every course marked ✅ passed · ❌ failed · 🔁 replaced by a later retake,
 with mark and hours (`transcript.py`; an Arabic course name is Unicode-isolated so it cannot reorder
-the mark beside it) — and **📚 Remaining Courses** — what the plan still asks for, group by group:
-⏳ this term, ❌ failed, ▫️ not taken yet; a group that offers more than it requires says "choose
-from"; finished groups are named in one line. Behind it, each
+the mark beside it) — and **📚 Remaining Courses** — what the plan still asks for, in the order a
+student plans it: first 📋 what is still to take *after this term*, group by group (❌ a failed course
+first, "must retake"; ▫️ the rest); an elective group that offers more than it requires says how many to
+pick ("pick 1 course (3 hrs) from:") and lists only the choices, and only while something is still to
+pick; then ⏳ this term's courses apart, each with its group; then ✅ the groups this term completes;
+then, when they added hours, the placement exams in words ("did not pass the exam, so took the course
+and passed it"). The summary names a failed course ("❌ Failed, Must Retake: …"). Behind it, each
 reading silently re-syncs the Grade Needed base (the record before this term: every
 attempted hour, failures at 35) and this term's **retakes**: a course already attempted
 (same code or name) is flagged with its old recorded grade, so its new mark replaces the

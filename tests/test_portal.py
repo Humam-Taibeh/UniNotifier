@@ -543,7 +543,8 @@ def test_study_plan_from_the_portal():
 
     assert degreeplan.progress_lines(plan, retakes=1, repeated=3) == [
         "📊 *Degree Plan:* 22 hrs", "✅ *Passed:* 6 hrs", "⏳ *This Term:* 6 hrs · 2 courses (1 retake)",
-        "❌ *Failed, Not Retaken Yet:* 3 hrs · 1 course", "🔁 *Repeated Courses:* 3 (2 done · 1 this term)",
+        f"❌ *Failed, Must Retake:* {degreeplan.FSI}هياكل البيانات{degreeplan.PDI} (3h)",
+        "🔁 *Repeated Courses:* 3 (2 already retaken · 1 this term)",
         "🏁 *Remaining:* 16 hrs · 10 after this term",
         "📝 *Placement Exams:* all 2 exempt — nothing added to the plan"]
     done = degreeplan.parse(_plan_html([("متطلبات الكلية (اجبارية)", 3, 3, 0, [("مجتازة", "0900401", "مقدمة", 3)])]))
@@ -555,16 +556,44 @@ def test_study_plan_from_the_portal():
     assert degreeplan.english("متطلبات حرة") == "Free" and degreeplan.english("مساقات متقدمة (اجبارية)") == "مساقات متقدمة (اجبارية)"
 
     text = "\n".join(degreeplan.remaining_lines(plan))
-    lines = text.splitlines()
-    assert lines[:2] == ["📚 *Remaining Courses*", "🏁 *16 hrs* left of 22 · *10 hrs* after this term"]
-    assert "*University · Compulsory* — 6 of 9 hrs left" in lines and "*Major · Elective* — 3 of 6 hrs left · choose from:" in lines
-    block = lines[lines.index("*Major · Compulsory* — 7 of 7 hrs left") + 1:][:3]
-    assert block[0].endswith("· 3h — failed, retake") and "❌" in block[0] and "هياكل البيانات" in block[0]
+    lines = [line.lstrip(degreeplan.LRM) for line in text.splitlines()]
+    # first what is still to take AFTER this term, then this term apart, then what this term completes
+    assert lines[:2] == ["📚 *Remaining Courses*", "🏁 *10 hrs* left after this term — 16 now, 6 of them this term"]
+    assert lines.index("📋 *Still to take after this term — 10 hrs*") < lines.index("⏳ *This Term — 6 hrs* (they count once passed)")
+    assert "*University · Compulsory* — 3 hrs" in lines and "*Major · Compulsory* — 7 hrs" in lines
+    block = lines[lines.index("*Major · Compulsory* — 7 hrs") + 1:][:3]
+    assert block[0].endswith("· 3h — failed: must retake") and "❌" in block[0] and "هياكل البيانات" in block[0]
     assert "▫️" in block[1] and block[2].endswith("· 1h")
+    # the elective list this term covers offers nothing more: its other choices are not listed
+    assert lines[-1] == "✅ *Complete once this term is passed:* Major · Elective"
+    assert "الحوسبة السحابية" not in text and "تطوير الألعاب" not in text, "no choices for a list this term completes"
+    assert any("أمن الشبكات" in l and l.endswith("· Major · Elective") for l in lines), "this term's course names its list"
     assert "مهارات الدراسة" not in text, "nothing that was passed"
-    # exempt in every exam: finished — nothing about them among what is left, no list of finished categories, no legend
-    assert not any("Placement" in l or "exempt" in l or "Complete:" in l or "not taken yet" in l for l in lines), lines
-    assert [l.lstrip(degreeplan.LRM) for l in degreeplan.placement_lines(plan)[2:4]] == ["✅ English — exempt", "✅ Computer Skills — exempt"]
+    # exempt in every exam: finished — nothing about them among what is left, no legend
+    assert not any("Placement" in l or "exempt" in l or "not taken yet" in l for l in lines), lines
+    assert [l.lstrip(degreeplan.LRM) for l in degreeplan.placement_lines(plan)[2:4]] == [
+        "✅ English — exempt (passed the exam)", "✅ Computer Skills — exempt (passed the exam)"]
+
+    # an elective list with something still to pick after this term says how many, and lists only the choices
+    pick = [list(c) for c in PLAN_CATEGORIES]
+    pick[1] = ["متطلبات تخصص (اختيارية)", 9, 3, 6, [("مجتازة", "0900201", "تصميم الواجهات", 3),
+                                                   ("قيد الدراسة", "0900202", "أمن الشبكات", 3),
+                                                   ("راسب", "0900203", "الحوسبة السحابية", 3),
+                                                   ("", "0900204", "تطوير الألعاب", 3)]]
+    listed = [l.lstrip(degreeplan.LRM) for l in degreeplan.remaining_lines(degreeplan.parse(_plan_html(pick)))]
+    at = listed.index("*Major · Elective* — 3 hrs: pick 1 course (3 hrs) from:")
+    assert listed[at + 1].endswith("· 3h — failed before (you can pick it again)") and "الحوسبة السحابية" in listed[at + 1]
+    assert "تطوير الألعاب" in listed[at + 2] and "أمن الشبكات" not in listed[at + 1] + listed[at + 2]
+    assert not any(l.startswith("✅ *Complete once") for l in listed)
+    assert degreeplan._pick(4, [{"hours": 3}, {"hours": 1}]) == "pick 4 hrs"
+
+    # no course this term: the head is what is left of the plan, and no "this term" part
+    idle = [list(c) for c in PLAN_CATEGORIES]
+    idle[0][4] = [("مجتازة", "0900101", "مهارات الدراسة", 3), ("", "0900102", "الكتابة الأكاديمية", 3), ("", "0900103", "العمل التطوعي", 3)]
+    idle[1][4] = [("مجتازة", "0900201", "تصميم الواجهات", 3), ("", "0900203", "الحوسبة السحابية", 3)]
+    listed = degreeplan.remaining_lines(degreeplan.parse(_plan_html(idle)))
+    assert listed[1] == "🏁 *16 hrs* left of 22" and "📋 *Still to take — 16 hrs*" in listed
+    assert not any("This Term" in l for l in listed)
 
     # one that was not passed is a course on top of the plan: its hours are said, apart from the degree's
     owed = [list(c) for c in PLAN_CATEGORIES]
@@ -576,14 +605,16 @@ def test_study_plan_from_the_portal():
     assert degreeplan.placement(behind) | {"courses": None} == {"courses": None, "extra": 9, "left": 6, "term": 3}
     tail = degreeplan.progress_lines(behind)[-2:]
     assert tail[0] == "🏁 *Remaining:* 16 hrs · 10 after this term · +6 remedial"
-    assert tail[1] == ("📝 *Placement Exams:* English ✅ passed +3h · Computer Skills ⏳ this term +3h · Arabic ▫️ to take +3h — "
+    assert tail[1] == ("📝 *Placement Exams:* English ✅ course passed +3h · Computer Skills ⏳ course this term +3h · "
+                       "Arabic ▫️ course to take +3h — "
                        "*+9 hrs on top of the plan*")
     assert "(+9 placement = " in degreeplan.progress_lines(behind)[0]       # the plan's total, and what it really is with them
     listed = [l.lstrip(degreeplan.LRM) for l in degreeplan.remaining_lines(behind)]
-    assert "*Placement Exams* — +9 hrs on top of the plan, 6 still to pass" in listed
-    assert "✅ English · 3h — taken as a course and passed" in listed and "▫️ Arabic · 3h — to take" in listed
+    assert "📝 *Placement Exams* — +9 hrs on top of the plan, 6 still to pass" in listed
+    assert "✅ English · 3h — did not pass the exam, so took the course and passed it" in listed
+    assert "▫️ Arabic · 3h — did not pass the exam: the course is still to take" in listed
     assert degreeplan.placement(done) is None and not any("Placement" in l for l in degreeplan.remaining_lines(done))
-    assert text.index("الكتابة الأكاديمية") < text.index("العمل التطوعي"), "this term's courses first"
+    assert text.index("العمل التطوعي") < text.index("الكتابة الأكاديمية"), "what is still to take first, this term's after"
     assert _legacy_markdown_ok(text) and len(text) < notifier.MESSAGE_LIMIT
 
     # the transcript's summary with the plan: the plan's own hours, not a number from schedule.json

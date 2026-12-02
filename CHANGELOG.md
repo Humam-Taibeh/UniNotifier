@@ -82,6 +82,11 @@ All notable changes to this project are documented here. The format follows
   once — no more sign-ins or *sign in again* alerts after the course is over. `--login` turns it back on.
 
 ### Changed
+- **Remaining Courses reads the way you plan**: what is still to take after this term comes first, group by group;
+  an elective group says how many courses to pick and lists the choices only while something is left to pick
+  (this term's electives no longer leave a long list of options); this term's courses are listed apart; the
+  groups this term completes are named; placement exams say in words what happened. The transcript summary names
+  the failed course to retake ("Failed, Must Retake") instead of only counting it.
 - **`/check` looks at everything**: besides Moodle it now reads the Cambridge One assignments, the Midterm marks, the
   timetable, the final grades, the tuition balance and registration at once, whatever their own schedules say, and
   says *Check Complete* when every part has looked. Each part speaks only when it has news.

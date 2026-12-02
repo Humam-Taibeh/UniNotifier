@@ -1214,11 +1214,11 @@ def test_the_transcript_summary_is_a_grid_in_the_order_you_read_it():
     this term and the placement exams last."""
     from uninotifier import slack, transcript
     lines = ["🎓 *Cumulative GPA:* 69.86%", "📌 *Academic Status:* Regular", "",
-             "📊 *Degree Plan:* 133 hrs", "✅ *Passed:* 57 hrs", "⏳ *This Term:* 18 hrs", "❌ *Failed, Not Retaken Yet:* 3 hrs",
+             "📊 *Degree Plan:* 133 hrs", "✅ *Passed:* 57 hrs", "⏳ *This Term:* 18 hrs", "❌ *Failed, Must Retake:* 3 hrs",
              "🔁 *Repeated Courses:* 2", "🏁 *Remaining:* 76 hrs", "📝 *Placement Exams:* all 3 exempt", "📚 *Total Attempted Hours:* 66 hrs"]
     head, rest = lines[:3], transcript._in_grid_order(lines[3:])
     labels = [line.split(":*")[0].split("*")[-1] for line in rest]
-    assert labels == ["Degree Plan", "Remaining", "Total Attempted Hours", "Passed", "Failed, Not Retaken Yet",
+    assert labels == ["Degree Plan", "Remaining", "Total Attempted Hours", "Passed", "Failed, Must Retake",
                       "Repeated Courses", "This Term", "Placement Exams"], labels
     blocks = slack.blocks("📜 *Transcript*\n" + "\n".join(head + rest), None, live=False)
     fields = [b for b in blocks if b["type"] == "section" and "fields" in b]
