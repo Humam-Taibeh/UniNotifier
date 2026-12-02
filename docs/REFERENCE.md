@@ -814,6 +814,35 @@ anyone else in the workspace is a stranger to `access.py`. The app's **Home** pa
 (message number `HOME_ID`): drawn with the main menu at start and when opened empty, redrawn by
 `views.publish` at every press there. The menu state for Slack is kept apart (`data/ui_state.slack.json`).
 
+### The web app (`web/`, in progress)
+
+A third way in, beside Telegram and Slack: the app in a browser, on the phone (added to the Home Screen) and on
+the computer, in English or Arabic (right to left), Midnight or Light. It is on with `WEB_APP=true` in `.env`; the
+bot then serves it on this PC only, `http://127.0.0.1:WEB_PORT` (8765 by default). Reaching it from anywhere
+(a tunnel with its own https name, `WEB_HOST`) and push notifications come next; so do the Inbox and Degree
+screens. Today: the next lecture, the open tasks, the GPA, and the settings of the look.
+
+- **Only your devices.** `python -m uninotifier.web pair` prints a one-time link (10 minutes, once): this PC's
+  own address until the tunnel gives the app its https name (`WEB_HOST`), then that one. The link opens a page
+  with a Pair button, and only the press spends the code: a link preview or a scanner that fetches the link
+  cannot use it up or take the session. The device then holds a long random token in an HttpOnly,
+  SameSite=Strict cookie (behind https also Secure, under the `__Host-` name), renewed while it is used.
+  `data/web_auth.json` keeps only SHA-256 hashes; the bot and the pair command change it under a file lock, and
+  a file that cannot be read is never taken as empty (that would sign every device out). A device unseen for 90
+  days, signed out, or pushed out by ten newer ones must pair again.
+- **Guards.** Pages are a fixed list (`server.STATIC`): no request path reaches the disk. `/api/` answers 401
+  without a session. A Host that is not this PC (or `WEB_HOST`) is refused, so a web page elsewhere cannot reach
+  the app through DNS rebinding (the tunnel must pass the original Host on); a POST must carry exactly one of the
+  app's own origins (scheme, name and port). A body is at most 16 KB, a silent connection is dropped after 15 s,
+  and a failure inside a request is logged redacted and reported, never printed raw. Every answer has a strict
+  Content-Security-Policy (no inline script or style, nothing from other sites), no framing, no referrer. No
+  request line is logged (a pairing code travels in one).
+- **No cost to the university.** A screen reads the bot's own files (`web/data.py`: the timetable, the last
+  check's deadlines, `gpa.json`); it never signs in anywhere. The app refreshes every minute while open.
+- **Built safely.** The app (`web/static/`) has no framework and no build step; every text goes in with
+  `textContent`, so nothing from Moodle can run as code. The service worker keeps the app's own files only,
+  never data.
+
 ### The bot's heartbeat, and being told when something breaks
 
 The always-on bot has two loops that must keep turning — listening to Telegram and the
@@ -945,6 +974,7 @@ UniNotifier/
 ├── monitor.py, bot.py        launchers — the two scheduled tasks start these (they never change)
 ├── src/uninotifier/          the code
 │   ├── monitor/              the scheduled check: config · state · alerts · timed · items · notify · scan · run
+│   ├── web/                  the web app: server (127.0.0.1) · auth (paired devices) · data · static (the app)
 │   ├── bot/                  the bot (Slack or Telegram): chat · views · gpa_flow · reminder_flow · portal_flow ·
 │   │                         guest_flow · finals_flow · registration_flow · registration_watch_flow ·
 │   │                         exams_flow · balance_flow · attendance_flow · update_flow · checks · app

@@ -1,0 +1,265 @@
+"""
+The web app's server: a small threaded HTTP server inside the bot (Python's own http.server, no new package),
+listening on this PC only (127.0.0.1:WEB_PORT). It is on when WEB_APP=true in .env.
+
+  pages     a fixed list of files from web/static (STATIC): no path from a request ever reaches the disk.
+  data      /api/... needs a paired device's session (auth.py); without one: 401, nothing else said.
+  pairing   GET /pair?code=... only shows a page with a Pair button (a link preview or a scanner fetching the
+            link spends nothing); its POST turns the one-time code into a session cookie.
+  guards    the Host header must be this PC (or WEB_HOST, the tunnel's https name — the tunnel must pass the
+            original Host on) so a web page elsewhere cannot reach it through DNS rebinding; a POST must carry
+            exactly one of the app's own origins; every answer has a strict Content-Security-Policy, no framing,
+            no referrer; a request body is at most MAX_BODY; a silent connection is dropped after TIMEOUT.
+  cookies   HttpOnly, SameSite=Strict; behind WEB_HOST also Secure under the __Host- name. Renewed while in use.
+  logs      no request line is logged (a pairing code travels in one); a failure inside a request is logged
+            redacted and reported through failsafe, never printed raw.
+"""
+
+import html
+import json
+import logging
+import threading
+from http import cookies
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from urllib.parse import parse_qs, urlsplit
+
+from uninotifier import envcheck, failsafe, notifier
+from uninotifier.web import auth, data
+
+log = logging.getLogger("uninotifier")
+
+DEFAULT_PORT = 8765
+BIND = "127.0.0.1"
+TIMEOUT = 15                                   # seconds a connection may stay silent
+STATIC_DIR = Path(__file__).resolve().parent / "static"
+STATIC = {                                     # the request path -> (the file in web/static, its media type)
+    "/": ("index.html", "text/html; charset=utf-8"),
+    "/app.css": ("app.css", "text/css; charset=utf-8"),
+    "/app.js": ("app.js", "text/javascript; charset=utf-8"),
+    "/sw.js": ("sw.js", "text/javascript; charset=utf-8"),
+    "/manifest.webmanifest": ("manifest.webmanifest", "application/manifest+json"),
+    "/icon.svg": ("icon.svg", "image/svg+xml"),
+}
+CSP = ("default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; "
+       "manifest-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'; "
+       "object-src 'none'")
+LOCAL_HOSTS = {"localhost", "127.0.0.1"}
+MAX_BODY = 16 * 1024
+PAIR_PAGE = """<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Pair this device · UniNotifier</title><link rel="stylesheet" href="/app.css"></head>
+<body><main class="main"><section class="pair">
+<h1 class="display">Pair this device</h1>
+<p class="muted">UniNotifier will open on this device from now on. Only press it on your own phone or computer.</p>
+<p class="muted" lang="ar" dir="rtl">اكبس الزر عشان تربط هالجهاز. اكبسه بس على تلفونك أو كمبيوترك.</p>
+<form method="post" action="/pair"><input type="hidden" name="code" value="{code}">
+<button class="btn primary" type="submit">Pair this device · اربط</button></form>
+</section></main></body></html>"""
+
+
+def enabled() -> bool:
+    return envcheck.value("WEB_APP").lower() == "true"
+
+
+def port() -> int:
+    try:
+        value = int(envcheck.value("WEB_PORT") or DEFAULT_PORT)
+    except ValueError:
+        return DEFAULT_PORT
+    return value if 1024 <= value <= 65535 else DEFAULT_PORT
+
+
+def public_host() -> str:
+    return envcheck.value("WEB_HOST").strip().lower()
+
+
+def allowed_hosts() -> set[str]:
+    return LOCAL_HOSTS | ({public_host()} if public_host() else set())
+
+
+def host_name(header: str) -> str:
+    """'127.0.0.1:8765' -> '127.0.0.1'; '[::1]:80' -> '::1'."""
+    header = (header or "").strip().lower()
+    if header.startswith("["):
+        return header[1:header.find("]")] if "]" in header else ""
+    return header.rsplit(":", 1)[0] if ":" in header else header
+
+
+class Handler(BaseHTTPRequestHandler):
+    server_version = "UniNotifier"
+    sys_version = ""
+    timeout = TIMEOUT
+
+    def log_message(self, format, *args):             # noqa: A002 - the base class's name
+        pass                                          # a pairing code travels in the request line
+
+    # ---------------------------------------------------------------- answers
+
+    def _send(self, status: int, body: bytes = b"", kind: str = "text/plain; charset=utf-8",
+              extra: list | None = None, cache: str = "no-store") -> None:
+        self.send_response(status)
+        self.send_header("Content-Type", kind)
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", cache)
+        self.send_header("Content-Security-Policy", CSP)
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("X-Frame-Options", "DENY")
+        self.send_header("Referrer-Policy", "no-referrer")
+        self.send_header("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
+        for name, value in extra or []:
+            self.send_header(name, value)
+        self.end_headers()
+        if self.command != "HEAD":
+            self.wfile.write(body)
+
+    def _json(self, status: int, payload, extra: list | None = None) -> None:
+        self._send(status, json.dumps(payload, ensure_ascii=False).encode("utf-8"),
+                   "application/json; charset=utf-8", extra=extra)
+
+    def _secure(self) -> bool:
+        """The tunnel's https name: Secure cookies. This PC's own http address cannot carry them."""
+        return bool(public_host()) and host_name(self.headers.get("Host", "")) == public_host()
+
+    def _cookie_name(self) -> str:
+        return auth.SECURE_COOKIE if self._secure() else auth.COOKIE
+
+    def _token(self) -> str | None:
+        jar = cookies.SimpleCookie()
+        try:
+            jar.load(self.headers.get("Cookie") or "")
+        except cookies.CookieError:
+            return None
+        morsel = jar.get(self._cookie_name())
+        return morsel.value if morsel else None
+
+    def _set_cookie(self, token: str) -> tuple[str, str]:
+        flags = f"; HttpOnly; SameSite=Strict; Path=/; Max-Age={auth.SESSION_IDLE}" + ("; Secure" if self._secure() else "")
+        return "Set-Cookie", f"{self._cookie_name()}={token}{flags}"
+
+    def _host_ok(self) -> bool:
+        return host_name(self.headers.get("Host", "")) in allowed_hosts()
+
+    def _origin_ok(self) -> bool:
+        """Exactly one of the app's own origins (scheme, name and port): another site, or another program on
+        this PC serving a page from a different port, is refused."""
+        own = {f"http://127.0.0.1:{self.server.server_address[1]}", f"http://localhost:{self.server.server_address[1]}"}
+        if public_host():
+            own.add(f"https://{public_host()}")
+        return (self.headers.get("Origin") or "").strip().lower() in own
+
+    def _body(self) -> bytes | None:
+        """The request body (at most MAX_BODY); None after answering a bad or too large one."""
+        try:
+            length = int(self.headers.get("Content-Length") or 0)
+        except ValueError:
+            self._json(400, {"error": "bad length"})
+            return None
+        if length < 0:
+            self._json(400, {"error": "bad length"})
+            return None
+        if length > MAX_BODY:
+            self._json(413, {"error": "too large"})
+            return None
+        return self.rfile.read(length) if length else b""
+
+    # ---------------------------------------------------------------- routes
+
+    def do_HEAD(self):
+        self.do_GET()
+
+    def do_GET(self):
+        if not self._host_ok():
+            return self._send(421, b"Unknown host")
+        url = urlsplit(self.path)
+        if url.path == "/pair":                        # shows the button; never spends the code
+            code = parse_qs(url.query).get("code", [""])[0]
+            if not auth.pairing_open(code):
+                return self._send(403, "This pairing link is not valid any more. Make a new one on your PC.".encode())
+            return self._send(200, PAIR_PAGE.replace("{code}", html.escape(code, quote=True)).encode("utf-8"),
+                              "text/html; charset=utf-8")
+        if url.path.startswith("/api/"):
+            state = auth.check(self._token())
+            if not state:
+                return self._json(401, {"error": "not paired"})
+            renew = [self._set_cookie(self._token())] if state == auth.RENEW else None
+            if url.path == "/api/today":
+                try:
+                    return self._json(200, data.today(), extra=renew)
+                except Exception as e:                # one unreadable file must not leave the app blank
+                    log.exception("Web app: the Today data failed")
+                    failsafe.bug("bot:web-today", "The web app's Today screen is failing", e,
+                                 "Slack still has everything; the app shows an error until it is fixed.")
+                    return self._json(500, {"error": "unavailable"})
+            if url.path == "/api/session":
+                return self._json(200, {"paired": True}, extra=renew)
+            return self._json(404, {"error": "not found"})
+        if url.path in STATIC:
+            name, kind = STATIC[url.path]
+            cache = "no-cache" if name in ("index.html", "sw.js") else "max-age=300"
+            return self._send(200, (STATIC_DIR / name).read_bytes(), kind, cache=cache)
+        return self._send(404, b"Not found")
+
+    def do_POST(self):
+        if not self._host_ok():
+            return self._send(421, b"Unknown host")
+        if not self._origin_ok():
+            return self._json(403, {"error": "cross-site request"})
+        body = self._body()
+        if body is None:
+            return None
+        path = urlsplit(self.path).path
+        if path == "/pair":
+            code = parse_qs(body.decode("utf-8", "replace")).get("code", [""])[0]
+            token = auth.redeem(code, self.headers.get("User-Agent", ""))
+            if not token:
+                return self._send(403, "This pairing link is not valid any more. Make a new one on your PC.".encode())
+            return self._send(303, b"", extra=[("Location", "/"), self._set_cookie(token)])
+        token = self._token()
+        if not auth.check(token):
+            return self._json(401, {"error": "not paired"})
+        if path == "/api/sign-out":
+            auth.sign_out(token)
+            gone = f"{self._cookie_name()}=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0" + ("; Secure" if self._secure() else "")
+            return self._json(200, {"signed_out": True}, extra=[("Set-Cookie", gone)])
+        return self._json(404, {"error": "not found"})
+
+
+class Server(ThreadingHTTPServer):
+    daemon_threads = True
+
+    def handle_error(self, request, client_address):
+        """A request that failed: logged redacted and reported (the base class prints a raw traceback)."""
+        import sys
+        exc = sys.exc_info()[1]
+        if isinstance(exc, (ConnectionError, TimeoutError)):
+            return                                    # the browser went away, or stayed silent: nothing to tell
+        log.error("Web app: a request failed — %s", notifier.redact(f"{type(exc).__name__}: {exc}"))
+        failsafe.bug("bot:web-request", "A web app request failed", exc, "The app may show an error; Slack is not affected.")
+
+
+def make_server(port_number: int | None = None) -> Server:
+    return Server((BIND, DEFAULT_PORT if port_number is None else port_number), Handler)
+
+
+def loop() -> None:
+    """The bot's web thread: serves until the bot stops."""
+    try:
+        server = make_server(port())
+    except OSError as e:
+        log.warning("Web app: port %d is taken (%s) — set WEB_PORT in .env", port(), type(e).__name__)
+        return
+    log.info("Web app: on http://%s:%d", BIND, server.server_address[1])
+    try:
+        server.serve_forever()
+    except Exception as e:
+        log.exception("Web app failed")
+        failsafe.bug("bot:web", "The web app stopped", e, "Slack keeps working; restart the bot to bring the app back.")
+
+
+def start() -> bool:
+    if not enabled():
+        return False
+    threading.Thread(target=loop, name="web", daemon=True).start()
+    return True

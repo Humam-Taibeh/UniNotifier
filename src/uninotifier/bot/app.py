@@ -33,6 +33,7 @@ from uninotifier import slack
 from uninotifier import slackbot
 from uninotifier import tasks
 from uninotifier import telegram
+from uninotifier.web import server as web_server
 from uninotifier.bot import (attendance_flow, balance_flow, chat, exams_flow, checks, finals_flow, gpa_flow, guest_flow, portal_flow, registration_flow,
                              registration_watch_flow, reminder_flow, settings_flow, update_flow, views)
 
@@ -485,6 +486,7 @@ def main() -> None:
                      daemon=True).start()                                       # the timetable, from the portal
     if cambridge.configured():          # Cambridge One assignments, until CAMBRIDGE_UNTIL or the class ends
         threading.Thread(target=cambridge.loop, name="cambridge", daemon=True).start()
+    web_server.start()                  # the web app on this PC, with WEB_APP=true in .env
     log.info("Bot polling started")
     offset = load_offset()
     outage = OutageTracker()

@@ -27,6 +27,9 @@ dev = ["pyflakes>=3.0", "pylint>=3.0", "coverage>=7.0"]
 [tool.setuptools.packages.find]
 where = ["src"]
 
+[tool.setuptools.package-data]
+"uninotifier.web" = ["static/*"]      # the web app's own files (HTML, CSS, JavaScript, icon)
+
 # Coverage of the bot's own logic (lines and branches together): python -m coverage run tests/test_architecture.py,
 # then python -m coverage report. tools/ (helpers run by hand: a benchmark, a migration, the screenshot maker) are
 # left out. CI fails below fail_under (to one decimal); raise it as tests are added, never lower it.
