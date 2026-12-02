@@ -10,7 +10,7 @@ Tests live in `tests/`, one file per topic; `python tests/test_architecture.py` 
 | Scheduled check | Reads Moodle, downloads new files, tells what is new | `monitor.py`, `src/uninotifier/monitor/` | `test_moodle_reading`, `test_archive`, `test_reliability` |
 | Moodle reading | HTTP session, sesskey, courses, deadlines, forums, submissions | `src/uninotifier/moodle.py`, `src/uninotifier/httpctx.py`, `src/uninotifier/zuj_auth.py` | `test_moodle_reading` |
 | 2-minute probe | Light look at Moodle between checks; starts a check on a change | `src/uninotifier/probe.py` | `test_moodle_reading` |
-| Web app | The app in a browser (phone and desktop): paired devices, Today, Tasks & reminders, Inbox, Grades, Degree, Settings and Check now; the feed it shows | `src/uninotifier/web/`, `src/uninotifier/feed.py` | `test_web` |
+| Web app | The app in a browser (phone and desktop): paired devices, Today, Tasks & reminders, Week & absences, Inbox, Grades, Degree, Settings and Check now; the feed it shows | `src/uninotifier/web/`, `src/uninotifier/feed.py` | `test_web` |
 | Moodle Inbox Watch | Forwards Moodle messages and notifications, on the probe's request | `src/uninotifier/inbox.py` | `test_moodle_reading` |
 | Archive | Per-course folders, safe file names, uploads once by content | `src/uninotifier/archive.py`, `src/uninotifier/fileids.py`, `src/uninotifier/media.py` | `test_archive`, `test_telegram_transport` |
 | Bot | Telegram polling, routing, every screen and button | `bot.py`, `src/uninotifier/bot/` | `test_bot_chat` |

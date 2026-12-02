@@ -11,7 +11,7 @@ import json
 import time
 from datetime import datetime, timedelta
 
-from uninotifier import autoschedule, degreeplan, feed, gpa, paths, reminders, schedule, tasks
+from uninotifier import attendance, autoschedule, degreeplan, feed, gpa, paths, reminders, schedule, tasks
 
 STATE_FILE = paths.DATA / "saved_items.json"      # what the scheduled check last read from Moodle
 TRANSCRIPT_FILE = paths.DATA / "portal_cache" / "transcript.json"   # the last transcript read (portal_flow keeps it)
@@ -93,6 +93,33 @@ def tasks_screen(now: datetime | None = None) -> dict:
             "choices": {"campus": campus.timestamp() if campus else None,
                         "lecture": {"at": lecture[0].timestamp(), "course": lecture[1]} if lecture else None},
             "note_limit": reminders.NOTE_LIMIT}
+
+
+WEEK = ("sun", "mon", "tue", "wed", "thu", "fri", "sat")
+
+
+def week(now: datetime | None = None) -> dict:
+    """The weekly timetable (Sunday first) and the absences counted per course, as 🎒 Attendance shows them on Slack:
+    used, allowed (the rule's number or the one you set), left, and the state (ok, last, limit, deprived)."""
+    now = now or datetime.now()
+    sched = schedule.load_schedule()
+    names = Names(_transcript_plan()[0], _saved_state())
+    days = []
+    for key in WEEK:
+        lectures = []
+        for lec in (sched.get("days") or {}).get(key) or []:
+            if isinstance(lec, dict) and lec.get("start") and lec.get("end"):
+                course = str(lec.get("course") or "")
+                lectures.append({"course": course, "course_ar": str(lec.get("course_ar") or names.ar_by_en.get(course, "")),
+                                 "start": str(lec["start"]), "end": str(lec["end"]), "mode": str(lec.get("mode") or ""),
+                                 "place": str(lec.get("place") or ""), "section": str(lec.get("section") or "")})
+        days.append({"day": key, "today": DAY_KEYS[now.weekday()] == key,
+                     "lectures": sorted(lectures, key=lambda lec: _minutes(lec["start"]) or 0)})
+    record = attendance.load()
+    kinds = attendance.kinds(sched)
+    counted = [{"course": course, "course_ar": names.ar_by_en.get(course, ""), "kind": kinds[course],
+                **attendance.status(course, kinds[course], record)} for course in attendance.ordered(sched)]
+    return {"now": now.timestamp(), "days": days, "attendance": counted}
 
 
 def settings() -> dict:

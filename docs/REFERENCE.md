@@ -823,7 +823,9 @@ bot then serves it on this PC only, `http://127.0.0.1:WEB_PORT` (8765 by default
 lecture, the open tasks, the GPA), **Tasks & reminders** (every open task; your reminders, each snoozed an hour or
 deleted; a new one with a note and a time — the next campus day, before the next lecture, or one you pick — kept
 in the bot's own `reminders.json` through `reminders.py`, so it is delivered like any other; on the phone it
-opens from Today's All tasks), **Inbox** (what the bot told you lately, filtered by Messages / Moodle /
+opens from Today's All tasks), **Week & absences** (the timetable Sunday first, today marked; each counted
+course's absences as 🎒 Attendance counts them, with one more / one fewer through `attendance.adjust`;
+attendance.json's changes are serialised under `attendance.lock`), **Inbox** (what the bot told you lately, filtered by Messages / Moodle /
 Notifications, each with an Open link), **Grades** (the GPA), **Degree** (the plan from the last transcript the bot
 read, laid out as Remaining Courses: what is left after this term, this term, the groups this term completes, the
 placement exams) and **Settings**: 🔄 Check now (an ordinary /check; its result arrives in the chat), the same

@@ -45,8 +45,8 @@ CSP = ("default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' 
        "manifest-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'; "
        "object-src 'none'")
 SCREENS = {"/api/today": "today", "/api/inbox": "inbox", "/api/degree": "degree",       # the path -> data.<function>
-           "/api/settings": "settings", "/api/tasks": "tasks_screen"}
-ACTIONS = ("/api/settings", "/api/check", "/api/reminders")   # POST: a switch, a check, a reminder (web/actions.py)
+           "/api/settings": "settings", "/api/tasks": "tasks_screen", "/api/week": "week"}
+ACTIONS = ("/api/settings", "/api/check", "/api/reminders", "/api/absences")   # POST: web/actions.py
 LOCAL_HOSTS = {"localhost", "127.0.0.1"}
 MAX_BODY = 16 * 1024
 PAIR_PAGE = """<!doctype html>
@@ -248,6 +248,16 @@ class Handler(BaseHTTPRequestHandler):
                 if not saved:
                     return self._json(400, {"error": note or "Not saved."})
                 return self._json(200, {**actions.state(), "note": note})     # saved; a note says what still blocks it
+            if path == "/api/absences":
+                done, problem = actions.absence(request)
+                if not done:
+                    return self._json(400, {"error": problem})
+                try:
+                    return self._json(200, data.week())
+                except Exception as e:                  # changed all the same: never "failed" (a retry would count twice)
+                    log.exception("Web app: the week screen failed after an absence change")
+                    failsafe.bug("bot:web-week", "The web app's Week screen is failing", e, "The absence itself was saved.")
+                    return self._json(200, {"saved": True})
             if path == "/api/reminders":
                 done, problem = actions.reminder(request)
                 if not done:

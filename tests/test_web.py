@@ -671,3 +671,65 @@ def test_reminders_from_the_app_use_the_bots_own_store():
             reminders.STATE_FILE = keep_file
             auth.STATE_FILE = keep
             auth._cache.update(mtime=None, state=None)
+
+
+def test_the_week_and_absences_screen():
+    """Week: the timetable Sunday first (today marked), and each counted course's absences as 🎒 Attendance shows them;
+    one more or one fewer through attendance.adjust (only a counted course, only ±1). Two changes at once (the
+    chat and the app) are both kept."""
+    from uninotifier import attendance
+    from uninotifier.web import actions, data
+    with tempfile.TemporaryDirectory() as tmp:
+        auth, keep = _isolated_auth(tmp)
+        keep_file = attendance.FILE
+        attendance.FILE = Path(tmp) / "attendance.json"
+        srv = _Server()
+        try:
+            week = data.week(datetime(2026, 12, 1, 10, 0))               # a Tuesday, the fixture timetable
+            assert [d["day"] for d in week["days"]] == list(data.WEEK)
+            assert [d["day"] for d in week["days"] if d["today"]] == ["tue"]
+            assert any(d["lectures"] for d in week["days"]), "the fixture timetable has lectures"
+            for day in week["days"]:
+                starts = [data._minutes(lec["start"]) for lec in day["lectures"]]
+                assert starts == sorted(starts), "each day in time order"
+            counted = week["attendance"]
+            assert counted and {"course", "count", "allowed", "left", "state", "kind"} <= set(counted[0])
+            course = counted[0]["course"]
+
+            jar = {"Cookie": srv.pair(auth.new_pairing())[1]["set-cookie"].split(";")[0]}
+            post = {**jar, **srv.origin, "Content-Type": "application/json"}
+            ask = lambda body: srv.ask("POST", "/api/absences", headers=post, body=json.dumps(body).encode())
+            assert srv.ask("GET", "/api/week")[0] == 401 and srv.ask("GET", "/api/week", headers=jar)[0] == 200
+            status, _, body = ask({"course": course, "delta": 1})
+            row = next(a for a in json.loads(body)["attendance"] if a["course"] == course)
+            assert status == 200 and row["count"] == 1 and attendance.count(course) == 1
+            assert ask({"course": course, "delta": -1})[0] == 200 and attendance.count(course) == 0
+            assert ask({"course": course, "delta": -1})[0] == 200 and attendance.count(course) == 0, "never below 0"
+            for bad in ({"course": "Not A Course", "delta": 1}, {"course": course, "delta": 2}, {"course": course, "delta": True},
+                        {"course": course, "delta": "1"}, {"course": 5, "delta": 1}):
+                status, _, body = ask(bad)
+                assert status == 400 and json.loads(body)["error"], bad
+            assert attendance.count(course) == 0
+
+            real_load = attendance.load
+
+            def slow_load():
+                record = real_load()
+                time.sleep(0.05)
+                return record
+            attendance.load = slow_load
+            try:
+                workers = [threading.Thread(target=attendance.adjust, args=(course, 1)) for _ in range(4)]
+                for w in workers:
+                    w.start()
+                for w in workers:
+                    w.join()
+            finally:
+                attendance.load = real_load
+            assert attendance.count(course) == 4, "four at once, four counted"
+            assert actions.absence({"course": course, "delta": -1}) == (True, "")
+        finally:
+            srv.close()
+            attendance.FILE = keep_file
+            auth.STATE_FILE = keep
+            auth._cache.update(mtime=None, state=None)

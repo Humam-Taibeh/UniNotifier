@@ -70,6 +70,19 @@ def reminder(request: dict, now: float | None = None) -> tuple[bool, str]:
     return (True, "") if found else (False, "That reminder is not there any more.")
 
 
+def absence(request: dict) -> tuple[bool, str]:
+    """One absence more or fewer in a counted course (attendance.adjust, as 🎒 Attendance's +/- on Slack): an earlier
+    absence the bot did not count, or one counted by mistake. {"course": name, "delta": 1 | -1}."""
+    from uninotifier import attendance
+    course, delta = request.get("course"), request.get("delta")
+    if not isinstance(course, str) or course not in attendance.kinds():
+        return False, "That course is not one whose absences are counted."
+    if isinstance(delta, bool) or delta not in (1, -1):
+        return False, "Add or remove one absence at a time."
+    attendance.adjust(course, delta)
+    return True, ""
+
+
 def check_now() -> bool:
     """Start /check. False when one is already running."""
     return checks.start_check(None)

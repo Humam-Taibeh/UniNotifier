@@ -49,6 +49,11 @@ const STRINGS = {
     snooze: "Remind me in an hour", delete: "Delete", deleteConfirm: "Delete this reminder?",
     reminderSet: "Reminder set for {x}.", deleted: "Deleted.", snoozed: "Moved one hour later.",
     writeFirst: "Write the reminder first.", pickFirst: "Pick when first.",
+    week: "Week", weekTitle: "Week & absences", activity: "Activity", section: "Section {s}",
+    noTimetable: "No timetable yet. With the portal login set, it is read by itself.",
+    absencesTitle: "Absences", noAbsences: "No counted courses yet.", absOf: "{n} of {m}",
+    abs_ok: "{n} left", abs_last: "one left", abs_limit: "none left: the next one deprives", abs_deprived: "over the limit",
+    absMore: "One absence more", absLess: "One absence fewer", quickWeek: "Week & absences",
   },
   ar: {
     today: "اليوم", inbox: "الإشعارات", grades: "العلامات", degree: "خطتي", settings: "الإعدادات",
@@ -96,6 +101,11 @@ const STRINGS = {
     snooze: "ذكّرني بعد ساعة", delete: "احذف", deleteConfirm: "أحذف هالتذكير؟",
     reminderSet: "انحط التذكير على {x}.", deleted: "انحذف.", snoozed: "تأجّل ساعة.",
     writeFirst: "اكتب التذكير أول.", pickFirst: "اختار الوقت أول.",
+    week: "الأسبوع", weekTitle: "الأسبوع والغياب", activity: "نشاط", section: "شعبة {s}",
+    noTimetable: "لسا ما في جدول. لما يكون باسورد البوابة محطوط، البوت بيقرأه لحاله.",
+    absencesTitle: "الغياب", noAbsences: "لسا ما في مواد بينحسبلها غياب.", absOf: "{n} من {m}",
+    abs_ok: "باقي {n}", abs_last: "باقي وحدة", abs_limit: "ما في ولا وحدة: الجاي بيحرمك", abs_deprived: "فوق الحد",
+    absMore: "غياب زيادة", absLess: "غياب أقل", quickWeek: "الأسبوع والغياب",
   },
 };
 
@@ -115,11 +125,12 @@ const ICONS = {
   refresh: ["M21 12a9 9 0 1 1-3-6.7L21 8", "M21 3v5h-5"],
   tasks: ["M9 11l3 3L22 4", "M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"],
   trash: ["M3 6h18", "M8 6V4h8v2", "M19 6l-1 14H6L5 6"],
+  week: ["M3 4h18v18H3z", "M16 2v4", "M8 2v4", "M3 10h18"],
   snooze: ["M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18z", "M12 7v5l3 2", "M16 3h5v5"],
 };
 
-const TABS = ["today", "inbox", "tasks", "grades", "degree", "settings"];
-const PHONE_HIDDEN = ["tasks"];                  // on the phone: reached from Today (its bar holds five)
+const TABS = ["today", "inbox", "tasks", "week", "grades", "degree", "settings"];
+const PHONE_HIDDEN = ["tasks", "week"];                  // on the phone: reached from Today (its bar holds five)
 const REFRESH_MS = 60 * 1000;
 
 // ------------------------------------------------------------------ preferences (this device only)
@@ -252,7 +263,7 @@ function fmtNumber(value, digits) {
 // ------------------------------------------------------------------ data
 
 const app = { tab: "today", data: null, inbox: null, degree: null, settings: null, failed: {}, filter: "all", paired: null,
-              error: false, loadedAt: 0, notice: "", busy: {}, tasks: null,
+              error: false, loadedAt: 0, notice: "", busy: {}, changedAt: {}, tasks: null, week: null,
               draft: { note: "", due: null, pick: false } };
 
 function deviceName(agent) {
@@ -263,7 +274,7 @@ function deviceName(agent) {
     : /Safari\//.test(ua) ? "Safari" : "";
   return [system, browser].filter(Boolean).join(" · ") || ua.slice(0, 40) || "?";
 }
-const EXTRA = { inbox: "/api/inbox", degree: "/api/degree", settings: "/api/settings", tasks: "/api/tasks" };   // a tab's own data
+const EXTRA = { inbox: "/api/inbox", degree: "/api/degree", settings: "/api/settings", tasks: "/api/tasks", week: "/api/week" };   // a tab's own data
 
 async function post(path, payload) {
   const response = await fetch(path, { method: "POST", credentials: "same-origin",
@@ -329,7 +340,9 @@ async function refresh() {
     const tab = app.tab;                              // the tab asked for, even if another is open when it answers
     if (data && EXTRA[tab]) {
       try {
+        const asked = Date.now();
         const extra = await api(EXTRA[tab]);
+        if (extra && (app.changedAt[tab] || 0) > asked) return;   // a change landed meanwhile: this answer is older
         if (extra) { app[tab] = extra; app.failed[tab] = false; }
         if (extra && tab === "tasks") forgetStaleChoice(extra);
       } catch (e) {
@@ -379,6 +392,7 @@ function viewToday(d) {
   } else {
     parts.push(enter(h("section", { class: "hero" }, h("h2", { class: "display", text: t("noLectures") })), i++));
   }
+  parts.push(enter(h("a", { href: "#week", class: "quick-link" }, icon("week", 18), t("quickWeek")), i++));
 
   const rows = d.tasks.map((task) => {
     const seconds = task.due ? task.due - d.now : null;
@@ -523,6 +537,73 @@ function viewTasks(d) {
       h("div", { class: "card list" }, reminderRows.length ? reminderRows : h("div", { class: "empty", text: t("noReminders") }))), 2),
     enter(h("section", { class: "section wide" }, h("h2", { class: "group-title", text: t("allTasksTitle") }),
       h("div", { class: "card list" }, taskRows.length ? taskRows : h("div", { class: "empty", text: t("noTasks") }))), 3));
+}
+
+function dayName(index) {
+  return new Intl.DateTimeFormat(prefs.lang === "ar" ? "ar-JO" : "en-GB", { weekday: "long" })
+    .format(new Date(2026, 10, 29 + index));                     // 29 Nov 2026 is a Sunday: the week starts there
+}
+
+function clock(hhmm) {
+  const [hh, mm] = String(hhmm).split(":").map(Number);
+  return fmtTime(new Date(2026, 0, 1, hh, mm).getTime() / 1000);
+}
+
+async function changeAbsence(course, delta) {
+  if (app.busy["abs:" + course]) return;
+  app.busy["abs:" + course] = true;
+  render();
+  try {
+    const answer = await post("/api/absences", { course, delta });
+    if (answer.ok) {
+      app.changedAt.week = Date.now();
+      if (answer.body.days) app.week = answer.body; else refresh();
+      notify(t("saved"));
+    } else notify(answer.body.error || t("actionFailed"));
+  } catch (e) {
+    notify(t("offline"));
+    refresh();                                      // it may have been saved: show what the PC has, never guess
+  } finally {
+    app.busy["abs:" + course] = false;
+    render();
+  }
+}
+
+function absenceRow(a) {
+  const dots = [];
+  for (let n = 0; n < Math.max(a.allowed, a.count); n++) {
+    dots.push(h("span", { class: "abs-dot" + (n < a.count ? (n < a.allowed ? " used" : " over") : "") }));
+  }
+  const busy = !!app.busy["abs:" + a.course];
+  return h("div", { class: "row abs-row state-" + a.state },
+    h("div", { class: "body" },
+      h("span", { class: "title", dir: "auto", text: inLang(a.course, a.course_ar) }),
+      h("div", { class: "abs-dots", role: "img", "aria-label": t("absOf", { n: a.count, m: a.allowed }) }, dots),
+      h("span", { class: "sub abs-state", text: `${t("absOf", { n: a.count, m: a.allowed })} · ${t("abs_" + a.state, { n: a.left })}` })),
+    h("div", { class: "actions-row" },
+      h("button", { type: "button", class: "icon-btn small", "aria-label": t("absLess"), title: t("absLess"),
+        disabled: busy || a.count === 0 || null, onClick: () => changeAbsence(a.course, -1) }, "−"),
+      h("button", { type: "button", class: "icon-btn small", "aria-label": t("absMore"), title: t("absMore"),
+        disabled: busy || null, onClick: () => changeAbsence(a.course, 1) }, "+")));
+}
+
+function viewWeek(d) {
+  if (!d) return h("div", { class: "loading", "aria-live": "polite" }, h("span", { class: "spinner" }));
+  const days = d.days.filter((day) => day.lectures.length);
+  const dayCards = days.map((day, n) => enter(h("section", { class: "card day" + (day.today ? " today" : "") },
+    h("div", { class: "day-head" }, h("span", { class: "day-name", text: dayName(d.days.indexOf(day)) }),
+      day.today ? h("span", { class: "pill", text: t("today") }) : null),
+    day.lectures.map((lec) => h("div", { class: "lecture mode-" + (/online/i.test(lec.mode) ? "online" : /activity/i.test(lec.mode) ? "activity" : "campus") },
+      h("span", { class: "lec-time num", text: `${clock(lec.start)} – ${clock(lec.end)}` }),
+      h("span", { class: "title", dir: "auto", text: inLang(lec.course, lec.course_ar) }),
+      h("span", { class: "sub", text: [/online/i.test(lec.mode) ? t("online") : /activity/i.test(lec.mode) ? t("activity") : (lec.place || t("inPerson")),
+        lec.section ? t("section", { s: lec.section }) : ""].filter(Boolean).join(" · ") })))), n + 1));
+  return h("div", { class: "grid" },
+    enter(h("header", { class: "header wide" }, h("h1", { class: "display", text: t("weekTitle") })), 0),
+    days.length ? dayCards : enter(h("section", { class: "card empty wide", text: t("noTimetable") }), 1),
+    enter(h("section", { class: "section wide" }, h("h2", { class: "group-title", text: t("absencesTitle") }),
+      h("div", { class: "card list" }, d.attendance.length ? d.attendance.map(absenceRow)
+        : h("div", { class: "empty", text: t("noAbsences") }))), days.length + 1));
 }
 
 function viewGrades(d) {
@@ -733,6 +814,7 @@ function render() {
   else if (app.tab === "settings") view = viewSettings(app.settings);
   else if (app.tab === "grades") view = viewGrades(app.data);
   else if (app.tab === "tasks") view = viewTasks(app.tasks);
+  else if (app.tab === "week") view = viewWeek(app.week);
   else if (app.tab === "inbox") view = viewInbox(app.inbox, app.data.now);
   else if (app.tab === "degree") view = viewDegree(app.degree);
   else view = viewToday(app.data);

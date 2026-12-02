@@ -18,7 +18,9 @@ data/attendance.json: {"absences": {course: [dates]}, "answered": {date: "all"|"
 "asked": {date: {"times": n, "at": ts}}, "pick": {date: [courses]}}.
 """
 
+import functools
 import json
+import threading
 from datetime import date, datetime, timedelta
 
 from uninotifier import fileio, paths, schedule
@@ -32,6 +34,18 @@ ASK_AFTER_ONLINE_MINUTES = 0                     # a day ending with an online l
 ASK_AGAIN_AT = (22, 0)                           # asked once more at 10 PM if there was no answer (never sooner than
 ASK_AGAIN_GAP_MINUTES = 30                       # half an hour after the first time: a late lecture's question is not repeated at once)
 ASK_TIMES = 2
+
+# attendance.json is changed by more than one of the bot's threads (the chat's answer workers, its clock, the web
+# app's server): every change is one read-modify-write under `lock`, so two at once cannot lose one.
+lock = threading.RLock()
+
+
+def _locked(change):
+    @functools.wraps(change)
+    def run(*args, **kwargs):
+        with lock:
+            return change(*args, **kwargs)
+    return run
 
 
 def load() -> dict:
@@ -146,6 +160,7 @@ def status(course: str, kind: str, data: dict | None = None) -> dict:
 LIMIT_CHOICES = (2, 3, 4, 5, 6)             # the limits offered by hand; the rule's own number is "auto"
 
 
+@_locked
 def set_limit(course: str, allowed: int | None) -> None:
     """The absences allowed in one course, set by you (the next one deprives); None goes back to the rule's own number."""
     data = load()
@@ -156,6 +171,7 @@ def set_limit(course: str, allowed: int | None) -> None:
     save(data)
 
 
+@_locked
 def record_day(day: date, absent: list[str], sched: dict | None = None) -> list[str]:
     """Settle one date: those courses are absent, the other counted courses of that day are attended.
     Idempotent — answering the same day again replaces the earlier answer. Returns the courses whose
@@ -182,6 +198,7 @@ def record_day(day: date, absent: list[str], sched: dict | None = None) -> list[
     return added
 
 
+@_locked
 def remove_one(course: str) -> bool:
     """Take back the latest absence of a course (a mistaken answer)."""
     data = load()
@@ -219,6 +236,7 @@ def due(now: datetime | None = None, sched: dict | None = None) -> date | None:
     return day
 
 
+@_locked
 def mark_asked(day: date, now: datetime | None = None) -> None:
     data = load()
     asked = data["asked"].setdefault(day.isoformat(), {"times": 0, "at": 0})
@@ -248,6 +266,7 @@ def state_text(info: dict) -> str:
     return f"{info['left']} left"
 
 
+@_locked
 def set_count(course: str, number: int) -> int:
     """Make the course's absences `number` (earlier, undated ones are added or removed first)."""
     number = max(int(number), 0)
@@ -261,6 +280,7 @@ def set_count(course: str, number: int) -> int:
 EARLIER = "earlier-"            # an absence from before the bot counted: kept as a count, with no date
 
 
+@_locked
 def adjust(course: str, delta: int) -> int:
     """One absence more (an earlier one, no date) or one fewer (an earlier one first, else the latest).
     Never below 0. Returns the new count."""

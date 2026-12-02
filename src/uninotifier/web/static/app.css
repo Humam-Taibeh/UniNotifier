@@ -286,6 +286,36 @@ a.row:hover { background: var(--accent-soft); }
 .icon-btn.small { width: 44px; height: 44px; }
 .icon-btn.danger { color: var(--danger); }
 
+/* ------------------------------------------------------------------ week and absences */
+.quick-link {
+  display: inline-flex; align-items: center; gap: 8px; align-self: flex-start; min-height: 44px; padding: 0 14px;
+  border-radius: 14px; background: var(--bg-raised); border: 1px solid var(--line); color: var(--text-2); font-size: 14px; font-weight: 600;
+}
+@media (min-width: 960px) { .quick-link { display: none; } }
+.day { padding: 14px 16px; display: flex; flex-direction: column; gap: 10px; }
+.day.today { border-color: var(--hero-line); }
+.day-head { display: flex; align-items: center; justify-content: space-between; }
+.day-name { font-size: 15px; font-weight: 700; }
+.lecture {
+  display: flex; flex-direction: column; gap: 2px; padding: 10px 12px; border-radius: 12px;
+  background: var(--bg-sunken); border-inline-start: 3px solid var(--accent);
+}
+.lecture.mode-online { border-inline-start-color: var(--info); }
+.lecture.mode-activity { border-inline-start-color: var(--line-strong); }
+.lecture .title { font-size: 15px; font-weight: 600; }
+.lecture .sub { font-size: 12px; color: var(--text-3); }
+.lec-time { font-size: 12px; color: var(--text-2); font-weight: 600; }
+.abs-row .body { gap: 6px; }
+.abs-dots { display: flex; gap: 5px; flex-wrap: wrap; }
+.abs-dot { width: 12px; height: 12px; border-radius: 50%; background: var(--line-strong); }
+.abs-dot.used { background: var(--accent); }
+.state-last .abs-dot.used { background: var(--urgent); }
+.state-limit .abs-dot.used, .abs-dot.over { background: var(--danger); }
+.state-limit .abs-state, .state-deprived .abs-state { color: var(--danger); font-weight: 600; }
+.state-last .abs-state { color: var(--urgent); font-weight: 600; }
+.icon-btn[disabled] { opacity: .4; cursor: default; }
+.abs-row .icon-btn.small { font-size: 20px; font-weight: 600; color: var(--text); }   /* not the red Delete */
+
 /* ------------------------------------------------------------------ motion */
 .loading { min-height: 60vh; display: flex; align-items: center; justify-content: center; }
 .spinner { width: 28px; height: 28px; border-radius: 50%; border: 3px solid var(--line-strong); border-top-color: var(--accent); animation: spin .8s linear infinite; }

@@ -13,7 +13,9 @@ All notable changes to this project are documented here. The format follows
   from the last transcript, laid out as Remaining Courses; Settings, with Check now and the same switches as
   Slack (Auto Check-In, Auto Mark as done, Midterm Watch) through the bot's own code.
   Tasks & reminders: every open task; add, snooze and delete reminders in the bot's own store. Reminder
-  changes are now serialised, so the chat and the app changing them at once cannot lose one. Only devices paired with a one-time link (`python -m uninotifier.web pair`) get in; it serves
+  changes are now serialised, so the chat and the app changing them at once cannot lose one.
+  Week & absences: the timetable and each course's absences, one more or fewer, as on Slack; attendance
+  changes are serialised the same way. Only devices paired with a one-time link (`python -m uninotifier.web pair`) get in; it serves
   this PC only for now; no new package, no request to the university. Reaching it from anywhere, push
   notifications and the remaining screens follow.
 - **Moodle Inbox Watch** (`inbox.py`): private and group messages on Moodle and the bell's notifications are
