@@ -11,7 +11,7 @@ import json
 import time
 from datetime import datetime, timedelta
 
-from uninotifier import degreeplan, feed, gpa, paths, schedule, tasks
+from uninotifier import autoschedule, degreeplan, feed, gpa, paths, schedule, tasks
 
 STATE_FILE = paths.DATA / "saved_items.json"      # what the scheduled check last read from Moodle
 TRANSCRIPT_FILE = paths.DATA / "portal_cache" / "transcript.json"   # the last transcript read (portal_flow keeps it)
@@ -92,8 +92,33 @@ def _transcript_plan() -> tuple[dict | None, float | None]:
         return None, None
 
 
-def _course(course: dict) -> dict:
-    return {"name": str(course.get("name") or course.get("code") or ""), "code": str(course.get("code") or ""),
+PLACEMENT_AR = {"Arabic": "اللغة العربية", "English": "اللغة الإنجليزية", "Computer Skills": "مهارات الحاسوب"}
+
+
+class Names:
+    """Each course's name in both languages, joined by the portal's course code — never by comparing names:
+    English from your schedule.json's course_codes, then from Moodle (its course list carries the portal's code and
+    the name students know); Arabic from the study plan the portal lists. A course Moodle has never shown you (one
+    still to take) has no English name here yet: `en` lacks it, and the app says so rather than guessing."""
+
+    def __init__(self, plan: dict | None = None, saved: dict | None = None):
+        sched = schedule.load_schedule()
+        self.en = {str(code): str(name) for code, name in (sched.get("course_codes") or {}).items() if name}
+        for code, found in autoschedule.course_index((saved or {}).get("courses") or {}).items():
+            self.en.setdefault(code, found["name"])
+        self.ar = {str(c["code"]): str(c["name"]) for cat in (plan or {}).get("categories") or []
+                   for c in cat.get("courses") or [] if isinstance(c, dict) and c.get("code") and c.get("name")}
+        self.ar_by_en = {self.en[code]: self.ar[code] for code in self.en if code in self.ar}
+        for lectures in (sched.get("days") or {}).values():
+            for lec in lectures or []:
+                if isinstance(lec, dict) and lec.get("course") and lec.get("course_ar"):
+                    self.ar_by_en.setdefault(str(lec["course"]), str(lec["course_ar"]))
+
+
+def _course(course: dict, names: Names | None = None) -> dict:
+    code = str(course.get("code") or "")
+    arabic = str(course.get("name") or code)
+    return {"name": arabic, "name_ar": arabic, "name_en": names.en.get(code) if names else None, "code": code,
             "hours": course.get("hours"), "status": course.get("status")}
 
 
@@ -112,12 +137,13 @@ def degree() -> dict:
     if not plan:
         return {"available": False}
     progress = degreeplan.progress(plan)
+    names = Names(plan, _saved_state())
     groups, this_term, completes = [], [], []
     for category in degreeplan._counted(plan):
         title = degreeplan.english(category["name"])
         if category["remaining"] <= 0:
             continue
-        this_term += [{**_course(c), "group": title, "group_ar": category["name"]}
+        this_term += [{**_course(c, names), "group": title, "group_ar": category["name"]}
                       for c in category["courses"] if c["status"] == "in_progress"]
         left = degreeplan.after_term(category)
         if left <= 0:
@@ -129,12 +155,12 @@ def degree() -> dict:
         sizes = {c["hours"] for c in others}
         pick = int(-(-left // next(iter(sizes)))) if choice and len(sizes) == 1 and next(iter(sizes)) > 0 else None
         groups.append({"title": title, "title_ar": category["name"], "left": left, "choice": choice, "pick": pick,
-                       "courses": [_course(c) for c in others]})
+                       "courses": [_course(c, names) for c in others]})
     exams = degreeplan.placement(plan)
     placement = None
     if exams and exams["extra"]:
         placement = {"extra": exams["extra"], "left": exams["left"],
-                     "exams": [{"subject": _subject(c), "status": c["status"], "hours": c["hours"]} for c in exams["courses"]]}
+                     "exams": [{"subject": _subject(c), "subject_ar": PLACEMENT_AR.get(_subject(c), c.get("name") or ""), "status": c["status"], "hours": c["hours"]} for c in exams["courses"]]}
     counted = progress["remaining"] - progress["after"]      # this term's hours that count (an extra elective does not)
     return {"available": True, "read_at": read_at,
             "progress": {**{k: progress[k] for k in ("degree", "passed", "remaining", "term", "after", "failed")},
@@ -145,11 +171,16 @@ def degree() -> dict:
 def today(now: datetime | None = None) -> dict:
     now = now or datetime.now()
     days = (schedule.load_schedule().get("days") or {})
-    open_now = tasks.open_tasks(_saved_state(), now.timestamp())
+    saved = _saved_state()
+    names = Names(_transcript_plan()[0], saved)
+    open_now = tasks.open_tasks(saved, now.timestamp())
+    nxt = next_lecture(days, now)
+    if nxt and not nxt["course_ar"]:
+        nxt["course_ar"] = names.ar_by_en.get(nxt["course"], "")
     return {"now": now.timestamp(),
-            "next": next_lecture(days, now),
+            "next": nxt,
             "today": lectures_on(days, now),
-            "tasks": [_task(t) for t in open_now[:TASKS_SHOWN]],
+            "tasks": [{**_task(t), "course_ar": names.ar_by_en.get(str(t["course"]), "")} for t in open_now[:TASKS_SHOWN]],
             "task_count": len(open_now),
             "gpa": _gpa(),
             "generated": time.time()}

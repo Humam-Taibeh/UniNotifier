@@ -185,8 +185,14 @@ function fmtLeft(seconds) {
   return t("left", { x: prefs.lang === "ar" ? `${Math.floor(hours / 24)} يوم` : `${Math.floor(hours / 24)} days` });
 }
 
+// A name in the language of the app: English on the English app, Arabic on the Arabic one. Only when the other is
+// all there is (a course Moodle has never shown, with no English name yet) does it stand in.
+function inLang(en, ar) {
+  return prefs.lang === "ar" ? (ar || en || "") : (en || ar || "");
+}
+
 function courseName(item) {
-  return prefs.lang === "ar" && item.course_ar ? item.course_ar : item.course;
+  return inLang(item.course, item.course_ar);
 }
 
 function hours(n) {
@@ -273,7 +279,7 @@ function viewToday(d) {
     return h(tag, { class: "row", href: link, target: link ? "_blank" : null, rel: link ? "noopener noreferrer" : null },
       h("div", { class: "tile" + (urgent ? " urgent" : task.kind === "quiz" ? "" : " calm") }, icon(task.kind === "quiz" ? "clock" : "file", 20)),
       h("div", { class: "body" }, h("span", { class: "title", dir: "auto", text: task.name }),
-        h("span", { class: "sub", dir: "auto", text: task.course })),
+        h("span", { class: "sub", dir: "auto", text: inLang(task.course, task.course_ar) })),
       h("span", { class: "end" + (urgent ? " urgent" : ""), text: end }));
   });
   parts.push(enter(h("section", { class: "section" },
@@ -350,7 +356,7 @@ function examLine(exam) {
   const done = exam.status === "exempt" || exam.status === "passed";
   return h("div", { class: "row" },
     h("div", { class: "row-tile" + (done ? "" : " urgent") }, icon(done ? "check" : "clock", 18)),
-    h("div", { class: "body" }, h("span", { class: "title", text: exam.subject }), h("span", { class: "sub", text: words })),
+    h("div", { class: "body" }, h("span", { class: "title", text: inLang(exam.subject, exam.subject_ar) }), h("span", { class: "sub", text: words })),
     exam.status === "exempt" ? null : h("span", { class: "end num", text: hours(exam.hours) }));
 }
 
@@ -358,7 +364,7 @@ function courseRow(c, choice) {
   const failed = c.status === "failed";
   return h("div", { class: "row slim" },
     failed ? h("span", { class: "tag", text: choice ? t("failedBefore") : t("retake") }) : h("span", { class: "bullet", "aria-hidden": "true" }),
-    h("span", { class: "title grow", dir: "auto", text: c.name }),
+    h("span", { class: "title grow", dir: "auto", text: inLang(c.name_en, c.name_ar || c.name) }),
     h("span", { class: "end num", text: hours(c.hours) }));
 }
 
@@ -402,7 +408,7 @@ function viewDegree(d) {
     parts.push(enter(h("section", { class: "section" }, h("h2", { class: "group-title", text: t("thisTermTitle") }),
       h("div", { class: "card" }, d.this_term.map((c) => h("div", { class: "row slim" },
         h("span", { class: "bullet now", "aria-hidden": "true" }),
-        h("div", { class: "body" }, h("span", { class: "title", dir: "auto", text: c.name }),
+        h("div", { class: "body" }, h("span", { class: "title", dir: "auto", text: inLang(c.name_en, c.name_ar || c.name) }),
           h("span", { class: "sub", dir: "auto", text: prefs.lang === "ar" ? c.group_ar : c.group })),
         h("span", { class: "end num", text: hours(c.hours) }))))), i++));
   }

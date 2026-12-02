@@ -460,8 +460,20 @@ def test_the_inbox_and_degree_screens():
             plan = degreeplan.parse(_plan_html(pick))
             data.TRANSCRIPT_FILE.write_text(json.dumps({"at": 100, "result": {"data": {"plan": plan}}}, ensure_ascii=False),
                                             encoding="utf-8")
-            d = data.degree()
+            keep_state = data.STATE_FILE
+            data.STATE_FILE = Path(tmp) / "saved_items.json"          # Moodle knows one of the courses, by its code
+            data.STATE_FILE.write_text(json.dumps({"courses": {"7": {"name": "20261-Cloud Computing-AllSec-3",
+                                                                     "code": "0900203_1"}}}), encoding="utf-8")
+            try:
+                d = data.degree()
+            finally:
+                data.STATE_FILE = keep_state
             assert d["available"] and d["read_at"] == 100
+            cloud = next(c for g in d["groups"] for c in g["courses"] if c["code"] == "0900203")
+            assert cloud["name_en"] == "Cloud Computing" and cloud["name_ar"] == "الحوسبة السحابية", "both names, by code"
+            games = next(c for g in d["groups"] for c in g["courses"] if c["code"] == "0900204")
+            assert games["name_en"] is None and games["name_ar"] == "تطوير الألعاب", "no English name is ever guessed"
+            assert {e["subject_ar"] for e in d["placement"]["exams"]} >= {"اللغة الإنجليزية", "مهارات الحاسوب"}
             assert d["progress"]["after"] == degreeplan.progress(plan)["after"]
             assert d["progress"]["term_counted"] == d["progress"]["remaining"] - d["progress"]["after"]
             groups = {g["title"]: g for g in d["groups"]}
