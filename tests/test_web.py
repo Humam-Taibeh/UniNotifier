@@ -343,6 +343,8 @@ def test_the_app_files_are_safe_and_complete():
     blocks = re.search(r"en: \{(.*?)\n  \},\n  ar: \{(.*?)\n  \},", script, re.S)
     english, arabic = (set(re.findall(r"\b(\w+): \"", block)) for block in blocks.groups())
     assert english and english == arabic, english ^ arabic
+    friend = {key for key in english if key.endswith("_f")}
+    assert friend and all(key[:-2] in english for key in friend), "a friend's wording (\"they\") stands in for one of yours"
     assert "/api/" in (static / "sw.js").read_text(encoding="utf-8"), "the service worker never caches data"
     # a tab's answer is stored under the tab that asked (switching tabs meanwhile must not mix them up)
     assert "async function loadTab(tab)" in script and "app[tab] = extra" in script and "api(EXTRA[tab])" in script

@@ -81,6 +81,10 @@ const STRINGS = {
     reason_military: "graduation term only", reason_status: "check its status on the portal",
     reason_if: "if you pass {x} this term", unknownPrereq: "a prerequisite is not on your plan — check it",
     kind_retake: "retake", kind_remedial: "remedial", kind_elective: "elective", approval: "needs approval",
+    planNote_f: "The app never registers anyone. It only plans; registration is done on the portal.",
+    planDone_f: "Nothing left for them to register.", stillToTake_f: "Everything they still have to take",
+    completes_f: "Done once they pass this term", reason_senior_f: "after they pass 90 hrs, with the department head's approval",
+    reason_if_f: "if they pass {x} this term", unknownPrereq_f: "a prerequisite is not on their plan",
     comingUpN: "{n} coming up", noReminders: "No reminders yet. Tap + to add one.", later: "Later",
     snooze: "Later by 1 h", delete: "Delete", deleteConfirm: "Delete this reminder?", deleted: "Deleted.",
     snoozed: "Moved one hour later.", openTasks: "Open tasks",
@@ -228,6 +232,10 @@ const STRINGS = {
     reason_military: "بالفصل الأخير بس", reason_status: "شوف حالتها على البوابة",
     reason_if: "إذا نجحت بـ {x} هالفصل", unknownPrereq: "في متطلب سابق مش بخطتك، تأكد منه",
     kind_retake: "إعادة", kind_remedial: "استدراكي", kind_elective: "اختياري", approval: "بدها موافقة",
+    planNote_f: "التطبيق ما بيسجّل لحدا أبداً. بيخطط بس، والتسجيل بينعمل على البوابة.",
+    planDone_f: "ما ضايله إشي يسجّله.", stillToTake_f: "كل إشي ضايله ياخذه",
+    completes_f: "بيخلصوا لما ينجح هالفصل", reason_senior_f: "بعد ما ينجح 90 ساعة، وبموافقة رئيس القسم",
+    reason_if_f: "إذا نجح بـ {x} هالفصل", unknownPrereq_f: "في متطلب سابق مش بخطته",
     comingUpN: "{n} جايين", noReminders: "ما في تذكيرات لسا. اكبس + عشان تضيف.", later: "بعدين",
     snooze: "أجّل ساعة", delete: "احذف", deleteConfirm: "أحذف هالتذكير؟", deleted: "انحذف.",
     snoozed: "تأجّل ساعة.", openTasks: "المهام المفتوحة",
@@ -388,7 +396,10 @@ function applyPrefs() {
   if (meta) meta.setAttribute("content", dark ? "#10140D" : "#F3F5EE");
 }
 
+let voice = "";                                     // "_f" while a friend's plan is drawn: "they", never "you"
+
 function t(key, vars) {
+  if (voice && STRINGS.en[key + voice]) key += voice;
   let text = (STRINGS[prefs.lang] || STRINGS.en)[key] || STRINGS.en[key] || key;
   for (const [name, value] of Object.entries(vars || {})) text = text.replace("{" + name + "}", String(value));
   return text;
@@ -1986,7 +1997,12 @@ function guestRecord(g) {
       tab, (v) => { app.guestTab = v; app.seen.guest = false; moveTo(render); }), 2)];
   let i = 3;
   if (tab === "degree") {
-    parts.push(...(r.degree ? planParts(r.degree, r.registration, "guestPlanHours") : [emptyCard(t("noPlan"))]));
+    voice = "_f";
+    try {
+      parts.push(...(r.degree ? planParts(r.degree, r.registration, "guestPlanHours") : [emptyCard(t("noPlan"))]));
+    } finally {
+      voice = "";
+    }
   } else if (tab === "terms") {
     if (r.owed && r.owed.length) {
       parts.push(enter(h("section", { class: "stack" }, sectionTitle(t("owedTitle")),
