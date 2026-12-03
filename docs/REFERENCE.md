@@ -54,6 +54,18 @@ codes (number matching works without it). An unrecognised verification
 screen is still sent to you as a screenshot, and its HTML is kept in
 `mfa_debug/` for diagnosis.
 
+**In the web app** (`WEB_APP=true`), the same sign-in is answered without the chat. The moment it waits, the monitor
+pushes a notification straight to the paired devices (`mfa._tell_app`: urgent, through quiet hours, never kept in the
+feed), with the number to type when Authenticator shows one (so the number shows on the lock screen, as it does in the
+chat's notification): the push is encrypted for each device and the number is never written down — `mfa_request.json` says only what is expected (`choice` or `code`), whether a number shows,
+whether a code was refused, a step counter (each new question; "checking" while a typed code is checked), and until
+when. A tap opens the app's **Microsoft sign-in** sheet (it also opens by
+itself; Today's data carries `mfa.waiting()`, `GET /api/signin`): approve in Authenticator, or **Text me a code
+instead**, then type the code. `POST /api/signin` takes `{"choice": "sms"}` or `{"code": ...}` from a paired device
+only and hands it on through `mfa.ask_for_sms` / `mfa.submit_code`, the functions the chat uses; it is refused when no
+sign-in waits or it expects the other answer. The sheet follows the sign-in (a code asked next, a refused code) and
+closes when it ends.
+
 `python -m uninotifier.tools.login_refresh` remains as a last resort: it opens a real, visible
 browser window so you can complete the sign-in yourself.
 
@@ -944,9 +956,8 @@ GPA screen and the app), `attendance.json` under `attendance.lock`.
   (`monitor/notify.deliver`, and its own messages through `alerts.send_telegram`: deadline reminders, closed
   assignments, a new course, health alerts), every Moodle message or notification the Inbox Watch forwarded, your
   reminders and lecture alerts (with the meeting link), Midterm and Finals Watch marks, the attendance question, a
-  check-in's result with its link (a silent one stays silent), the open-tasks summary, a failsafe alert (never one about the feed
-  itself), and a Microsoft sign-in that waits for you (kind `signin`: its number or code is said in the chat only,
-  never written down; answer it there) — each kept once it went out — as plain text, its leading emoji dropped, the last 200 only, https links only. Kept only while
+  check-in's result with its link (a silent one stays silent), the open-tasks summary and a failsafe alert (never one
+  about the feed itself) — each kept once it went out — as plain text, its leading emoji dropped, the last 200 only, https links only. Kept only while
   `WEB_APP=true`; both processes write it under a file lock; an unreadable feed reads as empty and is never
   overwritten. It is also what the push notifications will be sent from.
 

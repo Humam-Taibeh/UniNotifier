@@ -52,9 +52,9 @@ SCREENS = {"/api/today": "today", "/api/inbox": "inbox", "/api/degree": "degree"
            "/api/settings": "settings", "/api/tasks": "tasks_screen", "/api/week": "week",
            "/api/plan": "registration_plan", "/api/finals": "finals_screen", "/api/courses": "courses_screen",
            "/api/grades": "grades_screen", "/api/record": "record", "/api/guest": "guest",
-           "/api/portal-code": "portal_code"}
+           "/api/portal-code": "portal_code", "/api/signin": "microsoft_signin"}
 ACTIONS = ("/api/settings", "/api/check", "/api/reminders", "/api/absences", "/api/finals-check",
-           "/api/attend-day", "/api/marks", "/api/gpa-plan", "/api/guest", "/api/portal-code",
+           "/api/attend-day", "/api/marks", "/api/gpa-plan", "/api/guest", "/api/portal-code", "/api/signin",
            "/api/push/subscribe", "/api/push/unsubscribe", "/api/push/test", "/api/push/quiet")   # POST: web/actions.py
 FILES = {"/api/timetable.png": ("png", "image/png"),                # the weekly timetable (data.timetable_file)
          "/api/timetable.pdf": ("pdf", "application/pdf")}
@@ -354,6 +354,20 @@ class Handler(BaseHTTPRequestHandler):
                     return self._json(409, {"error": "The portal is not waiting for a code now."})
                 if not portal_flow.submit_code(request.get("code")):
                     return self._json(400, {"error": "Type the code the portal sent you."})
+                return self._json(200, {"sent": True})
+            if path == "/api/signin":                   # the Microsoft sign-in: a code or "text me": handed over, never kept
+                from uninotifier import mfa
+                waits = mfa.waiting()
+                if waits is None:
+                    return self._json(409, {"error": "No Microsoft sign-in is waiting now."})
+                if request.get("choice") == "sms":
+                    if not mfa.ask_for_sms():
+                        return self._json(409, {"error": "This sign-in no longer takes a text message."})
+                    return self._json(200, {"sent": True})
+                if waits["expects"] != "code":
+                    return self._json(409, {"error": "This sign-in is not waiting for a code."})
+                if not mfa.submit_code(request.get("code")):
+                    return self._json(400, {"error": "Type the code Microsoft sent you."})
                 return self._json(200, {"sent": True})
             if path == "/api/guest":                    # another student's record, once (web/guest.py)
                 from uninotifier.web import guest

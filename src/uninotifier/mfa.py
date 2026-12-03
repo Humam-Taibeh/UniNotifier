@@ -18,12 +18,16 @@ TelegramMFA, which reacts to whatever sub-screen is showing:
 
 The monitor never reads Telegram itself (bot.py owns getUpdates). The two
 processes meet in two small files: the monitor writes MFA_REQUEST while it
-waits; bot.py writes the user's code / choice to MFA_RESPONSE.
+waits (what it expects, never the number); bot.py writes the user's code /
+choice to MFA_RESPONSE, from the chat or from the web app's sign-in sheet.
+With the web app on, the phone is told at once (_tell_app), the number
+included: an encrypted push, never kept.
 """
 
 import json
 import logging
 import re
+import threading
 import time
 import uuid
 from pathlib import Path
@@ -137,11 +141,64 @@ def read_number(page) -> str | None:
     return text if re.fullmatch(r"\d{1,3}", text) else None
 
 
-def _tell_app(text: str) -> None:
-    """The phone's notification that the sign-in waits (web app feed). Never the number or the code itself: those are
-    said in the chat only, never written to disk."""
-    from uninotifier import feed
-    feed.record("signin", text)
+def _tell_app(title: str, body: str):
+    """The phone's notification that the sign-in waits (web app, only when it is on): pushed straight to the paired
+    devices, encrypted for them, through quiet hours, and never kept in the feed, so the number to type can travel in
+    it without being written down. A tap opens the app's sign-in sheet. Returns the sending thread (None when off)."""
+    try:
+        from uninotifier.web import push, server
+        if not (server.enabled() and push.devices()):
+            return None
+        payload = json.dumps({"title": title, "body": body, "url": "/#signin", "tag": "signin"},
+                             ensure_ascii=False).encode("utf-8")
+        thread = threading.Thread(target=_push, args=(push, payload), name="push-signin")
+        thread.start()                       # not a daemon: a monitor that ends at once still lets it go out
+        return thread
+    except Exception as e:
+        from uninotifier import failsafe
+        failsafe.bug("bot:push-signin", "The phone could not be told about a Microsoft sign-in", e, "The chat still asks.")
+        return None
+
+
+def _push(push, payload: bytes) -> None:
+    try:
+        push.send_all(payload, urgent=True, budget=20)
+    except Exception as e:
+        from uninotifier import failsafe
+        failsafe.bug("bot:push-signin", "The phone could not be told about a Microsoft sign-in", e, "The chat still asks.")
+
+
+def waiting() -> dict | None:
+    """The sign-in waiting for you, for the web app: what it expects ("choice": approve in Authenticator, or ask for a
+    text message instead; "code": type the code Microsoft sent), whether Authenticator shows a number, and until when.
+    Never the number or a code."""
+    req = read_request()
+    if not req or req.get("expects") not in ("choice", "code"):
+        return None
+    return {"expects": req["expects"], "number": bool(req.get("number")), "rejected": bool(req.get("rejected")),
+            "step": req.get("step") or 0, "since": req.get("since") or req.get("created"),
+            "until": req.get("until") or req.get("created", 0) + WAIT_SECONDS}
+
+
+CODE_RE = re.compile(r"\d{4,8}")
+
+
+def submit_code(text) -> bool:
+    """A verification code for the sign-in waiting for one, from the chat or the web app ("123456", "123 456").
+    False when nothing waits for a code or it is no code. Handed to the monitor, never logged."""
+    if not isinstance(text, str) or len(text) > 20:
+        return False
+    digits = re.sub(r"[\s-]", "", text)
+    req = read_request()
+    if not (req and req.get("expects") == "code" and CODE_RE.fullmatch(digits)):
+        return False
+    return answer_request(code=digits)
+
+
+def ask_for_sms() -> bool:
+    """"Text me a code instead", from the chat's button or the web app; False when no sign-in waits."""
+    req = read_request()
+    return bool(req and req.get("expects") == "choice") and answer_request(choice="sms")
 
 
 def _write_json(path: Path, data: dict) -> None:
@@ -179,6 +236,7 @@ class TelegramMFA:
         self.submitted_code: str | None = None
         self.resent = False
         self.unknown_since: float | None = None
+        self.steps = 0                        # each new question to the user (the app's sheet comes back for each)
         self.wait_seconds = wait_seconds
 
     # ----------------------------------------------------------- telegram
@@ -228,8 +286,13 @@ class TelegramMFA:
 
     # ------------------------------------------------------- coordination
 
-    def _expect(self, expects: str) -> None:
-        _write_json(MFA_REQUEST, {"id": self.request_id, "created": time.time(), "expects": expects})
+    def _expect(self, expects: str, number: bool = False, rejected: bool = False) -> None:
+        """What the waiting sign-in needs, for bot.py and the web app; whether a number shows, never the number."""
+        now = time.time()
+        self.steps += 1
+        _write_json(MFA_REQUEST, {"id": self.request_id, "created": now, "expects": expects, "number": number,
+                                  "rejected": rejected, "step": self.steps, "since": self.started or now,
+                                  "until": now + max(0.0, self.deadline - time.monotonic())})
 
     def _take_response(self) -> dict | None:
         try:
@@ -294,10 +357,11 @@ class TelegramMFA:
             return
         self.shown = (screen, number)
         self._check_remember(page)
-        self._expect("choice")
+        self._expect("choice", number=bool(number))
         self._send_screen(page, approval_text(number, self._remaining()), SMS_ROWS)
-        _tell_app("🔐 Microsoft sign-in needs you\nApprove it in Microsoft Authenticator"
-                  + (" — the number to type is in the chat." if number else "."))
+        _tell_app(f"🔐 Type {number} in Microsoft Authenticator" if number else "🔐 Approve the Microsoft sign-in",
+                  "Your portal session expired. Open Microsoft Authenticator"
+                  + (f" and type {number}." if number else " and tap Approve."))
         log.info("Sent the sign-in %s to Telegram", "number" if number else "approval request")
 
     def _handle_code(self, page, response: dict | None) -> None:
@@ -311,6 +375,7 @@ class TelegramMFA:
             else:
                 page.locator(CODE_INPUT).first.press("Enter")
             self.submitted_code = code
+            self._expect("checking")             # no code is asked while this one is checked; a refusal asks anew
             self._say("🔑 *Code received — verifying…*")
             log.info("Submitted the verification code from Telegram")
             return
@@ -326,9 +391,10 @@ class TelegramMFA:
                 where = page.locator(CODE_DESCRIPTION).first.inner_text().strip()
             self._clear_buttons()
             self._say(code_text(where, self._remaining()))
-            _tell_app("🔐 Microsoft sign-in needs a code\nMicrosoft sent you a verification code: reply with it in the chat.")
+            _tell_app("🔐 Microsoft sign-in needs a code",
+                      "Microsoft sent you a verification code. Tap to type it in the app.")
         self.awaiting_code = True
-        self._expect("code")
+        self._expect("code", rejected=bool(rejected))
 
     def _open_other_methods(self, page) -> None:
         link = page.locator(ANOTHER_WAY)

@@ -334,7 +334,7 @@ def route_callback(cb: dict, action: str, message_id: int | None) -> None:
         chat.answer(cb["id"], "🏛️ Contacting the portal…" if started else "⏳ A portal request is already running")
         return
     if action == mfa.SMS_CALLBACK:
-        ok = mfa.answer_request(choice="sms")
+        ok = mfa.ask_for_sms()
         chat.answer(cb["id"], "📱 Requesting an SMS code…" if ok else "⌛ That sign-in request has already ended")
         return
     if action == "check":
