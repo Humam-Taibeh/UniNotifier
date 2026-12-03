@@ -45,9 +45,22 @@ def _guest_portal() -> None:
         if ask_code(1, False) is None:
             raise portal.PortalError("No verification code arrived in time.")
         time.sleep(0.3)
+        def planned(code, name, status, prereqs=()):
+            return {"code": code, "name": name, "hours": 3, "status": status, "prereqs": list(prereqs)}
+        plan = {"categories": [
+            {"name": "متطلبات جامعية (اجبارية)", "required": 9, "passed": 3, "remaining": 6,
+             "courses": [planned("0900104", "مادة رابعة", "passed"), planned("0900101", "مادة مخترعة", "in_progress"),
+                         planned("0900106", "مادة سادسة", "open")]},
+            {"name": "متطلبات تخصص (اجبارية)", "required": 12, "passed": 0, "remaining": 12,
+             "courses": [planned("0900103", "مادة ثالثة", "failed"), planned("0900102", "مادة ثانية", "in_progress"),
+                         planned("0900107", "مادة سابعة", "open", ["0900103"]), planned("0900108", "مادة ثامنة", "open")]}]}
+        timetable = [{"code": "0900101", "name": "مادة مخترعة", "section": "1", "time": "[ 08:00_09:30 ] ح (و) ث (و)"},
+                     {"code": "0900102", "name": "مادة ثانية", "section": "3", "time": "[ 11:00_12:30 ] ح (و) ث (ك)"},
+                     {"code": "0900105", "name": "مادة خامسة", "section": "1", "time": "[ 14:00_15:30 ] ن (ك)"}]
         return {"transcript": portal.Result("transcript", True, None, [], {"passed_hours": 51.0, "cgpa": 64.2},
-                                            [], [], {"semesters": semesters, "status": "منتظم"}),
-                "grades": portal.Result("grades", True, data={"results": [{"code": "0900101", "mark": 73.0}]})}
+                                            [], [], {"semesters": semesters, "status": "منتظم", "plan": plan}),
+                "grades": portal.Result("grades", True, data={"results": [{"code": "0900101", "mark": 73.0}]}),
+                "home": portal.Result("home", True, data={"timetable": timetable})}
     portal.fetch_many = fetch_many
 
 
@@ -72,6 +85,30 @@ def _walk_guest(page, where: str, problems: list, shots: Path | None, name: str)
     except Exception:
         problems.append(f"{where}: the guest's record never showed")
         return
+    if not page.locator("#main .grad").count():
+        problems.append(f"{where}: the guest's overview shows no graduation")
+    if shots:
+        page.screenshot(path=str(shots / f"{name}-guest-overview.png"), full_page=True)
+    for tab, check in ((1, "#main .stackbar"), (2, "#main details.term"), (3, "#main .tw-row")):
+        page.click(f"#main .seg button >> nth={tab}")
+        page.wait_for_timeout(500)
+        if not page.locator(check).count():
+            problems.append(f"{where}: the guest's tab {tab} shows nothing ({check})")
+        if page.evaluate("document.documentElement.scrollWidth - window.innerWidth") > 1:
+            problems.append(f"{where}: the guest's tab {tab} is wider than the screen")
+        if shots:
+            page.screenshot(path=str(shots / f"{name}-guest-tab{tab}.png"), full_page=True)
+    if not page.locator("#main .best-card").count() or page.locator("#main .tw-row").count() != 5:
+        problems.append(f"{where}: Free together did not show the best time and the week")
+    else:
+        page.click("#main .best-card .btn")
+        page.wait_for_timeout(400)
+        if not page.locator("#sheet input[type=datetime-local]").count() or not page.input_value("#sheet textarea"):
+            problems.append(f"{where}: Remind me (best time) did not open a reminder with the time and the note")
+        page.keyboard.press("Escape")
+        page.wait_for_timeout(200)
+    page.click("#main .seg button >> nth=0")
+    page.wait_for_timeout(400)
     page.click("#main .chip >> nth=3")
     page.wait_for_timeout(600)
     if not page.locator("#main .result-wrap").count():
@@ -99,7 +136,10 @@ def _home() -> Path:
     late = {"start": "18:00", "end": "19:15", "course": "Another Course", "course_ar": "مادة ثانية",
             "section": "2", "mode": "Online", "place": ""}
     days = {day: [early, late] for day in ("sun", "mon", "tue", "wed", "thu", "fri", "sat")}
-    (home / "schedule.json").write_text(json.dumps({"days": days}), encoding="utf-8")
+    middle = {"start": "12:30", "end": "14:00", "course": COURSE, "course_ar": "مادة مخترعة",
+              "section": "1", "mode": "In-Person", "place": "Room 2"}
+    days["sun"] = days["tue"] = [early, middle, late]            # a campus gap with the guest's timetable (Free together)
+    (home / "schedule.json").write_text(json.dumps({"days": days, "course_codes": {"0900101": COURSE}}), encoding="utf-8")
     now = time.time()
     (data / "saved_items.json").write_text(json.dumps({"deadlines": {
         "assign-1": {"type": "assign", "name": "Invented Assignment", "course": COURSE,
@@ -137,13 +177,17 @@ def main(argv: list[str] | None = None) -> int:
     try:
         with sync_playwright() as p:
             browser = p.chromium.launch()
-            for width, lang, theme in ((390, "en", "light"), (390, "en", "dark"), (1440, "ar", "light"), (1440, "en", "dark")):
-                where = f"{width}px {lang} {theme}"
+            # one round with motion on (screen transitions, the pill gliding along the bar), the others with it reduced
+            for width, lang, theme, motion in ((390, "en", "light", "full"), (390, "en", "dark", "reduce"),
+                                               (1440, "ar", "light", "reduce"), (1440, "en", "dark", "full")):
+                where = f"{width}px {lang} {theme} motion={motion}"
                 page = browser.new_page(viewport={"width": width, "height": 900})
                 page.on("pageerror", lambda e, w=where: problems.append(f"{w}: {e}"))
+                page.on("console", lambda m, w=where: problems.append(f"{w}: console {m.type}: {m.text}")
+                        if m.type == "error" else None)
                 page.goto(f"http://127.0.0.1:{port}/pair?code={auth.new_pairing()}")
                 page.click("button[type=submit]")
-                page.evaluate(f"localStorage.setItem('prefs', JSON.stringify({{lang: '{lang}', theme: '{theme}', motion: 'reduce'}}))")
+                page.evaluate(f"localStorage.setItem('prefs', JSON.stringify({{lang: '{lang}', theme: '{theme}', motion: '{motion}'}}))")
                 page.reload()
                 page.wait_for_timeout(1200)
                 for route in ROUTES:

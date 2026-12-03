@@ -110,6 +110,11 @@ def registration_plan() -> dict:
         plan, semesters = found.get("plan"), found.get("semesters") or []
     except (OSError, ValueError, KeyError, TypeError, AttributeError):
         return {"available": False}
+    return registration_of(plan, semesters, None)
+
+
+def registration_of(plan, semesters: list, names: "Names | None") -> dict:
+    """registration_plan() for any study plan: yours or a guest's. Pure rules; never registers anything."""
     try:
         if not isinstance(plan, dict) or not plan.get("categories") or any(
                 "prereqs" not in c for cat in plan["categories"] for c in cat["courses"]):
@@ -118,7 +123,7 @@ def registration_plan() -> dict:
         advice = registration.advise(plan, kind)
     except (KeyError, TypeError, AttributeError, ValueError):      # a plan of an older shape: none rather than a crash
         return {"available": False}
-    names = Names(plan, _saved_state())
+    names = names or Names(plan, _saved_state())
 
     def entry(e: dict) -> dict:
         course = e["course"]
@@ -236,12 +241,61 @@ def _subject(course: dict) -> str:
 def degree() -> dict:
     """The degree plan the way a student plans it (as 📚 Remaining Courses on Slack): what is still to take after
     this term group by group (a failed course first; an elective group says how many to pick), this term's
-    courses, the groups this term completes, and the placement exams when they added hours."""
+    courses, the groups this term completes, the placement exams when they added hours, and when you may graduate."""
     plan, read_at = _transcript_plan()
     if not plan:
         return {"available": False}
+    from uninotifier import portal
+    try:
+        semesters = json.loads(TRANSCRIPT_FILE.read_text(encoding="utf-8"))["result"]["data"].get("semesters") or []
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        semesters = []
+    return {**degree_of(plan, semesters, Names(plan, _saved_state())), "read_at": read_at, "portal_url": portal.LOGIN_URL}
+
+
+FULL_LOAD = 18                  # hours of a regular term, when this term's load does not say better
+SUMMER_LOAD = 9                 # hours of a summer term (ZUJ's most)
+LOAD_RANGE = (12, 21)           # this term's hours are taken as the pace only inside this range
+
+
+def graduation(progress: dict, semesters: list) -> dict | None:
+    """When the degree may be finished, at this term's pace (a full load when this term says nothing): the last
+    term with regular terms only, and with summer terms too. None when the transcript's terms have no year to count
+    from. A plan: passing every course on time, every course offered when needed."""
+    after = max(float(progress.get("after") or 0), 0.0)
+    current = registration.latest_term(semesters) if semesters else None
+    if not current or registration.next_term(current)[0] == "Next term":
+        return None
+    in_progress = (progress.get("term") or 0) > 0
+    if after <= 0:
+        return {"term": current if in_progress else None, "terms": 0, "load": 0, "with_summer": None, "summer_terms": 0}
+    term_hours = float(progress.get("term") or 0)
+    load = term_hours if LOAD_RANGE[0] <= term_hours <= LOAD_RANGE[1] else FULL_LOAD
+
+    def finish(summers: bool) -> tuple[str, int, int]:
+        left, term, regular, summer = after, current, 0, 0
+        for _ in range(40):                                  # 40 terms: far past any degree
+            term, kind = registration.next_term(term)
+            if kind == registration.SUMMER:
+                if not summers:
+                    continue
+                left -= SUMMER_LOAD
+                summer += 1
+            else:
+                left -= load
+                regular += 1
+            if left <= 0:
+                break
+        return term, regular, summer
+    plain, regular, _ = finish(False)
+    faster, _, summers = finish(True)
+    return {"term": plain, "terms": regular, "load": load, "with_summer": faster if faster != plain else None,
+            "summer_terms": summers if faster != plain else 0}
+
+
+def degree_of(plan: dict, semesters: list, names: Names) -> dict:
+    """degree() for any study plan: yours (the saved transcript) or a guest's (read once, in memory)."""
     progress = degreeplan.progress(plan)
-    names = Names(plan, _saved_state())
     groups, this_term, completes = [], [], []
     for category in degreeplan._counted(plan):
         title = degreeplan.english(category["name"])
@@ -266,11 +320,11 @@ def degree() -> dict:
         placement = {"extra": exams["extra"], "left": exams["left"],
                      "exams": [{"subject": _subject(c), "subject_ar": PLACEMENT_AR.get(_subject(c), c.get("name") or ""), "status": c["status"], "hours": c["hours"]} for c in exams["courses"]]}
     counted = progress["remaining"] - progress["after"]      # this term's hours that count (an extra elective does not)
-    from uninotifier import portal
-    return {"available": True, "read_at": read_at, "portal_url": portal.LOGIN_URL,
+    return {"available": True,
             "progress": {**{k: progress[k] for k in ("degree", "passed", "remaining", "term", "after", "failed")},
                          "term_counted": counted},
-            "groups": groups, "this_term": this_term, "completes": completes, "placement": placement}
+            "groups": groups, "this_term": this_term, "completes": completes, "placement": placement,
+            "graduation": graduation({**progress, "term": counted}, semesters)}
 
 
 def _join_links() -> dict:

@@ -822,7 +822,8 @@ the computer, in English or Arabic (right to left), light or dark (or as the dev
 `http://127.0.0.1:WEB_PORT` (8765 by default), and through the tunnel below from anywhere.
 
 **Four places** on the phone's bar — Today, Courses, Updates, Me — and a sidebar on a wide screen that lists every
-screen. Each thing has one home:
+screen. Moving between screens cross-fades and the bar's pill glides to its place (View Transitions, where the
+browser has them; never with Reduce motion). Each thing has one home:
 
 - **Today**: the day as a rail — the day's lectures (past ones faded), the deadlines and reminders due today, a
   Now mark, and the next lecture as a card (when nothing is left today, the next day's first lecture), with Join
@@ -850,7 +851,9 @@ screen. Each thing has one home:
   on the device as you type); for a GPA, what this term's courses without a grade need for a target — this term or
   cumulative — through `gpa.plan` (a course that already lost marks gives all it can, the others make up for it).
   Nothing is saved.
-- **Degree plan**: the hours left, the 🗓️ Registration Plan for the next term (a suggestion for each number of
+- **Degree plan**: the hours left, **Expected to graduate** (`data.graduation`: the hours left after this term at
+  this term's pace — 12 to 21 hours, else a full 18 — the last term with regular terms only, and with summer terms
+  of 9 hours when that is sooner; it assumes every course passed on time and offered when needed), the 🗓️ Registration Plan for the next term (a suggestion for each number of
   hours offered; the courses not open yet with their reasons — pure rules over the saved plan, `registration.py`;
   nothing is ever registered), Open the registration portal, and, folded away, everything still to take, this
   term's courses and the placement exams.
@@ -865,9 +868,20 @@ screen. Each thing has one home:
   nothing is read from the portal here.
 - **Look up a friend** (`web/guest.py`): the guest look-up of `/guest`, in the app. Their student ID and portal
   password start one sign-in in the background (`portal.fetch_many` with their login, `keep_debug=False`, holding
-  the portal lock — one portal reading at a time); when the portal sends them a verification code, a code field
-  appears (the app looks every 2 s while it waits, up to 5 minutes). Their record then shows: the cumulative GPA
-  (the record's own, and the portal's when it differs), passed hours, status and major, the Target GPA calculator
+  the portal lock — one portal reading at a time — /guest's pages and their home page for their timetable); when
+  the portal sends them a verification code, a code field
+  appears (the app looks every 2 s while it waits, up to 5 minutes). Their page is laid out as yours, in four tabs:
+  **Overview** (this term's marks as published, with how many are out and the average so far; when they may
+  graduate; the Target GPA calculator), **Degree** (their own study plan, as your Degree plan: hours passed, this
+  term and left, when they may graduate, the Registration Plan for their next term, everything still to take, this
+  term's courses, the placement exams — `data.degree_of`, `data.registration_of`), **Transcript** (the courses
+  failed and not passed yet, every term) and **Meet** (Free together, below). Above the tabs: the cumulative GPA
+  (the record's own, and the portal's when it differs), passed hours, status and major, **Free together**
+  (`freetime.py`: their timetable beside yours, Sunday to Thursday, 8 am – 8 pm — the stretches of at least 30
+  minutes when neither has a lecture, an online one counting as busy; those between both people's campus lectures
+  marked as time on campus together; the best time to meet, the longest of those, else a day off for both, with
+  Remind me; the days you are both on campus or both off; the courses you both take, by code, and whether in the
+  same section when both sections are known), the Target GPA calculator
   (70–90 or any 40–100: the average they need this term, this + the next, this + the next two — `guest.trajectory`,
   the university's rules), the courses failed and not passed yet (and whether they are retaking them now), and
   every term as on Transcript & balance (this term's published marks filled in). The password is passed to that

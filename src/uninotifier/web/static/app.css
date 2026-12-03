@@ -372,6 +372,58 @@ a.row:hover { background: var(--sunk); }
 .olive-text { color: var(--accent); }
 .strong-word { font-weight: 600; text-align: end; }
 .field.masked { -webkit-text-security: disc; }                      /* a password drawn as dots, never kept by the browser */
+.pill { font-size: 12px; font-weight: 600; padding: 4px 10px; border-radius: 999px; background: var(--surface); color: var(--accent); flex-shrink: 0; }
+
+/* Free together: the best time, then the week as three lanes (you, them, both free) over 8 am – 8 pm */
+.best-card { background: var(--accent-soft); box-shadow: none; gap: 8px; }
+.best-card .label { color: var(--accent); font-weight: 600; }
+.best-when { font-size: 18px; font-weight: 600; letter-spacing: -0.01em; }
+.best-card .btn { align-self: flex-start; min-height: 40px; }
+.together-facts { margin: 0 4px; }
+.card.grad { gap: 6px; }
+.card.grad .label { color: var(--accent); font-weight: 600; }
+.grad-term { font-size: 19px; font-weight: 600; letter-spacing: -0.01em; }
+.grad-alt { gap: 8px; padding-top: 8px; margin-top: 2px; border-top: 1px solid var(--line); font-size: 13px; color: var(--muted); }
+.card.tw { gap: 10px; }
+.tw-legend { display: flex; flex-wrap: wrap; gap: 14px; font-size: 12px; color: var(--muted); }
+.tw-legend span { display: inline-flex; align-items: center; gap: 6px; }
+.tw-legend .dot { width: 10px; height: 10px; border-radius: 3px; display: inline-block; }
+.dot.mine { background: var(--accent); }
+.dot.theirs { background: var(--amber); }
+.dot.free { background: var(--accent-soft); border: 1px dashed var(--accent); }
+.tw-row, .tw-ticks { display: grid; grid-template-columns: 38px 1fr; align-items: center; gap: 8px; }
+.tw-day { font-size: 12px; font-weight: 600; color: var(--muted); }
+.tw-row.both .tw-day { color: var(--accent); }
+.tw-track { position: relative; height: 34px; border-radius: 9px; background: var(--sunk); overflow: hidden; }
+.tw-ticks .tw-track { height: 14px; background: none; overflow: visible; }
+.tick-label { position: absolute; top: 0; transform: translateX(-50%); font-size: 10px; color: var(--muted); white-space: nowrap; }
+[dir="rtl"] .tick-label { transform: translateX(50%); }
+.tick-label:first-child { transform: none; }
+.tick-label:last-child { transform: translateX(-100%); }
+[dir="rtl"] .tick-label:last-child { transform: translateX(100%); }
+.span { position: absolute; top: 0; bottom: 0; }
+.span.free { background: color-mix(in srgb, var(--accent-mid) 12%, transparent); }
+.span.free.campus { background: color-mix(in srgb, var(--accent-mid) 45%, transparent); box-shadow: inset 0 0 0 1px var(--accent-mid); border-radius: 6px; }
+.lane { position: absolute; inset-inline: 0; height: 9px; }
+.lane.mine { top: 6px; }
+.lane.theirs { bottom: 6px; }
+.lane .span { border-radius: 5px; }
+.lane.mine .lec { background: var(--accent); }
+.lane.theirs .lec { background: var(--amber); }
+.lane .lec.online { opacity: .45; }
+.enter .tw-track .span { animation: grow-in .5s cubic-bezier(.2, .8, .2, 1) both; animation-delay: .12s; transform-origin: left center; }
+[dir="rtl"] .enter .tw-track .span { transform-origin: right center; }       /* the first showing only, as .enter */
+/* moving between screens (app.js moveTo): a short cross-fade with a small rise; the bar's pill slides */
+::view-transition-old(root) { animation: vt-out .16s ease both; }
+::view-transition-new(root) { animation: vt-in .24s cubic-bezier(.2, .8, .2, 1) both; }
+@media (max-width: 959px) { .nav a.phone-only[aria-current="page"] { view-transition-name: nav-pill; } }
+@media (min-width: 960px) { .nav a.desk-only[aria-current="page"] { view-transition-name: nav-pill; } }
+::view-transition-group(nav-pill) { animation-duration: .28s; animation-timing-function: cubic-bezier(.2, .8, .2, 1); }
+@keyframes vt-out { to { opacity: 0; } }
+@keyframes vt-in { from { opacity: 0; transform: translateY(6px); } }
+[data-motion="reduce"]::view-transition-group(*), [data-motion="reduce"]::view-transition-old(*),
+[data-motion="reduce"]::view-transition-new(*) { animation: none !important; }
+@keyframes grow-in { from { transform: scaleX(0); opacity: 0; } to { transform: scaleX(1); opacity: 1; } }
 .pair-fields .field.short { flex: 1; min-width: 0; }
 .tiles { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 .tile-card {
