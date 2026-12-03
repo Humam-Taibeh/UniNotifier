@@ -635,3 +635,65 @@ def test_a_saved_lecture_file_opens_and_is_marked_done_in_the_app():
             feed.FEED_FILE = keep_feed
             auth.STATE_FILE = keep
             auth._cache.update(mtime=None, state=None)
+
+
+def test_a_new_version_is_found_and_installed_from_the_app():
+    """Settings → New version does what /update and ⬇️ Update Now do: a look says what is waiting (its news as plain
+    text) and offers that version; installing needs a look first and runs one update at a time; a copy that cannot
+    update, or GitHub out of reach, is told. The install names the version it was shown: one offered since (by the
+    daily look or the chat) is refused. One look at a time. While it installs and restarts, the app is told so and
+    which version runs. Only a paired device, by a POST from the app."""
+    from uninotifier import updates
+    from uninotifier.bot import update_flow
+    with tempfile.TemporaryDirectory() as tmp:
+        auth, keep = _isolated_auth(tmp)
+        keep_up = (updates.look, updates.offer, updates.offered, updates.is_clone, update_flow.start)
+        found, offered, started = {"v": None}, [], []
+        updates.look = lambda root=None: found["v"]
+        updates.offer = lambda sha: offered.append(sha)
+        updates.offered = lambda: offered[-1] if offered else None
+        updates.is_clone = lambda root=None: True
+        update_flow.start = lambda message_id=None: not started and not started.append(message_id)
+        srv = _Server()
+        try:
+            jar = {"Cookie": srv.pair(auth.new_pairing())[1]["set-cookie"].split(";")[0]}
+            post = {**jar, **srv.origin, "Content-Type": "application/json"}
+            ask = lambda body, headers=post: srv.ask("POST", "/api/update", headers=headers, body=json.dumps(body).encode())
+            assert json.loads(ask({"action": "look"})[2]) == {"state": "unavailable", "clone": True}
+            updates.is_clone = lambda root=None: False
+            assert json.loads(ask({"action": "look"})[2])["clone"] is False, "a ZIP copy: told why"
+            assert ask({"action": "install"})[0] == 409 and not started, "a look comes first"
+
+            found["v"] = {"sha": "a" * 40, "behind": 0, "news": [], "subjects": []}
+            assert json.loads(ask({"action": "look"})[2]) == {"state": "current"} and not offered
+            news = [{"id": f"n{i}", "title": f"2030-01-0{i} — **Bold** news", "text": "Use `app` now"} for i in range(1, 6)]
+            found["v"] = {"sha": "b" * 40, "behind": 7, "news": news, "subjects": ["feat: a thing", "chore: tidy"]}
+            status, _, body = ask({"action": "look"})
+            answer = json.loads(body)
+            assert status == 200 and answer["state"] == "ready" and answer["behind"] == 7 and offered == ["b" * 40]
+            assert answer["news"][0] == {"title": "2030-01-01 — Bold news", "text": "Use app now"} and answer["more"] == 2
+            assert answer["subjects"] == ["a thing"] and answer["sha"] == "b" * 40
+            assert answer["running"] == update_flow.VERSION
+
+            assert ask({"action": "install", "sha": "b" * 40}, {**srv.origin, "Content-Type": "application/json"})[0] == 401
+            assert ask({"action": "install"})[0] == 409 and ask({"action": "install", "sha": "c" * 40})[0] == 409
+            offered.append("d" * 40)                                  # the daily look offered a newer one meanwhile
+            assert ask({"action": "install", "sha": "b" * 40})[0] == 409 and not started, "never a version not shown"
+            assert ask({"action": "install", "sha": "d" * 40})[0] == 200 and started == [None]
+            assert ask({"action": "install", "sha": "d" * 40})[0] == 409, "one update at a time"
+            assert ask({"action": "nonsense"})[0] == 400
+
+            from uninotifier.web import actions
+            with actions._looking:
+                assert ask({"action": "look"})[0] == 409, "one look at a time"
+            assert json.loads(ask({"action": "status"})[2]) == {"updating": False, "running": update_flow.VERSION}
+            update_flow._restarting.set()
+            try:
+                assert json.loads(ask({"action": "status"})[2])["updating"] is True, "restarting counts as updating"
+            finally:
+                update_flow._restarting.clear()
+        finally:
+            srv.close()
+            updates.look, updates.offer, updates.offered, updates.is_clone, update_flow.start = keep_up
+            auth.STATE_FILE = keep
+            auth._cache.update(mtime=None, state=None)
