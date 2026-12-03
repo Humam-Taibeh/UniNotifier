@@ -343,6 +343,8 @@ def test_the_app_files_are_safe_and_complete():
     blocks = re.search(r"en: \{(.*?)\n  \},\n  ar: \{(.*?)\n  \},", script, re.S)
     english, arabic = (set(re.findall(r"\b(\w+): \"", block)) for block in blocks.groups())
     assert english and english == arabic, english ^ arabic
+    friend = {key for key in english if key.endswith("_f")}
+    assert friend and all(key[:-2] in english for key in friend), "a friend's wording (\"they\") stands in for one of yours"
     assert "/api/" in (static / "sw.js").read_text(encoding="utf-8"), "the service worker never caches data"
     # a tab's answer is stored under the tab that asked (switching tabs meanwhile must not mix them up)
     assert "async function loadTab(tab)" in script and "app[tab] = extra" in script and "api(EXTRA[tab])" in script
@@ -656,6 +658,20 @@ def test_reminders_from_the_app_use_the_bots_own_store():
 
             status, _, body = ask({"action": "snooze", "id": rid})
             assert status == 200 and abs(reminders.get(rid)["due"] - (time.time() + reminders.SNOOZE.total_seconds())) < 5
+            # ✏️ change it (reminders.update, as Slack's Edit): a new time moves it; the same time keeps its notices
+            status, _, body = ask({"action": "edit", "id": rid, "note": " Bring the lab report and the USB ", "due": ahead + 600})
+            changed = reminders.get(rid)
+            assert status == 200 and changed["note"] == "Bring the lab report and the USB" and changed["due"] == ahead + 600
+            ask({"action": "edit", "id": rid, "note": "Only the words change", "due": ahead + 600})
+            again = reminders.get(rid)
+            assert again["note"] == "Only the words change" and again.get("stages_from") == changed.get("stages_from")
+            for bad in ({"action": "edit", "id": rid, "note": " ", "due": ahead}, {"action": "edit", "id": rid, "note": "x", "due": time.time() - 5},
+                        {"action": "edit", "id": rid, "note": "x", "due": None}, {"action": "edit", "id": 999, "note": "x", "due": ahead},
+                        {"action": "edit", "id": True, "note": "x", "due": ahead}, {"action": "edit", "note": "x", "due": ahead}):
+                status, _, body = ask(bad)
+                assert status == 400 and json.loads(body)["error"], bad
+            assert reminders.get(rid)["note"] == "Only the words change", "nothing bad was kept"
+
             status, _, body = ask({"action": "delete", "id": rid})
             assert status == 200 and json.loads(body)["reminders"] == [] and reminders.get(rid) is None
 
@@ -998,6 +1014,84 @@ def test_phone_notifications_are_encrypted_signed_and_sent_only_to_push_services
 
 
 
+def test_quiet_hours_hold_the_phone_notifications():
+    """Quiet hours (off until switched on): inside them only a reminder is pushed; the rest waits and comes as ONE
+    notification when they end (a single one as itself, even after an hour); the window crosses midnight; bad times
+    are refused; the setting is changed only through a paired device."""
+    import requests
+    from cryptography.hazmat.primitives.asymmetric import ec
+    from uninotifier.web import push
+    with tempfile.TemporaryDirectory() as tmp:
+        keep = (push.KEY_FILE, push.STATE_FILE, requests.post)
+        push.KEY_FILE, push.STATE_FILE = Path(tmp) / "web_push_key.pem", Path(tmp) / "web_push.json"
+        feed_mod, keep_feed = _isolated_feed(tmp)
+        os.environ.update(WEB_APP="true")
+        sent = []
+        requests.post = lambda url, data=None, timeout=None, headers=None: sent.append(data) or type("R", (), {"status_code": 201})()
+        auth, keep_auth = _isolated_auth(tmp)
+        srv = None
+        try:
+            assert push.quiet() == {"on": False, "from": "23:00", "to": "07:00"}, "off until you switch it on"
+            for bad in ((True, "23:00", "23:00"), (True, "24:00", "07:00"), (True, "7:00", "07:00"), ("yes", "23:00", "07:00"),
+                        (True, None, "07:00"), (True, "23:00", "07:60")):
+                assert push.set_quiet(*bad), bad
+            assert push.set_quiet(True, "23:00", "07:00") == "" and push.quiet()["on"] is True
+
+            at = lambda day, hhmm: datetime(2026, 12, day, *map(int, hhmm.split(":"))).timestamp()
+            q = push.quiet()
+            assert push.last_window(q, at(1, "23:30")) == (at(1, "23:00"), at(2, "07:00"), True)
+            assert push.last_window(q, at(2, "06:59")) == (at(1, "23:00"), at(2, "07:00"), True), "across midnight"
+            assert push.last_window(q, at(2, "08:00")) == (at(1, "23:00"), at(2, "07:00"), False)
+            assert push.last_window(q, at(2, "22:00"))[2] is False
+            assert push.last_window({"on": True, "from": "13:00", "to": "15:00"}, at(2, "14:00")) == (at(2, "13:00"), at(2, "15:00"), True)
+
+            phone = ec.generate_private_key(ec.SECP256R1())
+            keys = {"p256dh": push.b64(push.raw_public(phone)), "auth": push.b64(os.urandom(16))}
+            assert push.subscribe("https://web.push.apple.com/q", keys, now=at(1, "22:00")) == ""
+            push._seen_files.clear()
+            feed_mod.add("moodle", "New file", now=at(1, "23:10"))
+            feed_mod.add("message", "A doctor's message", "Hello", now=at(2, "01:00"))
+            feed_mod.add("reminder", "Your reminder", now=at(2, "02:00"))
+            assert push.tick(now=at(2, "02:00") + 30) == 1 and len(sent) == 1, "inside: only the reminder"
+            assert push.tick(now=at(2, "03:00")) == 0 and push._seen_files["retry"], "the rest waits, looked at again"
+            sent.clear()
+            assert push.tick(now=at(2, "07:00") + 10) == 2 and len(sent) == 1, "the end: what waited comes as one"
+            assert push.tick(now=at(2, "07:01")) == 0 and len(sent) == 1, "once"
+            summary = json.loads(push.summary([{"title": "A"}, {"title": "B"}]))
+            assert summary["title"] == "2 updates while it was quiet" and summary["body"] == "A · B" and summary["url"] == "/#updates"
+
+            sent.clear()
+            feed_mod.add("moodle", "Alone in the night", now=at(2, "23:30"))
+            assert push.tick(now=at(3, "06:00")) == 0
+            assert push.tick(now=at(3, "07:05")) == 1 and len(sent) == 1, "a single one that waited goes as itself"
+
+            sent.clear()
+            assert push.set_quiet(False, "23:00", "07:00") == ""
+            feed_mod.add("moodle", "Off again", now=at(4, "01:00"))
+            assert push.tick(now=at(4, "01:00") + 5) == 1, "quiet hours off: at any hour"
+
+            # only through a paired device, as JSON from the app's own origin; Settings shows them
+            srv = _Server()
+            body = json.dumps({"on": True, "from": "22:30", "to": "06:30"}).encode()
+            assert srv.ask("POST", "/api/push/quiet", headers={**srv.origin, "Content-Type": "application/json"}, body=body)[0] == 401
+            jar = {"Cookie": srv.pair(auth.new_pairing())[1]["set-cookie"].split(";")[0]}
+            status, _, answer = srv.ask("POST", "/api/push/quiet", headers={**jar, **srv.origin, "Content-Type": "application/json"}, body=body)
+            assert status == 200 and json.loads(answer)["push"]["quiet"] == {"on": True, "from": "22:30", "to": "06:30"}
+            status, _, answer = srv.ask("POST", "/api/push/quiet", headers={**jar, **srv.origin, "Content-Type": "application/json"},
+                                        body=b'{"on": true, "from": "x", "to": "06:30"}')
+            assert status == 400 and json.loads(answer)["error"] and push.quiet()["from"] == "22:30"
+        finally:
+            if srv:
+                srv.close()
+            push.KEY_FILE, push.STATE_FILE, requests.post = keep
+            push._key_cache.clear()
+            push._seen_files.clear()
+            feed_mod.FEED_FILE = keep_feed
+            os.environ.pop("WEB_APP", None)
+            auth.STATE_FILE = keep_auth
+            auth._cache.update(mtime=None, state=None)
+
+
 def test_the_app_subscribes_a_device_through_the_server():
     """Subscribe, test and unsubscribe go through the paired session, the exact Origin and JSON, like every action."""
     from cryptography.hazmat.primitives.asymmetric import ec
@@ -1289,24 +1383,73 @@ def test_today_asks_about_attendance_once_the_day_is_over():
             restore()
 
 
+def test_the_timetable_picture_from_the_app():
+    """The Week screen's Timetable picture: the same files as Slack's Weekly Timetable button — your own in assets/
+    first, else the drawn one (never one of each) — only for a paired device; none: 404; a failure: reported, 500."""
+    from uninotifier import paths, timetable_image
+    from uninotifier.web import data, server
+    with tempfile.TemporaryDirectory() as tmp:
+        auth, keep_auth = _isolated_auth(tmp)
+        keep = (paths.SCHEDULE_IMAGE, paths.SCHEDULE_PDF, timetable_image.ensure, server.failsafe.bug)
+        own_png, own_pdf = Path(tmp) / "own.png", Path(tmp) / "own.pdf"
+        drawn = (Path(tmp) / "drawn.png", Path(tmp) / "drawn.pdf")
+        drawn[0].write_bytes(b"\x89PNG drawn")
+        drawn[1].write_bytes(b"%PDF drawn")
+        paths.SCHEDULE_IMAGE, paths.SCHEDULE_PDF = own_png, own_pdf
+        timetable_image.ensure = lambda sched, hours=None: drawn
+        reported = []
+        server.failsafe.bug = lambda *a, **k: reported.append(a[0])
+        srv = _Server()
+        try:
+            assert data.timetable_file("png") == drawn[0] and data.timetable_file("pdf") == drawn[1]
+            own_png.write_bytes(b"\x89PNG yours")
+            assert data.timetable_file("png") == own_png and data.timetable_file("pdf") is None, "yours only: never mixed"
+            assert srv.ask("GET", "/api/timetable.png")[0] == 401
+            jar = {"Cookie": srv.pair(auth.new_pairing())[1]["set-cookie"].split(";")[0]}
+            status, headers, body = srv.ask("GET", "/api/timetable.png", headers=jar)
+            assert status == 200 and body == b"\x89PNG yours" and headers["content-type"] == "image/png"
+            assert "nosniff" in headers["x-content-type-options"] and headers["cache-control"] == "no-store"
+            assert srv.ask("GET", "/api/timetable.pdf", headers=jar)[0] == 404
+            own_png.unlink()
+            timetable_image.ensure = lambda sched, hours=None: None
+            assert srv.ask("GET", "/api/timetable.png", headers=jar)[0] == 404, "no class: no picture"
+            timetable_image.ensure = lambda sched, hours=None: 1 / 0
+            assert srv.ask("GET", "/api/timetable.png", headers=jar)[0] == 500 and reported == ["bot:web-timetable"]
+            assert srv.ask("GET", "/api/timetable.gif", headers=jar)[0] == 404, "only the two files"
+        finally:
+            srv.close()
+            paths.SCHEDULE_IMAGE, paths.SCHEDULE_PDF, timetable_image.ensure, server.failsafe.bug = keep
+            auth.STATE_FILE = keep_auth
+            auth._cache.update(mtime=None, state=None)
+
+
 def test_when_the_degree_may_be_finished():
-    """Expected to graduate: the hours left after this term at this term's pace (a full load when it says nothing
-    useful), regular terms only, and with summer terms (9 hours each) when that is sooner; this term the last one,
-    or the plan complete; none without a year to count from."""
+    """Expected to graduate, by the university's rules on hours with this term's courses counted as passed: a regular
+    term takes 18, the graduation term up to 21; a summer 9, and 12 only when it is the last. 19 hours left after the
+    first semester: the second one is the last. The terms ahead and the rules go to the app's planner; this term the
+    last one, or the plan complete; none without a year to count from."""
+    from uninotifier import registration
     from uninotifier.web import data
     sems = [{"term": "First semester 2026/2027"}, {"term": "Second semester 2025/2026"}]
-    found = data.graduation({"after": 33, "term": 15}, sems)
-    assert found == {"term": "Second semester 2027/2028", "terms": 3, "load": 15.0,
-                     "with_summer": "First semester 2027/2028", "summer_terms": 1}, found
-    assert data.graduation({"after": 30, "term": 15}, sems)["with_summer"] is None, "a summer would not make it sooner"
-    assert data.graduation({"after": 36, "term": 6}, sems)["load"] == data.FULL_LOAD, "6 hours is no pace: a full load"
-    assert data.graduation({"after": 0, "term": 15}, sems) == {"term": "First semester 2026/2027", "terms": 0, "load": 0,
-                                                              "with_summer": None, "summer_terms": 0}, "this term is the last"
-    assert data.graduation({"after": 0, "term": 0}, sems)["term"] is None, "the plan is complete"
+    found = data.graduation({"after": 19, "term": 15}, sems)
+    assert found["no_summer"] == {"term": "Second semester 2026/2027", "hours": [19.0]}, "21 in the graduation term"
+    assert found["fastest"] == found["no_summer"] and found["left"] == 19.0
+    assert [t["term"] for t in found["terms"][:4]] == ["Second semester 2026/2027", "Summer semester 2026/2027",
+                                                       "First semester 2027/2028", "Second semester 2027/2028"]
+    assert [t["kind"] for t in found["terms"][:3]] == ["regular", "summer", "regular"] and len(found["terms"]) == data.PLAN_TERMS
+    assert found["rules"] == {"regular": [12, 15, 18], "regular_top": 21, "summer": [6, 9], "summer_top": 12}
+    thirty = data.graduation({"after": 30, "term": 15}, sems)
+    assert thirty["no_summer"] == {"term": "First semester 2027/2028", "hours": [18.0, 0.0, 12.0]}
+    assert thirty["fastest"] == {"term": "Summer semester 2026/2027", "hours": [18.0, 12.0]}, "12 in a summer: the last one"
+    forty = data.graduation({"after": 40, "term": 15}, sems)
+    assert forty["fastest"] == {"term": "First semester 2027/2028", "hours": [18.0, 9.0, 13.0]}, "9 in a summer that is not the last"
+    assert registration.SUMMER_HOURS == (6, 9), "a summer takes 6 or 9 (the owner's rule, 2026-12-03)"
+    assert data.graduation({"after": 0, "term": 15}, sems)["done"] == "First semester 2026/2027", "this term is the last"
+    complete = data.graduation({"after": 0, "term": 0}, sems)
+    assert complete["done"] is None and complete["left"] == 0 and complete["no_summer"] is None, "the plan is complete"
     assert data.graduation({"after": 30, "term": 15}, []) is None
     assert data.graduation({"after": 30, "term": 15}, [{"term": "First semester"}]) is None, "no year to count from"
-    summer = data.graduation({"after": 9, "term": 0}, [{"term": "Second semester 2025/2026"}])
-    assert summer["term"] == "First semester 2026/2027" and summer["with_summer"] == "Summer semester 2025/2026"
+    assert data.plan_terms(500, found["terms"], True) is None, "longer than the terms laid out"
 
 
 def test_free_together_from_two_timetables():
@@ -1347,8 +1490,16 @@ def test_free_together_from_two_timetables():
     tight = freetime.week({"sun": [lec("08:00", "10:00"), lec("10:20", "20:00")]})
     assert freetime.compare(tight, freetime.week({}))["days"][0]["free"] == []
     apart = freetime.compare(freetime.week({"sun": [lec("08:00", "09:00")]}), freetime.week({"mon": [lec("08:00", "09:00")]}))
-    assert apart["both_days"] == [] and apart["best"]["day"] == "tue" and apart["best"]["why"] == "off"
+    assert apart["both_days"] == [] and apart["best"] is None, "never on campus the same day: no time to meet (a day off is none)"
     assert apart["available"] and apart["days"][1]["theirs"], "theirs is there on Monday"
+    # no gap on campus together, but one finishes and the other comes soon after: the short wait in between
+    edge = freetime.compare(freetime.week({"sun": [lec("08:00", "09:30")]}), freetime.week({"sun": [lec("10:30", "12:00")]}))
+    assert edge["best"] == {"day": "sun", "from": "09:30", "to": "10:30", "minutes": 60, "campus": False, "why": "edge"}
+    far = freetime.compare(freetime.week({"sun": [lec("08:00", "09:30")]}), freetime.week({"sun": [lec("14:00", "15:30")]}))
+    assert far["best"] is None, "more than EDGE_WAIT apart: no one waits that long"
+    online = freetime.compare(freetime.week({"sun": [lec("08:00", "09:30"), lec("10:00", "10:30", "Online")]}),
+                              freetime.week({"sun": [lec("10:30", "12:00")]}))
+    assert online["best"] is None, "an online lecture in the wait: no time"
     activity = freetime.compare(freetime.week({"mon": [lec("09:30", "11:00", "Activity")]}), freetime.week({}))
     assert activity["days"][1]["kind"] == "off" and activity["days"][1]["free"][0]["minutes"] == 720, \
         "an activity slot is no class: the day stays free"

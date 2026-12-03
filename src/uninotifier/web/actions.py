@@ -33,7 +33,7 @@ def state() -> dict:
     """The Settings screen: every switch, whether a check is running, the paired devices."""
     from uninotifier.web import push
     try:
-        notifications = {"public_key": push.public_key(), "devices": push.devices()}
+        notifications = {"public_key": push.public_key(), "devices": push.devices(), "quiet": push.quiet()}
     except (OSError, ValueError):                      # an unreadable push key: Settings still work, without push
         notifications = None
     return {"switches": [{"name": name, "on": is_on(name)} for name in SWITCHES],
@@ -60,12 +60,13 @@ MAX_AHEAD = 400 * 86400            # a reminder is set at most this far ahead
 
 
 def reminder(request: dict, now: float | None = None) -> tuple[bool, str]:
-    """Add, delete or snooze a reminder through reminders.py (the same store and delivery as Slack's).
-    add: {"note": text, "due": a timestamp ahead}; delete / snooze: {"id": number}. (done?, what went wrong)."""
+    """Add, change, delete or snooze a reminder through reminders.py (the same store and delivery as Slack's).
+    add: {"note": text, "due": a timestamp ahead}; edit: {"id", "note", "due"} (reminders.update, as Slack's ✏️ Edit:
+    a new time is a new delivery); delete / snooze: {"id": number}. (done?, what went wrong)."""
     from uninotifier import reminders
     now = time.time() if now is None else now
     action = request.get("action")
-    if action == "add":
+    if action in ("add", "edit"):
         note, due = request.get("note"), request.get("due")
         if not isinstance(note, str) or not note.strip():
             return False, "Write what to remind you of."
@@ -73,12 +74,18 @@ def reminder(request: dict, now: float | None = None) -> tuple[bool, str]:
             return False, f"Keep it under {reminders.NOTE_LIMIT} characters."
         if isinstance(due, bool) or not isinstance(due, (int, float)) or not now < due < now + MAX_AHEAD:
             return False, "Pick a time in the future."
-        reminders.add(note, float(due))
-        return True, ""
+        if action == "add":
+            reminders.add(note, float(due))
+            return True, ""
     reminder_id = request.get("id")
-    if isinstance(reminder_id, bool) or not isinstance(reminder_id, int) or action not in ("delete", "snooze"):
+    if isinstance(reminder_id, bool) or not isinstance(reminder_id, int) or action not in ("edit", "delete", "snooze"):
         return False, "That reminder is not known."
-    found = reminders.remove(reminder_id) if action == "delete" else reminders.snooze(reminder_id, now)
+    if action == "edit":
+        old = reminders.get(reminder_id)
+        moved = old is not None and abs(float(old["due"]) - float(due)) >= 1
+        found = reminders.update(reminder_id, note, float(due) if moved else None)   # an unchanged time keeps its notices
+    else:
+        found = reminders.remove(reminder_id) if action == "delete" else reminders.snooze(reminder_id, now)
     return (True, "") if found else (False, "That reminder is not there any more.")
 
 

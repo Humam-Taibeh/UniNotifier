@@ -253,44 +253,49 @@ def degree() -> dict:
     return {**degree_of(plan, semesters, Names(plan, _saved_state())), "read_at": read_at, "portal_url": portal.LOGIN_URL}
 
 
-FULL_LOAD = 18                  # hours of a regular term, when this term's load does not say better
-SUMMER_LOAD = 9                 # hours of a summer term (ZUJ's most)
-LOAD_RANGE = (12, 21)           # this term's hours are taken as the pace only inside this range
+PLAN_TERMS = 12                 # terms laid out for the graduation planner (four years with summers)
+
+
+def plan_terms(left: float, terms: list[dict], summers: bool) -> dict | None:
+    """The quickest way through `left` hours: each regular term the most it may take (REGULAR_TOP when it can be the
+    last), each summer too when `summers` (SUMMER_TOP when it can be the last), else skipped. {"term": the graduation
+    term, "hours": [per term, up to it]} or None when it takes longer than the terms laid out."""
+    hours = []
+    for term in terms:
+        summer = term["kind"] == registration.SUMMER
+        if summer and not summers:
+            hours.append(0.0)
+            continue
+        top = registration.SUMMER_TOP if summer else registration.REGULAR_TOP
+        usual = (registration.SUMMER_HOURS if summer else registration.REGULAR_HOURS)[-1]
+        take = left if left <= top else float(usual)
+        hours.append(float(take))
+        left -= take
+        if left <= 0:
+            return {"term": term["term"], "hours": hours}
+    return None
 
 
 def graduation(progress: dict, semesters: list) -> dict | None:
-    """When the degree may be finished, at this term's pace (a full load when this term says nothing): the last
-    term with regular terms only, and with summer terms too. None when the transcript's terms have no year to count
-    from. A plan: passing every course on time, every course offered when needed."""
-    after = max(float(progress.get("after") or 0), 0.0)
+    """When the degree may be finished, by the university's rules on hours (registration.py), counting this term's
+    courses as passed: the terms ahead, the quickest plan without summer terms and with them, and the rules, for the
+    app's planner (you split the hours yourself). None when the transcript's terms have no year to count from."""
+    left = max(float(progress.get("after") or 0), 0.0)
     current = registration.latest_term(semesters) if semesters else None
     if not current or registration.next_term(current)[0] == "Next term":
         return None
     in_progress = (progress.get("term") or 0) > 0
-    if after <= 0:
-        return {"term": current if in_progress else None, "terms": 0, "load": 0, "with_summer": None, "summer_terms": 0}
-    term_hours = float(progress.get("term") or 0)
-    load = term_hours if LOAD_RANGE[0] <= term_hours <= LOAD_RANGE[1] else FULL_LOAD
-
-    def finish(summers: bool) -> tuple[str, int, int]:
-        left, term, regular, summer = after, current, 0, 0
-        for _ in range(40):                                  # 40 terms: far past any degree
-            term, kind = registration.next_term(term)
-            if kind == registration.SUMMER:
-                if not summers:
-                    continue
-                left -= SUMMER_LOAD
-                summer += 1
-            else:
-                left -= load
-                regular += 1
-            if left <= 0:
-                break
-        return term, regular, summer
-    plain, regular, _ = finish(False)
-    faster, _, summers = finish(True)
-    return {"term": plain, "terms": regular, "load": load, "with_summer": faster if faster != plain else None,
-            "summer_terms": summers if faster != plain else 0}
+    terms, term = [], current
+    for _ in range(PLAN_TERMS):
+        term, kind = registration.next_term(term)
+        terms.append({"term": term, "kind": kind})
+    rules = {"regular": list(registration.REGULAR_HOURS), "regular_top": registration.REGULAR_TOP,
+             "summer": list(registration.SUMMER_HOURS), "summer_top": registration.SUMMER_TOP}
+    if left <= 0:
+        return {"left": 0.0, "current": current, "done": current if in_progress else None, "terms": [], "rules": rules,
+                "no_summer": None, "fastest": None}
+    return {"left": left, "current": current, "done": None, "terms": terms, "rules": rules,
+            "no_summer": plan_terms(left, terms, False), "fastest": plan_terms(left, terms, True)}
 
 
 def degree_of(plan: dict, semesters: list, names: Names) -> dict:
@@ -545,6 +550,22 @@ def terms_of(semesters, names: Names, overlay: dict | None = None) -> list[dict]
                                    "repeated": transcript_text._replaced(semesters, index, c)["repeated"]}
                                   for c in term["courses"]]})
     return terms
+
+
+def timetable_file(kind: str):
+    """The weekly timetable as the Weekly Timetable button sends it: your own file in assets/ when you keep one,
+    else the one the bot draws from the schedule in force (timetable_image.ensure: drawn again only when the schedule
+    changed). kind: "png" | "pdf". None when there is none."""
+    from uninotifier import paths
+    own = {"png": paths.SCHEDULE_IMAGE, "pdf": paths.SCHEDULE_PDF}[kind]
+    if own.is_file():
+        return own
+    if paths.SCHEDULE_IMAGE.is_file() or paths.SCHEDULE_PDF.is_file():
+        return None                                   # you keep the other one only: the drawn one is not mixed in
+    from uninotifier import autoschedule, timetable_image
+    current = schedule.load_schedule()
+    drawn = timetable_image.ensure(current, autoschedule.hours_for(current))
+    return (drawn[0] if kind == "png" else drawn[1]) if drawn else None
 
 
 def guest() -> dict:

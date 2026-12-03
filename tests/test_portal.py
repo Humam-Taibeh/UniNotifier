@@ -410,7 +410,8 @@ def test_registration_plan():
 
     assert [h for h, _ in registration.options(advice)] == [12, 15, 18, 21]
     assert registration.options(advice)[-1][1] == "21 hrs"
-    assert [h for h, _ in registration.options(registration.advise(plan, registration.SUMMER))] == [3, 6, 9]
+    assert [h for h, _ in registration.options(registration.advise(plan, registration.SUMMER))] == [6, 9], \
+        "a summer term: 6 or 9 (the university's rule as the owner gave it, 2026-12-03)"
     twelve = registration.propose(advice, 12)
     assert [e["course"]["code"] for e in twelve["entries"]] == ["0900002", "0900212", "0900314", "0900352"]
     assert twelve["total"] == 12 and not twelve["short"]

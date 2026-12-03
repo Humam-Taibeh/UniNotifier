@@ -822,7 +822,8 @@ the computer, in English or Arabic (right to left), light or dark (or as the dev
 `http://127.0.0.1:WEB_PORT` (8765 by default), and through the tunnel below from anywhere.
 
 **Four places** on the phone's bar — Today, Courses, Updates, Me — and a sidebar on a wide screen that lists every
-screen. Moving between screens cross-fades and the bar's pill glides to its place (View Transitions, where the
+screen. On a wide screen (1280 px and more) a page's cards flow into two columns, each card whole, its title and
+tabs across both; a laptop below that keeps one centred column. Moving between screens cross-fades and the bar's pill glides to its place (View Transitions, where the
 browser has them; never with Reduce motion). Each thing has one home:
 
 - **Today**: the day as a rail — the day's lectures (past ones faded), the deadlines and reminders due today, a
@@ -833,6 +834,9 @@ browser has them; never with Reduce motion). Each thing has one home:
   ones you missed) — one save for the whole day, `attendance.record_day`, as Slack's 🎒 question records it.
   Coming up lists the tasks due later. A Today / Week switch, 🔄 Check now and + (a new reminder) sit on top.
 - **Week**: the timetable one day at a time (a day picker, today marked), each lecture with its room or online.
+  🖼️ Timetable picture opens the same files as Slack's Weekly Timetable button (`/api/timetable.png` and `.pdf`,
+  `data.timetable_file`: yours in `assets/` when you keep one, else the drawn one, never one of each): the picture
+  in a sheet (press and hold to save it on a phone) and Save as PDF.
 - **Courses**: each course of the term (the timetable's, then any other in `gpa.json`) with its next lecture, the
   one thing it needs from you (an absence limit close, or the nearest task) and its marks so far; the colour bar is
   olive when fine, amber when it needs you soon. **One course** has everything about it on one page: the next
@@ -851,13 +855,17 @@ browser has them; never with Reduce motion). Each thing has one home:
   on the device as you type); for a GPA, what this term's courses without a grade need for a target — this term or
   cumulative — through `gpa.plan` (a course that already lost marks gives all it can, the others make up for it).
   Nothing is saved.
-- **Degree plan**: the hours left, **Expected to graduate** (`data.graduation`: the hours left after this term at
-  this term's pace — 12 to 21 hours, else a full 18 — the last term with regular terms only, and with summer terms
-  of 9 hours when that is sooner; it assumes every course passed on time and offered when needed), the 🗓️ Registration Plan for the next term (a suggestion for each number of
+- **Degree plan**: the hours left, **Plan your terms** (`data.graduation`, this term's courses counted as passed,
+  by the university's rules on hours in `registration.py`: a regular term 12–18, the graduation term up to 21 and
+  fewer than 12 allowed; a summer 6 or 9, 12 only when it is the last). It starts from the quickest plan without
+  summer terms (No summer) or with them (Fastest); each term ahead offers only the hours it may take, says what is
+  left after it, and the term where nothing is left is the graduation term. Nothing is saved; it assumes every
+  course passed and offered when needed. The 🗓️ Registration Plan for the next term (a suggestion for each number of
   hours offered; the courses not open yet with their reasons — pure rules over the saved plan, `registration.py`;
   nothing is ever registered), Open the registration portal, and, folded away, everything still to take, this
   term's courses and the placement exams.
-- **Reminders**: today's and later ones (snooze an hour, delete), + New reminder in a sheet with quick times (in an
+- **Reminders**: today's and later ones (✏️ change the words or the time — `reminders.update`, as Slack's Edit: a
+  new time is a new delivery, the same time keeps its notices — snooze an hour, delete), + New reminder in a sheet with quick times (in an
   hour, tonight, tomorrow, before it is due, the next campus day, before the next lecture, or one you pick), kept
   in the bot's own `reminders.json` through `reminders.py`; and every open task with Remind me.
 - **Attendance**: Did you attend? when it is due; Record a whole day (any day of the last 14 with counted
@@ -878,10 +886,11 @@ browser has them; never with Reduce motion). Each thing has one home:
   failed and not passed yet, every term) and **Meet** (Free together, below). Above the tabs: the cumulative GPA
   (the record's own, and the portal's when it differs), passed hours, status and major, **Free together**
   (`freetime.py`: their timetable beside yours, Sunday to Thursday, 8 am – 8 pm — the stretches of at least 30
-  minutes when neither has a lecture, an online one counting as busy; those between both people's campus lectures
-  marked as time on campus together; the best time to meet, the longest of those, else a day off for both, with
-  Remind me; the days you are both on campus or both off; the courses you both take, by code, and whether in the
-  same section when both sections are known), the Target GPA calculator
+  minutes when neither has a lecture, an online one counting as busy; you meet at the university, so only those
+  between both people's campus lectures count; the best time to meet is the longest of those, else, on a day you
+  are both on campus, the short wait between one's last lecture and the other's first (90 minutes at most) — a day
+  with no lectures, like Thursday, is never offered; with Remind me; the days you are both on campus; the courses
+  you both take, by code, and whether in the same section when both sections are known), the Target GPA calculator
   (70–90 or any 40–100: the average they need this term, this + the next, this + the next two — `guest.trajectory`,
   the university's rules), the courses failed and not passed yet (and whether they are retaking them now), and
   every term as on Transcript & balance (this term's published marks filled in). The password is passed to that
@@ -909,7 +918,10 @@ GPA screen and the app), `attendance.json` under `attendance.lock`.
   against the RFC's own test vector) and signed with this PC's key (VAPID ES256, a 12-hour token whose `sub` is
   the app's https name, never an e-mail). A device its service reports gone (404/410) is forgotten. The key is
   `data/web_push_key.pem`, made once; the devices `data/web_push.json`. It uses the `cryptography` package
-  (PyCA). A tap opens the app on Updates.
+  (PyCA). A tap opens the app on Updates. **Quiet hours** (Settings → Notifications, off until switched on,
+  23:00–07:00 until changed, kept in `web_push.json`): inside them only a reminder is pushed; everything else waits
+  and comes as one notification ("N updates while it was quiet") when they end — a single one as itself; the window
+  may cross midnight. The chat (Slack, Telegram) is not affected.
 - **The Updates feed** (`feed.py`, `data/web_feed.json`): every notification the scheduled check delivered
   (`monitor/notify.deliver`) and every Moodle message or notification the Inbox Watch forwarded is kept once it
   went out — as plain text, its leading emoji dropped, the last 200 only, https links only. Kept only while

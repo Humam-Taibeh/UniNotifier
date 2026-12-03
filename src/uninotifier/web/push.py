@@ -10,6 +10,8 @@ Push notifications for the web app (Web Push): what the bot tells you reaches th
                  A device the service says is gone (404, 410) is forgotten.
   what is sent   every entry of the feed (feed.py) — what the chat got — sent by the bot's push thread a few seconds
                  later, oldest first; the first look only remembers where the feed is (no flood of old messages).
+  quiet hours    off until switched on (Settings; 23:00–07:00 by default). Inside them only a reminder is pushed; the
+                 rest waits and comes as ONE notification when they end (a single one as itself). The chat is unchanged.
 
 The private key never leaves data/, never reaches a log or a message. Requests have a timeout. Never raises out of loop().
 """
@@ -19,8 +21,10 @@ import hashlib
 import json
 import logging
 import os
+import re
 import threading
 import time
+from datetime import datetime, timedelta
 from urllib.parse import urlsplit
 
 import requests
@@ -197,6 +201,67 @@ def devices() -> int:
     return len(_load()["subs"])
 
 
+# ------------------------------------------------------------------ quiet hours
+
+QUIET_DEFAULT = {"on": False, "from": "23:00", "to": "07:00"}
+QUIET_BYPASS = ("reminder",)       # a reminder you set for the night still comes on time
+_HHMM = re.compile(r"([01]\d|2[0-3]):([0-5]\d)")
+
+
+def quiet(state: dict | None = None) -> dict:
+    """Quiet hours as kept (off, 23:00–07:00 until changed): an unreadable value reads as the default."""
+    kept = (state if state is not None else _load()).get("quiet")
+    kept = kept if isinstance(kept, dict) else {}
+    out = dict(QUIET_DEFAULT)
+    if isinstance(kept.get("on"), bool):
+        out["on"] = kept["on"]
+    for key in ("from", "to"):
+        if isinstance(kept.get(key), str) and _HHMM.fullmatch(kept[key]):
+            out[key] = kept[key]
+    return out
+
+
+def set_quiet(on, start, end) -> str:
+    """Switch quiet hours and set them: "" when kept, else why not."""
+    if not isinstance(on, bool) or not all(isinstance(v, str) and _HHMM.fullmatch(v) for v in (start, end)):
+        return "Pick a start and an end, like 23:00 and 07:00."
+    if start == end:
+        return "Quiet hours need a start and an end that differ."
+    with _lock:
+        state = _load()
+        state["quiet"] = {"on": on, "from": start, "to": end}
+        _save(state)
+    _seen_files["retry"] = True                         # looked at again at once: what waited may go now
+    return ""
+
+
+def _minutes(hhmm: str) -> int:
+    hours, minutes = hhmm.split(":")
+    return int(hours) * 60 + int(minutes)
+
+
+def last_window(q: dict, now: float) -> tuple[float, float, bool]:
+    """(start, end, inside): the quiet window now in, or the last one that ended (local time, across midnight)."""
+    moment = datetime.fromtimestamp(now)
+    midnight = moment.replace(hour=0, minute=0, second=0, microsecond=0)
+    start_m, end_m = _minutes(q["from"]), _minutes(q["to"])
+    length = (end_m - start_m) % (24 * 60)
+    for back in (0, 1, 2):                              # the newest window that has started
+        start = midnight - timedelta(days=back) + timedelta(minutes=start_m)
+        if start <= moment:
+            end = start + timedelta(minutes=length)
+            return start.timestamp(), end.timestamp(), moment < end
+    return 0.0, 0.0, False
+
+
+def summary(entries: list[dict]) -> bytes:
+    """One notification for what waited through quiet hours."""
+    titles = [str(e.get("title") or "") for e in entries if e.get("title")]
+    return json.dumps({"title": f"{len(entries)} updates while it was quiet",
+                       "body": " · ".join(titles[:3])[:TEXT_LIMIT], "url": "/#updates", "tag": "quiet"},
+                      ensure_ascii=False).encode("utf-8")
+
+
 # ------------------------------------------------------------------ sending
 
 def message(entry: dict) -> bytes:
@@ -292,24 +357,48 @@ def tick(now: float | None = None) -> int:
             _save(state)
         return 0
     pushed = set(state.get("pushed") or [])
-    floor = max(float(state["since"]), now - MAX_AGE)
-    fresh = sorted((e for e in feed.recent(feed.KEEP) if e.get("id") not in pushed and feed._when(e) >= floor),
-                   key=feed._when)[:PER_TICK]
+    since = float(state["since"])
+    q = quiet(state)
+    start, end, inside = last_window(q, now) if q["on"] else (0.0, 0.0, False)
     _seen_files["retry"] = False
+    floor = max(since, now - MAX_AGE)
+    if q["on"] and not inside and now - end < MAX_AGE:  # quiet hours just ended: what waited comes now, as one
+        held = [e for e in feed.recent(feed.KEEP) if e.get("id") not in pushed and e.get("kind") not in QUIET_BYPASS
+                and max(since, start) <= feed._when(e) < end]
+        if len(held) > 1:
+            took, unreachable = send_all(summary(held))
+            if not took and unreachable:
+                _seen_files["retry"] = True
+                return 0
+            _remember([e.get("id") for e in held])
+            return len(held)
+        floor = max(since, min(floor, start))           # a single one that waited goes as itself
+    fresh = sorted((e for e in feed.recent(feed.KEEP) if e.get("id") not in pushed and feed._when(e) >= floor),
+                   key=feed._when)
+    if inside:                                          # quiet: only a reminder goes now, the rest waits
+        fresh = [e for e in fresh if e.get("kind") in QUIET_BYPASS]
+        if any(e.get("id") not in pushed and e.get("kind") not in QUIET_BYPASS and feed._when(e) >= max(since, start)
+               for e in feed.recent(feed.KEEP)):
+            _seen_files["retry"] = True                 # looked at again until the window ends (then sent as one)
+    fresh = fresh[:PER_TICK]
     done = 0
     for entry in fresh:
         took, unreachable = send_all(message(entry), urgent=entry.get("kind") in ("message", "grade"))
         if not took and unreachable:                    # nobody reached (no network): the next look tries again
             _seen_files["retry"] = True
             break
-        with _lock:                                     # remembered one by one: never sent twice
-            state = _load()
-            state["pushed"] = (list(state.get("pushed") or []) + [entry.get("id")])[-KEEP_PUSHED:]
-            _save(state)
+        _remember([entry.get("id")])                    # remembered one by one: never sent twice
         done += 1
     if len(fresh) == PER_TICK:
         _seen_files["retry"] = True                     # more are waiting: look again at once
     return done
+
+
+def _remember(ids: list) -> None:
+    with _lock:
+        state = _load()
+        state["pushed"] = (list(state.get("pushed") or []) + list(ids))[-KEEP_PUSHED:]
+        _save(state)
 
 
 def loop() -> None:

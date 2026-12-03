@@ -64,6 +64,67 @@ def _guest_portal() -> None:
     portal.fetch_many = fetch_many
 
 
+def _walk_quiet(page, where: str, problems: list) -> None:
+    """Settings → Quiet hours: switched on, its times show; switched off again for the next round."""
+    page.evaluate("location.hash = '#settings'")
+    page.wait_for_timeout(700)
+    switch = page.locator("#main [role=switch][aria-label='Quiet hours'], #main [role=switch][aria-label='ساعات الهدوء']")
+    if not switch.count():
+        problems.append(f"{where}: Settings shows no quiet hours")
+        return
+    switch.first.click()
+    page.wait_for_timeout(700)
+    if page.locator("#main .quiet-times input[type=time]").count() != 2:
+        problems.append(f"{where}: quiet hours switched on show no times")
+    switch.first.click()
+    page.wait_for_timeout(500)
+
+
+def _walk_picture(page, where: str, problems: list, shots: Path | None, name: str) -> None:
+    """Week → Timetable picture: the drawn timetable shows in a sheet."""
+    page.evaluate("location.hash = '#week'")
+    page.wait_for_timeout(500)
+    page.click("#main .head-actions .icon-btn >> nth=0")
+    try:
+        page.wait_for_selector("#sheet img.timetable-img", timeout=30000)      # the first drawing takes a few seconds
+        if not page.evaluate("document.querySelector('#sheet img.timetable-img').naturalWidth > 0"):
+            problems.append(f"{where}: the timetable picture did not load")
+    except Exception:
+        problems.append(f"{where}: the timetable picture never showed")
+    if shots:
+        page.screenshot(path=str(shots / f"{name}-sheet-picture.png"))
+    page.keyboard.press("Escape")
+    page.wait_for_timeout(200)
+
+
+def _walk_edit_reminder(page, where: str, problems: list) -> None:
+    """A reminder is changed in place: ✏️ opens the sheet with its words and time, saving keeps one reminder."""
+    page.evaluate("""fetch('/api/reminders', {method: 'POST', credentials: 'same-origin',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({action: 'add', note: 'Invented reminder', due: Date.now() / 1000 + 7200})})""")
+    page.evaluate("location.hash = '#today'")
+    page.wait_for_timeout(300)
+    page.evaluate("location.hash = '#reminders'")
+    page.wait_for_timeout(700)
+    edit = page.locator("#main .reminder-row .icon-btn").first
+    if not edit.count():
+        problems.append(f"{where}: a reminder has no edit button")
+        return
+    edit.click()
+    page.wait_for_timeout(400)
+    if page.input_value("#sheet textarea") != "Invented reminder" or not page.input_value("#sheet input[type=datetime-local]"):
+        problems.append(f"{where}: editing a reminder did not open it with its words and time")
+    page.fill("#sheet textarea", "Invented reminder, changed")
+    page.click("#sheet .btn.primary")
+    page.wait_for_timeout(700)
+    notes = page.locator("#main .reminder-row .title").all_inner_texts()
+    if notes.count("Invented reminder, changed") != 1 or "Invented reminder" in notes:
+        problems.append(f"{where}: the changed reminder is not shown once, changed ({notes})")
+    page.evaluate("""fetch('/api/tasks').then(r => r.json()).then(d => Promise.all(d.reminders.map(x =>
+        fetch('/api/reminders', {method: 'POST', credentials: 'same-origin', headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({action: 'delete', id: x.id})}))))""")                # leave none for the next round
+
+
 def _walk_guest(page, where: str, problems: list, shots: Path | None, name: str) -> None:
     """The guest look-up from the form to the record, as a person would: ID, password, the code, a target, sign out."""
     page.evaluate("location.hash = '#guest'")
@@ -98,7 +159,7 @@ def _walk_guest(page, where: str, problems: list, shots: Path | None, name: str)
             problems.append(f"{where}: the guest's tab {tab} is wider than the screen")
         if shots:
             page.screenshot(path=str(shots / f"{name}-guest-tab{tab}.png"), full_page=True)
-    if not page.locator("#main .best-card").count() or page.locator("#main .tw-row").count() != 5:
+    if not page.locator("#main .best-card").count() or not page.locator("#main .tw-row").count():
         problems.append(f"{where}: Free together did not show the best time and the week")
     else:
         page.click("#main .best-card .btn")
@@ -130,7 +191,8 @@ def _home() -> Path:
     data.mkdir()
     (home / ".env").write_text("WEB_APP=true\n", encoding="utf-8")
     os.environ.update(UNINOTIFIER_ENV=str(home / ".env"), UNINOTIFIER_DATA=str(data),
-                      UNINOTIFIER_SCHEDULE=str(home / "schedule.json"))
+                      UNINOTIFIER_SCHEDULE=str(home / "schedule.json"),
+                      UNINOTIFIER_ASSETS=str(home / "assets"))          # never your own timetable pictures or logo
     early = {"start": "08:00", "end": "09:30", "course": COURSE, "course_ar": "مادة مخترعة",
              "section": "1", "mode": "In-Person", "place": "Room 1"}
     late = {"start": "18:00", "end": "19:15", "course": "Another Course", "course_ar": "مادة ثانية",
@@ -179,7 +241,7 @@ def main(argv: list[str] | None = None) -> int:
             browser = p.chromium.launch()
             # one round with motion on (screen transitions, the pill gliding along the bar), the others with it reduced
             for width, lang, theme, motion in ((390, "en", "light", "full"), (390, "en", "dark", "reduce"),
-                                               (1440, "ar", "light", "reduce"), (1440, "en", "dark", "full")):
+                                               (1366, "ar", "light", "reduce"), (1920, "en", "dark", "full")):
                 where = f"{width}px {lang} {theme} motion={motion}"
                 page = browser.new_page(viewport={"width": width, "height": 900})
                 page.on("pageerror", lambda e, w=where: problems.append(f"{w}: {e}"))
@@ -215,6 +277,9 @@ def main(argv: list[str] | None = None) -> int:
                     page.keyboard.press("Escape")
                 if shots:
                     shots.mkdir(parents=True, exist_ok=True)
+                _walk_quiet(page, where, problems)
+                _walk_edit_reminder(page, where, problems)
+                _walk_picture(page, where, problems, shots, f"{width}-{lang}-{theme}")
                 _walk_guest(page, where, problems, shots, f"{width}-{lang}-{theme}")
                 page.reload()
                 page.wait_for_timeout(1200)

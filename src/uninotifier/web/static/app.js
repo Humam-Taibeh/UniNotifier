@@ -81,6 +81,10 @@ const STRINGS = {
     reason_military: "graduation term only", reason_status: "check its status on the portal",
     reason_if: "if you pass {x} this term", unknownPrereq: "a prerequisite is not on your plan — check it",
     kind_retake: "retake", kind_remedial: "remedial", kind_elective: "elective", approval: "needs approval",
+    planNote_f: "The app never registers anyone. It only plans; registration is done on the portal.",
+    planDone_f: "Nothing left for them to register.", stillToTake_f: "Everything they still have to take",
+    completes_f: "Done once they pass this term", reason_senior_f: "after they pass 90 hrs, with the department head's approval",
+    reason_if_f: "if they pass {x} this term", unknownPrereq_f: "a prerequisite is not on their plan",
     comingUpN: "{n} coming up", noReminders: "No reminders yet. Tap + to add one.", later: "Later",
     snooze: "Later by 1 h", delete: "Delete", deleteConfirm: "Delete this reminder?", deleted: "Deleted.",
     snoozed: "Moved one hour later.", openTasks: "Open tasks",
@@ -88,6 +92,12 @@ const STRINGS = {
     in1h: "In 1 hour", tonight: "Tonight", tomorrow: "Tomorrow", beforeDue: "Before it's due",
     campusDay: "Next campus day", beforeLecture: "Before the next lecture", pickTime: "Pick a day and time",
     setFor: "Remind me {x}", setReminder: "Set reminder", reminderSet: "Reminder set for {x}.",
+    editReminder: "Change reminder", reminderChanged: "Reminder changed: {x}.",
+    quietHours: "Quiet hours", quietOffSub: "Off: notifications come at any hour.",
+    quietOnSub: "{a} – {b}: only your reminders come; the rest waits and comes as one notification.",
+    quietFrom: "From", quietTo: "Until",
+    timetablePicture: "Timetable picture", holdToSave: "On a phone, press and hold the picture to save it.",
+    savePdf: "Save as PDF", noTimetablePicture: "There is no timetable to draw yet.",
     writeFirst: "Write the reminder first.", pickFirst: "Pick when first.",
     attendanceSum: "{n} absences this term", attendanceSum1: "1 absence this term", attendanceClose: "{n} absences this term · a course is close",
     recordDay: "Record a whole day", recordDayHint: "Tap a lecture you missed. One save for the whole day.",
@@ -116,17 +126,20 @@ const STRINGS = {
     guestRule: "The university's rules: a mark under 35 counts as 35, and a retake replaces the old attempt.",
     owedTitle: "Failed and not passed yet", retakingNow: "being retaken this term", inProgress: "in progress",
     together: "Free together", bestTime: "Best time to meet", bestCampus: "You are both on campus, between lectures.",
-    bestOff: "Neither of you has a lecture that day.", bothDays: "You are both on campus on {d}.",
-    noBothDays: "You are never on campus on the same day.", offDays: "No lectures for either of you on {d}.",
-    noTogether: "No time when you are both free between 8 am and 8 pm.", you: "You", them: "Them",
+    bestEdge: "One of you finishes and the other starts soon after: one waits a little, the other comes a little early.",
+    bothDays: "You are both on campus on {d}.", noBothDays: "You are never on campus on the same day.",
+    noTogether: "No time when you are both on campus and free.", you: "You", them: "Them",
     freeKey: "Free together", campusKey: "on campus", sharedTitle: "Courses you both take", sameSection: "same section",
     otherSection: "another section", noTheirTimetable: "Their timetable could not be read, so Free together is not shown.",
     meetNote: "Meet your friend", durationHM: "{h} h {m} min", durationH: "{h} h", durationM: "{m} min",
     gradTitle: "Expected to graduate", gradComplete: "Every course of the plan is passed.",
     gradThisTerm: "This term is the last one, passing everything.",
-    gradOne: "1 more term at {h} hours, passing everything on time.",
-    gradMany: "{n} more terms at {h} hours each, passing everything on time.",
-    gradSummer: "With summer terms: {x} ({n} summers)",
+    gradLeft: "{n} hours left after this term, without summer terms.", gradFast: "With summer terms: {x}",
+    notWithin: "Not within the next terms: add hours.", plannerTitle: "Plan your terms",
+    plannerTitle_f: "Plan their terms", termsUsed: "{n} terms", termsUsed1: "1 term",
+    plannerHint: "This term's courses count as passed. A regular term takes 12–18 hours, the graduation term up to 21; a summer 6 or 9, and 12 only when it is the last.",
+    presetNoSummer: "No summer", presetFast: "Fastest", skipTerm: "skip", skippedTerm: "not this term",
+    leftAfter: "{n} hours left after it", gradHere: "Graduation 🎓",
     tabOverview: "Overview", tabDegree: "Degree", tabTerms: "Transcript", tabTogether: "Meet",
     termMarksTitle: "This term's marks", publishedOf: "{a} of {b} published", avgSoFar: "average so far {x}",
     notOut: "not out yet", noPlan: "Their study plan could not be read from the portal.",
@@ -228,6 +241,10 @@ const STRINGS = {
     reason_military: "بالفصل الأخير بس", reason_status: "شوف حالتها على البوابة",
     reason_if: "إذا نجحت بـ {x} هالفصل", unknownPrereq: "في متطلب سابق مش بخطتك، تأكد منه",
     kind_retake: "إعادة", kind_remedial: "استدراكي", kind_elective: "اختياري", approval: "بدها موافقة",
+    planNote_f: "التطبيق ما بيسجّل لحدا أبداً. بيخطط بس، والتسجيل بينعمل على البوابة.",
+    planDone_f: "ما ضايله إشي يسجّله.", stillToTake_f: "كل إشي ضايله ياخذه",
+    completes_f: "بيخلصوا لما ينجح هالفصل", reason_senior_f: "بعد ما ينجح 90 ساعة، وبموافقة رئيس القسم",
+    reason_if_f: "إذا نجح بـ {x} هالفصل", unknownPrereq_f: "في متطلب سابق مش بخطته",
     comingUpN: "{n} جايين", noReminders: "ما في تذكيرات لسا. اكبس + عشان تضيف.", later: "بعدين",
     snooze: "أجّل ساعة", delete: "احذف", deleteConfirm: "أحذف هالتذكير؟", deleted: "انحذف.",
     snoozed: "تأجّل ساعة.", openTasks: "المهام المفتوحة",
@@ -235,6 +252,12 @@ const STRINGS = {
     in1h: "بعد ساعة", tonight: "الليلة", tomorrow: "بكرا", beforeDue: "قبل التسليم",
     campusDay: "يوم الدوام الجاي", beforeLecture: "قبل المحاضرة الجاية", pickTime: "اختار يوم ووقت",
     setFor: "ذكّرني {x}", setReminder: "حط التذكير", reminderSet: "انحط التذكير على {x}.",
+    editReminder: "عدّل التذكير", reminderChanged: "تعدّل التذكير: {x}.",
+    quietHours: "ساعات الهدوء", quietOffSub: "مطفية: الإشعارات بتوصل بأي ساعة.",
+    quietOnSub: "{a} – {b}: بس تذكيراتك بتوصل، والباقي بيستنى وبيوصل بإشعار واحد.",
+    quietFrom: "من", quietTo: "لـ",
+    timetablePicture: "صورة الجدول", holdToSave: "على التلفون، اكبس على الصورة وطوّل عشان تحفظها.",
+    savePdf: "احفظ PDF", noTimetablePicture: "لسا ما في جدول نرسمه.",
     writeFirst: "اكتب التذكير أول.", pickFirst: "اختار الوقت أول.",
     attendanceSum: "{n} غيابات هالفصل", attendanceSum1: "غياب واحد هالفصل", attendanceClose: "{n} غيابات هالفصل · في مادة قربت",
     recordDay: "سجّل يوم كامل", recordDayHint: "اكبس عالمحاضرة يلي غبت عنها. حفظة وحدة لليوم كله.",
@@ -263,17 +286,20 @@ const STRINGS = {
     guestRule: "قوانين الجامعة: العلامة تحت 35 بتنحسب 35، والمادة المعادة بتشيل المحاولة القديمة.",
     owedTitle: "راسب ولسا ما نجح فيها", retakingNow: "عم يعيدها هالفصل", inProgress: "هالفصل",
     together: "فاضيين مع بعض", bestTime: "أحسن وقت تلتقوا فيه", bestCampus: "إنتو الثنين بالجامعة، بين المحاضرات.",
-    bestOff: "ولا واحد فيكم عنده محاضرة هاليوم.", bothDays: "إنتو الثنين بالجامعة يوم {d}.",
-    noBothDays: "ولا مرة بتكونوا بالجامعة بنفس اليوم.", offDays: "ما في محاضرات لحدا فيكم يوم {d}.",
-    noTogether: "ما في وقت فاضيين فيه مع بعض بين 8 الصبح و8 المسا.", you: "إنت", them: "هو",
+    bestEdge: "واحد فيكم بيخلص والثاني بيبلش بعده بشوي: واحد بيستنى شوي والثاني بيجي بكير شوي.",
+    bothDays: "إنتو الثنين بالجامعة يوم {d}.", noBothDays: "ولا مرة بتكونوا بالجامعة بنفس اليوم.",
+    noTogether: "ما في وقت بتكونوا فيه بالجامعة وفاضيين مع بعض.", you: "إنت", them: "هو",
     freeKey: "فاضيين مع بعض", campusKey: "بالجامعة", sharedTitle: "مواد بتاخدوها إنتو الثنين", sameSection: "نفس الشعبة",
     otherSection: "شعبة ثانية", noTheirTimetable: "ما قدرنا نقرأ جدوله، فما رح يطلع وقت الفراغ المشترك.",
     meetNote: "التقي بصاحبك", durationHM: "{h} س {m} د", durationH: "{h} س", durationM: "{m} د",
     gradTitle: "متوقع يتخرج", gradComplete: "كل مواد الخطة ناجح فيها.",
     gradThisTerm: "هالفصل آخر فصل، إذا نجح بكل إشي.",
-    gradOne: "فصل واحد كمان بـ {h} ساعة، إذا نجح بكل إشي بوقته.",
-    gradMany: "{n} فصول كمان، كل فصل {h} ساعة، إذا نجح بكل إشي بوقته.",
-    gradSummer: "مع الفصول الصيفية: {x} ({n} صيفي)",
+    gradLeft: "باقي {n} ساعة بعد هالفصل، بدون صيفي.", gradFast: "مع الصيفي: {x}",
+    notWithin: "مش خلال الفصول الجاية: زيد ساعات.", plannerTitle: "قسّم فصولك",
+    plannerTitle_f: "قسّم فصوله", termsUsed: "{n} فصول", termsUsed1: "فصل واحد",
+    plannerHint: "مواد هالفصل محسوبة ناجحة. الفصل العادي من 12 لـ 18 ساعة، وفصل التخرج لحد 21؛ الصيفي 6 أو 9، و12 بس إذا كان الأخير.",
+    presetNoSummer: "بدون صيفي", presetFast: "الأسرع", skipTerm: "ولا إشي", skippedTerm: "مش هالفصل",
+    leftAfter: "بيضل {n} ساعة بعده", gradHere: "التخرج 🎓",
     tabOverview: "ملخص", tabDegree: "الخطة", tabTerms: "الكشف", tabTogether: "الفراغ",
     termMarksTitle: "علامات هالفصل", publishedOf: "نزل {a} من {b}", avgSoFar: "المعدل لهلأ {x}",
     notOut: "لسا ما نزلت", noPlan: "ما قدرنا نقرأ خطته الدراسية من البوابة.",
@@ -328,6 +354,8 @@ const ICONS = {
   refresh: ["M21 12a9 9 0 1 1-3-6.7L21 8", "M21 3v5h-5"],
   trash: ["M3 6h18", "M8 6V4h8v2", "M19 6l-1 14H6L5 6"],
   snooze: ["M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18z", "M12 7v5l3 2", "M16 3h5v5"],
+  edit: ["M12 20h9", "M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"],
+  image: ["M4 4h16v16H4z", "M8.5 10a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3z", "M20 15l-5-5L5 20"],
   chevron: ["M9 6l6 6-6 6"],
   backArrow: ["M15 18l-6-6 6-6"],
   signout: ["M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4", "M16 17l5-5-5-5", "M21 12H9"],
@@ -388,7 +416,10 @@ function applyPrefs() {
   if (meta) meta.setAttribute("content", dark ? "#10140D" : "#F3F5EE");
 }
 
+let voice = "";                                     // "_f" while a friend's plan is drawn: "they", never "you"
+
 function t(key, vars) {
+  if (voice && STRINGS.en[key + voice]) key += voice;
   let text = (STRINGS[prefs.lang] || STRINGS.en)[key] || STRINGS.en[key] || key;
   for (const [name, value] of Object.entries(vars || {})) text = text.replace("{" + name + "}", String(value));
   return text;
@@ -831,7 +862,8 @@ function renderSheet() {
   document.body.classList.toggle("sheet-open", !!app.sheet);
   if (!app.sheet) { holder.replaceChildren(); return; }
   const s = app.sheet;
-  const body = s.kind === "check" ? sheetCheck(s) : s.kind === "marks" ? sheetMarks(s) : sheetReminder(s);
+  const body = s.kind === "check" ? sheetCheck(s) : s.kind === "marks" ? sheetMarks(s) : s.kind === "picture" ? sheetPicture(s)
+    : sheetReminder(s);
   holder.replaceChildren(
     h("div", { class: "scrim", onClick: closeSheet }),
     h("section", { class: "sheet", role: "dialog", "aria-modal": "true", "aria-label": body.label },
@@ -872,12 +904,15 @@ function sheetReminder(s) {
       if (!(s.note || "").trim()) { notify(t("writeFirst")); return; }
       if (!s.due) { notify(t("pickFirst")); return; }
       app.busy.reminder = true;
-      const done = await reminderAction({ action: "add", note: s.note, due: s.due }, t("reminderSet", { x: fmtWhen(s.due) }));
+      const done = s.id
+        ? await reminderAction({ action: "edit", id: s.id, note: s.note, due: s.due }, t("reminderChanged", { x: fmtWhen(s.due) }))
+        : await reminderAction({ action: "add", note: s.note, due: s.due }, t("reminderSet", { x: fmtWhen(s.due) }));
       app.busy.reminder = false;
       if (done) closeSheet(); else renderSheet();
     } });
-  return { label: t("newReminder"), el: h("div", { class: "sheet-body" },
-    h("h2", { text: t("newReminder") }), note,
+  const title = s.id ? t("editReminder") : t("newReminder");
+  return { label: title, el: h("div", { class: "sheet-body" },
+    h("h2", { text: title }), note,
     h("span", { class: "label", text: t("when") }),
     h("div", { class: "time-grid" }, chips),
     h("button", { type: "button", class: "text-btn" + (s.pick ? " on" : ""), onClick: () => { s.pick = true; s.due = null; renderSheet(); } }, t("pickTime")),
@@ -907,6 +942,49 @@ function sheetCheck(s) {
       h("span", { class: "step-dot", "aria-hidden": "true" }, state === "done" ? icon("check", 14) : null), text))),
     h("p", { class: "muted", text: s.done ? t("checkDone") : t("checkSub") }),
     h("button", { type: "button", class: "btn", onClick: closeSheet, text: t("close") })) };
+}
+
+async function fileAsDataUrl(path) {
+  /* A file of the app as a data: URL (the page's rules allow those for pictures; a blob: URL is not allowed). */
+  const response = await fetch(path, { credentials: "same-origin" });
+  if (response.status === 401) { app.paired = false; render(); return null; }
+  if (!response.ok) throw new Error("HTTP " + response.status);
+  const blob = await response.blob();
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result));
+    reader.onerror = () => reject(reader.error);
+    reader.readAsDataURL(blob);
+  });
+}
+
+function sheetPicture(s) {
+  /* The weekly timetable as a picture (press and hold to save it on a phone), and its PDF. */
+  if (!s.started) {
+    s.started = true;
+    fileAsDataUrl("/api/timetable.png").then((url) => { s.url = url; s.failed = !url; })
+      .catch(() => { s.failed = true; }).finally(() => { if (app.sheet === s) renderSheet(); });
+  }
+  const savePdf = async () => {
+    if (s.pdfBusy) return;
+    s.pdfBusy = true;
+    try {
+      const url = await fileAsDataUrl("/api/timetable.pdf");
+      if (url) h("a", { href: url, download: "Weekly Timetable.pdf" }).click();
+    } catch (e) {
+      notify(t("actionFailed"));
+    } finally {
+      s.pdfBusy = false;
+    }
+  };
+  return { label: t("timetablePicture"), el: h("div", { class: "sheet-body" },
+    h("h2", { text: t("timetablePicture") }),
+    s.url ? h("img", { class: "timetable-img", src: s.url, alt: t("timetablePicture") })
+      : s.failed ? h("p", { class: "muted", text: t("noTimetablePicture") }) : h("div", { class: "loading" }, h("span", { class: "spinner" })),
+    s.url ? h("p", { class: "muted small", text: t("holdToSave") }) : null,
+    h("div", { class: "btn-row" },
+      s.url ? h("button", { type: "button", class: "btn primary", onClick: savePdf }, icon("file", 18), t("savePdf")) : null,
+      h("button", { type: "button", class: "btn", onClick: closeSheet, text: t("close") }))) };
 }
 
 function sheetMarks(s) {
@@ -1182,7 +1260,9 @@ function viewWeek(w) {
   const campus = days.map((day, n) => ({ day, n })).filter(({ day }) => day.lectures.some((l) => modeClass(l.mode) === "campus")).map(({ n }) => dayName(n));
   const courseCount = new Set(days.flatMap((day) => day.lectures.map((l) => l.course))).size;
   const head = enter(h("header", { class: "page-head" },
-    h("div", { class: "head-line" }, todayWeekSwitch(), h("div", { class: "head-actions" }, topActions())),
+    h("div", { class: "head-line" }, todayWeekSwitch(), h("div", { class: "head-actions" },
+      days.some((day) => day.lectures.length) ? iconButton("image", t("timetablePicture"), () => openSheet({ kind: "picture" })) : null,
+      topActions())),
     h("div", { class: "head-text" }, h("div", { class: "over", text: t("termLine", { n: courseCount }) }), h("h1", { text: t("yourWeek") }))), 0);
   if (!days.some((day) => day.lectures.length)) return h("div", { class: "page" }, head, enter(emptyCard(t("noTimetable")), 1));
   const picker = enter(h("div", { class: "day-picker", role: "tablist", "aria-label": t("week") },
@@ -1568,19 +1648,67 @@ function viewPlan(d, p) {
 }
 
 function graduationCard(gr) {
-  /* When the degree may be finished at this term's pace (data.graduation): passing everything on time. */
+  /* When the degree may be finished (data.graduation): this term's courses counted as passed, the most each term may
+     take — without summer terms, and with them when that is sooner. */
   if (!gr) return null;
-  if (!gr.terms) {
+  if (!gr.left) {
     return card({ class: "card padded grad" }, h("span", { class: "label", text: t("gradTitle") }),
-      h("strong", { class: "grad-term", dir: "auto", text: gr.term ? termName(gr.term) : t("gradComplete") }),
-      gr.term ? h("span", { class: "muted small", text: t("gradThisTerm") }) : null);
+      h("strong", { class: "grad-term", dir: "auto", text: gr.done ? termName(gr.done) : t("gradComplete") }),
+      gr.done ? h("span", { class: "muted small", text: t("gradThisTerm") }) : null);
   }
+  const plain = gr.no_summer, fast = gr.fastest;
   return card({ class: "card padded grad" },
     h("span", { class: "label", text: t("gradTitle") }),
-    h("strong", { class: "grad-term", dir: "auto", text: termName(gr.term) }),
-    h("span", { class: "muted small", text: gr.terms === 1 ? t("gradOne", { h: num(gr.load) }) : t("gradMany", { n: gr.terms, h: num(gr.load) }) }),
-    gr.with_summer ? h("div", { class: "line grad-alt" }, icon("week", 16),
-      h("span", { dir: "auto", text: t("gradSummer", { x: termName(gr.with_summer), n: gr.summer_terms }) })) : null);
+    h("strong", { class: "grad-term", dir: "auto", text: plain ? termName(plain.term) : t("notWithin") }),
+    h("span", { class: "muted small", text: t("gradLeft", { n: num(gr.left) }) }),
+    fast && (!plain || fast.term !== plain.term) ? h("div", { class: "line grad-alt" }, icon("week", 16),
+      h("span", { dir: "auto", text: t("gradFast", { x: termName(fast.term) }) })) : null);
+}
+
+function termOptions(kind, left, rules) {
+  /* The hours a term may take with `left` still to pass (registration.py's rules): 0 (not this term), the usual
+     loads, and — only when it can be the last term — all that is left, up to 21 (12 in a summer). */
+  const summer = kind === "summer";
+  const usual = summer ? rules.summer : rules.regular, top = summer ? rules.summer_top : rules.regular_top;
+  const options = new Set([0, ...usual]);
+  if (left > 0 && left <= top) options.add(left);
+  return [...options].filter((hrs) => hrs <= left).sort((a, b) => a - b);
+}
+
+function gradPlanner(gr, key) {
+  /* Split the hours left over the terms ahead yourself: each term's choice, the hours left after it, and the term it
+     ends in. Starts from the quickest plan without summer terms; nothing is saved. */
+  if (!gr || !gr.left || !gr.terms.length) return null;
+  app.gradPlans = app.gradPlans || {};
+  const preset = (p) => gr.terms.map((_, n) => (p && p.hours[n] !== undefined ? p.hours[n] : gr.terms[n].kind === "summer" ? 0 : 18));
+  if (!app.gradPlans[key] || app.gradPlans[key].length !== gr.terms.length) app.gradPlans[key] = preset(gr.no_summer || gr.fastest);
+  const plan = app.gradPlans[key];
+  const set = (values) => { app.gradPlans[key] = values; render(); };
+  let left = gr.left, end = null, used = 0;
+  const rows = [];
+  for (let n = 0; n < gr.terms.length && left > 0; n++) {
+    const term = gr.terms[n], options = termOptions(term.kind, left, gr.rules);
+    let take = plan[n] || 0;
+    if (!options.includes(take)) take = options.filter((o) => o <= take).pop() || 0;
+    plan[n] = take;
+    left -= take;
+    if (take) used++;
+    if (left <= 0) end = term;
+    rows.push(h("div", { class: "plan-row" + (left <= 0 ? " last" : "") + (take ? "" : " skipped") },
+      h("div", { class: "plan-term" }, h("strong", { dir: "auto", text: termName(term.term) }),
+        h("span", { class: "muted small", text: left <= 0 ? t("gradHere") : take ? t("leftAfter", { n: num(left) }) : t("skippedTerm") })),
+      h("div", { class: "chips" }, options.map((o) => h("button", { type: "button", class: "chip" + (o === take ? " on" : ""),
+        "aria-pressed": String(o === take), onClick: () => { plan[n] = o; set(plan.slice()); }, text: o ? num(o) : t("skipTerm") })))));
+  }
+  return card({ class: "card padded planner" },
+    h("div", { class: "line" }, h("div", { class: "grow" }, h("span", { class: "label", text: t("plannerTitle") }),
+      h("strong", { class: "grad-term", dir: "auto", text: end ? termName(end.term) : t("notWithin") }),
+      end ? h("span", { class: "muted small", text: used === 1 ? t("termsUsed1") : t("termsUsed", { n: used }) }) : null)),
+    h("div", { class: "chips" },
+      gr.no_summer ? h("button", { type: "button", class: "chip", onClick: () => set(preset(gr.no_summer)), text: t("presetNoSummer") }) : null,
+      gr.fastest ? h("button", { type: "button", class: "chip", onClick: () => set(preset(gr.fastest)), text: t("presetFast") }) : null),
+    h("div", { class: "plan-rows" }, rows),
+    h("p", { class: "muted small", text: t("plannerHint") }));
 }
 
 function termName(term) {
@@ -1611,7 +1739,7 @@ function planParts(d, p, hoursKey) {
       term ? h("span", {}, h("i", { class: "s-term" }), `${t("thisTermShort")} ${counted}`) : null,
       h("span", {}, h("i", { class: "s-left" }), `${t("leftShort")} ${left}`)),
     d.read_at ? h("span", { class: "muted small", text: t("readOn", { x: fmtSpan(d.read_at - Date.now() / 1000) }) }) : null), i++));
-  if (d.graduation) parts.push(enter(graduationCard(d.graduation), i++));
+  if (d.graduation) parts.push(enter(gradPlanner(d.graduation, hoursKey) || graduationCard(d.graduation), i++));
 
   if (p && p.available) {
     if (!p.left) parts.push(enter(emptyCard(t("planDone")), i++));
@@ -1668,6 +1796,7 @@ function viewReminders(d) {
     h("span", { class: "when" }, h("b", { text: fmtTime(r.due) }), h("span", { text: fmtWeekday(r.due) })),
     rowText(r.note.split("\n")[0], r.course ? r.course : r.note.split("\n").slice(1).join(" ")),
     h("div", { class: "row-actions" },
+      iconButton("edit", t("editReminder"), () => openSheet({ kind: "reminder", id: r.id, note: r.note, due: r.due, pick: true, dueAt: null }), "small"),
       iconButton("snooze", t("snooze"), () => reminderAction({ action: "snooze", id: r.id }, t("snoozed")), "small"),
       iconButton("trash", t("delete"), () => { if (confirm(t("deleteConfirm"))) reminderAction({ action: "delete", id: r.id }, t("deleted")); }, "small danger")));
   let i = 1;
@@ -1899,10 +2028,12 @@ function togetherWeek(tg) {
   /* Sunday to Thursday as three lanes over 8 am – 8 pm: you, them, and the time you are both free. */
   const ticks = [8, 12, 16, 20].map((hour) => h("span", { class: "tick-label", style: `inset-inline-start:${(((hour * 60) - SPAN_FROM) / (SPAN_TO - SPAN_FROM) * 100).toFixed(2)}%`,
     text: clock(`${hour}:00`).replace(":00", "") }));
-  const rows = tg.days.map((d) => h("div", { class: "tw-row" + (d.kind === "both" ? " both" : "") },
+  const best = tg.best;
+  const rows = tg.days.filter((d) => d.mine.length || d.theirs.length).map((d) => h("div", { class: "tw-row" + (d.kind === "both" ? " both" : "") },
     h("span", { class: "tw-day", text: dayShort(WEEK_INDEX[d.day]) }),
     h("span", { class: "tw-track" },
-      d.free.map((f) => spanBar(f.from, f.to, "free" + (f.campus ? " campus" : ""), `${clock(f.from)} – ${clock(f.to)}`)),
+      d.free.filter((f) => f.campus).map((f) => spanBar(f.from, f.to, "free campus", `${clock(f.from)} – ${clock(f.to)}`)),
+      best && best.why === "edge" && best.day === d.day ? spanBar(best.from, best.to, "free edge", `${clock(best.from)} – ${clock(best.to)}`) : null,
       h("span", { class: "lane mine" }, d.mine.map((x) => spanBar(x.from, x.to, x.campus ? "lec" : "lec online"))),
       h("span", { class: "lane theirs" }, d.theirs.map((x) => spanBar(x.from, x.to, x.campus ? "lec" : "lec online"))))));
   return card({ class: "card padded tw" },
@@ -1923,15 +2054,14 @@ function togetherSection(g) {
       h("span", { class: "label", text: t("bestTime") }),
       h("div", { class: "line" }, h("strong", { class: "best-when grow", text: `${dayName(WEEK_INDEX[b.day])} · ${clock(b.from)} – ${clock(b.to)}` }),
         h("span", { class: "pill", text: duration(b.minutes) })),
-      h("span", { class: "muted small", text: b.why === "campus" ? t("bestCampus") : t("bestOff") }),
+      h("span", { class: "muted small", text: b.why === "campus" ? t("bestCampus") : t("bestEdge") }),
       h("button", { type: "button", class: "btn soft", onClick: () => openSheet({ kind: "reminder", note: t("meetNote"),   // never their ID: a reminder is kept
         due: nextAt(b.day, b.from), pick: true, dueAt: null }) }, icon("reminders", 18), t("remindMe"))));
   } else {
     parts.push(emptyCard(t("noTogether")));
   }
-  const facts = [tg.both_days.length ? t("bothDays", { d: days(tg.both_days) }) : t("noBothDays")];
-  if (tg.off_days.length) facts.push(t("offDays", { d: days(tg.off_days) }));
-  parts.push(h("p", { class: "muted small together-facts", text: facts.join(" ") }), togetherWeek(tg));
+  parts.push(h("p", { class: "muted small together-facts", text: tg.both_days.length ? t("bothDays", { d: days(tg.both_days) }) : t("noBothDays") }),
+    togetherWeek(tg));
   if (tg.shared && tg.shared.length) {
     parts.push(sectionTitle(t("sharedTitle")), card({ class: "card list" }, tg.shared.map((c) => h("div", { class: "row" },
       h("span", { class: "tile olive" }, icon("courses", 16)),
@@ -1965,7 +2095,7 @@ function thisTermCard(r) {
 function guestSummary(g) {
   const r = g.record, deg = r.degree && r.degree.progress;
   const facts = [[t("statusLabel"), inLang(r.status, r.status_ar)], [t("major"), r.major]].filter(([, v]) => v);
-  return card({ class: "card padded" },
+  return card({ class: "card padded wide" },
     h("div", { class: "line" }, h("span", { class: "tile olive" }, icon("guest", 18)), h("strong", { class: "grow", dir: "auto", text: t("guestOf", { u: g.user }) })),
     h("div", { class: "stats inline-stats" },
       h("div", { class: "stat" }, h("b", { class: "num", text: fmtNumber(r.cgpa, 2) }), h("span", { text: t("cgpaNow") })),
@@ -1986,7 +2116,12 @@ function guestRecord(g) {
       tab, (v) => { app.guestTab = v; app.seen.guest = false; moveTo(render); }), 2)];
   let i = 3;
   if (tab === "degree") {
-    parts.push(...(r.degree ? planParts(r.degree, r.registration, "guestPlanHours") : [emptyCard(t("noPlan"))]));
+    voice = "_f";
+    try {
+      parts.push(...(r.degree ? planParts(r.degree, r.registration, "guestPlanHours") : [emptyCard(t("noPlan"))]));
+    } finally {
+      voice = "";
+    }
   } else if (tab === "terms") {
     if (r.owed && r.owed.length) {
       parts.push(enter(h("section", { class: "stack" }, sectionTitle(t("owedTitle")),
@@ -2156,6 +2291,11 @@ async function testPush() {
 }
 
 function pushRows(s) {
+  /* This device's notifications, then quiet hours (for every device: shown whatever this one says). */
+  return [...deviceRows(s), ...(s && s.push ? quietRows(s.push.quiet) : [])];
+}
+
+function deviceRows(s) {
   const p = app.push || { state: "loading" };
   const busy = !!app.busy.push;
   if (p.state === "unsupported") return [h("div", { class: "row" }, rowText(t("pushThisDevice"), t("pushUnsupported")))];
@@ -2166,6 +2306,36 @@ function pushRows(s) {
   return [h("div", { class: "row" }, rowText(t("pushThisDevice"), p.state === "on" ? t("pushOnSub") : t("pushOffSub")),
       switchButton(p.state === "on", t("pushThisDevice"), busy, () => (p.state === "on" ? disablePush() : enablePush()))),
     p.state === "on" ? h("div", { class: "row" }, h("button", { type: "button", class: "text-btn", onClick: testPush }, icon("bell", 16), t("pushTest"))) : null];
+}
+
+function quietRows(q) {
+  /* Quiet hours (web/push.py): the phone stays silent in them; a reminder still comes; the rest waits. */
+  if (!q) return [];
+  const busy = !!app.busy.quiet;
+  const save = async (on, from, to) => {
+    if (app.busy.quiet) return;
+    app.busy.quiet = true;
+    try {
+      const answer = await post("/api/push/quiet", { on, from, to });
+      if (answer.ok) { app.settings = answer.body; app.changedAt.settings = Date.now(); notify(t("saved")); }
+      else if (answer.status !== 401) notify(answer.body.error || t("actionFailed"));
+    } catch (e) {
+      notify(t("offline"));
+    } finally {
+      app.busy.quiet = false;
+      render();
+    }
+  };
+  const time = (value, label, pick) => {
+    const el = h("input", { type: "time", class: "field time-field", value, "aria-label": label, disabled: busy || null });
+    el.addEventListener("change", () => { if (el.value) pick(el.value); });
+    return el;
+  };
+  return [h("div", { class: "row" }, rowText(t("quietHours"), q.on ? t("quietOnSub", { a: clock(q.from), b: clock(q.to) }) : t("quietOffSub")),
+      switchButton(q.on, t("quietHours"), busy, () => save(!q.on, q.from, q.to))),
+    q.on ? h("div", { class: "row quiet-times" },
+      h("label", { class: "label" }, t("quietFrom"), time(q.from, t("quietFrom"), (v) => save(true, v, q.to))),
+      h("label", { class: "label" }, t("quietTo"), time(q.to, t("quietTo"), (v) => save(true, q.from, v)))) : null];
 }
 
 const SWITCH_TEXT = { AUTO_CHECK_IN: ["autoCheckIn", "autoCheckInSub"], AUTO_MARK_DONE: ["autoMarkDone", "autoMarkDoneSub"],

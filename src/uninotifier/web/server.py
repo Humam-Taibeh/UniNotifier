@@ -54,7 +54,9 @@ SCREENS = {"/api/today": "today", "/api/inbox": "inbox", "/api/degree": "degree"
            "/api/grades": "grades_screen", "/api/record": "record", "/api/guest": "guest"}
 ACTIONS = ("/api/settings", "/api/check", "/api/reminders", "/api/absences", "/api/finals-check",
            "/api/attend-day", "/api/marks", "/api/gpa-plan", "/api/guest",
-           "/api/push/subscribe", "/api/push/unsubscribe", "/api/push/test")   # POST: web/actions.py
+           "/api/push/subscribe", "/api/push/unsubscribe", "/api/push/test", "/api/push/quiet")   # POST: web/actions.py
+FILES = {"/api/timetable.png": ("png", "image/png"),                # the weekly timetable (data.timetable_file)
+         "/api/timetable.pdf": ("pdf", "application/pdf")}
 LOCAL_HOSTS = {"localhost", "127.0.0.1"}
 MAX_BODY = 16 * 1024
 PAIR_PAGE = """<!doctype html>
@@ -197,6 +199,8 @@ class Handler(BaseHTTPRequestHandler):
             if not state:
                 return self._json(401, {"error": "not paired"})
             renew = [self._set_cookie(self._token())] if state == auth.RENEW else None
+            if url.path in FILES:
+                return self._file(*FILES[url.path], renew or [])
             screen = SCREENS.get(url.path)
             if screen:
                 try:
@@ -266,6 +270,9 @@ class Handler(BaseHTTPRequestHandler):
                 if path == "/api/push/unsubscribe":
                     push.unsubscribe(request.get("endpoint"))
                     return self._json(200, {"devices": push.devices()})
+                if path == "/api/push/quiet":
+                    problem = push.set_quiet(request.get("on"), request.get("from"), request.get("to"))
+                    return self._json(400, {"error": problem}) if problem else self._json(200, actions.state())
                 return self._json(200, {"sent": push.test()})
             if path == "/api/finals-check":
                 started, problem = actions.finals_check()
@@ -314,6 +321,20 @@ class Handler(BaseHTTPRequestHandler):
             failsafe.bug("bot:web-action", f"The web app's {path} failed", e, "Use Slack for it until it is fixed.")
             return self._json(500, {"error": "unavailable"})
 
+
+    def _file(self, kind: str, media: str, extra: list) -> None:
+        """A file the app shows or saves: its path comes from data.timetable_file, never from the request."""
+        try:
+            found = data.timetable_file(kind)
+            body = found.read_bytes() if found else None
+        except Exception as e:
+            log.exception("Web app: the timetable %s failed", kind)
+            failsafe.bug("bot:web-timetable", "The web app's timetable picture is failing", e,
+                         "The Weekly Timetable button on Slack still sends it.")
+            return self._json(500, {"error": "unavailable"})
+        if body is None:
+            return self._json(404, {"error": "no timetable"})
+        return self._send(200, body, media, extra=[("Content-Disposition", f'inline; filename="Weekly Timetable.{kind}"'), *extra])
 
     def _after_change(self, screen: str, saved: str) -> None:
         """A change was saved: answer with the screen it shows on. A screen that fails to build is reported, and the
