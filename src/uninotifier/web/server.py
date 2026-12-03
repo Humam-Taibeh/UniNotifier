@@ -325,8 +325,9 @@ class Handler(BaseHTTPRequestHandler):
             started = actions.check_now()
             return self._json(200 if started else 409, {"started": started})
         except Exception as e:
-            log.exception("Web app: %s failed", path)
-            failsafe.bug("bot:web-action", f"The web app's {path} failed", e, "Use Slack for it until it is fixed.")
+            known = next((p for p in ACTIONS if p == path), "an action")   # our own text in the log, never the request's
+            log.exception("Web app: %s failed", known)
+            failsafe.bug("bot:web-action", f"The web app's {known} failed", e, "Use Slack for it until it is fixed.")
             return self._json(500, {"error": "unavailable"})
 
 

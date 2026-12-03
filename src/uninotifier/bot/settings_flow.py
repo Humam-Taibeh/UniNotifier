@@ -56,8 +56,10 @@ def view_settings(note: str = "") -> tuple[str, list]:
 
 def switch(name: str, on: bool) -> str:
     """Turn one switch on or off. "" when done, else why not (in words for the screen)."""
-    if name not in {n for n, _, _ in SWITCHES}:
+    known = next((n for n, _, _ in SWITCHES if n == name), None)
+    if known is None:
         return "⚠️ That setting is not known."
+    name = known                                   # our own name from here on: what reaches .env and the log is never the request's text
     from uninotifier import setup
     value = "true" if on else "false"
     try:
