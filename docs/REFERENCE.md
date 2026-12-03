@@ -956,6 +956,12 @@ browser has them; never with Reduce motion). Each thing has one home:
   sent to. A subscription made before devices were named is left alone — it may be the phone in use; each device
   names its own the next time the app opens there, and the push service drops the rest. This device
   signs out with its own button. `POST /api/devices {action: forget | rename, id, name}`.
+- **An app, not a web page**: on the Home Screen it opens standalone and upright (`manifest.webmanifest`); it never
+  zooms by a pinch or a double tap (`maximum-scale=1, user-scalable=no`, `touch-action: manipulation`, and app.js
+  stops the iPhone's own gesture events, which ignore the viewport), never rubber-bands sideways, and neither selects
+  its own words nor opens a long-press menu on them. What you type and a message's words still select and copy; the
+  timetable picture keeps press-and-hold to save; text fields are 16px or more so the iPhone never zooms into one; a
+  sheet's scroll never moves the screen behind it. The phone's own Zoom (Accessibility) still works.
 - **The phone's tab bar** is a floating capsule of glass (backdrop blur; a solid bar where the browser has none):
   it shrinks to its icons while you scroll down and comes back when you scroll up. One glass lens (`.nav-lens`,
   `placeLens`) marks the screen you are on and flows to another tab with a short stretch. Pressing the bar lifts it

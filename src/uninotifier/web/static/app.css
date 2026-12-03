@@ -60,6 +60,18 @@
 
 * { box-sizing: border-box; }
 html, body { margin: 0; background: var(--bg); color: var(--ink); }
+/* an app, not a web page: no zoom by a pinch or a double tap, no sideways rubber band, no text selected or menu
+   popped by a long press on the screen's own words, no link dragged away; what you type, and the words of a message,
+   still select and copy (app.js blocks the iPhone's pinch, which ignores the viewport's no-zoom) */
+html {
+  touch-action: manipulation; overscroll-behavior-x: none; -webkit-text-size-adjust: 100%; text-size-adjust: 100%;
+}
+body { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; overscroll-behavior-x: none; }
+input, textarea, select, [contenteditable], .feed-text, .version-news p, .selectable {
+  -webkit-user-select: text; user-select: text; -webkit-touch-callout: default;
+}
+img, a { -webkit-user-drag: none; }
+.timetable-img { -webkit-touch-callout: default; }      /* press and hold saves the timetable picture */
 body {
   font-family: "Readex Pro", system-ui, -apple-system, "Segoe UI", sans-serif;
   font-size: 15px; line-height: 1.45;
@@ -667,6 +679,7 @@ details.term[open] { background: var(--bg); padding-bottom: 10px; }
 #sheet .scrim { position: fixed; inset: 0; z-index: 30; background: var(--scrim); animation: fade .2s ease both; }
 .sheet {
   position: fixed; z-index: 31; left: 0; right: 0; bottom: 0; max-height: 88vh; overflow-y: auto;
+  overscroll-behavior: contain;                       /* scrolling a sheet never scrolls the screen behind it */
   border-radius: 26px 26px 0 0; background: var(--surface); box-shadow: var(--shadow-lift);
   padding: 10px 20px calc(env(safe-area-inset-bottom) + 24px); animation: up .28s cubic-bezier(.2, .8, .2, 1) both;
 }
