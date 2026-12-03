@@ -32,6 +32,8 @@ does not have yet when it tells its owner that a new version is ready (newest fi
 - 🔐 **Microsoft sign-in in the app**: the notification shows the number to type in Authenticator, and you can ask
   for a text message and type its code in the app — no need to open Slack.
 - 📂 **Lecture files in the app**: open a file the bot saved straight from Updates, and tick *Mark as done* there.
+- ⚡ **Opens at once**: the app shows your screens straight away and updates them a moment later; moving between
+  screens is instant. On a computer, the columns line up.
 - 📱 **Feels like a real app**: no more zooming by mistake, no page bouncing sideways, no text getting selected
   when you hold a button.
 - 🔕 **Pause Slack notifications** from the app's Settings: everything comes to the app, faster, and the bot

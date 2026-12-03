@@ -275,6 +275,37 @@ def _walk_glass_bar(page, where: str, problems: list, shots: Path | None, name: 
         problems.append(f"{where}: a tap on Courses did not move the lens there")
 
 
+def _walk_instant(page, where: str, problems: list, wide: bool) -> None:
+    """The app opens at once from the screens it saw last, even while the PC does not answer (and app.js gives each
+    request a time limit, so none can hold it); on a wide screen the two columns' first cards stand level."""
+    page.evaluate("location.hash = '#settings'")
+    page.reload()
+    page.wait_for_timeout(1200)
+    page.route("**/api/**", lambda route: route.abort("timedout"))     # the PC does not answer
+    try:
+        page.reload()
+        try:
+            page.wait_for_selector("#main h1", timeout=2500)
+        except Exception:
+            problems.append(f"{where}: with the PC not answering, the app did not open from its last screens")
+    finally:
+        page.unroute("**/api/**")
+    page.reload()
+    page.wait_for_timeout(1200)
+    if wide:
+        for route in ("settings", "grades", "reminders", "attendance"):
+            page.evaluate(f"location.hash = '#{route}'")
+            page.wait_for_timeout(500)
+            tops = page.evaluate("""() => [...document.querySelectorAll('.flow-pair')].map((pair) => [...pair.children]
+                .map((col) => { const first = col.firstElementChild; if (!first) return null;
+                    const titled = first.firstElementChild && first.firstElementChild.matches('.section-head, .group-title');
+                    const card = titled && first.children[1] ? first.children[1] : first;
+                    return Math.round(card.getBoundingClientRect().top); }))""")
+            for left, right in tops:
+                if left is not None and right is not None and abs(left - right) > 2:
+                    problems.append(f"{where}: #{route}: the two columns' first cards are not level ({left} vs {right})")
+
+
 def _walk_quiet(page, where: str, problems: list) -> None:
     """Settings → Quiet hours: switched on, its times show; switched off again for the next round."""
     page.evaluate("location.hash = '#settings'")
@@ -507,7 +538,7 @@ def main(argv: list[str] | None = None) -> int:
                 page = browser.new_page(viewport={"width": width, "height": 900})
                 page.on("pageerror", lambda e, w=where: problems.append(f"{w}: {e}"))
                 page.on("console", lambda m, w=where: problems.append(f"{w}: console {m.type}: {m.text}")
-                        if m.type == "error" else None)
+                        if m.type == "error" and "ERR_TIMED_OUT" not in m.text else None)   # _walk_instant's own
                 page.goto(f"http://127.0.0.1:{port}/pair?code={auth.new_pairing()}")
                 page.click("button[type=submit]")
                 page.evaluate(f"localStorage.setItem('prefs', JSON.stringify({{lang: '{lang}', theme: '{theme}', motion: '{motion}'}}))")
@@ -542,6 +573,7 @@ def main(argv: list[str] | None = None) -> int:
                 _walk_signin(page, where, problems, shots, f"{width}-{lang}-{theme}")
                 _walk_saved_file(page, where, problems, shots, f"{width}-{lang}-{theme}")
                 _walk_version(page, where, problems, shots, f"{width}-{lang}-{theme}")
+                _walk_instant(page, where, problems, width >= 1280)
                 if width < 960:
                     _walk_glass_bar(page, where, problems, shots, f"{width}-{lang}-{theme}")
                 _walk_quiet(page, where, problems)

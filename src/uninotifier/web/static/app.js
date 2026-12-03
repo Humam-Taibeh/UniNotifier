@@ -51,7 +51,7 @@ const STRINGS = {
     chatPause: "Pause Slack notifications", chatPauseSub: "Alerts come to this app only. The bot still answers you in Slack.",
     chatPausedSub: "On: alerts come here only. Error alerts still reach Slack.",
     chatPausedNow: "Slack notifications paused. Everything comes here.", chatBackNow: "Slack gets its notifications again.",
-    remindMe: "Remind me", clearMarks: "Clear mine", open: "Open", courseMissing: "That course is not in this term's list.",
+    yourReminders: "Your reminders", remindMe: "Remind me", clearMarks: "Clear mine", open: "Open", courseMissing: "That course is not in this term's list.",
     nOfTotal: "{n} new since you last looked", allCaught: "All caught up", markAllRead: "Mark all read",
     all: "All", messages: "Messages", moodle: "Moodle", marksFilter: "Marks", other: "Other",
     groupNew: "New", groupToday: "Today", groupEarlier: "Earlier",
@@ -241,7 +241,7 @@ const STRINGS = {
     chatPause: "وقّف إشعارات Slack", chatPauseSub: "التنبيهات بتوصل على هالتطبيق بس. البوت بضل يرد عليك بـ Slack.",
     chatPausedSub: "شغّال: التنبيهات بتوصل هون بس. تنبيهات الأعطال بتضل توصل Slack.",
     chatPausedNow: "وقّفت إشعارات Slack. كل إشي بيوصل هون.", chatBackNow: "رجعت إشعارات Slack.",
-    remindMe: "ذكّرني", clearMarks: "امسح يلي كتبته", open: "افتح", courseMissing: "هالمادة مش من مواد هالفصل.",
+    yourReminders: "تذكيراتك", remindMe: "ذكّرني", clearMarks: "امسح يلي كتبته", open: "افتح", courseMissing: "هالمادة مش من مواد هالفصل.",
     nOfTotal: "{n} جديد من آخر مرة فتحت", allCaught: "ما في إشي جديد", markAllRead: "علّم الكل مقروء",
     all: "الكل", messages: "الرسائل", moodle: "Moodle", marksFilter: "العلامات", other: "غيره",
     groupNew: "جديد", groupToday: "اليوم", groupEarlier: "قبل",
@@ -705,18 +705,54 @@ function deviceName(agent) {
 async function post(path, payload) {
   const response = await fetch(path, { method: "POST", credentials: "same-origin",
     headers: { "Content-Type": "application/json", Accept: "application/json" }, body: JSON.stringify(payload || {}) });
-  if (response.status === 401) { app.paired = false; render(); return { ok: false, status: 401, body: {} }; }
+  if (response.status === 401) { app.paired = false; dropSaved(); render(); return { ok: false, status: 401, body: {} }; }
   let body = {};
   try { body = await response.json(); } catch (e) { body = {}; }
   return { ok: response.ok, status: response.status, body };
 }
 
+const API_TIMEOUT = 15000;           // ms: a request that hangs (a phone waking, a network changing) never holds the app
+
 async function api(path, options) {
-  const response = await fetch(path, Object.assign({ credentials: "same-origin", headers: { Accept: "application/json" } }, options || {}));
-  if (response.status === 401) { app.paired = false; return null; }
-  if (!response.ok) throw new Error("HTTP " + response.status);
-  app.paired = true;
-  return response.json();
+  const stop = new AbortController();
+  const timer = setTimeout(() => stop.abort(), API_TIMEOUT);
+  try {
+    const response = await fetch(path, Object.assign({ credentials: "same-origin", headers: { Accept: "application/json" },
+      signal: stop.signal }, options || {}));
+    if (response.status === 401) { app.paired = false; dropSaved(); return null; }
+    if (!response.ok) throw new Error("HTTP " + response.status);
+    app.paired = true;
+    return await response.json();
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/* The last screens seen, kept on this device: the app opens and moves between screens at once with them, and the
+   fresh data replaces them a moment later. A friend's record is never kept (it is forgotten after 15 minutes), and
+   everything kept is wiped when this device is signed out or unpaired. */
+const SAVED_KEY = "uninotifier-screens-v1";
+const SAVED_DAYS = 3;
+const NOT_SAVED = ["guest"];
+
+function saveScreens() {
+  try {
+    const keep = { data: app.data };
+    for (const key of Object.keys(EXTRA)) if (!NOT_SAVED.includes(key) && app[key]) keep[key] = app[key];
+    localStorage.setItem(SAVED_KEY, JSON.stringify({ at: Date.now(), keep }));
+  } catch (e) { /* full or private: the app simply loads as before */ }
+}
+
+function loadSaved() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(SAVED_KEY) || "null");
+    if (!saved || !saved.keep || Date.now() - saved.at > SAVED_DAYS * 86400000) return;
+    for (const [key, value] of Object.entries(saved.keep)) if (value && !NOT_SAVED.includes(key)) app[key] = value;
+  } catch (e) { dropSaved(); }
+}
+
+function dropSaved() {
+  try { localStorage.removeItem(SAVED_KEY); } catch (e) { /* nothing kept */ }
 }
 
 async function loadTab(tab) {
@@ -739,16 +775,25 @@ function needsOf(route) {
   return r.needs.concat(r.optional || []);
 }
 
-async function refresh() {
-  const route = app.tab;                              // the screen asked for, even if another is open when it answers
-  try {
-    const [data] = await Promise.all([api("/api/today"), ...needsOf(route).map(loadTab), loadTab("inbox")]);
-    if (data) { app.data = data; app.error = false; app.loadedAt = Date.now(); offerCode(data.code, app.wantCode); offerSignin(data.signin, app.wantSignin); app.wantCode = app.wantSignin = false; }
-  } catch (e) {
-    app.error = true;
-  }
+function paint() {
   if (typing()) app.stale = true;                   // never under someone's fingers: shown when they leave the field
   else render();
+}
+
+async function refresh() {
+  /* Each answer is shown as soon as it arrives, never all of them waited for: the screen asked for first, the rest
+     after it. Every request has its time limit (api), so the app never waits on one that hangs. */
+  const route = app.tab;                              // the screen asked for, even if another is open when it answers
+  const today = api("/api/today").then((data) => {
+    if (data) { app.data = data; app.error = false; app.loadedAt = Date.now(); offerCode(data.code, app.wantCode); offerSignin(data.signin, app.wantSignin); app.wantCode = app.wantSignin = false; }
+  }).catch(() => { app.error = true; });
+  const screen = Promise.all(needsOf(route).map(loadTab));
+  today.then(paint);                                  // whichever comes first is on the screen first
+  screen.then(paint);
+  await Promise.all([today, screen]);
+  await loadTab("inbox");
+  paint();
+  if (app.paired && app.data) saveScreens();
   if (!app.prefetched && app.paired) {
     prefetch();
     // this device's notifications, told to the PC again under this device's name (so signing it out stops them)
@@ -761,6 +806,7 @@ async function prefetch() {
   app.prefetched = true;
   await Promise.all(Object.keys(EXTRA).filter((key) => !needsOf(app.tab).includes(key) && key !== "inbox").map(loadTab));
   if (!typing() && !app.sheet) render();
+  saveScreens();
 }
 
 function typing() {
@@ -915,6 +961,7 @@ async function signOut() {
   try {
     await fetch("/api/sign-out", { method: "POST", credentials: "same-origin" });
   } finally {
+    dropSaved();                                      // nothing of yours stays on a device you signed out
     app.paired = false; app.data = null; render();
   }
 }
@@ -1822,7 +1869,7 @@ function viewNeed(gr, wanted) {
   const parts = [pageHead(t("need"), t("needSub")),
     enter(segmented(t("need"), [["course", t("inOneCourse")], ["gpa", t("forGpa")]], n.mode, (v) => { n.mode = v; render(); }), 1)];
   if (n.mode === "course") {
-    if (!courses.length) return h("div", { class: "page narrow" }, parts, emptyCard(t("noMarks")));
+    if (!courses.length) return h("div", { class: "page narrow single" }, parts, emptyCard(t("noMarks")));
     const select = h("select", { class: "field", "aria-label": t("course") },
       courses.map((c) => h("option", { value: c.name, text: inLang(c.name, c.name_ar), selected: c.name === n.course || null })));
     select.addEventListener("change", () => {
@@ -1910,7 +1957,7 @@ function examLine(exam) {
 
 function viewPlan(d, p) {
   const parts = [pageHead(t("yourDegree"), t("plan"))];
-  if (!d || !d.available) return h("div", { class: "page narrow" }, parts, emptyCard(t("degreeMissing")));
+  if (!d || !d.available) return h("div", { class: "page narrow single" }, parts, emptyCard(t("degreeMissing")));
   return h("div", { class: "page narrow" }, parts, planParts(d, p, "planHours"));
 }
 
@@ -2068,7 +2115,10 @@ function viewReminders(d) {
       iconButton("trash", t("delete"), () => { if (confirm(t("deleteConfirm"))) reminderAction({ action: "delete", id: r.id }, t("deleted")); }, "small danger")));
   let i = 1;
   const parts = [pageHead(t("reminders"), t("comingUpN", { n: d.reminders.length }), [plusButton()])];
-  if (!d.reminders.length) parts.push(enter(emptyCard(t("noReminders")), i++));
+  if (!d.reminders.length) {                          // titled like Open tasks beside it, so the two stand level
+    parts.push(enter(h("section", { class: "stack" }, sectionTitle(t("yourReminders")),
+      emptyCard(t("noReminders"))), i++));
+  }
   if (soon.length) parts.push(enter(h("section", { class: "stack" }, h("h2", { class: "group-title", text: t("groupToday") }), card({ class: "card list" }, soon.map(reminderRow))), i++));
   if (later.length) parts.push(enter(h("section", { class: "stack" }, h("h2", { class: "group-title", text: t("later") }), card({ class: "card list" }, later.map(reminderRow))), i++));
   parts.push(enter(h("section", { class: "stack" }, sectionTitle(t("openTasks")),
@@ -2123,7 +2173,7 @@ function viewAttendance(w) {
 
 function viewRecord(r) {
   const parts = [pageHead(t("record"), t("recordSub"))];
-  if (!r.transcript && !r.balance) return h("div", { class: "page narrow" }, parts, emptyCard(t("recordMissing")));
+  if (!r.transcript && !r.balance) return h("div", { class: "page narrow single" }, parts, emptyCard(t("recordMissing")));
   let i = 1;
   if (r.balance) {
     const total = Number(r.balance.total);
@@ -2477,7 +2527,7 @@ function viewGuest(g) {
       h("button", { type: "button", class: "btn primary", disabled: busy || null, onClick: guestStart }, icon("guest", 18), t("guestStart"))), 1));
     parts.push(h("p", { class: "foot", text: t("guestPrivacy", { n: g.forget_minutes || 15 }) }));
   }
-  return h("div", { class: "page narrow" }, parts);
+  return h("div", { class: "page narrow single" }, parts);
 }
 
 // ------------------------------------------------------------------ phone notifications (web/push.py)
@@ -2987,6 +3037,54 @@ function lensCancel(e) {
   placeLens(false);
 }
 
+// ------------------------------------------------------------------ two columns on a wide screen
+const WIDE = matchMedia("(min-width: 1280px)");
+const SPANS = ".page-head, .seg, .wide, .foot, .btn, details, .back";
+
+function titleLift(block) {
+  /* How far a block's card sits below its top: the height of its own title (0 for a card without one). */
+  const first = block && block.firstElementChild, second = first && first.nextElementSibling;
+  if (!second || !first.matches(".section-head, .group-title")) return 0;
+  return second.getBoundingClientRect().top - block.getBoundingClientRect().top;
+}
+
+function flowColumns() {
+  /* On a wide screen each run of cards between the page's title, tabs and anything .wide goes into two balanced
+     columns (cards stay whole, in their order); when one column starts with a titled section and the other with a
+     card, the card moves down by the title's height, so the two first cards stand level. A page of one thing
+     (.single) and a narrower screen keep one column. */
+  const page = document.querySelector("#main > .page.narrow:not(.single)");
+  if (!page || !WIDE.matches) return;
+  let run = [];
+  const flush = () => {
+    if (run.length > 1) {
+      const heights = run.map((b) => b.getBoundingClientRect().height);
+      const total = heights.reduce((a, b) => a + b, 0);
+      let sum = 0, cut = 1, best = Infinity;
+      for (let i = 1; i < run.length; i++) {
+        sum += heights[i - 1];
+        const worst = Math.max(sum, total - sum);
+        if (worst < best) { best = worst; cut = i; }
+      }
+      const left = h("div", { class: "flow-col" }), right = h("div", { class: "flow-col" });
+      run[0].before(h("div", { class: "flow-pair" }, left, right));
+      left.append(...run.slice(0, cut));
+      right.append(...run.slice(cut));
+      const a = titleLift(left.firstElementChild), b = titleLift(right.firstElementChild);
+      if (a && !b) right.firstElementChild.style.marginTop = a + "px";
+      else if (b && !a) left.firstElementChild.style.marginTop = b + "px";
+    }
+    run = [];
+  };
+  for (const kid of [...page.children]) {
+    if (kid.matches(SPANS)) flush();
+    else run.push(kid);
+  }
+  flush();
+}
+
+WIDE.addEventListener("change", () => { if (!typing()) render(); });     // into or out of two columns
+
 function render() {
   const main = document.getElementById("main");
   const r = ROUTES[app.tab] || ROUTES.today;
@@ -3016,6 +3114,7 @@ function render() {
   else if (app.tab === "settings") view = viewSettings(app.settings);
   else view = viewToday(app.data);
   main.replaceChildren(view);
+  flowColumns();
   showToast();
   guestWatch();
 }
@@ -3100,4 +3199,6 @@ if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").cat
 ({ name: app.tab, arg: app.arg } = parseHash());
 app.lastArg = app.arg;
 if (app.tab === "updates") { app.updatesSince = app.seenAt; markRead(); }
-refresh();
+loadSaved();                                          // the last screens seen: on the screen at once ...
+if (app.data) render();
+refresh();                                            // ... and fresh a moment later

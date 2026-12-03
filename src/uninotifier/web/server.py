@@ -19,6 +19,7 @@ import html
 import json
 import logging
 import threading
+import time
 from http import cookies
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -65,6 +66,7 @@ SAVED_TYPES = {".pdf": ("application/pdf", "inline"), ".png": ("image/png", "inl
 MAX_FILE = 25 * 1024 * 1024         # bytes of a saved file the app opens (a phone holds it whole; a bigger one: Moodle)
 LOCAL_HOSTS = {"localhost", "127.0.0.1"}
 MAX_BODY = 16 * 1024
+SLOW_SCREEN = 1.0                  # seconds: a screen's data slower than this is logged (to find what makes the app wait)
 PAIR_PAGE = """<!doctype html>
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
@@ -211,6 +213,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self._saved_file(url.path[len("/api/file/"):], renew or [])
             screen = SCREENS.get(url.path)
             if screen:
+                started = time.monotonic()
                 try:
                     payload = getattr(data, screen)()
                 except Exception as e:                # one unreadable file must not leave the app blank
@@ -220,6 +223,9 @@ class Handler(BaseHTTPRequestHandler):
                     return self._json(500, {"error": "unavailable"})
                 if screen == "settings":                   # which of the devices listed is the one asking
                     payload = {**payload, "this_device": auth.session_id(self._token())}
+                took = time.monotonic() - started
+                if took > SLOW_SCREEN:                     # our own name in the log, never the request's
+                    log.info("Web app: the %s screen took %.1f s", screen, took)
                 return self._json(200, payload, extra=renew)      # a browser gone meanwhile is no bug (handle_error)
             if url.path == "/api/session":
                 return self._json(200, {"paired": True}, extra=renew)
