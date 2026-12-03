@@ -841,7 +841,7 @@ screen. Each thing has one home:
 - **Updates**: what the bot told you lately (the feed below), grouped New / Today / Earlier, filtered by Messages,
   Moodle, Marks or Other; each with Open and Remind me; Mark all read. What was seen is remembered on the device.
 - **Me**: the GPA and the hours done, then Grades, What do I need?, Degree plan, Reminders, Attendance,
-  Transcript & balance and Settings.
+  Transcript & balance, Look up a friend and Settings.
 - **Grades**: the GPA and with this term so far; this term's marks as bars (each opens its course); + Add or change
   a mark yourself (your marks before the final and what they are out of — the final is the rest of the 100 —
   `gpa.set_coursework`, as Slack's Coursework); 🏁 Finals Watch (on/off as `/finals on|off`, this term's grades as
@@ -863,6 +863,22 @@ screen. Each thing has one home:
 - **Transcript & balance**: the tuition balance and every term (its average and the cumulative, each course's
   mark) from the portal answers the bot keeps (`portal_cache/`, the same saved copies Slack answers from) —
   nothing is read from the portal here.
+- **Look up a friend** (`web/guest.py`): the guest look-up of `/guest`, in the app. Their student ID and portal
+  password start one sign-in in the background (`portal.fetch_many` with their login, `keep_debug=False`, holding
+  the portal lock — one portal reading at a time); when the portal sends them a verification code, a code field
+  appears (the app looks every 2 s while it waits, up to 5 minutes). Their record then shows: the cumulative GPA
+  (the record's own, and the portal's when it differs), passed hours, status and major, the Target GPA calculator
+  (70–90 or any 40–100: the average they need this term, this + the next, this + the next two — `guest.trajectory`,
+  the university's rules), the courses failed and not passed yet (and whether they are retaking them now), and
+  every term as on Transcript & balance (this term's published marks filled in). The password is passed to that
+  one reading and kept nowhere: not in the session, not on disk, not in a log, an answer or an error (a portal
+  error that repeats it is blanked). The password field is a text field drawn as dots where the browser can, so the
+  browser never offers to save a friend's password in your own keychain. The record (or why the look-up failed, and
+  the student ID) lives only in the bot's memory and is forgotten 15 minutes after the look-up ended — by a timer,
+  whether or not the app is open — at Sign out of their account, or when the bot stops; leaving the screen drops it
+  from the page. Signing out while it waits for the code stops the sign-in; signing out while it reads lets that one
+  reading finish (the portal stays busy until then) and keeps nothing of it. Nothing of it goes to the chat, the
+  feed, a notification or your own files.
 - **Settings**: 🔄 Check now (an ordinary /check; a sheet follows it until it is done), phone notifications, the
   same switches as Slack's Settings (Auto Check-In with its warning, Auto Mark as done), Midterm and Finals
   Watch, language, theme, motion, the paired devices, and signing this device out.
@@ -1045,7 +1061,7 @@ UniNotifier/
 ├── monitor.py, bot.py        launchers — the two scheduled tasks start these (they never change)
 ├── src/uninotifier/          the code
 │   ├── monitor/              the scheduled check: config · state · alerts · timed · items · notify · scan · run
-│   ├── web/                  the web app: server (127.0.0.1) · auth (paired devices) · data · static (the app)
+│   ├── web/                  the web app: server (127.0.0.1) · auth (paired devices) · data · guest · static (the app)
 │   ├── bot/                  the bot (Slack or Telegram): chat · views · gpa_flow · reminder_flow · portal_flow ·
 │   │                         guest_flow · finals_flow · registration_flow · registration_watch_flow ·
 │   │                         exams_flow · balance_flow · attendance_flow · update_flow · checks · app

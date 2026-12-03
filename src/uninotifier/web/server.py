@@ -51,9 +51,9 @@ CSP = ("default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' 
 SCREENS = {"/api/today": "today", "/api/inbox": "inbox", "/api/degree": "degree",       # the path -> data.<function>
            "/api/settings": "settings", "/api/tasks": "tasks_screen", "/api/week": "week",
            "/api/plan": "registration_plan", "/api/finals": "finals_screen", "/api/courses": "courses_screen",
-           "/api/grades": "grades_screen", "/api/record": "record"}
+           "/api/grades": "grades_screen", "/api/record": "record", "/api/guest": "guest"}
 ACTIONS = ("/api/settings", "/api/check", "/api/reminders", "/api/absences", "/api/finals-check",
-           "/api/attend-day", "/api/marks", "/api/gpa-plan",
+           "/api/attend-day", "/api/marks", "/api/gpa-plan", "/api/guest",
            "/api/push/subscribe", "/api/push/unsubscribe", "/api/push/test")   # POST: web/actions.py
 LOCAL_HOSTS = {"localhost", "127.0.0.1"}
 MAX_BODY = 16 * 1024
@@ -290,6 +290,10 @@ class Handler(BaseHTTPRequestHandler):
                 if not done:
                     return self._json(400, {"error": problem})
                 return self._after_change("grades_screen", "The mark itself was saved.")
+            if path == "/api/guest":                    # another student's record, once (web/guest.py)
+                from uninotifier.web import guest
+                answer, problem = guest.act(request)
+                return self._json(200, answer) if answer else self._json(400, {"error": problem})
             if path == "/api/gpa-plan":
                 answer, problem = actions.gpa_plan(request)
                 return self._json(200, answer) if answer else self._json(400, {"error": problem})

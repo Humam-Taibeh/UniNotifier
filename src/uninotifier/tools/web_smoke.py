@@ -24,7 +24,67 @@ from urllib.parse import quote
 
 COURSE = "Invented Course"
 ROUTES = ("today", "week", "courses", "course/" + quote(COURSE), "updates", "me", "grades", "need", "plan",
-          "reminders", "attendance", "record", "settings", "inbox", "tasks", "degree")
+          "reminders", "attendance", "record", "guest", "settings", "inbox", "tasks", "degree")
+
+
+def _guest_portal() -> None:
+    """A made-up portal for the guest look-up: it asks for a code, then answers with an invented record."""
+    from uninotifier import portal
+
+    def course(code, name, mark):
+        return {"code": code, "name": name, "hours": 3, "mark": mark, "passed": None if mark is None else mark >= 50,
+                "repeated": False}
+    semesters = [
+        {"term": "First semester 2026/2027", "average": None, "cumulative": None,
+         "courses": [course("0900101", "مادة مخترعة", None), course("0900102", "مادة ثانية", None)]},
+        {"term": "Second semester 2025/2026", "average": 61.0, "cumulative": 64.2,
+         "courses": [course("0900103", "مادة ثالثة", 41), course("0900104", "مادة رابعة", 81)]},
+    ]
+
+    def fetch_many(sections, ask_code, creds=None, keep_debug=True):
+        if ask_code(1, False) is None:
+            raise portal.PortalError("No verification code arrived in time.")
+        time.sleep(0.3)
+        return {"transcript": portal.Result("transcript", True, None, [], {"passed_hours": 51.0, "cgpa": 64.2},
+                                            [], [], {"semesters": semesters, "status": "منتظم"}),
+                "grades": portal.Result("grades", True, data={"results": [{"code": "0900101", "mark": 73.0}]})}
+    portal.fetch_many = fetch_many
+
+
+def _walk_guest(page, where: str, problems: list, shots: Path | None, name: str) -> None:
+    """The guest look-up from the form to the record, as a person would: ID, password, the code, a target, sign out."""
+    page.evaluate("location.hash = '#guest'")
+    page.wait_for_timeout(500)
+    page.fill("input[name=guest-id]", "2024001")
+    page.fill("input[name=guest-secret]", "invented")
+    page.click("#main .btn.primary")
+    try:
+        page.wait_for_selector("input[autocomplete=one-time-code]", timeout=6000)
+    except Exception:
+        problems.append(f"{where}: the guest look-up never asked for the code")
+        return
+    if shots:
+        page.screenshot(path=str(shots / f"{name}-guest-code.png"), full_page=True)
+    page.fill("input[autocomplete=one-time-code]", "123456")
+    page.click("#main .btn.primary")
+    try:
+        page.wait_for_selector("#main .inline-stats", timeout=6000)
+    except Exception:
+        problems.append(f"{where}: the guest's record never showed")
+        return
+    page.click("#main .chip >> nth=3")
+    page.wait_for_timeout(600)
+    if not page.locator("#main .result-wrap").count():
+        problems.append(f"{where}: the guest's target did not answer")
+    wide = page.evaluate("document.documentElement.scrollWidth - window.innerWidth")
+    if wide > 1:
+        problems.append(f"{where}: #guest (record) is {wide}px wider than the screen")
+    if shots:
+        page.screenshot(path=str(shots / f"{name}-guest-record.png"), full_page=True)
+    page.click("#main .danger-btn")
+    page.wait_for_timeout(600)
+    if not page.locator("input[name=guest-id]").count():
+        problems.append(f"{where}: signing out of the guest did not go back to the form")
 
 
 def _home() -> Path:
@@ -69,6 +129,7 @@ def main(argv: list[str] | None = None) -> int:
     from uninotifier.web import auth, server
     from playwright.sync_api import sync_playwright
 
+    _guest_portal()
     httpd = server.make_server(0)
     port = httpd.server_address[1]
     threading.Thread(target=httpd.serve_forever, daemon=True).start()
@@ -108,6 +169,9 @@ def main(argv: list[str] | None = None) -> int:
                     elif shots:
                         page.screenshot(path=str(shots / f"{width}-{lang}-{theme}-sheet-{route}.png"))
                     page.keyboard.press("Escape")
+                if shots:
+                    shots.mkdir(parents=True, exist_ok=True)
+                _walk_guest(page, where, problems, shots, f"{width}-{lang}-{theme}")
                 page.reload()
                 page.wait_for_timeout(1200)
                 if not page.locator("#main h1").count():

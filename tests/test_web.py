@@ -352,7 +352,7 @@ def test_the_app_files_are_safe_and_complete():
     routes = re.search(r"const ROUTES = \{(.*?)\n\};", script, re.S).group(1)
     names = re.findall(r"^  (\w+): \{", routes, re.M)
     assert {"today", "week", "courses", "course", "updates", "me", "grades", "need", "plan", "reminders",
-            "attendance", "record", "settings"} == set(names)
+            "attendance", "record", "guest", "settings"} == set(names)
     for name in names:
         assert name == "today" or f'app.tab === "{name}"' in script, name
     assert re.search(r'ALIASES = \{ inbox: "updates", tasks: "reminders", degree: "plan"', script)
@@ -1287,3 +1287,183 @@ def test_today_asks_about_attendance_once_the_day_is_over():
             assert "attend" in screen and isinstance(screen["reminders_today"], list) and isinstance(screen["reminders"], int)
         finally:
             restore()
+
+
+def _wait_for(check, what: str, seconds: float = 5.0):
+    end = time.time() + seconds
+    while time.time() < end:
+        if check():
+            return
+        time.sleep(0.01)
+    raise AssertionError(f"waited for: {what}")
+
+
+def test_a_friends_record_once_in_the_app():
+    """Look up a friend: their student ID and password start ONE sign-in (the portal lock, as /guest); the code the
+    portal sent them is typed in the app; their record shows with the target calculator of /guest. The password is
+    never kept, never in an answer or an error; the record is forgotten at sign-out or FORGET_AFTER after it was read;
+    signing out while it reads keeps nothing. Only a paired device reaches it."""
+    from support import _guest_sem
+    from uninotifier import guest, maintenance, portal
+    from uninotifier.bot import portal_flow
+    from uninotifier.web import guest as web_guest
+    secret = "Invented-Pa55word"
+    semesters = [
+        _guest_sem("First semester 2026/2027", [("0101221", "جبر خطي (1)", 3, None), ("0135220", "قواعد البيانات", 3, None)]),
+        _guest_sem("Second semester 2025/2026", [("0112212", "تراكيب البيانات", 3, 30), ("0135323", "تنقيب البيانات", 3, 72)], 51),
+        _guest_sem("First semester 2025/2026", [("0142251", "قواعد البيانات", 3, 20), ("0112220", "برمجة كينونية", 3, 75)], 47),
+    ]
+    finance = [["", "الفصل الدراسي", "الحالة", "التخصص", "عدد الساعات", "الرصيد"],
+               ["", "الفصل الأول 2026/2027", "منتظم", "نظم المعلومات", "18", "د.أ0"]]
+    results = {"transcript": portal.Result("transcript", True, None, [], {"passed_hours": 6.0, "cgpa": 52.0,
+                                                                          "record_cgpa": 52.4, "record_hours": 12.0},
+                                           [], [], {"semesters": semesters, "status": "منتظم"}),
+               "grades": portal.Result("grades", True, data={"results": [{"code": "0101221", "mark": 64.0}]}),
+               "balance": portal.Result("balance", True, None, [finance])}
+    calls, release = [], threading.Event()
+
+    def fake_fetch(sections, ask_code, creds=None, keep_debug=True):
+        calls.append({"sections": sections, "creds": creds, "keep_debug": keep_debug})
+        first = ask_code(1, False)
+        calls[-1]["codes"] = [first]
+        if first == "111111":
+            calls[-1]["codes"].append(ask_code(2, True))          # the portal refused the first code
+        if calls[-1]["codes"][-1] is None:
+            raise portal.PortalError("No verification code arrived in time.")
+        release.wait(5)
+        return results
+
+    keep = (portal.fetch_many, web_guest.failsafe.bug)
+    scratch = tempfile.TemporaryDirectory()
+    restore = _isolated_term(scratch.name)                       # Moodle's saved state (English names) is not yours
+    portal.fetch_many = fake_fetch
+    reported = []
+    web_guest.failsafe.bug = lambda *a, **k: reported.append(a[0])
+    web_guest.end()
+    try:
+        assert web_guest.state() == {"state": "idle", "forget_minutes": web_guest.FORGET_AFTER // 60}
+        for user, password in (("", secret), ("12 34", secret), ("x" * 21, secret), (1234, secret), ("2024001", ""),
+                               ("2024001", None), ("2024001", "p" * (web_guest.PASSWORD_MAX + 1))):
+            answer, problem = web_guest.act({"action": "start", "user": user, "password": password})
+            assert answer is None and problem, (user, password)
+        assert web_guest.act({"action": "drop"})[0] is None and web_guest.state()["state"] == "idle"
+        portal_flow._portal_lock.acquire()
+        try:
+            assert web_guest.start("2024001", secret) == "A portal request is already running — try again in a minute."
+        finally:
+            portal_flow._portal_lock.release()
+
+        # sign in: the code is asked for, a wrong one is refused by the portal, the right one gets the record
+        answer, problem = web_guest.act({"action": "start", "user": " 2024001 ", "password": secret})
+        assert problem == "" and answer["state"] in ("signing", "code") and answer["user"] == "2024001"
+        assert web_guest.start("2024002", secret) == "A guest look-up is already running."
+        _wait_for(lambda: web_guest.state()["state"] == "code", "the code field")
+        shown = web_guest.state()
+        assert shown["rejected"] is False and shown["until"] > time.time()
+        assert calls[0] == {"sections": ["transcript", "grades", "balance"], "creds": ("2024001", secret), "keep_debug": False}
+        for bad in ("", "abc", "12 34 56 78 90 12", None, 123456):
+            assert web_guest.code(bad), bad
+        assert web_guest.act({"action": "code", "code": "111 111"})[1] == ""
+        _wait_for(lambda: web_guest.state().get("rejected") is True, "the portal refused the first code")
+        assert web_guest.act({"action": "code", "code": "222-222"})[1] == ""
+        assert web_guest.code("333333") == "The sign-in is not waiting for a code."
+        release.set()
+        _wait_for(lambda: web_guest.state()["state"] == "done", "the record")
+        assert calls[0]["codes"] == ["111111", "222222"] and not portal_flow._portal_lock.locked()
+
+        shown = web_guest.state()
+        r = shown["record"]
+        assert secret not in json.dumps(shown, ensure_ascii=False) and secret not in repr(web_guest._session)
+        assert r["cgpa"] == 52.4 and r["portal_cgpa"] == 52.0 and r["passed_hours"] == 6.0 and r["major"] == "نظم المعلومات"
+        assert r["status"] == "Regular / Good Standing" and r["status_ar"] == "منتظم"
+        assert [t["in_progress"] for t in r["terms"]] == [True, False, False]
+        assert r["terms"][0]["courses"][0]["mark"] == 64.0, "this term's published mark fills in"
+        assert r["terms"][2]["courses"][0]["repeated"] is True, "Databases is being retaken: the old attempt is replaced"
+        owed = {c["code"]: c for c in r["owed"]}
+        assert set(owed) == {"0112212", "0142251"} and owed["0142251"]["retaking"] and not owed["0112212"]["retaking"]
+        assert shown["forget_at"] - web_guest._session["read_at"] == web_guest.FORGET_AFTER
+
+        # the target calculator: guest.trajectory's own numbers
+        answer, problem = web_guest.act({"action": "target", "target": 70})
+        expected = guest.trajectory(semesters, 70.0)
+        assert problem == "" and answer["in_progress"] and answer["term_hours"] == expected["term_hours"]
+        assert [(x["terms"], x["hours"], x["needed"], x["verdict"]) for x in answer["rows"]] == expected["rows"]
+        for bad in (39, 101, "70", True, None):
+            assert web_guest.target(bad)[0] is None, bad
+
+        # forgotten FORGET_AFTER after it was read, and at once on sign-out
+        read_at = web_guest._session["read_at"]
+        assert web_guest.state(now=read_at + web_guest.FORGET_AFTER - 1)["state"] == "done"
+        assert web_guest.state(now=read_at + web_guest.FORGET_AFTER + 1) == {"state": "idle", "forget_minutes": 15}
+        assert web_guest._session == {} and web_guest.target(70) == (None, "This guest session has ended.")
+
+        # signing out while the sign-in waits for its code: the reading stops, nothing is kept
+        release.clear()
+        assert web_guest.start("2024003", secret) == ""
+        _wait_for(lambda: web_guest.state()["state"] == "code", "the code field")
+        assert web_guest.act({"action": "end"})[0] == {"state": "idle", "forget_minutes": 15}
+        _wait_for(lambda: not portal_flow._portal_lock.locked(), "the reading let go of the portal")
+        assert web_guest.state()["state"] == "idle" and calls[-1]["codes"] == [None]
+
+        # signing out while it reads: the record that arrives afterwards is dropped
+        assert web_guest.start("2024004", secret) == ""
+        _wait_for(lambda: web_guest.state()["state"] == "code", "the code field")
+        web_guest.code("444444")
+        _wait_for(lambda: web_guest.state()["state"] == "signing", "reading")
+        web_guest.end()
+        release.set()
+        _wait_for(lambda: not portal_flow._portal_lock.locked(), "the reading let go of the portal")
+        assert web_guest.state()["state"] == "idle" and web_guest._session == {}
+
+        # failures: what the portal said (redacted, never the password), the portal down, a crash reported
+        for raised, error in ((portal.PortalError(f"Wrong username or password ({secret})"), "refused"),
+                              (maintenance.PortalUnavailable("portal", "timeout"), "down"),
+                              (RuntimeError("boom"), "crashed")):
+            portal.fetch_many = lambda *a, exc=raised, **k: (_ for _ in ()).throw(exc)
+            assert web_guest.start("2024005", secret) == ""
+            _wait_for(lambda: web_guest.state()["state"] == "failed", error)
+            shown = web_guest.state()
+            assert shown["error"] == error and secret not in json.dumps(shown), shown
+            assert not portal_flow._portal_lock.locked()
+        assert reported == ["bot:web-guest"], "only the crash is a bug to report"
+        portal.fetch_many = lambda *a, **k: {"transcript": portal.Result("transcript", True)}
+        assert web_guest.start("2024006", secret) == "", "a failed look-up can be tried again"
+        _wait_for(lambda: web_guest.state()["state"] == "failed", "no courses read")
+        assert web_guest.state()["error"] == "unreadable"
+
+        # forgotten on time even when no one looks again (a timer), a failed look-up and its student ID too
+        keep_after = web_guest.FORGET_AFTER
+        web_guest.FORGET_AFTER = 0.2
+        try:
+            assert web_guest.start("2024007", secret) == ""
+            _wait_for(lambda: web_guest._session.get("state") == "failed", "the look-up ended")
+            _wait_for(lambda: web_guest._session == {}, "forgotten by the timer, without a look")
+        finally:
+            web_guest.FORGET_AFTER = keep_after
+    finally:
+        portal.fetch_many, web_guest.failsafe.bug = keep
+        release.set()
+        web_guest.end()
+        _wait_for(lambda: not portal_flow._portal_lock.locked(), "every reading ended")
+        restore()
+        scratch.cleanup()
+
+    # only a paired device, only JSON from the app's own origin
+    with tempfile.TemporaryDirectory() as tmp:
+        auth, keep_auth = _isolated_auth(tmp)
+        srv = _Server()
+        try:
+            assert srv.ask("GET", "/api/guest")[0] == 401
+            assert srv.ask("POST", "/api/guest", headers={**srv.origin, "Content-Type": "application/json"},
+                           body=b'{"action": "end"}')[0] == 401
+            jar = {"Cookie": srv.pair(auth.new_pairing())[1]["set-cookie"].split(";")[0]}
+            assert json.loads(srv.ask("GET", "/api/guest", headers=jar)[2])["state"] == "idle"
+            post = {**jar, **srv.origin, "Content-Type": "application/json"}
+            status, _, body = srv.ask("POST", "/api/guest", headers=post, body=json.dumps({"action": "start", "user": "no"}).encode())
+            assert status == 400 and json.loads(body)["error"] == "Type their student ID (the portal username)."
+            assert srv.ask("POST", "/api/guest", headers={**jar, "Origin": "https://elsewhere.example", "Content-Type": "application/json"},
+                           body=b'{"action": "end"}')[0] == 403
+        finally:
+            srv.close()
+            auth.STATE_FILE = keep_auth
+            auth._cache.update(mtime=None, state=None)

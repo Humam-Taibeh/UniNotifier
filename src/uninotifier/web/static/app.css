@@ -220,6 +220,7 @@ a.row:hover { background: var(--sunk); }
 .btn.soft { background: var(--accent-soft); }
 .btn.dashed { background: transparent; border: 1px dashed var(--line-2); font-weight: 500; }
 .btn.inline { flex: none; align-self: center; }
+.btn.danger-btn { background: transparent; border: 1px solid var(--line-2); color: var(--danger); }
 .btn[disabled] { opacity: .55; cursor: progress; }
 .btn-row { display: flex; gap: 8px; }
 .btn-row > .btn { flex: 1; }
@@ -362,6 +363,16 @@ a.row:hover { background: var(--sunk); }
 .card.stats b { font-size: 26px; font-weight: 600; letter-spacing: -0.02em; }
 .card.stats small { font-size: 14px; color: var(--muted); font-weight: 400; }
 .card.stats span { font-size: 12px; color: var(--muted); }
+.inline-stats { display: flex; padding: 6px 0 2px; }                 /* the same figures inside a card (a guest's record) */
+.inline-stats .stat { flex: 1; display: flex; flex-direction: column; gap: 2px; }
+.inline-stats .stat + .stat { border-inline-start: 1px solid var(--line); padding-inline-start: 16px; }
+.inline-stats b { font-size: 26px; font-weight: 600; letter-spacing: -0.02em; }
+.inline-stats span { font-size: 12px; color: var(--muted); }
+.card.center { align-items: center; text-align: center; }
+.olive-text { color: var(--accent); }
+.strong-word { font-weight: 600; text-align: end; }
+.field.masked { -webkit-text-security: disc; }                      /* a password drawn as dots, never kept by the browser */
+.pair-fields .field.short { flex: 1; min-width: 0; }
 .tiles { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 .tile-card {
   border-radius: 18px; background: var(--surface); box-shadow: var(--shadow); padding: 14px; min-height: 108px;

@@ -7,6 +7,12 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Added
+- **Look up a friend in the web app** (`web/guest.py`, `/api/guest`): `/guest` on the phone — their student ID and
+  password, the verification code the portal sends them, then their GPA, passed hours, status and major, the
+  Target GPA calculator, the courses failed and not passed yet, and every term. One portal reading at a time; the
+  password is kept nowhere; the record lives in memory only and is forgotten 15 minutes after it was read or at
+  sign-out. The transcript's terms are built once for your record and a guest's (`data.terms_of`); the term in
+  progress now says so on Transcript & balance instead of showing an empty average.
 - **The web app, redesigned** around four places — Today, Courses, Updates, Me — in an olive look (light and dark,
   Readex Pro, a new icon). Today is the day as a rail with the next lecture as a card (with Join when the bot has
   saved its meeting link), *Did you attend today?*
@@ -163,15 +169,15 @@ All notable changes to this project are documented here. The format follows
 - `SECURITY.md` says what is kept, where, and who can see it.
 
 ### Fixed
+- Two tests no longer fail by chance: Record today read the clock twice (it failed between 23:59 and 00:02; the
+  screen now reads it once, `attendance_flow.view_today(now)`), and the Mark as done test gave the monitor's save
+  too little time under load and hid why it failed.
 - `gpa.json` is changed under one lock (`gpa.lock`) by the Midterm Watch, Slack's GPA screen and the web app: a
   mark typed while the watch saves is no longer lost.
 - Web app: moving to another screen could leave it on its spinner until a reload (a notice that called
   itself). `tools.web_smoke` now clicks through every screen in a real browser and fails on any page error.
 - Finals Watch: a reading no longer undoes a switch made while it read (turning it off during a check could
   turn it back on), the "needs a verification code" notice is not repeated every 15 minutes, and turning it off
-- Two tests no longer fail by chance: Record today read the clock twice (it failed between 23:59 and 00:02; the
-  screen now reads it once, `attendance_flow.view_today(now)`), and the Mark as done test gave the monitor's save
-  too little time under load and hid why it failed.
   inside the timetable's finals window now pauses that window. Its file is changed under a lock.
 - A server error (HTTP 5xx) on the e-learning dashboard is no longer taken for an ended session: it is retried like
   any dropped connection, so it no longer ends in a false "portal sign-in" alert.
