@@ -857,7 +857,8 @@ browser has them; never with Reduce motion). Each thing has one home:
   hours offered; the courses not open yet with their reasons — pure rules over the saved plan, `registration.py`;
   nothing is ever registered), Open the registration portal, and, folded away, everything still to take, this
   term's courses and the placement exams.
-- **Reminders**: today's and later ones (snooze an hour, delete), + New reminder in a sheet with quick times (in an
+- **Reminders**: today's and later ones (✏️ change the words or the time — `reminders.update`, as Slack's Edit: a
+  new time is a new delivery, the same time keeps its notices — snooze an hour, delete), + New reminder in a sheet with quick times (in an
   hour, tonight, tomorrow, before it is due, the next campus day, before the next lecture, or one you pick), kept
   in the bot's own `reminders.json` through `reminders.py`; and every open task with Remind me.
 - **Attendance**: Did you attend? when it is due; Record a whole day (any day of the last 14 with counted

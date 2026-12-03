@@ -658,6 +658,20 @@ def test_reminders_from_the_app_use_the_bots_own_store():
 
             status, _, body = ask({"action": "snooze", "id": rid})
             assert status == 200 and abs(reminders.get(rid)["due"] - (time.time() + reminders.SNOOZE.total_seconds())) < 5
+            # ✏️ change it (reminders.update, as Slack's Edit): a new time moves it; the same time keeps its notices
+            status, _, body = ask({"action": "edit", "id": rid, "note": " Bring the lab report and the USB ", "due": ahead + 600})
+            changed = reminders.get(rid)
+            assert status == 200 and changed["note"] == "Bring the lab report and the USB" and changed["due"] == ahead + 600
+            ask({"action": "edit", "id": rid, "note": "Only the words change", "due": ahead + 600})
+            again = reminders.get(rid)
+            assert again["note"] == "Only the words change" and again.get("stages_from") == changed.get("stages_from")
+            for bad in ({"action": "edit", "id": rid, "note": " ", "due": ahead}, {"action": "edit", "id": rid, "note": "x", "due": time.time() - 5},
+                        {"action": "edit", "id": rid, "note": "x", "due": None}, {"action": "edit", "id": 999, "note": "x", "due": ahead},
+                        {"action": "edit", "id": True, "note": "x", "due": ahead}, {"action": "edit", "note": "x", "due": ahead}):
+                status, _, body = ask(bad)
+                assert status == 400 and json.loads(body)["error"], bad
+            assert reminders.get(rid)["note"] == "Only the words change", "nothing bad was kept"
+
             status, _, body = ask({"action": "delete", "id": rid})
             assert status == 200 and json.loads(body)["reminders"] == [] and reminders.get(rid) is None
 

@@ -64,6 +64,34 @@ def _guest_portal() -> None:
     portal.fetch_many = fetch_many
 
 
+def _walk_edit_reminder(page, where: str, problems: list) -> None:
+    """A reminder is changed in place: ✏️ opens the sheet with its words and time, saving keeps one reminder."""
+    page.evaluate("""fetch('/api/reminders', {method: 'POST', credentials: 'same-origin',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({action: 'add', note: 'Invented reminder', due: Date.now() / 1000 + 7200})})""")
+    page.evaluate("location.hash = '#today'")
+    page.wait_for_timeout(300)
+    page.evaluate("location.hash = '#reminders'")
+    page.wait_for_timeout(700)
+    edit = page.locator("#main .reminder-row .icon-btn").first
+    if not edit.count():
+        problems.append(f"{where}: a reminder has no edit button")
+        return
+    edit.click()
+    page.wait_for_timeout(400)
+    if page.input_value("#sheet textarea") != "Invented reminder" or not page.input_value("#sheet input[type=datetime-local]"):
+        problems.append(f"{where}: editing a reminder did not open it with its words and time")
+    page.fill("#sheet textarea", "Invented reminder, changed")
+    page.click("#sheet .btn.primary")
+    page.wait_for_timeout(700)
+    notes = page.locator("#main .reminder-row .title").all_inner_texts()
+    if notes.count("Invented reminder, changed") != 1 or "Invented reminder" in notes:
+        problems.append(f"{where}: the changed reminder is not shown once, changed ({notes})")
+    page.evaluate("""fetch('/api/tasks').then(r => r.json()).then(d => Promise.all(d.reminders.map(x =>
+        fetch('/api/reminders', {method: 'POST', credentials: 'same-origin', headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({action: 'delete', id: x.id})}))))""")                # leave none for the next round
+
+
 def _walk_guest(page, where: str, problems: list, shots: Path | None, name: str) -> None:
     """The guest look-up from the form to the record, as a person would: ID, password, the code, a target, sign out."""
     page.evaluate("location.hash = '#guest'")
@@ -215,6 +243,7 @@ def main(argv: list[str] | None = None) -> int:
                     page.keyboard.press("Escape")
                 if shots:
                     shots.mkdir(parents=True, exist_ok=True)
+                _walk_edit_reminder(page, where, problems)
                 _walk_guest(page, where, problems, shots, f"{width}-{lang}-{theme}")
                 page.reload()
                 page.wait_for_timeout(1200)

@@ -92,6 +92,7 @@ const STRINGS = {
     in1h: "In 1 hour", tonight: "Tonight", tomorrow: "Tomorrow", beforeDue: "Before it's due",
     campusDay: "Next campus day", beforeLecture: "Before the next lecture", pickTime: "Pick a day and time",
     setFor: "Remind me {x}", setReminder: "Set reminder", reminderSet: "Reminder set for {x}.",
+    editReminder: "Change reminder", reminderChanged: "Reminder changed: {x}.",
     writeFirst: "Write the reminder first.", pickFirst: "Pick when first.",
     attendanceSum: "{n} absences this term", attendanceSum1: "1 absence this term", attendanceClose: "{n} absences this term · a course is close",
     recordDay: "Record a whole day", recordDayHint: "Tap a lecture you missed. One save for the whole day.",
@@ -243,6 +244,7 @@ const STRINGS = {
     in1h: "بعد ساعة", tonight: "الليلة", tomorrow: "بكرا", beforeDue: "قبل التسليم",
     campusDay: "يوم الدوام الجاي", beforeLecture: "قبل المحاضرة الجاية", pickTime: "اختار يوم ووقت",
     setFor: "ذكّرني {x}", setReminder: "حط التذكير", reminderSet: "انحط التذكير على {x}.",
+    editReminder: "عدّل التذكير", reminderChanged: "تعدّل التذكير: {x}.",
     writeFirst: "اكتب التذكير أول.", pickFirst: "اختار الوقت أول.",
     attendanceSum: "{n} غيابات هالفصل", attendanceSum1: "غياب واحد هالفصل", attendanceClose: "{n} غيابات هالفصل · في مادة قربت",
     recordDay: "سجّل يوم كامل", recordDayHint: "اكبس عالمحاضرة يلي غبت عنها. حفظة وحدة لليوم كله.",
@@ -336,6 +338,7 @@ const ICONS = {
   refresh: ["M21 12a9 9 0 1 1-3-6.7L21 8", "M21 3v5h-5"],
   trash: ["M3 6h18", "M8 6V4h8v2", "M19 6l-1 14H6L5 6"],
   snooze: ["M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18z", "M12 7v5l3 2", "M16 3h5v5"],
+  edit: ["M12 20h9", "M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"],
   chevron: ["M9 6l6 6-6 6"],
   backArrow: ["M15 18l-6-6 6-6"],
   signout: ["M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4", "M16 17l5-5-5-5", "M21 12H9"],
@@ -883,12 +886,15 @@ function sheetReminder(s) {
       if (!(s.note || "").trim()) { notify(t("writeFirst")); return; }
       if (!s.due) { notify(t("pickFirst")); return; }
       app.busy.reminder = true;
-      const done = await reminderAction({ action: "add", note: s.note, due: s.due }, t("reminderSet", { x: fmtWhen(s.due) }));
+      const done = s.id
+        ? await reminderAction({ action: "edit", id: s.id, note: s.note, due: s.due }, t("reminderChanged", { x: fmtWhen(s.due) }))
+        : await reminderAction({ action: "add", note: s.note, due: s.due }, t("reminderSet", { x: fmtWhen(s.due) }));
       app.busy.reminder = false;
       if (done) closeSheet(); else renderSheet();
     } });
-  return { label: t("newReminder"), el: h("div", { class: "sheet-body" },
-    h("h2", { text: t("newReminder") }), note,
+  const title = s.id ? t("editReminder") : t("newReminder");
+  return { label: title, el: h("div", { class: "sheet-body" },
+    h("h2", { text: title }), note,
     h("span", { class: "label", text: t("when") }),
     h("div", { class: "time-grid" }, chips),
     h("button", { type: "button", class: "text-btn" + (s.pick ? " on" : ""), onClick: () => { s.pick = true; s.due = null; renderSheet(); } }, t("pickTime")),
@@ -1679,6 +1685,7 @@ function viewReminders(d) {
     h("span", { class: "when" }, h("b", { text: fmtTime(r.due) }), h("span", { text: fmtWeekday(r.due) })),
     rowText(r.note.split("\n")[0], r.course ? r.course : r.note.split("\n").slice(1).join(" ")),
     h("div", { class: "row-actions" },
+      iconButton("edit", t("editReminder"), () => openSheet({ kind: "reminder", id: r.id, note: r.note, due: r.due, pick: true, dueAt: null }), "small"),
       iconButton("snooze", t("snooze"), () => reminderAction({ action: "snooze", id: r.id }, t("snoozed")), "small"),
       iconButton("trash", t("delete"), () => { if (confirm(t("deleteConfirm"))) reminderAction({ action: "delete", id: r.id }, t("deleted")); }, "small danger")));
   let i = 1;
