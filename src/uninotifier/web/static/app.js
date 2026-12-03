@@ -11,7 +11,7 @@ const STRINGS = {
     need: "What do I need?", plan: "Degree plan", reminders: "Reminders", attendance: "Attendance",
     record: "Transcript & balance", settings: "Settings", back: "Back",
     checkNow: "Check now", checking: "Checking now…", allRunning: "Everything is running",
-    checkSub: "Looks at Moodle and the portal now. Anything new arrives in Updates and as a notification.",
+    checkSub: "Looks at Moodle and the portal now. Anything new arrives in Updates and as a notification.", statusSub: "Watching Moodle and the portal for you.",
     checkTitle: "Checking Moodle", checkStep1: "Started", checkStep2: "Reading Moodle and the portal",
     checkStep3: "New things arrive in Updates", checkDone: "Done. Anything new is in Updates.",
     checkBusy: "A check is already running.", close: "Close",
@@ -147,7 +147,7 @@ const STRINGS = {
     termMarksTitle: "This term's marks", publishedOf: "{a} of {b} published", avgSoFar: "average so far {x}",
     notOut: "not out yet", noPlan: "Their study plan could not be read from the portal.",
     pushTitle: "Notifications", pushThisDevice: "Phone notifications",
-    pushOnSub: "On — everything the chat gets, even with the app closed.", pushOffSub: "Off on this device.",
+    pushOnSub: "Everything the chat gets, even with the app closed.", pushOffSub: "Off on this device.",
     pushUnsupported: "This browser cannot get notifications.",
     pushHomeScreen: "On iPhone, notifications work in the app on your Home Screen: Share → Add to Home Screen, then open it from there.",
     pushBlocked: "Notifications are blocked for this app. Allow them in the phone's Settings → Notifications.",
@@ -157,12 +157,19 @@ const STRINGS = {
     pushKeyBroken: "Notifications cannot start: this PC's push key file cannot be read (data/web_push_key.pem).",
     helpTitle: "Automatic help", watchesTitle: "Watches",
     autoCheckIn: "Check in to attendance for me",
-    autoCheckInSub: "Checks you in to your online lectures. It marks you Present whether or not you attend — turn it off for a lecture you will miss.",
-    autoMarkDone: "Mark files as done", autoMarkDoneSub: "Ticks saved lecture files as done. Your instructor sees it. Never quizzes or assignments.",
+    autoCheckInSub: "Marks you Present in online lectures, even ones you miss. Turn it off before you skip one.",
+    autoMarkDone: "Mark files as done", autoMarkDoneSub: "Ticks saved lecture files on Moodle. Your instructor sees it; quizzes and assignments are never touched.",
     midtermWatch: "Midterm marks", midtermSub: "Tells you the moment a midterm mark appears.",
     look: "Look", language: "Language", theme: "Theme", auto: "Auto", light: "Light", dark: "Dark",
     motion: "Reduce motion", motionSub: "Fewer animations", devices: "Devices", seen: "Last used {x}",
-    thisDevice: "this device", signOut: "Sign out of this device", signOutSub: "You will need a new pairing link to come back.",
+    thisDevice: "This device", signOut: "Sign out of this device",
+    signOutSub: "Tap a device to name it or sign it out. A device signed out needs a new pairing link from your PC to come back.",
+    homeScreenApp: "Home Screen app", getsNotifications: "Gets notifications", anotherDevice: "Another device",
+    deviceGone: "That device is not signed in any more.", deviceNameField: "Your name for it", saveName: "Save name",
+    deviceBrowser: "Device", devicePaired: "Paired", deviceUsed: "Last used", on: "On", off: "Off",
+    forgetDevice: "Sign this device out", forgetSure: "Tap again to sign it out for good",
+    forgetSub: "It stops opening the app and gets no more notifications. Only a new pairing link from your PC lets it back.",
+    deviceSignedOut: "Signed out. That device cannot open the app any more.",
     footNote: "Your passwords stay on your PC and are never shown here.",
     pairTitle: "Pair this device", pairLead: "UniNotifier only opens on devices you paired yourself.",
     pairStep1: "In Slack, send: app — or on your PC run: .venv\\Scripts\\python -m uninotifier.web pair",
@@ -174,7 +181,7 @@ const STRINGS = {
     need: "شو بدي أجيب؟", plan: "خطة التخرج", reminders: "التذكيرات", attendance: "الحضور",
     record: "الكشف والرصيد", settings: "الإعدادات", back: "رجوع",
     checkNow: "افحص هسا", checking: "عم يفحص هسا…", allRunning: "كل إشي شغّال",
-    checkSub: "بيفحص Moodle والبوابة هسا. أي إشي جديد بيطلع بالتحديثات وبإشعار.",
+    checkSub: "بيفحص Moodle والبوابة هسا. أي إشي جديد بيطلع بالتحديثات وبإشعار.", statusSub: "بيراقبلك Moodle والبوابة.",
     checkTitle: "عم نفحص Moodle", checkStep1: "بلّش", checkStep2: "عم يقرأ Moodle والبوابة",
     checkStep3: "الجديد بيوصل عالتحديثات", checkDone: "خلص. أي إشي جديد موجود بالتحديثات.",
     checkBusy: "في فحص شغّال أصلاً.", close: "سكّر",
@@ -320,12 +327,19 @@ const STRINGS = {
     pushKeyBroken: "الإشعارات ما بتقدر تشتغل: ملف مفتاح الإشعارات على الكمبيوتر خربان (data/web_push_key.pem).",
     helpTitle: "مساعدة تلقائية", watchesTitle: "المراقبة",
     autoCheckIn: "سجّل حضوري عني",
-    autoCheckInSub: "بيسجّل حضورك بمحاضرات الأونلاين. بيحطك حاضر سواء حضرت أو لأ، فطفّيه لما تغيب عن محاضرة.",
-    autoMarkDone: "علّم الملفات إنها خالصة", autoMarkDoneSub: "بيعلّم ملفات المحاضرات المحفوظة إنها خالصة. الدكتور بيشوفها. أبداً مش الكويزات أو الواجبات.",
+    autoCheckInSub: "بيحطك حاضر بمحاضرات الأونلاين حتى لو غبت، فطفّيه قبل ما تغيب.",
+    autoMarkDone: "علّم الملفات إنها خالصة", autoMarkDoneSub: "بيعلّم ملفات المحاضرات المحفوظة عالموودل. الدكتور بيشوفها، وما بيقرب عالكويزات والواجبات.",
     midtermWatch: "علامات الميد", midtermSub: "بيحكيلك أول ما تنزل علامة ميد.",
     look: "الشكل", language: "اللغة", theme: "الألوان", auto: "تلقائي", light: "فاتح", dark: "غامق",
     motion: "تقليل الحركة", motionSub: "أنيميشن أقل", devices: "الأجهزة", seen: "آخر استخدام {x}",
-    thisDevice: "هالجهاز", signOut: "سجّل خروج من هالجهاز", signOutSub: "رح تحتاج رابط ربط جديد عشان ترجع.",
+    thisDevice: "هالجهاز", signOut: "سجّل خروج من هالجهاز",
+    signOutSub: "اكبس على أي جهاز عشان تسمّيه أو تطلّعه. الجهاز اللي بتطلّعه بده رابط ربط جديد من كمبيوترك عشان يرجع.",
+    homeScreenApp: "تطبيق الشاشة الرئيسية", getsNotifications: "بتوصله إشعارات", anotherDevice: "جهاز ثاني",
+    deviceGone: "هالجهاز مش مسجّل دخول هسا.", deviceNameField: "الاسم اللي بدك إياه", saveName: "احفظ الاسم",
+    deviceBrowser: "الجهاز", devicePaired: "انربط", deviceUsed: "آخر استخدام", on: "شغّال", off: "طافي",
+    forgetDevice: "طلّع هالجهاز", forgetSure: "اكبس كمان مرة عشان تطلّعه للأبد",
+    forgetSub: "ما رح يفتح التطبيق بعدها وما رح توصله إشعارات. بس رابط ربط جديد من كمبيوترك برجّعه.",
+    deviceSignedOut: "طلع. هالجهاز ما بقدر يفتح التطبيق بعد هيك.",
     footNote: "باسورداتك بتضل على كمبيوترك وما بتطلع هون أبداً.",
     pairTitle: "اربط هالجهاز", pairLead: "UniNotifier بيفتح بس على الأجهزة يلي إنت ربطتها بنفسك.",
     pairStep1: "ابعت app بـ Slack، أو على كمبيوترك شغّل: .venv\\Scripts\\python -m uninotifier.web pair",
@@ -367,6 +381,9 @@ const ICONS = {
   signout: ["M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4", "M16 17l5-5-5-5", "M21 12H9"],
   guest: ["M9 4a4 4 0 1 0 0 8 4 4 0 0 0 0-8z", "M1 21c0-4 3.6-6 8-6s8 2 8 6", "M16 4.2a4 4 0 0 1 0 7.6", "M19 15.3c2.4.8 4 2.6 4 5.7"],
   down: ["M6 9l6 6 6-6"],
+  phone: ["M7 2h10a2 2 0 0 1 2 2v16a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2z", "M11 18h2"],
+  tablet: ["M5 2h14a2 2 0 0 1 2 2v16a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2z", "M11 18h2"],
+  computer: ["M4 4h16a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1z", "M2 20h20"],
 };
 
 // Each address: the place of the bar it belongs to, the data it needs (and may show without), where Back goes.
@@ -627,12 +644,20 @@ function readSeen() {
   try { return Number(localStorage.getItem("seenUpdates") || 0) || 0; } catch (e) { return 0; }   // storage blocked: no memory
 }
 
-function deviceName(agent) {
+function deviceKind(agent) {
   const ua = String(agent || "");
+  return /iPhone|Android.*Mobile/.test(ua) ? "phone" : /iPad|Android/.test(ua) ? "tablet" : "computer";
+}
+
+function deviceName(agent) {
+  /* What the browser says it is. An iPhone never tells its model; the Home Screen app is told apart from Safari
+     (it does not name Safari). A name you give a device (Settings) is shown instead. */
+  const ua = String(agent || "");
+  const apple = /iPhone|iPad/.test(ua);
   const system = /iPhone/.test(ua) ? "iPhone" : /iPad/.test(ua) ? "iPad" : /Android/.test(ua) ? "Android"
-    : /Windows/.test(ua) ? "Windows" : /Mac OS X/.test(ua) ? "Mac" : "";
-  const browser = /Edg\//.test(ua) ? "Edge" : /CriOS|Chrome\//.test(ua) ? "Chrome" : /Firefox|FxiOS/.test(ua) ? "Firefox"
-    : /Safari\//.test(ua) ? "Safari" : "";
+    : /Windows/.test(ua) ? "Windows" : /Mac OS X/.test(ua) ? "Mac" : /Linux/.test(ua) ? "Linux" : "";
+  const browser = /Edg(e|A|iOS)?\//.test(ua) ? "Edge" : /CriOS|Chrome\//.test(ua) ? "Chrome" : /Firefox|FxiOS/.test(ua) ? "Firefox"
+    : /Safari\//.test(ua) ? "Safari" : apple ? t("homeScreenApp") : "";
   return [system, browser].filter(Boolean).join(" · ") || ua.slice(0, 40) || "?";
 }
 
@@ -661,6 +686,7 @@ async function loadTab(tab) {
     const extra = await api(EXTRA[tab]);
     if (!extra || (app.changedAt[tab] || 0) > asked) return;          // a change landed meanwhile: this answer is older
     app[tab] = extra;
+    if (extra.this_device) app.thisDevice = extra.this_device;       // Settings: which listed device is this one
     app.failed[tab] = false;
   } catch (e) {
     app.failed[tab] = true;
@@ -682,7 +708,11 @@ async function refresh() {
   }
   if (typing()) app.stale = true;                   // never under someone's fingers: shown when they leave the field
   else render();
-  if (!app.prefetched && app.paired) prefetch();
+  if (!app.prefetched && app.paired) {
+    prefetch();
+    // this device's notifications, told to the PC again under this device's name (so signing it out stops them)
+    if (!app.push) readPush().then(() => { if (!typing()) render(); }).catch(() => { app.push = null; });   // Settings looks again
+  }
 }
 
 async function prefetch() {
@@ -869,7 +899,7 @@ function renderSheet() {
   if (!app.sheet) { holder.replaceChildren(); return; }
   const s = app.sheet;
   const body = s.kind === "check" ? sheetCheck(s) : s.kind === "marks" ? sheetMarks(s) : s.kind === "picture" ? sheetPicture(s)
-    : s.kind === "code" ? sheetCode(s) : sheetReminder(s);
+    : s.kind === "code" ? sheetCode(s) : s.kind === "device" ? sheetDevice(s) : sheetReminder(s);
   holder.replaceChildren(
     h("div", { class: "scrim", onClick: closeSheet }),
     h("section", { class: "sheet", role: "dialog", "aria-modal": "true", "aria-label": body.label },
@@ -1474,9 +1504,10 @@ function feedCard(e, now, fresh) {
     h("div", { class: "feed-body" },
       h("div", { class: "feed-top" }, h("strong", { dir: "auto", text: e.title }), h("span", { class: "time", text: fmtSpan(e.at - now) })),
       e.text ? h("p", { class: "feed-text", dir: "auto", text: e.text }) : null,
-      h("div", { class: "row-actions" },
-        url ? h("a", { class: "mini-btn strong", href: url, target: "_blank", rel: "noopener noreferrer" }, icon("out", 14), t("open")) : null,
-        remindButton(e.title))));
+      h("div", { class: "feed-actions" },
+        url ? h("a", { class: "text-btn", href: url, target: "_blank", rel: "noopener noreferrer" }, icon("out", 15), t("open")) : null,
+        h("button", { type: "button", class: "icon-btn small feed-remind", "aria-label": t("remindMe"), title: t("remindMe"),
+          onClick: () => remindSheet(e.title) }, icon("reminders", 18)))));
 }
 
 function viewUpdates(d) {
@@ -2311,7 +2342,8 @@ async function readPush() {
   if (sub) {                                          // the PC must know it too (it may have forgotten it): tell it again
     const json = sub.toJSON();
     const answer = await post("/api/push/subscribe", { endpoint: json.endpoint, keys: json.keys });
-    if (!answer.ok) { await sub.unsubscribe(); app.push = { state: "off" }; return; }
+    // only a subscription the PC refuses (400) is dropped; a passing failure or a sign-out leaves it as it is
+    if (answer.status === 400) { await sub.unsubscribe(); app.push = { state: "off" }; return; }
   }
   app.push = { state: sub ? "on" : "off" };
 }
@@ -2432,7 +2464,7 @@ function viewSettings(s) {
     pageHead(t("settings")),
     enter(card({ class: "card status-card" },
       h("span", { class: "status-dot" + (s && s.checking ? " pulse" : ""), "aria-hidden": "true" }),
-      h("div", { class: "grow" }, h("strong", { text: s && s.checking ? t("checking") : t("allRunning") }), h("span", { class: "muted small", text: t("checkSub") })),
+      h("div", { class: "grow" }, h("strong", { text: s && s.checking ? t("checking") : t("allRunning") }), h("span", { class: "muted small", text: t("statusSub") })),
       h("button", { type: "button", class: "mini-btn strong", onClick: checkNow, text: t("checkNow") })), 1),
     group(t("pushTitle"), pushRows(s), 2),
     help.length ? group(t("helpTitle"), help.map(switchRow), 3) : null,
@@ -2442,10 +2474,86 @@ function viewSettings(s) {
       h("div", { class: "row" }, rowText(t("theme")), segmented(t("theme"), [["auto", t("auto")], ["light", t("light")], ["dark", t("dark")]], prefs.theme, (v) => { prefs.theme = v; savePrefs(); })),
       h("div", { class: "row" }, rowText(t("motion"), t("motionSub")),
         switchButton(prefs.motion === "reduce", t("motion"), false, () => { prefs.motion = prefs.motion === "reduce" ? "full" : "reduce"; savePrefs(); }))], 5),
-    group(t("devices"), devices.map((d) => h("div", { class: "row" }, h("span", { class: "tile small" }, icon("me", 14)),
-      rowText(deviceName(d.device), t("seen", { x: fmtSpan(d.seen - Date.now() / 1000) })))).concat([
-      h("div", { class: "row" }, h("button", { type: "button", class: "text-btn danger", onClick: signOut, text: t("signOut") }))]), 6),
+    group(t("devices"), deviceList(s, devices), 6),
     h("p", { class: "foot", text: `${t("signOutSub")} ${t("footNote")}` }));
+}
+
+function deviceTitle(d) {
+  return d.name || deviceName(d.device);
+}
+
+function deviceList(s, devices) {
+  /* This device first, then the others by when they were last used; each opens its own sheet (name, sign out). */
+  const mine = app.thisDevice;
+  const bells = new Set((s && s.push && s.push.sessions) || []);
+  const sorted = devices.slice().sort((a, b) => (b.id === mine) - (a.id === mine));
+  return sorted.map((d) => {
+    const here = d.id === mine;
+    const sub = here ? t("thisDevice") : t("seen", { x: fmtSpan(d.seen - Date.now() / 1000) });
+    return h("button", { type: "button", class: "row row-btn device-row", "aria-label": `${deviceTitle(d)}, ${sub}`,
+      onClick: () => openSheet({ kind: "device", id: d.id, name: d.name || "" }) },
+      h("span", { class: "tile small" + (here ? " on" : "") }, icon(deviceKind(d.device), 16)),
+      rowText(deviceTitle(d), sub, here ? "accent" : null),
+      bells.has(d.id) ? h("span", { class: "device-bell", title: t("getsNotifications") }, icon("bell", 14)) : null,
+      chevron());
+  }).concat([h("div", { class: "row" }, h("button", { type: "button", class: "text-btn danger", onClick: signOut },
+    icon("signout", 16), t("signOut")))]);
+}
+
+async function deviceAction(payload) {
+  /* Sign another device out, or name one: the answer is the Settings data again. */
+  if (app.busy.device) return false;
+  app.busy.device = true;
+  try {
+    const answer = await post("/api/devices", payload);
+    if (answer.ok) {
+      app.settings = answer.body; app.changedAt.settings = Date.now();
+      if (answer.body.this_device) app.thisDevice = answer.body.this_device;
+      return true;
+    }
+    if (answer.status !== 401) notify(answer.body.error || t("actionFailed"));
+  } catch (e) {
+    notify(t("offline"));
+  } finally {
+    app.busy.device = false;
+    render();
+  }
+  return false;
+}
+
+function sheetDevice(s) {
+  const d = ((app.settings && app.settings.devices) || []).find((x) => x.id === s.id);
+  if (!d) return { label: t("devices"), el: h("div", { class: "sheet-body" }, h("h2", { text: t("deviceGone") }),
+    h("button", { type: "button", class: "btn", onClick: closeSheet, text: t("close") })) };
+  const here = d.id === app.thisDevice;
+  const bells = new Set((app.settings.push && app.settings.push.sessions) || []);
+  const field = h("input", { type: "text", class: "field", maxlength: 30, dir: "auto", "aria-label": t("deviceNameField"),
+    placeholder: deviceName(d.device) });
+  field.value = s.name;
+  field.addEventListener("input", () => { s.name = field.value; });
+  const saveName = async () => {
+    if (await deviceAction({ action: "rename", id: d.id, name: s.name })) { notify(t("saved")); closeSheet(); }
+  };
+  field.addEventListener("keydown", (e) => { if (e.key === "Enter") saveName(); });
+  const forget = async () => {
+    if (!s.sure) { s.sure = true; renderSheet(); return; }
+    if (await deviceAction({ action: "forget", id: d.id })) { notify(t("deviceSignedOut")); closeSheet(); }
+  };
+  const facts = [[t("deviceBrowser"), deviceName(d.device)],
+    [t("devicePaired"), d.created ? fmtWhen(d.created) : "—"],
+    [t("deviceUsed"), here ? t("now") : fmtSpan(d.seen - Date.now() / 1000)],
+    [t("pushTitle"), bells.has(d.id) ? t("on") : t("off")]];
+  return { label: deviceTitle(d), el: h("div", { class: "sheet-body" },
+    h("div", { class: "device-head" }, h("span", { class: "tile" + (here ? " on" : "") }, icon(deviceKind(d.device), 22)),
+      h("div", { class: "grow" }, h("h2", { dir: "auto", text: deviceTitle(d) }),
+        h("span", { class: "muted small", text: here ? t("thisDevice") : t("anotherDevice") }))),
+    h("dl", { class: "facts" }, facts.map(([k, v]) => h("div", {}, h("dt", { text: k }), h("dd", { dir: "auto", text: v })))),
+    h("label", { class: "label" }, t("deviceNameField"), field),
+    h("button", { type: "button", class: "btn primary", disabled: app.busy.device || null, onClick: saveName, text: t("saveName") }),
+    here ? h("button", { type: "button", class: "btn danger-btn", onClick: () => { closeSheet(); signOut(); } }, icon("signout", 18), t("signOut"))
+      : h("button", { type: "button", class: "btn danger-btn" + (s.sure ? " sure" : ""), disabled: app.busy.device || null, onClick: forget },
+        icon("signout", 18), s.sure ? t("forgetSure") : t("forgetDevice")),
+    here ? null : h("p", { class: "muted small", text: t("forgetSub") })) };
 }
 
 function viewPair() {
@@ -2566,6 +2674,21 @@ document.getElementById("main").addEventListener("focusout", () => setTimeout(()
   if (app.stale && !typing()) { app.stale = false; render(); }
 }, 0));
 document.addEventListener("keydown", (e) => { if (e.key === "Escape" && app.sheet) closeSheet(); });
+(() => {
+  /* The phone's tab bar shrinks to its icons while you read down a page, and comes back as soon as you scroll up. */
+  let last = window.scrollY, queued = false;
+  window.addEventListener("scroll", () => {
+    if (queued) return;
+    queued = true;
+    requestAnimationFrame(() => {
+      queued = false;
+      const y = window.scrollY, nav = document.getElementById("nav");
+      if (y < 60 || y < last - 8) nav.classList.remove("compact");
+      else if (y > last + 8 && y > 120) nav.classList.add("compact");
+      if (Math.abs(y - last) > 8 || y < 60) last = y;
+    });
+  }, { passive: true });
+})();
 matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => { if (prefs.theme === "auto") applyPrefs(); });
 document.addEventListener("visibilitychange", () => { if (!document.hidden && Date.now() - app.loadedAt > REFRESH_MS / 2) refresh(); });
 setInterval(() => { if (!document.hidden && !app.sheet) refresh(); }, REFRESH_MS);

@@ -211,6 +211,8 @@ class Handler(BaseHTTPRequestHandler):
                     failsafe.bug(f"bot:web-{screen}", f"The web app's {screen.title()} screen is failing", e,
                                  "Slack still has everything; the app shows an error until it is fixed.")
                     return self._json(500, {"error": "unavailable"})
+                if screen == "settings":                   # which of the devices listed is the one asking
+                    payload = {**payload, "this_device": auth.session_id(self._token())}
                 return self._json(200, payload, extra=renew)      # a browser gone meanwhile is no bug (handle_error)
             if url.path == "/api/session":
                 return self._json(200, {"paired": True}, extra=renew)
@@ -241,21 +243,68 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(401, {"error": "not paired"})
         if path == "/api/sign-out":
             auth.sign_out(token)
+            self._forget_push(auth.session_id(token))
             gone = f"{self._cookie_name()}=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0" + ("; Secure" if self._secure() else "")
             return self._json(200, {"signed_out": True}, extra=[("Set-Cookie", gone)])
+        if path == "/api/devices":                     # another device: sign it out for good, or name it
+            request = self._json_request(body)
+            if request is None:
+                return None
+            return self._devices(request, token)
         if path in ACTIONS:
-            if not (self.headers.get("Content-Type") or "").startswith("application/json"):
-                return self._json(415, {"error": "json only"})        # no HTML form can send this
-            try:
-                request = json.loads(body or b"{}")
-            except ValueError:
-                return self._json(400, {"error": "bad json"})
-            if not isinstance(request, dict):
-                return self._json(400, {"error": "bad json"})
-            return self._act(path, request)
+            request = self._json_request(body)
+            if request is None:
+                return None
+            return self._act(path, request, token)
         return self._json(404, {"error": "not found"})
 
-    def _act(self, path: str, request: dict) -> None:
+    def _json_request(self, body: bytes) -> dict | None:
+        """A JSON object sent by the app; None after answering anything else (an HTML form cannot send JSON)."""
+        if not (self.headers.get("Content-Type") or "").startswith("application/json"):
+            self._json(415, {"error": "json only"})
+            return None
+        try:
+            request = json.loads(body or b"{}")
+        except ValueError:
+            request = None
+        if not isinstance(request, dict):
+            self._json(400, {"error": "bad json"})
+            return None
+        return request
+
+    def _forget_push(self, session: str) -> None:
+        """A signed-out device gets no more notifications. A failure here is reported, never stops the sign-out."""
+        try:
+            from uninotifier.web import push
+            push.forget_session(session)
+        except Exception as e:
+            log.exception("Web app: the notifications of a signed-out device could not be dropped")
+            failsafe.bug("bot:web-push-forget", "A signed-out device's notifications could not be dropped", e,
+                         "Switch notifications off on that device, or pair again and sign it out.")
+
+    def _devices(self, request: dict, token: str | None) -> None:
+        """POST /api/devices {action: "forget" | "rename", id, name}: answers the Settings data, this device marked."""
+        from uninotifier.web import actions
+        action, device = request.get("action"), request.get("id")
+        if action == "forget":
+            problem = auth.forget(device, token)
+            if not problem:
+                self._forget_push(device)
+                log.info("Web app: a device was signed out from another one")
+        elif action == "rename":
+            problem = auth.rename(device, request.get("name"))
+        else:
+            problem = "Unknown action."
+        if problem:
+            return self._json(400, {"error": problem})
+        try:
+            return self._json(200, {**actions.state(), "this_device": auth.session_id(token)})
+        except Exception as e:                      # done all the same: never "failed" (the app reloads Settings)
+            log.exception("Web app: the Settings data failed after a device change")
+            failsafe.bug("bot:web-settings", "The web app's Settings screen is failing", e, "The device change itself was saved.")
+            return self._json(200, {"saved": True})
+
+    def _act(self, path: str, request: dict, token: str | None = None) -> None:
         from uninotifier.web import actions                 # the bot's own Settings and /check
         try:
             if path == "/api/settings":
@@ -266,7 +315,8 @@ class Handler(BaseHTTPRequestHandler):
             if path.startswith("/api/push/"):
                 from uninotifier.web import push
                 if path == "/api/push/subscribe":
-                    problem = push.subscribe(request.get("endpoint"), request.get("keys"), self.headers.get("User-Agent", ""))
+                    problem = push.subscribe(request.get("endpoint"), request.get("keys"), self.headers.get("User-Agent", ""),
+                                             session=auth.session_id(token))
                     return self._json(400, {"error": problem}) if problem else self._json(200, {"devices": push.devices()})
                 if path == "/api/push/unsubscribe":
                     push.unsubscribe(request.get("endpoint"))

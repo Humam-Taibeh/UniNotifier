@@ -7,6 +7,12 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Added
+- Web app: **Devices** in Settings — this device marked, each device by what it is (iPhone, Home Screen app,
+  Windows · Edge…) or a name you give it, a bell on those that get notifications; **sign another device out for
+  good** (two taps): its session is deleted and its phone notifications stop with it (`POST /api/devices`,
+  `auth.forget`, `auth.rename`, `push.forget_session`; subscriptions now carry their device's public id).
+- Web app: the phone's tab bar is a **floating glass capsule** that shrinks to its icons while you scroll down.
+  Update cards are calmer (a quiet Open link, Remind me as an icon); shorter texts in Settings.
 - Web app: **your portal verification code** can be typed in the app — a notification tells the phone, a sheet
   opens by itself, the code goes to the waiting sign-in (`/api/portal-code`, `portal_flow.submit_code`); accepted only
   while your sign-in waits, never kept or logged.
