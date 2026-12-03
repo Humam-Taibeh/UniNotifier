@@ -3064,6 +3064,21 @@ document.getElementById("main").addEventListener("focusout", () => setTimeout(()
 }, 0));
 document.addEventListener("keydown", (e) => { if (e.key === "Escape" && app.sheet) closeSheet(); });
 (() => {
+  /* An app, not a web page: the iPhone zooms on a pinch even when the page says not to (its own gesture events),
+     and a two-finger move can start one; neither ever zooms the app. On a touch screen a long press on the app's
+     own words opens no menu (what you type and a message's words still do). The phone's own Zoom (Accessibility)
+     is untouched. */
+  const stop = (e) => e.preventDefault();
+  for (const kind of ["gesturestart", "gesturechange", "gestureend"]) document.addEventListener(kind, stop, { passive: false });
+  document.addEventListener("touchmove", (e) => { if (e.touches && e.touches.length > 1) e.preventDefault(); }, { passive: false });
+  document.addEventListener("contextmenu", (e) => {
+    if (matchMedia("(hover: none)").matches && !(e.target.closest &&
+        e.target.closest("input, textarea, select, [contenteditable], .feed-text, .version-news p, .selectable, .timetable-img"))) {
+      e.preventDefault();
+    }
+  });
+})();
+(() => {
   /* The phone's tab bar shrinks to its icons while you read down a page, and comes back as soon as you scroll up. */
   let last = window.scrollY, queued = false;
   window.addEventListener("scroll", () => {

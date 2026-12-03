@@ -874,3 +874,26 @@ def test_slack_can_be_paused_for_the_phone_and_still_answers():
             feed.FEED_FILE = keep_feed
             auth.STATE_FILE = keep
             auth._cache.update(mtime=None, state=None)
+
+
+def test_the_app_behaves_like_an_app_not_a_web_page():
+    """On the Home Screen it is an app: it opens standalone and upright, never zooms by a pinch or a double tap
+    (the iPhone's own gesture events are stopped too), never rubber-bands sideways, selects none of its own words
+    and opens no long-press menu on them — while what you type, and a message's words, still select; text fields are
+    16px or more, so the iPhone does not zoom in when you tap one."""
+    import re
+    static = Path(__file__).resolve().parent.parent / "src" / "uninotifier" / "web" / "static"
+    page = (static / "index.html").read_text(encoding="utf-8")
+    css = (static / "app.css").read_text(encoding="utf-8")
+    js = (static / "app.js").read_text(encoding="utf-8")
+    manifest = json.loads((static / "manifest.webmanifest").read_text(encoding="utf-8"))
+    viewport = re.search(r'<meta name="viewport" content="([^"]+)"', page).group(1)
+    assert {"maximum-scale=1", "user-scalable=no", "viewport-fit=cover"} <= {p.strip() for p in viewport.split(",")}
+    assert manifest["display"] == "standalone" and manifest["orientation"] == "portrait" and manifest["id"] == "/"
+    assert "touch-action: manipulation" in css and "overscroll-behavior-x: none" in css
+    assert re.search(r"body \{[^}]*user-select: none[^}]*-webkit-touch-callout: none", css)
+    assert re.search(r"input, textarea[^{]*\.feed-text[^{]*\{[^}]*user-select: text", css), "typing and messages still select"
+    assert "overscroll-behavior: contain" in css, "a sheet's scroll never moves the screen behind"
+    assert '"gesturestart"' in js and '"contextmenu"' in js
+    field = re.search(r"\.field \{[^}]*font-size: (\d+)px", css)
+    assert field and int(field.group(1)) >= 16, "the iPhone zooms into a text field under 16px"

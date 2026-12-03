@@ -7,6 +7,8 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Added
+- Web app: it behaves like an app, not a web page — no pinch or double-tap zoom (the iPhone's gesture events are
+  stopped too), no sideways rubber band, no selection or long-press menu on its own words, upright and standalone.
 - Web app: **Pause Slack notifications** in Settings — the bot's own notifications reach the app only while the
   bot still answers in Slack (error alerts still reach it), held at the one place messages leave (`notifier.held`).
   Phone notifications go out within a second, at once for what the bot itself sends (`push.wake`).
