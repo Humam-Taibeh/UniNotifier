@@ -957,7 +957,12 @@ browser has them; never with Reduce motion). Each thing has one home:
   names its own the next time the app opens there, and the push service drops the rest. This device
   signs out with its own button. `POST /api/devices {action: forget | rename, id, name}`.
 - **The phone's tab bar** is a floating capsule of glass (backdrop blur; a solid bar where the browser has none):
-  it shrinks to its icons while you scroll down and comes back when you scroll up.
+  it shrinks to its icons while you scroll down and comes back when you scroll up. One glass lens (`.nav-lens`,
+  `placeLens`) marks the screen you are on and flows to another tab with a short stretch. Pressing the bar lifts it
+  into a clear lens under your finger (`lensDown`, the bar's pointer captured); dragging carries it, stretched by
+  your speed, and the tab beneath it grows (`lensFollow`); letting go opens that tab (the link's own click is
+  dropped) or, on the tab you are on, scrolls back to its top. The links stay ordinary links for the keyboard and
+  screen readers, cannot be dragged away, and with motion reduced the lens simply moves.
 
 A change goes through the bot's own code (`settings_flow.switch`, `exams_watch.set_enabled`, `checks.start_check`,
 `attendance`, `gpa`, `reminders` — `web/actions.py`), only from a paired device and only as a JSON POST from the

@@ -2806,19 +2806,157 @@ function renderNav() {
   const place = (ROUTES[app.tab] || ROUTES.today).place;
   const unread = unreadCount();
   const badge = (name) => name === "updates" && unread ? h("span", { class: "badge", text: unread > 99 ? "99+" : String(unread) }) : null;
-  const phone = PLACES.map((name) => h("a", { href: "#" + name, class: "phone-only", "aria-current": name === place ? "page" : null },
+  const phone = PLACES.map((name) => h("a", { href: "#" + name, class: "phone-only", draggable: "false", "aria-current": name === place ? "page" : null },
     icon(name), h("span", { text: t(name) }), badge(name)));
   const desk = DESK.map((name) => name === null ? h("span", { class: "desk-only sep", "aria-hidden": "true" })
     : h("a", { href: "#" + name, class: "desk-only", "aria-current": name === app.tab || (name === "courses" && app.tab === "course")
       || (name === "grades" && app.tab === "need") ? "page" : null }, icon(name), h("span", { text: t(name) }), badge(name)));
   const s = app.settings;
-  nav.replaceChildren(
+  const glass = lensEl(nav);                         // the glass lens stays in the bar: its motion is never cut
+  for (const kid of [...nav.children]) if (kid !== glass) kid.remove();
+  if (!glass.parentNode) nav.prepend(glass);
+  requestAnimationFrame(() => placeLens(true));
+  nav.append(
     h("div", { class: "brand" }, h("img", { src: "/icon.svg", alt: "", width: 30, height: 30 }), "UniNotifier"),
     ...phone, ...desk,
     h("div", { class: "grow" }),
     h("a", { href: "#settings", class: "desk-only", "aria-current": app.tab === "settings" ? "page" : null }, icon("settings"), h("span", { text: t("settings") })),
     h("div", { class: "desk-only status" }, h("span", { class: "muted small", text: s && s.checking ? t("checking") : t("allRunning") }),
       h("button", { type: "button", class: "text-btn", onClick: checkNow, text: t("checkNow") })));
+}
+
+// ------------------------------------------------------------------ the glass tab bar (phone)
+/* One glass lens marks the screen you are on. Tapping another tab, it flows there, stretching as it goes. Pressing
+   lifts it into a clear lens under your finger; dragging, it follows (stretched by your speed) and the tab beneath it
+   grows; letting go opens that tab and the lens settles on it. Links stay links: keyboard and screen readers use them
+   as before. With motion reduced it simply moves. */
+const lens = { el: null, x: null, w: 0, drag: null, swallow: false, rest: 0 };
+
+function phoneBar() { return !matchMedia("(min-width: 960px)").matches; }
+function lessMotion() { return prefs.motion === "reduce" || matchMedia("(prefers-reduced-motion: reduce)").matches; }
+
+function lensEl(nav) {
+  if (lens.el) return lens.el;
+  lens.el = h("span", { class: "nav-lens", "aria-hidden": "true" });
+  nav.addEventListener("pointerdown", lensDown);
+  nav.addEventListener("pointermove", lensMove);
+  nav.addEventListener("pointerup", lensUp);
+  nav.addEventListener("pointercancel", lensCancel);
+  nav.addEventListener("lostpointercapture", lensCancel);
+  nav.addEventListener("dragstart", (e) => { if (phoneBar()) e.preventDefault(); });   // a press is never a link dragged away
+  nav.addEventListener("click", (e) => { if (lens.swallow) { e.preventDefault(); e.stopPropagation(); } }, true);
+  if (window.ResizeObserver) new ResizeObserver(() => placeLens(false)).observe(nav);   // the bar shrinks while you scroll
+  const drop = () => { if (lens.drag) { lensEnd(nav); lens.x = null; placeLens(false); } };   // an iOS swipe away mid-press
+  document.addEventListener("visibilitychange", drop);
+  window.addEventListener("blur", drop);
+  return lens.el;
+}
+
+function lensSet(x, sx = 1, sy = 1, instant = false) {
+  const el = lens.el;
+  if (el.getAnimations) el.getAnimations().forEach((a) => a.cancel());    // a slide still running never fights the finger
+  if (instant) el.style.transition = "none";
+  el.style.width = lens.w + "px";
+  el.style.transform = `translateX(${x.toFixed(1)}px) scale(${sx.toFixed(3)}, ${sy.toFixed(3)})`;
+  if (instant) { void el.offsetWidth; el.style.transition = ""; }
+  lens.x = x;
+}
+
+function placeLens(animate) {
+  /* The lens to the tab of this screen: flowing there after a tap, at once when the bar changes size. */
+  const nav = document.getElementById("nav");
+  if (!lens.el || lens.drag || !phoneBar()) return;
+  const here = nav.querySelector("a.phone-only[aria-current='page']");
+  if (!here || nav.hidden) { lens.el.classList.remove("shown"); return; }
+  const x = here.offsetLeft, w = here.offsetWidth;
+  if (x === lens.x && w === lens.w && lens.el.classList.contains("shown")) return;
+  const from = lens.x;
+  lens.w = w;
+  if (!animate || from === null || !lens.el.classList.contains("shown") || lessMotion() || !lens.el.animate) {
+    lensSet(x, 1, 1, true);
+    lens.el.classList.add("shown");
+    return;
+  }
+  lensSet(x, 1, 1, true);
+  const d = x - from, s = Math.min(0.32, Math.abs(d) / 420);
+  lens.el.animate([
+    { transform: `translateX(${from}px) scale(1, 1)` },
+    { transform: `translateX(${from + d * 0.62}px) scale(${1 + s}, ${1 - s * 0.45})`, offset: 0.42 },
+    { transform: `translateX(${x + d * 0.05}px) scale(${1 - s * 0.18}, ${1 + s * 0.12})`, offset: 0.74 },
+    { transform: `translateX(${x}px) scale(1, 1)` }],
+    { duration: 540, easing: "cubic-bezier(.3, .7, .25, 1)" });
+}
+
+function tabAt(nav, center) {
+  /* The tab whose middle is nearest the lens's middle. */
+  let best = null, gap = Infinity;
+  for (const a of nav.querySelectorAll("a.phone-only")) {
+    const d = Math.abs(a.offsetLeft + a.offsetWidth / 2 - center);
+    if (d < gap) { gap = d; best = a; }
+  }
+  return best;
+}
+
+function lensFollow(nav, clientX, now) {
+  const drag = lens.drag, rect = nav.getBoundingClientRect();
+  const dt = Math.max(1, now - drag.t), v = (clientX - drag.lastX) / dt;          // px per ms
+  drag.v = drag.v * 0.6 + v * 0.4;
+  drag.lastX = clientX; drag.t = now;
+  const x = Math.min(Math.max(clientX - rect.left - lens.w / 2, 4), rect.width - 4 - lens.w);
+  const s = lessMotion() ? 0 : Math.min(0.28, Math.abs(drag.v) * 0.22);
+  const grow = lessMotion() ? 1 : 1.16;
+  lensSet(x, grow + s, grow - s * 0.55);
+  const under = tabAt(nav, x + lens.w / 2);
+  for (const a of nav.querySelectorAll("a.phone-only")) a.classList.toggle("under", a === under);
+  drag.under = under && under.getAttribute("href");      // by its address: the bar may be redrawn while you hold it
+  clearTimeout(lens.rest);                            // the finger rests: the stretch eases away
+  lens.rest = setTimeout(() => { if (lens.drag === drag) { drag.v = 0; lensSet(lens.x, grow, grow); } }, 90);
+}
+
+function lensDown(e) {
+  const nav = e.currentTarget;
+  if (lens.drag && !(nav.hasPointerCapture && nav.hasPointerCapture(lens.drag.id))) lensEnd(nav);   // a press lost on the way
+  if (!phoneBar() || lens.drag || (e.pointerType === "mouse" && e.button !== 0)) return;
+  const a = e.target.closest && e.target.closest("a.phone-only");
+  if (!a || !lens.el.classList.contains("shown")) return;
+  try { nav.setPointerCapture(e.pointerId); } catch (err) { /* the press still works as a plain tap */ }
+  lens.drag = { id: e.pointerId, lastX: e.clientX, t: e.timeStamp, v: 0, under: a.getAttribute("href") };
+  nav.classList.add("pressing");
+  lensFollow(nav, e.clientX, e.timeStamp);
+}
+
+function lensMove(e) {
+  if (lens.drag && e.pointerId === lens.drag.id) lensFollow(e.currentTarget, e.clientX, e.timeStamp);
+}
+
+function lensEnd(nav) {
+  clearTimeout(lens.rest);
+  nav.classList.remove("pressing");
+  for (const a of nav.querySelectorAll("a.phone-only.under")) a.classList.remove("under");
+  lens.drag = null;
+}
+
+function lensUp(e) {
+  const drag = lens.drag, nav = e.currentTarget;
+  if (!drag || e.pointerId !== drag.id) return;
+  const target = drag.under && nav.querySelector(`a.phone-only[href="${drag.under}"]`);
+  lensEnd(nav);
+  lens.swallow = true;                                // this press opens the tab itself; the link's own click is dropped
+  setTimeout(() => { lens.swallow = false; }, 450);
+  if (target) {
+    lens.w = target.offsetWidth;
+    lensSet(target.offsetLeft);                       // settles with the bar's spring (app.css)
+    const name = target.getAttribute("href");
+    if (name && name !== location.hash) location.hash = name;
+    else window.scrollTo({ top: 0, behavior: lessMotion() ? "auto" : "smooth" });   // the tab you are on: back to its top
+  }
+}
+
+function lensCancel(e) {
+  if (!lens.drag || (e.pointerId !== undefined && e.pointerId !== lens.drag.id)) return;
+  lensEnd(e.currentTarget);
+  lens.x = null;
+  placeLens(false);
 }
 
 function render() {
