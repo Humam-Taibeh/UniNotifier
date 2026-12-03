@@ -306,7 +306,7 @@ def test_announce_first_run_and_duplicate_files():
 
     docs = []
     orig = monitor.deliver
-    monitor.deliver = lambda header, body="", url=None, rows=None, shots=(), shot_name="", document=None: \
+    monitor.deliver = lambda header, body="", url=None, rows=None, shots=(), shot_name="", document=None, app=None: \
         docs.append((header, document)) or True
     try:
         with tempfile.TemporaryDirectory() as tmp:
@@ -359,7 +359,7 @@ def test_a_file_whose_message_failed_is_sent_with_the_file_next_time():
         # the message now carries the file
         monitor = _package("uninotifier.monitor")
         docs, orig = [], monitor.deliver
-        monitor.deliver = lambda header, body="", url=None, rows=None, shots=(), shot_name="", document=None: \
+        monitor.deliver = lambda header, body="", url=None, rows=None, shots=(), shot_name="", document=None, app=None: \
             docs.append((header, document)) or True
         try:
             item = {"name": "Lecture 1", "type": "resource", "course": course, "cmid": "1",

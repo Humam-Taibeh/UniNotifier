@@ -446,9 +446,12 @@ button.row-btn .body > span { text-align: match-parent; }       /* an English na
   display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden;
 }
 .feed .row-actions { margin-top: 4px; }
-.feed-actions { display: flex; align-items: center; gap: 8px; margin: 0 0 -6px; min-height: 8px; }
+.feed-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; margin: 0 0 -6px; min-height: 8px; }
 .feed-actions .text-btn { min-height: 34px; font-size: 13px; }
 .feed-actions .feed-remind { margin-inline-start: auto; width: 34px; height: 34px; margin-inline-end: -6px; }
+.feed-actions .feed-done { color: var(--muted); }
+.feed-actions .feed-done.on { color: var(--accent); text-decoration: none; }
+.feed-actions .text-btn:disabled { opacity: .6; cursor: progress; }
 
 /* ------------------------------------------------------------------ Me */
 .card.stats { display: flex; padding: 16px; }

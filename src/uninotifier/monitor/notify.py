@@ -29,7 +29,7 @@ log = logging.getLogger("uninotifier")
 
 def deliver(header: str, body: str = "", url: str | None = None, rows: list | None = None,
             shots: list[bytes] = (), shot_name: str = "screenshot.png",
-            document: Path | None = None) -> bool:
+            document: Path | None = None, app: dict | None = None) -> bool:
     """Send one notification in the clearest shape Telegram allows:
       * a file goes as a document, captioned with the header (the full text
         follows separately when it doesn't fit a caption);
@@ -37,11 +37,25 @@ def deliver(header: str, body: str = "", url: str | None = None, rows: list | No
         whole message when it fits, otherwise followed by the full text;
       * long text is split into parts; buttons ride on the last message.
     Returns whether the text reached Telegram (that is what gets retried). What went out is also kept in the
-    web app's feed (feed.py), once, when it was delivered."""
+    web app's feed (feed.py), once, when it was delivered, with what the app can do with it (`app`: app_extra)."""
     sent = _send(header, body, url, rows, shots, shot_name, document)
     if sent:
-        feed.record("moodle", media.compose(header, body), url)     # never raises: the message is out
+        feed.record("moodle", media.compose(header, body), url, app)     # never raises: the message is out
     return sent
+
+
+def app_extra(item: dict, path: Path | None = None) -> dict:
+    """For the web app: the saved file (relative to the archive; a folder or a file elsewhere is left out) and the
+    activity's Mark as done, when it has one (the same rule as the chat's button). Never fails a send."""
+    extra = {}
+    try:
+        if media.completion_rows(item):
+            extra.update(cmid=item["cmid"], done=bool(item.get("done")))
+        if path is not None and path.is_file():
+            extra["file"] = archive.ensure_inside_archive(path).relative_to(archive.ARCHIVE_ROOT.resolve()).as_posix()
+    except (OSError, ValueError, archive.ArchiveBoundaryError) as e:
+        log.info("The app cannot open this item's file (%s)", type(e).__name__)
+    return extra
 
 
 def _send(header: str, body: str, url: str | None, rows: list | None, shots, shot_name: str,
@@ -116,7 +130,7 @@ def notify_file_update(item: dict, artifact: dict) -> bool:
     note = "\n".join(n for n in (marks_note(path, item, artifact.get("grade")),
                                   midterm_note(item.get("course", ""), [path.name, item.get("name", "")], artifact.get("grade"))) if n)
     return deliver(f"{text}\n{note}" if note else text, url=item["url"], rows=reminder_rows(item, "u"),
-                   document=path if items.uploadable(path) else None)
+                   document=path if items.uploadable(path) else None, app=app_extra(item, path))
 
 
 def notify_content_update(item: dict, artifact: dict) -> bool:
@@ -127,7 +141,7 @@ def notify_content_update(item: dict, artifact: dict) -> bool:
         changed = body_text(item)                      # nothing to compare with and no picture: the current wording
     return deliver(f"{header}\n{note}" if note else header, changed, item["url"],
                    media.completion_rows(item) + reminder_rows(item, "e", artifact.get("shots", [])),
-                   artifact.get("shots", []), shot_filename(item))
+                   artifact.get("shots", []), shot_filename(item), app=app_extra(item))
 
 
 def notify_grade(item: dict, grade: str, artifact: dict) -> bool:
@@ -154,20 +168,21 @@ def notify_new_item(item: dict, deadline: dict | None, artifact: dict,
     shots, shot_name = artifact.get("shots", []), shot_filename(item)
     rows = media.completion_rows(item) + reminder_rows(item, shots=shots)
     body = body_text(item, shown=bool(shots))
+    app = app_extra(item)
 
     if kind == "link" and artifact.get("target"):
-        return deliver(media.build_link_message(item, artifact["target"], deadline), body, url, rows)
+        return deliver(media.build_link_message(item, artifact["target"], deadline), body, url, rows, app=app)
 
     if kind == "unknown":
-        return deliver(media.build_unclassified_message(item), body, url, rows, shots, shot_name)
+        return deliver(media.build_unclassified_message(item), body, url, rows, shots, shot_name, app=app)
 
     if kind == "meeting":
         return deliver(media.build_meeting_message(item, artifact.get("meeting")), body, url,
-                       media.meeting_rows(item, artifact.get("meeting")) + rows, shots, shot_name)
+                       media.meeting_rows(item, artifact.get("meeting")) + rows, shots, shot_name, app=app)
 
     if kind == "attendance":
         return deliver(media.build_attendance_message(item, artifact.get("sessions")), body, url,
-                       media.attendance_rows(item) + rows, shots, shot_name)
+                       media.attendance_rows(item) + rows, shots, shot_name, app=app)
 
     grade = artifact.get("grade")
     status = None
@@ -186,7 +201,8 @@ def notify_new_item(item: dict, deadline: dict | None, artifact: dict,
              midterm_note(item.get("course", ""), [saved_path.name if saved_path else "", item.get("name", "")], grade) if kind == "file" else "",
              screenshot_note(artifact)]
     header = media.build_item_message(item, deadline, "\n".join(n for n in notes if n), grade, status)
-    return deliver(header, body_text(item, shown=bool(shots or document)), url, rows, shots, shot_name, document)
+    return deliver(header, body_text(item, shown=bool(shots or document)), url, rows, shots, shot_name, document,
+                   app=app_extra(item, saved_path))
 
 
 def pin_rows(key: str, note: str, course: str, url: str, shots=()) -> list[list[dict]]:

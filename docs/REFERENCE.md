@@ -857,6 +857,18 @@ browser has them; never with Reduce motion). Each thing has one home:
   Change marks, its open tasks (each with Remind me), and the latest updates that name it.
 - **Updates**: what the bot told you lately (the feed below), grouped New / Today / Earlier, filtered by Messages,
   Moodle, Marks or Other; each with Open and Remind me; Mark all read. What was seen is remembered on the device.
+  A Moodle item the check saved also has **Open file** and, when the activity has Moodle's own toggle, **Mark as
+  done**. The feed keeps the file relative to the archive and the activity's id (`notify.app_extra`, checked again by
+  `feed._extra`: never absolute, never climbing out); the app sees only the file's name and whether it is done.
+  `GET /api/file/<entry id>` serves the file by the entry, never by a path from the request, only if it still resolves
+  inside the archive (`archive.ensure_inside_archive`; above `MAX_FILE`, 25 MB, it answers 413 and the app says to
+  open it on Moodle). Only a PDF or a picture is marked to show in place; anything else (a saved web page too) is
+  only ever a download. The app fetches it with its session and hands it to the phone as a file to preview, share or
+  save, as the timetable's PDF. `POST /api/done {"id", "done"}` sets the completion on Moodle as the chat's ✅ button does
+  (`moodle.http_set_completion`, then `set_item_done`, which also updates the feed: the chat's button and the app's
+  stay in step); a refusal, Moodle out of reach (502) or an
+  expired session (409) is told and changes nothing. It is your press, never automatic: Auto Mark as done stays its own
+  setting.
 - **Me**: the GPA and the hours done, then Grades, What do I need?, Degree plan, Reminders, Attendance,
   Transcript & balance, Look up a friend and Settings.
 - **Grades**: the GPA and with this term so far; this term's marks as bars (each opens its course); + Add or change

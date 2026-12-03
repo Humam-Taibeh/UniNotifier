@@ -180,7 +180,10 @@ def set_item_done(cmid: str, done: bool) -> None:
     next monitor run would read the same state back from the portal). The read and
     the write happen under the file's write lock, which the monitor's saves take too:
     the bot never writes back a copy older than the monitor's latest save (that would
-    make the next check announce again what it had just announced)."""
+    make the next check announce again what it had just announced). The web app's Updates say so too (feed.set_done:
+    the chat's button and the app's stay in step)."""
+    from uninotifier import feed
+    feed.set_done(cmid, done)                         # never raises; a busy feed only leaves the app's card stale
     try:
         with fileio.write_lock(chat.DATA_FILE):
             state = chat.load_state()

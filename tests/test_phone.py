@@ -529,3 +529,109 @@ def test_a_microsoft_sign_in_is_answered_in_the_app():
             mfa.MFA_REQUEST, mfa.MFA_RESPONSE = keep_files
             auth.STATE_FILE = keep
             auth._cache.update(mtime=None, state=None)
+
+
+def test_a_saved_lecture_file_opens_and_is_marked_done_in_the_app():
+    """A Moodle item the check saved keeps, in Updates, its file (relative to the archive) and its Mark as done. The
+    app opens the file by the entry's id, never by a path: a file outside the archive, gone, or named by anything but
+    an id is not served, and only a PDF or a picture opens in place (anything else downloads). Mark as done goes to
+    Moodle as the chat's button does, from a paired device; a refusal, an expired session or Moodle out of reach is
+    told and changes nothing; the app never sees the path or Moodle's id."""
+    import requests
+    from uninotifier import archive, moodle
+    from uninotifier.bot import app as bot_app
+    from uninotifier.monitor import notify
+    with tempfile.TemporaryDirectory() as tmp:
+        auth, keep = _isolated_auth(tmp)
+        feed, keep_feed = _isolated_feed(tmp)
+        root = Path(tmp) / "University"
+        (root / "Alpha Course" / "01_Lectures").mkdir(parents=True)
+        lecture = root / "Alpha Course" / "01_Lectures" / "Week 1 slides.pdf"
+        lecture.write_bytes(b"%PDF-1.4 invented")
+        page = root / "Alpha Course" / "01_Lectures" / "notes.html"
+        page.write_text("<script>alert(1)</script>", encoding="utf-8")
+        outside = Path(tmp) / "outside.txt"
+        outside.write_text("not yours to read", encoding="utf-8")
+        keep_root = (archive.ARCHIVE_ROOT, archive._ARCHIVE_ROOT_RESOLVED)
+        archive.ARCHIVE_ROOT, archive._ARCHIVE_ROOT_RESOLVED = root, root.resolve()
+        keep_moodle = (moodle.http_set_completion, bot_app.chat.DATA_FILE)
+        bot_app.chat.DATA_FILE = Path(tmp) / "saved_items.json"
+        bot_app.chat.DATA_FILE.write_text(json.dumps({"content": {"r": {"cmid": "4321", "done": False}}}), encoding="utf-8")
+        mirrored = lambda: json.loads(bot_app.chat.DATA_FILE.read_text(encoding="utf-8"))["content"]["r"]["done"]
+        os.environ["WEB_APP"] = "true"
+        srv = _Server()
+        try:
+            item = {"type": "resource", "cmid": "4321", "manual": True, "done": False}
+            extra = notify.app_extra(item, lecture)
+            assert extra == {"cmid": "4321", "done": False, "file": "Alpha Course/01_Lectures/Week 1 slides.pdf"}
+            assert notify.app_extra({"type": "resource", "cmid": "1"}, outside) == {}, "no toggle; a file elsewhere"
+            assert notify.app_extra({"type": "assign", "cmid": "2", "manual": True}, root / "Alpha Course") == {}
+            for bad in ("/etc/passwd", "../outside.txt", "C:/Windows/win.ini", "a/../../b", "\\\\server\\x"):
+                assert "file" not in feed._extra({"file": bad}), bad
+            assert feed._extra({"cmid": "12; drop"}) == {} and feed._extra({"cmid": 12})["cmid"] == "12"
+
+            assert feed.record("moodle", "📁 *New File*\n\nWeek 1 slides", "https://moodle.example/1", extra)
+            assert feed.record("moodle", "📁 *New Page*\n\nNotes", None, {"file": "Alpha Course/01_Lectures/notes.html"})
+            assert feed.record("moodle", "📢 *News*\n\nNo file", None)
+            entries = json.loads(feed.FEED_FILE.read_text(encoding="utf-8"))
+            entries.append({**entries[-1], "id": "0" * 16, "title": "By hand", "file": "../outside.txt"})      # written by hand: still refused
+            feed.FEED_FILE.write_text(json.dumps(entries), encoding="utf-8")
+            ids = {e["title"]: e["id"] for e in entries}
+
+            jar = {"Cookie": srv.pair(auth.new_pairing())[1]["set-cookie"].split(";")[0]}
+            shown = {e["title"]: e for e in json.loads(srv.ask("GET", "/api/inbox", headers=jar)[2])["items"]}
+            assert shown["New File"]["file_name"] == "Week 1 slides.pdf" and shown["New File"]["done"] is False
+            assert not any(k in e for e in shown.values() for k in ("file", "cmid")), "never the path or Moodle's id"
+            assert "done" not in shown["News"] and "file_name" not in shown["News"]
+
+            status, headers, body = srv.ask("GET", "/api/file/" + ids["New File"], headers=jar)
+            assert status == 200 and body == b"%PDF-1.4 invented" and headers["content-type"] == "application/pdf"
+            assert headers["content-disposition"].startswith("inline;") and "Week%201%20slides.pdf" in headers["content-disposition"]
+            status, headers, _ = srv.ask("GET", "/api/file/" + ids["New Page"], headers=jar)
+            assert status == 200 and headers["content-type"] == "application/octet-stream"
+            assert headers["content-disposition"].startswith("attachment;"), "a web page is never opened in the app's origin"
+            for path in ("/api/file/" + "0" * 16, "/api/file/" + ids["News"], "/api/file/../../outside.txt",
+                         "/api/file/Alpha%20Course%2F01_Lectures%2FWeek%201%20slides.pdf", "/api/file/"):
+                assert srv.ask("GET", path, headers=jar)[0] == 404, path
+            assert srv.ask("GET", "/api/file/" + ids["New File"])[0] == 401, "only a paired device"
+            from uninotifier.web import server
+            keep_max, server.MAX_FILE = server.MAX_FILE, 4
+            try:
+                assert srv.ask("GET", "/api/file/" + ids["New File"], headers=jar)[0] == 413, "too big for a phone"
+            finally:
+                server.MAX_FILE = keep_max
+            lecture.unlink()
+            assert srv.ask("GET", "/api/file/" + ids["New File"], headers=jar)[0] == 404, "gone from the PC"
+
+            post = {**jar, **srv.origin, "Content-Type": "application/json"}
+            ask = lambda body: srv.ask("POST", "/api/done", headers=post, body=json.dumps(body).encode())
+            moodle.http_set_completion = lambda cmid, done: (cmid, done) == ("4321", True)
+            assert ask({"id": ids["News"], "done": True})[0] == 400 and ask({"id": ids["New File"], "done": "yes"})[0] == 400
+            assert ask({"id": "nope", "done": True})[0] == 400
+            status, _, body = ask({"id": ids["New File"], "done": True})
+            assert status == 200 and json.loads(body) == {"done": True} and mirrored() is True, "the chat's lists too"
+            assert feed.find(ids["New File"])["done"] is True, "Updates says so after a reload"
+            assert ask({"id": ids["New File"], "done": False})[0] == 502, "Moodle refused: told"
+            assert feed.find(ids["New File"])["done"] is True and mirrored() is True, "and nothing changed"
+            bot_app.set_item_done("4321", False)               # the chat's own button: the app's card follows
+            assert feed.find(ids["New File"])["done"] is False
+
+            def expired(cmid, done):
+                raise moodle.SessionExpiredError("expired")
+            moodle.http_set_completion = expired
+            assert ask({"id": ids["New File"], "done": False})[0] == 409
+
+            def offline(cmid, done):
+                raise requests.ConnectionError("down")
+            moodle.http_set_completion = offline
+            assert ask({"id": ids["New File"], "done": False})[0] == 502
+            assert srv.ask("POST", "/api/done", headers={**srv.origin, "Content-Type": "application/json"},
+                           body=json.dumps({"id": ids["New File"], "done": False}).encode())[0] == 401
+        finally:
+            srv.close()
+            del os.environ["WEB_APP"]
+            archive.ARCHIVE_ROOT, archive._ARCHIVE_ROOT_RESOLVED = keep_root
+            moodle.http_set_completion, bot_app.chat.DATA_FILE = keep_moodle
+            feed.FEED_FILE = keep_feed
+            auth.STATE_FILE = keep
+            auth._cache.update(mtime=None, state=None)

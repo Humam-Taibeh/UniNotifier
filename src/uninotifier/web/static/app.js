@@ -36,6 +36,8 @@ const STRINGS = {
     absMore: "One absence more", absLess: "One absence fewer", notCounted: "Absences are not counted for this course.",
     marksSoFar: "Marks so far", midtermRow: "Midterm", courseworkRow: "Before the final", officialRow: "Final mark",
     bestReach: "Best you can still reach", changeMarks: "Change marks", toDo: "To do", latest: "Latest on Moodle",
+    openFile: "Open file", openingFile: "Opening the file…", fileGone: "This file is no longer on the PC.", fileTooBig: "This file is too big for the app. Open it on Moodle.", onMoodle: "Moodle", markDone: "Mark as done", doneMark: "Done", markingDone: "Telling Moodle…",
+    markedDone: "Marked as done on Moodle.", markedNotDone: "Marked as not done on Moodle.",
     remindMe: "Remind me", clearMarks: "Clear mine", open: "Open", courseMissing: "That course is not in this term's list.",
     nOfTotal: "{n} new since you last looked", allCaught: "All caught up", markAllRead: "Mark all read",
     all: "All", messages: "Messages", moodle: "Moodle", marksFilter: "Marks", other: "Other",
@@ -211,6 +213,8 @@ const STRINGS = {
     absMore: "غياب زيادة", absLess: "غياب أقل", notCounted: "هالمادة ما بينحسبلها غياب.",
     marksSoFar: "علاماتك لحد هسا", midtermRow: "الميد", courseworkRow: "قبل الفاينل", officialRow: "العلامة النهائية",
     bestReach: "أعلى علامة لسا بتقدر توصلها", changeMarks: "عدّل العلامات", toDo: "المطلوب", latest: "آخر إشي على Moodle",
+    openFile: "افتح الملف", openingFile: "عم بفتح الملف…", fileGone: "هالملف مش موجود على الكمبيوتر هلأ.", fileTooBig: "هالملف كبير على التطبيق. افتحه من Moodle.", onMoodle: "Moodle", markDone: "علّمه إنه خلص", doneMark: "خلص", markingDone: "عم بحكي لـ Moodle…",
+    markedDone: "تعلّم إنه خلص على Moodle.", markedNotDone: "انشال علامة إنه خلص على Moodle.",
     remindMe: "ذكّرني", clearMarks: "امسح يلي كتبته", open: "افتح", courseMissing: "هالمادة مش من مواد هالفصل.",
     nOfTotal: "{n} جديد من آخر مرة فتحت", allCaught: "ما في إشي جديد", markAllRead: "علّم الكل مقروء",
     all: "الكل", messages: "الرسائل", moodle: "Moodle", marksFilter: "العلامات", other: "غيره",
@@ -1595,9 +1599,51 @@ function feedCard(e, now, fresh) {
       h("div", { class: "feed-top" }, h("strong", { dir: "auto", text: e.title }), h("span", { class: "time", text: fmtSpan(e.at - now) })),
       e.text ? h("p", { class: "feed-text", dir: "auto", text: e.text }) : null,
       h("div", { class: "feed-actions" },
-        url ? h("a", { class: "text-btn", href: url, target: "_blank", rel: "noopener noreferrer" }, icon("out", 15), t("open")) : null,
+        e.file_name ? h("button", { type: "button", class: "text-btn feed-file", title: e.file_name,
+          "aria-label": t("openFile") + ": " + e.file_name, onClick: () => openSaved(e) }, icon("file", 15), t("openFile")) : null,
+        url ? h("a", { class: "text-btn", href: url, target: "_blank", rel: "noopener noreferrer" }, icon("out", 15), t(e.file_name ? "onMoodle" : "open")) : null,
+        "done" in e ? doneButton(e) : null,
         h("button", { type: "button", class: "icon-btn small feed-remind", "aria-label": t("remindMe"), title: t("remindMe"),
           onClick: () => remindSheet(e.title) }, icon("reminders", 18)))));
+}
+
+async function openSaved(e) {
+  /* A lecture file the bot saved on the PC: fetched with this device's session and handed to the phone (its preview,
+     share and save), the way the timetable's PDF is — a plain link would leave a Home Screen app without its session. */
+  if (e.opening) return;
+  e.opening = true;
+  notify(t("openingFile"));
+  try {
+    const url = await fileAsDataUrl("/api/file/" + encodeURIComponent(e.id));
+    if (url) h("a", { href: url, download: e.file_name }).click();
+    else if (app.paired !== false) notify(t("fileGone"));          // not paired any more: the pairing screen says so
+  } catch (err) {
+    notify(String(err.message).includes("413") ? t("fileTooBig") : t("fileGone"));
+  } finally {
+    e.opening = false;
+  }
+}
+
+function doneButton(e) {
+  /* Mark as done on Moodle, as the chat's button: pressed, it says so while Moodle answers; a refusal is told. */
+  const press = async () => {
+    if (e.busy) return;
+    e.busy = true;
+    render();
+    try {
+      const answer = await post("/api/done", { id: e.id, done: !e.done });
+      if (answer.ok) { e.done = answer.body.done; notify(e.done ? t("markedDone") : t("markedNotDone")); }
+      else if (answer.status !== 401) notify(answer.body.error || t("actionFailed"));
+    } catch (err) {
+      notify(t("offline"));
+    } finally {
+      e.busy = false;
+      render();
+    }
+  };
+  return h("button", { type: "button", class: "text-btn feed-done" + (e.done ? " on" : ""), "aria-pressed": String(!!e.done),
+    disabled: e.busy || null, onClick: press }, icon(e.done ? "check" : "task", 15),
+    e.busy ? t("markingDone") : e.done ? t("doneMark") : t("markDone"));
 }
 
 function viewUpdates(d) {

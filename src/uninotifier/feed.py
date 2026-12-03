@@ -2,7 +2,9 @@
 The feed: the last KEEP things the bot told you, for the web app's Inbox (and, later, its push notifications).
 
 Only kept while the web app is on (WEB_APP=true): without it nothing new is written. Each entry is what the message
-said, as plain text — {"id", "at", "kind", "title", "text", "url"} — never a password or a code (those never become
+said, as plain text — {"id", "at", "kind", "title", "text", "url"}, and for a Moodle item the app can act on, "file"
+(the saved file, relative to the archive: the app opens it) and "cmid" + "done" (its Mark as done) — never a password
+or a code (those never become
 messages in the first place). The scheduled check and the bot both add to it, so every change is one
 read-modify-write under fileio.write_lock. Adding never raises: a feed that cannot be written is logged and the
 message itself has already gone out.
@@ -51,7 +53,26 @@ def split(markdown: str) -> tuple[str, str]:
     return title, "\n".join(lines[1:])
 
 
-def add(kind: str, title: str, text: str = "", url: str | None = None, now: float | None = None) -> bool:
+_CMID = re.compile(r"\d{1,12}")
+
+
+def _extra(extra: dict | None) -> dict:
+    """What the app can do with an entry: open its saved file (a relative path inside the archive, never absolute or
+    climbing out) and tick its Mark as done (a Moodle id)."""
+    kept = {}
+    path = (extra or {}).get("file")
+    if isinstance(path, str) and 0 < len(path) <= 400:
+        path = path.replace("\\", "/")
+        if not path.startswith("/") and ":" not in path and ".." not in path.split("/"):
+            kept["file"] = path
+    cmid = (extra or {}).get("cmid")
+    if isinstance(cmid, (str, int)) and _CMID.fullmatch(str(cmid)):
+        kept.update(cmid=str(cmid), done=bool((extra or {}).get("done")))
+    return kept
+
+
+def add(kind: str, title: str, text: str = "", url: str | None = None, now: float | None = None,
+        extra: dict | None = None) -> bool:
     """Keep one entry. Returns whether it was kept (False when the web app is off or the file is busy/unreadable)."""
     if not enabled() or not (title or text):
         return False
@@ -59,7 +80,7 @@ def add(kind: str, title: str, text: str = "", url: str | None = None, now: floa
     entry = {"id": secrets.token_hex(8), "at": time.time() if now is None else now,
              "kind": kind if kind in KINDS else "other", "title": redact(LEADING_SYMBOLS.sub("", str(title)))[:200],
              "text": redact(str(text or ""))[:TEXT_LIMIT],
-             "url": url if isinstance(url, str) and url.startswith("https://") else None}
+             "url": url if isinstance(url, str) and url.startswith("https://") else None, **_extra(extra)}
     try:
         with fileio.write_lock(FEED_FILE, wait=LOCK_WAIT):
             entries = _load()
@@ -76,22 +97,48 @@ def add(kind: str, title: str, text: str = "", url: str | None = None, now: floa
     return True
 
 
-def add_message(kind: str, markdown: str, url: str | None = None) -> bool:
+def add_message(kind: str, markdown: str, url: str | None = None, extra: dict | None = None) -> bool:
     title, text = split(markdown)
-    return add(kind, title, text, url)
+    return add(kind, title, text, url, extra=extra)
 
 
-def record(kind: str, markdown: str, url: str | None = None) -> bool:
+def record(kind: str, markdown: str, url: str | None = None, extra: dict | None = None) -> bool:
     """add_message for a message that has ALREADY gone out: never raises, whatever happens, so keeping it can never
     make a delivered message look failed (and be sent again). Anything unexpected is reported through failsafe."""
     try:
-        return add_message(kind, markdown, url)
+        return add_message(kind, markdown, url, extra)
     except Exception as e:
         from uninotifier import failsafe
         log.exception("Feed: keeping a message failed")
         failsafe.bug("feed:record", "The web app's Inbox could not keep a message", e,
                      "The message itself went out; only the app's Inbox misses it.")
         return False
+
+
+def find(entry_id) -> dict | None:
+    """One entry by its id (the app names an entry, never a path or a Moodle id); None when it is gone."""
+    if not isinstance(entry_id, str) or not re.fullmatch(r"[0-9a-f]{16}", entry_id):
+        return None
+    return next((e for e in recent(KEEP) if e.get("id") == entry_id), None)
+
+
+def set_done(cmid: str, done: bool) -> bool:
+    """Mark as done changed on Moodle: every entry of that activity says so. False when the web app is off or it could
+    not be written; nothing is written when no entry changes."""
+    if not enabled() or not FEED_FILE.exists():
+        return False
+    try:
+        with fileio.write_lock(FEED_FILE, wait=LOCK_WAIT):
+            entries = _load()
+            changed = [e for e in entries if e.get("cmid") == cmid and e.get("done") != bool(done)]
+            for entry in changed:
+                entry["done"] = bool(done)
+            if changed:
+                fileio.write_json_atomic(FEED_FILE, entries)
+    except (OSError, ValueError, TimeoutError) as e:
+        log.warning("Feed: Mark as done not kept (%s)", type(e).__name__)
+        return False
+    return True
 
 
 def recent(limit: int = 50) -> list[dict]:
