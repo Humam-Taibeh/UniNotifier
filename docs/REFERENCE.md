@@ -972,7 +972,8 @@ GPA screen and the app), `attendance.json` under `attendance.lock`.
 - **Phone notifications** (`web/push.py`, Web Push). Settings → Notifications switches them on for the device
   (on an iPhone, in the app on the Home Screen). The browser subscribes at its push service (Apple, Google,
   Mozilla, Microsoft — no other address is accepted) with this PC's public key; the bot's push thread then sends
-  every new feed entry, oldest first, each once: encrypted for that device alone (RFC 8291 aes128gcm, checked
+  every new feed entry, oldest first, each once (it looks every second, and at once when the bot itself keeps an
+  entry, `push.wake`): encrypted for that device alone (RFC 8291 aes128gcm, checked
   against the RFC's own test vector) and signed with this PC's key (VAPID ES256, a 12-hour token whose `sub` is
   the app's https name, never an e-mail). A device its service reports gone (404/410) is forgotten. The key is
   `data/web_push_key.pem`, made once; the devices `data/web_push.json`. It uses the `cryptography` package
@@ -983,6 +984,21 @@ GPA screen and the app), `attendance.json` under `attendance.lock`.
   check keeps sending (and writing the feed) while the bot, which pushes, is stopped; when the bot is back, what it
   never pushed comes too — an entry up to `MAX_AGE` (an hour) old by itself, older ones up to `MISSED_AGE` (a day)
   together as one notification ("N updates you missed", a single one as itself). Older than that: Updates only.
+  **Pause Slack notifications** (Settings → Notifications, `push.chat_paused`, kept in `web_push.json`): the bot's
+  own notifications go to the app only. They are held at the one place every message leaves (`notifier.held`, in
+  `_request`, `call_api` and `upload`): a new message (send methods only, never an edit) from the scheduled check
+  (`monitor.py` sets `notifier.ROUTINE_PROCESS`) or from one of the bot's background clocks (its thread's name in
+  `notifier.ROUTINE_THREADS`) is not sent and counts as delivered. Its words are kept in the feed right there, so
+  none is lost even when its sender keeps nothing; when the sender keeps it too (the same title within
+  `HELD_MERGE`, 30 seconds), the two become one entry with the sender's kind and link (`feed.add`, `held`); a held
+  entry does not wake the push thread, so the sender's details are usually merged before it is pushed. A long
+  message's later parts, and a file's "Description" that follows it, belong to its first. When the feed cannot keep
+  it (busy, unreadable), the message goes to the chat after all. Replies to you, a /check you asked for, error alerts
+  (the check's `alert_error`, failsafe's alerts and their "fixed" follow-ups), the Microsoft sign-in's own
+  conversation (it may carry the number, never kept in the feed; the phone gets its own push) and edits still go to
+  the chat (`notifier.always`). It holds only while the web app is on and a device gets
+  notifications; it cannot be switched on before one does. While no push service answers, or quiet hours hold
+  something, the push thread looks every five seconds instead of every second.
 - **The Updates feed** (`feed.py`, `data/web_feed.json`): every notification the scheduled check delivered
   (`monitor/notify.deliver`, and its own messages through `alerts.send_telegram`: deadline reminders, closed
   assignments, a new course, health alerts), every Moodle message or notification the Inbox Watch forwarded, your

@@ -122,7 +122,8 @@ def _deliver(kind: str, text: str, fingerprint: str) -> bool:
         if not (token and chat):
             log.warning("failsafe: no Telegram credentials — could not report %s", kind)
             return False
-        ok = bool(send(token, chat, text))
+        with notifier.always():                      # an alert reaches the chat even while it is paused for the phone
+            ok = bool(send(token, chat, text))
         if ok:
             with _state():
                 state = _load()
@@ -187,7 +188,8 @@ def _announce(what: str, text: str, wait: bool) -> bool:
 
     def job():
         try:
-            send(token, chat, text)
+            with notifier.always():                  # "fixed" follows its alert to the chat, even paused for the phone
+                send(token, chat, text)
         except Exception:
             log.exception("failsafe: could not send the follow-up for %s", what)
 

@@ -55,7 +55,8 @@ SCREENS = {"/api/today": "today", "/api/inbox": "inbox", "/api/degree": "degree"
            "/api/portal-code": "portal_code", "/api/signin": "microsoft_signin"}
 ACTIONS = ("/api/settings", "/api/check", "/api/reminders", "/api/absences", "/api/finals-check",
            "/api/attend-day", "/api/marks", "/api/gpa-plan", "/api/guest", "/api/portal-code", "/api/signin", "/api/done", "/api/update",
-           "/api/push/subscribe", "/api/push/unsubscribe", "/api/push/test", "/api/push/quiet")   # POST: web/actions.py
+           "/api/push/subscribe", "/api/push/unsubscribe", "/api/push/test", "/api/push/quiet",
+           "/api/push/chat")   # POST: web/actions.py
 FILES = {"/api/timetable.png": ("png", "image/png"),                # the weekly timetable (data.timetable_file)
          "/api/timetable.pdf": ("pdf", "application/pdf")}
 SAVED_TYPES = {".pdf": ("application/pdf", "inline"), ".png": ("image/png", "inline"),   # a saved lecture file: how
@@ -327,6 +328,9 @@ class Handler(BaseHTTPRequestHandler):
                 if path == "/api/push/unsubscribe":
                     push.unsubscribe(request.get("endpoint"))
                     return self._json(200, {"devices": push.devices()})
+                if path == "/api/push/chat":
+                    problem = push.set_chat_paused(request.get("on"))
+                    return self._json(400, {"error": problem}) if problem else self._json(200, actions.state())
                 if path == "/api/push/quiet":
                     problem = push.set_quiet(request.get("on"), request.get("from"), request.get("to"))
                     return self._json(400, {"error": problem}) if problem else self._json(200, actions.state())
