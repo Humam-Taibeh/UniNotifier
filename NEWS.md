@@ -32,7 +32,8 @@ does not have yet when it tells its owner that a new version is ready (newest fi
   for a text message and type its code in the app — no need to open Slack.
 - 📂 **Lecture files in the app**: open a file the bot saved straight from Updates, and tick *Mark as done* there.
 - 🆕 **Update from the app**: Settings → New version shows what is new and installs it with one tap.
-- 🪟 **A glass tab bar** on the phone, like the phone's own apps, that gets out of the way while you read.
+- 🪟 **A glass tab bar** on the phone, like the phone's own apps, that gets out of the way while you read. Hold it
+  and slide your finger: a drop of glass follows you and opens the tab where you let go.
 
 ## 2026-11-21 — A faster timetable, midterm marks, absences — and more privacy
 - 📅 **The weekly timetable opens at once on Slack**: it is uploaded the first time only, then shown from

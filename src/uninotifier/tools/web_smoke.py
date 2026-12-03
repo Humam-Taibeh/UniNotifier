@@ -234,6 +234,47 @@ def _walk_version(page, where: str, problems: list, shots: Path | None, name: st
         page.reload()                                    # its wait for the bot ends here: nothing restarts in this test
 
 
+def _walk_glass_bar(page, where: str, problems: list, shots: Path | None, name: str) -> None:
+    """The phone's tab bar: the glass lens sits under the screen you are on; pressing lifts it, dragging carries it to
+    another tab and letting go opens that tab; a tap moves it too."""
+    def lens_over(tab: str) -> bool:
+        return page.evaluate("""(tab) => {
+            const lens = document.querySelector('.nav-lens'), a = document.querySelector(`.nav a.phone-only[href='#${tab}']`);
+            if (!lens || !a || !lens.classList.contains('shown')) return false;
+            const l = lens.getBoundingClientRect(), r = a.getBoundingClientRect();
+            return Math.abs((l.left + l.width / 2) - (r.left + r.width / 2)) < 4;
+        }""", tab)
+
+    page.evaluate("location.hash = '#today'")
+    page.reload()
+    page.wait_for_timeout(1200)
+    if not lens_over("today"):
+        problems.append(f"{where}: the glass lens is not under Today")
+        return
+    start = page.locator(".nav a.phone-only[href='#today']").bounding_box()
+    end = page.locator(".nav a.phone-only[href='#updates']").bounding_box()
+    y = start["y"] + start["height"] / 2
+    page.mouse.move(start["x"] + start["width"] / 2, y)
+    page.mouse.down()
+    steps = 12
+    for i in range(1, steps + 1):
+        page.mouse.move(start["x"] + start["width"] / 2 + (end["x"] - start["x"]) * i / steps, y)
+        page.wait_for_timeout(16)
+    if not page.locator(".nav.pressing .nav-lens").count():
+        problems.append(f"{where}: pressing the tab bar does not lift the lens")
+    elif shots:
+        page.screenshot(path=str(shots / f"{name}-glass-drag.png"),
+                        clip={"x": 0, "y": end["y"] - 30, "width": page.viewport_size["width"], "height": end["height"] + 60})
+    page.mouse.up()
+    page.wait_for_timeout(900)
+    if not page.evaluate("location.hash") == "#updates" or not lens_over("updates"):
+        problems.append(f"{where}: dragging the lens to Updates did not open it ({page.evaluate('location.hash')})")
+    page.locator(".nav a.phone-only[href='#courses']").click()
+    page.wait_for_timeout(900)
+    if page.evaluate("location.hash") != "#courses" or not lens_over("courses"):
+        problems.append(f"{where}: a tap on Courses did not move the lens there")
+
+
 def _walk_quiet(page, where: str, problems: list) -> None:
     """Settings → Quiet hours: switched on, its times show; switched off again for the next round."""
     page.evaluate("location.hash = '#settings'")
@@ -501,6 +542,8 @@ def main(argv: list[str] | None = None) -> int:
                 _walk_signin(page, where, problems, shots, f"{width}-{lang}-{theme}")
                 _walk_saved_file(page, where, problems, shots, f"{width}-{lang}-{theme}")
                 _walk_version(page, where, problems, shots, f"{width}-{lang}-{theme}")
+                if width < 960:
+                    _walk_glass_bar(page, where, problems, shots, f"{width}-{lang}-{theme}")
                 _walk_quiet(page, where, problems)
                 _walk_devices(page, where, problems, shots, f"{width}-{lang}-{theme}", width < 960)
                 _walk_edit_reminder(page, where, problems)
