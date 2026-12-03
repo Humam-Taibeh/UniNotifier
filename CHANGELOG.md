@@ -7,6 +7,8 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Added
+- Web app: opens fast on a phone — its files are answered from the phone at once (a newer copy is fetched behind
+  them) and the server sends them gzip-packed, instead of every launch waiting for the tunnel to the PC.
 - Web app: it behaves like an app, not a web page — no pinch or double-tap zoom (the iPhone's gesture events are
   stopped too), no sideways rubber band, no selection or long-press menu on its own words, upright and standalone.
 - Web app: **Pause Slack notifications** in Settings — the bot's own notifications reach the app only while the

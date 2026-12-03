@@ -1,6 +1,6 @@
 // The app's service worker: keeps the app's own files so it opens at once (and offline, with the last view).
 // Data (/api/...) is never cached here: it always comes fresh from your PC.
-const CACHE = "uninotifier-shell-v3";
+const CACHE = "uninotifier-shell-v4";
 const SHELL = ["/", "/app.css", "/app.js", "/icon.svg", "/icon-192.png", "/manifest.webmanifest", "/fonts/ReadexPro.ttf"];
 
 self.addEventListener("install", (event) => {
@@ -19,13 +19,18 @@ self.addEventListener("fetch", (event) => {
       || url.pathname === "/pair") {
     return;
   }
-  event.respondWith(fetch(event.request)
-    .then((response) => {
-      const copy = response.clone();
-      if (response.ok) caches.open(CACHE).then((cache) => cache.put(event.request, copy));
+  // The phone's own copy answers at once (a launch never waits for the network, which is the slow part: your PC,
+  // through the tunnel); a newer copy is fetched behind it and is what the next launch shows.
+  const key = url.pathname === "/" || event.request.mode === "navigate" ? "/" : event.request;
+  event.respondWith(caches.match(key).then((kept) => {
+    const fresh = fetch(event.request).then((response) => {
+      if (response.ok) { const copy = response.clone(); caches.open(CACHE).then((cache) => cache.put(key, copy)); }
       return response;
-    })
-    .catch(() => caches.match(event.request)));
+    });
+    if (!kept) return fresh;
+    event.waitUntil(fresh.catch(() => null));
+    return kept;
+  }));
 });
 
 // A push from your PC (web/push.py): shown even when the app is closed. Its content was encrypted for this device.

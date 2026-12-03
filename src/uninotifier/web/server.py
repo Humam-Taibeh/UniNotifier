@@ -15,6 +15,7 @@ listening on this PC only (127.0.0.1:WEB_PORT). It is on when WEB_APP=true in .e
             redacted and reported through failsafe, never printed raw.
 """
 
+import gzip
 import html
 import json
 import logging
@@ -233,7 +234,10 @@ class Handler(BaseHTTPRequestHandler):
         if url.path in STATIC:
             name, kind = STATIC[url.path]
             cache = "no-cache" if name in ("index.html", "sw.js") else "max-age=300"
-            return self._send(200, self.server.static[name], kind, cache=cache)
+            body, packed = self.server.static[name], self.server.packed.get(name)
+            if packed and "gzip" in self.headers.get("Accept-Encoding", "").lower():     # the tunnel is the slow part
+                return self._send(200, packed, kind, [("Content-Encoding", "gzip"), ("Vary", "Accept-Encoding")], cache)
+            return self._send(200, body, kind, [("Vary", "Accept-Encoding")] if packed else None, cache)
         return self._send(404, b"Not found")
 
     def do_POST(self):
@@ -472,6 +476,9 @@ class Server(ThreadingHTTPServer):
         # the app's files, read once (before the port is taken): the pages a browser gets always match this server's
         # code — an app.js from a newer copy on disk would ask for screens this running server does not have yet
         self.static = {name: (STATIC_DIR / name).read_bytes() for name, _ in STATIC.values()}
+        # the same files packed once, here, for a phone that asks (a picture is already packed: left as it is)
+        self.packed = {name: gzip.compress(body, 9, mtime=0) for name, body in self.static.items()
+                       if not name.endswith(".png")}
         super().__init__(*args, **kwargs)
 
     def handle_error(self, request, client_address):

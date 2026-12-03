@@ -1048,7 +1048,8 @@ GPA screen and the app), `attendance.json` under `attendance.lock`.
   app refreshes every minute while open.
 - **Built safely.** The app (`web/static/`) has no framework and no build step; every text goes in with
   `textContent`, so nothing from Moodle can run as code. The service worker keeps the app's own files only,
-  never data.
+  never data, and answers them from the phone first (a newer copy is fetched behind it), so a launch never waits
+  for the tunnel to the PC; the server also sends the files gzip-packed to a browser that asks.
 
 ### The bot's heartbeat, and being told when something breaks
 

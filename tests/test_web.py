@@ -366,6 +366,38 @@ def test_the_app_files_are_safe_and_complete():
     assert "/fonts/ReadexPro.ttf" in server.STATIC and (static / "fonts" / "OFL.txt").is_file()
 
 
+def test_the_app_opens_fast_on_a_phone():
+    """The app's own files travel compressed (the tunnel to the PC is the slow part), the same bytes once unpacked,
+    never for a browser that did not ask; and the service worker answers the app's files from the phone first
+    (a launch never waits for the network), looking for a newer copy behind it."""
+    import gzip
+    with tempfile.TemporaryDirectory() as tmp:
+        auth, keep = _isolated_auth(tmp)
+        srv = _Server()
+        try:
+            plain = srv.ask("GET", "/app.js")
+            assert "content-encoding" not in plain[1], "a browser that did not ask for gzip gets the plain file"
+            packed = srv.ask("GET", "/app.js", headers={"Accept-Encoding": "gzip, deflate, br"})
+            assert packed[1]["content-encoding"] == "gzip" and "accept-encoding" in packed[1]["vary"].lower()
+            assert gzip.decompress(packed[2]) == plain[2] and len(packed[2]) < len(plain[2]) // 2
+            assert int(packed[1]["content-length"]) == len(packed[2])
+            for path in ("/", "/app.css", "/sw.js", "/icon.svg", "/fonts/ReadexPro.ttf"):
+                got = srv.ask("GET", path, headers={"Accept-Encoding": "gzip"})
+                assert got[1]["content-encoding"] == "gzip" and gzip.decompress(got[2]) == srv.ask("GET", path)[2], path
+            png = srv.ask("GET", "/icon-192.png", headers={"Accept-Encoding": "gzip"})
+            assert "content-encoding" not in png[1], "a picture is already compressed"
+            assert srv.ask("HEAD", "/app.js", headers={"Accept-Encoding": "gzip"})[2] == b""
+            assert "content-encoding" not in srv.ask("GET", "/api/today", headers={"Accept-Encoding": "gzip"})[1]
+        finally:
+            srv.close()
+            auth.STATE_FILE = keep
+            auth._cache.update(mtime=None, state=None)
+    worker = (Path(__file__).resolve().parent.parent / "src" / "uninotifier" / "web" / "static" / "sw.js").read_text(encoding="utf-8")
+    fetch = worker[worker.index('addEventListener("fetch"'):worker.index('addEventListener("push"')]
+    assert "caches.match" in fetch and fetch.index("caches.match") < fetch.index("fetch(event.request"), "the cache answers first"
+    assert "/api/" in fetch and '"/"' in worker, "data is never kept; the page itself is"
+
+
 def feed_failsafe():
     from uninotifier import failsafe
     return failsafe
