@@ -64,6 +64,22 @@ def _guest_portal() -> None:
     portal.fetch_many = fetch_many
 
 
+def _walk_quiet(page, where: str, problems: list) -> None:
+    """Settings → Quiet hours: switched on, its times show; switched off again for the next round."""
+    page.evaluate("location.hash = '#settings'")
+    page.wait_for_timeout(700)
+    switch = page.locator("#main [role=switch][aria-label='Quiet hours'], #main [role=switch][aria-label='ساعات الهدوء']")
+    if not switch.count():
+        problems.append(f"{where}: Settings shows no quiet hours")
+        return
+    switch.first.click()
+    page.wait_for_timeout(700)
+    if page.locator("#main .quiet-times input[type=time]").count() != 2:
+        problems.append(f"{where}: quiet hours switched on show no times")
+    switch.first.click()
+    page.wait_for_timeout(500)
+
+
 def _walk_picture(page, where: str, problems: list, shots: Path | None, name: str) -> None:
     """Week → Timetable picture: the drawn timetable shows in a sheet."""
     page.evaluate("location.hash = '#week'")
@@ -261,6 +277,7 @@ def main(argv: list[str] | None = None) -> int:
                     page.keyboard.press("Escape")
                 if shots:
                     shots.mkdir(parents=True, exist_ok=True)
+                _walk_quiet(page, where, problems)
                 _walk_edit_reminder(page, where, problems)
                 _walk_picture(page, where, problems, shots, f"{width}-{lang}-{theme}")
                 _walk_guest(page, where, problems, shots, f"{width}-{lang}-{theme}")

@@ -7,6 +7,8 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Added
+- Web app: **quiet hours** for phone notifications (Settings, off by default): only reminders come in them; the
+  rest comes as one notification when they end.
 - Web app: the timetable picture on Week (🖼️), the same files as Slack's Weekly Timetable button, with Save as PDF.
 - Web app: a reminder can be changed (✏️ on Reminders: its words and its time, through `reminders.update`).
 - **A friend's page is laid out as yours**: Overview (this term's marks, when they may graduate, a target GPA),

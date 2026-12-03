@@ -13,6 +13,8 @@ does not have yet when it tells its owner that a new version is ready (newest fi
   reach, and what is due.
 - 🎯 **What do I need?** works out the final mark you need in a course, or what a target GPA needs this term.
 - 🔔 **Phone notifications** even when the app is closed, and new Moodle messages from your doctors.
+- 🌙 **Quiet hours** for phone notifications: your reminders still come; everything else waits and comes as one
+  notification in the morning. Also new: change a reminder, and save your timetable as a picture or PDF.
 - 🎓 **Expected to graduate**: your Degree plan now says in which term you can finish, and how much sooner with
   summer terms.
 - 👥 **Look up a friend** in the app, laid out like your own: this term's marks, their degree plan, what is left

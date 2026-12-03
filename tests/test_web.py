@@ -1014,6 +1014,84 @@ def test_phone_notifications_are_encrypted_signed_and_sent_only_to_push_services
 
 
 
+def test_quiet_hours_hold_the_phone_notifications():
+    """Quiet hours (off until switched on): inside them only a reminder is pushed; the rest waits and comes as ONE
+    notification when they end (a single one as itself, even after an hour); the window crosses midnight; bad times
+    are refused; the setting is changed only through a paired device."""
+    import requests
+    from cryptography.hazmat.primitives.asymmetric import ec
+    from uninotifier.web import push
+    with tempfile.TemporaryDirectory() as tmp:
+        keep = (push.KEY_FILE, push.STATE_FILE, requests.post)
+        push.KEY_FILE, push.STATE_FILE = Path(tmp) / "web_push_key.pem", Path(tmp) / "web_push.json"
+        feed_mod, keep_feed = _isolated_feed(tmp)
+        os.environ.update(WEB_APP="true")
+        sent = []
+        requests.post = lambda url, data=None, timeout=None, headers=None: sent.append(data) or type("R", (), {"status_code": 201})()
+        auth, keep_auth = _isolated_auth(tmp)
+        srv = None
+        try:
+            assert push.quiet() == {"on": False, "from": "23:00", "to": "07:00"}, "off until you switch it on"
+            for bad in ((True, "23:00", "23:00"), (True, "24:00", "07:00"), (True, "7:00", "07:00"), ("yes", "23:00", "07:00"),
+                        (True, None, "07:00"), (True, "23:00", "07:60")):
+                assert push.set_quiet(*bad), bad
+            assert push.set_quiet(True, "23:00", "07:00") == "" and push.quiet()["on"] is True
+
+            at = lambda day, hhmm: datetime(2026, 12, day, *map(int, hhmm.split(":"))).timestamp()
+            q = push.quiet()
+            assert push.last_window(q, at(1, "23:30")) == (at(1, "23:00"), at(2, "07:00"), True)
+            assert push.last_window(q, at(2, "06:59")) == (at(1, "23:00"), at(2, "07:00"), True), "across midnight"
+            assert push.last_window(q, at(2, "08:00")) == (at(1, "23:00"), at(2, "07:00"), False)
+            assert push.last_window(q, at(2, "22:00"))[2] is False
+            assert push.last_window({"on": True, "from": "13:00", "to": "15:00"}, at(2, "14:00")) == (at(2, "13:00"), at(2, "15:00"), True)
+
+            phone = ec.generate_private_key(ec.SECP256R1())
+            keys = {"p256dh": push.b64(push.raw_public(phone)), "auth": push.b64(os.urandom(16))}
+            assert push.subscribe("https://web.push.apple.com/q", keys, now=at(1, "22:00")) == ""
+            push._seen_files.clear()
+            feed_mod.add("moodle", "New file", now=at(1, "23:10"))
+            feed_mod.add("message", "A doctor's message", "Hello", now=at(2, "01:00"))
+            feed_mod.add("reminder", "Your reminder", now=at(2, "02:00"))
+            assert push.tick(now=at(2, "02:00") + 30) == 1 and len(sent) == 1, "inside: only the reminder"
+            assert push.tick(now=at(2, "03:00")) == 0 and push._seen_files["retry"], "the rest waits, looked at again"
+            sent.clear()
+            assert push.tick(now=at(2, "07:00") + 10) == 2 and len(sent) == 1, "the end: what waited comes as one"
+            assert push.tick(now=at(2, "07:01")) == 0 and len(sent) == 1, "once"
+            summary = json.loads(push.summary([{"title": "A"}, {"title": "B"}]))
+            assert summary["title"] == "2 updates while it was quiet" and summary["body"] == "A · B" and summary["url"] == "/#updates"
+
+            sent.clear()
+            feed_mod.add("moodle", "Alone in the night", now=at(2, "23:30"))
+            assert push.tick(now=at(3, "06:00")) == 0
+            assert push.tick(now=at(3, "07:05")) == 1 and len(sent) == 1, "a single one that waited goes as itself"
+
+            sent.clear()
+            assert push.set_quiet(False, "23:00", "07:00") == ""
+            feed_mod.add("moodle", "Off again", now=at(4, "01:00"))
+            assert push.tick(now=at(4, "01:00") + 5) == 1, "quiet hours off: at any hour"
+
+            # only through a paired device, as JSON from the app's own origin; Settings shows them
+            srv = _Server()
+            body = json.dumps({"on": True, "from": "22:30", "to": "06:30"}).encode()
+            assert srv.ask("POST", "/api/push/quiet", headers={**srv.origin, "Content-Type": "application/json"}, body=body)[0] == 401
+            jar = {"Cookie": srv.pair(auth.new_pairing())[1]["set-cookie"].split(";")[0]}
+            status, _, answer = srv.ask("POST", "/api/push/quiet", headers={**jar, **srv.origin, "Content-Type": "application/json"}, body=body)
+            assert status == 200 and json.loads(answer)["push"]["quiet"] == {"on": True, "from": "22:30", "to": "06:30"}
+            status, _, answer = srv.ask("POST", "/api/push/quiet", headers={**jar, **srv.origin, "Content-Type": "application/json"},
+                                        body=b'{"on": true, "from": "x", "to": "06:30"}')
+            assert status == 400 and json.loads(answer)["error"] and push.quiet()["from"] == "22:30"
+        finally:
+            if srv:
+                srv.close()
+            push.KEY_FILE, push.STATE_FILE, requests.post = keep
+            push._key_cache.clear()
+            push._seen_files.clear()
+            feed_mod.FEED_FILE = keep_feed
+            os.environ.pop("WEB_APP", None)
+            auth.STATE_FILE = keep_auth
+            auth._cache.update(mtime=None, state=None)
+
+
 def test_the_app_subscribes_a_device_through_the_server():
     """Subscribe, test and unsubscribe go through the paired session, the exact Origin and JSON, like every action."""
     from cryptography.hazmat.primitives.asymmetric import ec

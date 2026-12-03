@@ -54,7 +54,7 @@ SCREENS = {"/api/today": "today", "/api/inbox": "inbox", "/api/degree": "degree"
            "/api/grades": "grades_screen", "/api/record": "record", "/api/guest": "guest"}
 ACTIONS = ("/api/settings", "/api/check", "/api/reminders", "/api/absences", "/api/finals-check",
            "/api/attend-day", "/api/marks", "/api/gpa-plan", "/api/guest",
-           "/api/push/subscribe", "/api/push/unsubscribe", "/api/push/test")   # POST: web/actions.py
+           "/api/push/subscribe", "/api/push/unsubscribe", "/api/push/test", "/api/push/quiet")   # POST: web/actions.py
 FILES = {"/api/timetable.png": ("png", "image/png"),                # the weekly timetable (data.timetable_file)
          "/api/timetable.pdf": ("pdf", "application/pdf")}
 LOCAL_HOSTS = {"localhost", "127.0.0.1"}
@@ -270,6 +270,9 @@ class Handler(BaseHTTPRequestHandler):
                 if path == "/api/push/unsubscribe":
                     push.unsubscribe(request.get("endpoint"))
                     return self._json(200, {"devices": push.devices()})
+                if path == "/api/push/quiet":
+                    problem = push.set_quiet(request.get("on"), request.get("from"), request.get("to"))
+                    return self._json(400, {"error": problem}) if problem else self._json(200, actions.state())
                 return self._json(200, {"sent": push.test()})
             if path == "/api/finals-check":
                 started, problem = actions.finals_check()

@@ -93,6 +93,9 @@ const STRINGS = {
     campusDay: "Next campus day", beforeLecture: "Before the next lecture", pickTime: "Pick a day and time",
     setFor: "Remind me {x}", setReminder: "Set reminder", reminderSet: "Reminder set for {x}.",
     editReminder: "Change reminder", reminderChanged: "Reminder changed: {x}.",
+    quietHours: "Quiet hours", quietOffSub: "Off: notifications come at any hour.",
+    quietOnSub: "{a} – {b}: only your reminders come; the rest waits and comes as one notification.",
+    quietFrom: "From", quietTo: "Until",
     timetablePicture: "Timetable picture", holdToSave: "On a phone, press and hold the picture to save it.",
     savePdf: "Save as PDF", noTimetablePicture: "There is no timetable to draw yet.",
     writeFirst: "Write the reminder first.", pickFirst: "Pick when first.",
@@ -247,6 +250,9 @@ const STRINGS = {
     campusDay: "يوم الدوام الجاي", beforeLecture: "قبل المحاضرة الجاية", pickTime: "اختار يوم ووقت",
     setFor: "ذكّرني {x}", setReminder: "حط التذكير", reminderSet: "انحط التذكير على {x}.",
     editReminder: "عدّل التذكير", reminderChanged: "تعدّل التذكير: {x}.",
+    quietHours: "ساعات الهدوء", quietOffSub: "مطفية: الإشعارات بتوصل بأي ساعة.",
+    quietOnSub: "{a} – {b}: بس تذكيراتك بتوصل، والباقي بيستنى وبيوصل بإشعار واحد.",
+    quietFrom: "من", quietTo: "لـ",
     timetablePicture: "صورة الجدول", holdToSave: "على التلفون، اكبس على الصورة وطوّل عشان تحفظها.",
     savePdf: "احفظ PDF", noTimetablePicture: "لسا ما في جدول نرسمه.",
     writeFirst: "اكتب التذكير أول.", pickFirst: "اختار الوقت أول.",
@@ -2230,6 +2236,11 @@ async function testPush() {
 }
 
 function pushRows(s) {
+  /* This device's notifications, then quiet hours (for every device: shown whatever this one says). */
+  return [...deviceRows(s), ...(s && s.push ? quietRows(s.push.quiet) : [])];
+}
+
+function deviceRows(s) {
   const p = app.push || { state: "loading" };
   const busy = !!app.busy.push;
   if (p.state === "unsupported") return [h("div", { class: "row" }, rowText(t("pushThisDevice"), t("pushUnsupported")))];
@@ -2240,6 +2251,36 @@ function pushRows(s) {
   return [h("div", { class: "row" }, rowText(t("pushThisDevice"), p.state === "on" ? t("pushOnSub") : t("pushOffSub")),
       switchButton(p.state === "on", t("pushThisDevice"), busy, () => (p.state === "on" ? disablePush() : enablePush()))),
     p.state === "on" ? h("div", { class: "row" }, h("button", { type: "button", class: "text-btn", onClick: testPush }, icon("bell", 16), t("pushTest"))) : null];
+}
+
+function quietRows(q) {
+  /* Quiet hours (web/push.py): the phone stays silent in them; a reminder still comes; the rest waits. */
+  if (!q) return [];
+  const busy = !!app.busy.quiet;
+  const save = async (on, from, to) => {
+    if (app.busy.quiet) return;
+    app.busy.quiet = true;
+    try {
+      const answer = await post("/api/push/quiet", { on, from, to });
+      if (answer.ok) { app.settings = answer.body; app.changedAt.settings = Date.now(); notify(t("saved")); }
+      else if (answer.status !== 401) notify(answer.body.error || t("actionFailed"));
+    } catch (e) {
+      notify(t("offline"));
+    } finally {
+      app.busy.quiet = false;
+      render();
+    }
+  };
+  const time = (value, label, pick) => {
+    const el = h("input", { type: "time", class: "field time-field", value, "aria-label": label, disabled: busy || null });
+    el.addEventListener("change", () => { if (el.value) pick(el.value); });
+    return el;
+  };
+  return [h("div", { class: "row" }, rowText(t("quietHours"), q.on ? t("quietOnSub", { a: clock(q.from), b: clock(q.to) }) : t("quietOffSub")),
+      switchButton(q.on, t("quietHours"), busy, () => save(!q.on, q.from, q.to))),
+    q.on ? h("div", { class: "row quiet-times" },
+      h("label", { class: "label" }, t("quietFrom"), time(q.from, t("quietFrom"), (v) => save(true, v, q.to))),
+      h("label", { class: "label" }, t("quietTo"), time(q.to, t("quietTo"), (v) => save(true, q.from, v)))) : null];
 }
 
 const SWITCH_TEXT = { AUTO_CHECK_IN: ["autoCheckIn", "autoCheckInSub"], AUTO_MARK_DONE: ["autoMarkDone", "autoMarkDoneSub"],

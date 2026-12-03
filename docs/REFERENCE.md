@@ -913,7 +913,10 @@ GPA screen and the app), `attendance.json` under `attendance.lock`.
   against the RFC's own test vector) and signed with this PC's key (VAPID ES256, a 12-hour token whose `sub` is
   the app's https name, never an e-mail). A device its service reports gone (404/410) is forgotten. The key is
   `data/web_push_key.pem`, made once; the devices `data/web_push.json`. It uses the `cryptography` package
-  (PyCA). A tap opens the app on Updates.
+  (PyCA). A tap opens the app on Updates. **Quiet hours** (Settings → Notifications, off until switched on,
+  23:00–07:00 until changed, kept in `web_push.json`): inside them only a reminder is pushed; everything else waits
+  and comes as one notification ("N updates while it was quiet") when they end — a single one as itself; the window
+  may cross midnight. The chat (Slack, Telegram) is not affected.
 - **The Updates feed** (`feed.py`, `data/web_feed.json`): every notification the scheduled check delivered
   (`monitor/notify.deliver`) and every Moodle message or notification the Inbox Watch forwarded is kept once it
   went out — as plain text, its leading emoji dropped, the last 200 only, https links only. Kept only while
