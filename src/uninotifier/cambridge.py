@@ -408,10 +408,17 @@ def _credentials() -> tuple[str, str]:
 def send(header: str, body: str, page_url: str, shot: bytes | None = None) -> bool:
     """Like the monitor's notifications: the screenshot as an uncompressed PNG document captioned
     with the whole message when it fits, otherwise followed by the full text. True when the text
-    reached Telegram."""
+    reached Telegram. What went out is kept for the web app too (so it reaches the phone)."""
     token, chat_id = _credentials()
     full = f"{header}\n{DIVIDER}\n{body}" if body else header
-    rows = _rows(page_url)
+    sent = _send(token, chat_id, full, _rows(page_url), shot)
+    if sent:
+        from uninotifier import feed as app_feed           # this module's own "feed" is Cambridge's
+        app_feed.record("reminder" if "Reminder" in header else "moodle", full, page_url)
+    return sent
+
+
+def _send(token: str, chat_id: str, full: str, rows: list, shot: bytes | None) -> bool:
     if shot:
         if len(full) <= notifier.CAPTION_LIMIT:
             if notifier.send_png_file(token, chat_id, shot, "Cambridge One - Assignments.png", full, None, rows):

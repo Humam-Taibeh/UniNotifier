@@ -28,7 +28,12 @@ RESTART_WAIT = 2                    # seconds for the last message and the butto
 
 
 def _send(text: str, rows: list) -> bool:
-    return chat.send_view(text, rows + [chat.BACK_ROW]) is not None
+    """The daily look's news of a new version: in the chat, and on the phone (web app: Settings installs it)."""
+    sent = chat.send_view(text, rows + [chat.BACK_ROW]) is not None
+    if sent:
+        from uninotifier import feed
+        feed.record("other", text)
+    return sent
 
 
 def loop() -> None:
