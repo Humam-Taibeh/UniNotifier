@@ -169,6 +169,9 @@ All notable changes to this project are documented here. The format follows
   itself). `tools.web_smoke` now clicks through every screen in a real browser and fails on any page error.
 - Finals Watch: a reading no longer undoes a switch made while it read (turning it off during a check could
   turn it back on), the "needs a verification code" notice is not repeated every 15 minutes, and turning it off
+- Two tests no longer fail by chance: Record today read the clock twice (it failed between 23:59 and 00:02; the
+  screen now reads it once, `attendance_flow.view_today(now)`), and the Mark as done test gave the monitor's save
+  too little time under load and hid why it failed.
   inside the timetable's finals window now pauses that window. Its file is changed under a lock.
 - A server error (HTTP 5xx) on the e-learning dashboard is no longer taken for an ended session: it is retried like
   any dropped connection, so it no longer ends in a false "portal sign-in" alert.

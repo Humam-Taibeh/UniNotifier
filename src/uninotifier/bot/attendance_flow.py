@@ -82,16 +82,17 @@ def view_recorded(day: date) -> tuple[str, list]:
     return "\n".join(lines), [[{"text": "✏️ Change it", "callback_data": f"att:ask:{stamp}"}], [ATTENDANCE, MAIN]]
 
 
-def view_today() -> tuple[str, list]:
+def view_today(now: datetime | None = None) -> tuple[str, list]:
     """Record today: what was already answered (and a way to change it); before the day's last lecture ends, when the question comes;
-    after it, the question itself."""
-    day = date.today()
+    after it, the question itself. `now`: one reading of the clock for the whole answer (the day and the time)."""
+    now = datetime.now() if now is None else now
+    day = now.date()
     if not attendance.courses_on(day):
         return "🎒 *Attendance*\nYou have no lectures today, so there is nothing to record.", [[ATTENDANCE, MAIN]]
     if day.isoformat() in attendance.load()["answered"]:
         return view_recorded(day)
     over = attendance.day_over_at(day)
-    if over and datetime.now() < over:
+    if over and now < over:
         lines = [f"🎒 *Attendance* — {_day_name(day)}", media.DIVIDER, *_course_lines(day), "",
                  f"⏳ Your last lecture today ends at {_clock(over.strftime('%H:%M'))}, so I'll ask you then.",
                  "Record it now anyway?"]

@@ -516,7 +516,14 @@ def test_mark_as_done_never_writes_back_an_older_state():
         fileio.write_json_atomic(data, {"courses": {"1": {}}, "content": {"1-5": {"cmid": "5", "done": False}}})
         newer = {"courses": {"1": {}}, "content": {"1-5": {"cmid": "5", "done": False},
                                                    "1-6": {"cmid": "6", "done": False, "name": "just announced"}}}
-        saver = threading.Thread(target=mstate.save_data, args=(newer,))
+        failures = []
+
+        def monitor_saves():
+            try:
+                mstate.save_data(newer)
+            except BaseException as e:            # said in the assertion below, never lost with the thread
+                failures.append(repr(e))
+        saver = threading.Thread(target=monitor_saves)
         blocked = []
 
         def load_then_let_the_monitor_try():
@@ -528,7 +535,10 @@ def test_mark_as_done_never_writes_back_an_older_state():
         bot.load_state = load_then_let_the_monitor_try
         try:
             bot.set_item_done("5", True)
-            saver.join(5)
+            # long enough for fileio's own retries of a replace Windows refuses for a moment (a virus scanner reading
+            # the new file under load): a slow save is not a lost one
+            saver.join(fileio.LOCK_WAIT_SECONDS + 15)
+            assert not saver.is_alive() and not failures, failures or "the monitor's save never finished"
             assert blocked == [True], "the monitor's save waited for the bot's read-modify-write"
             final = json.loads(data.read_text(encoding="utf-8"))
             assert "1-6" in final["content"], "the monitor's newer save is not overwritten by an older copy"
