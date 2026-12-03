@@ -833,6 +833,9 @@ browser has them; never with Reduce motion). Each thing has one home:
   ones you missed) — one save for the whole day, `attendance.record_day`, as Slack's 🎒 question records it.
   Coming up lists the tasks due later. A Today / Week switch, 🔄 Check now and + (a new reminder) sit on top.
 - **Week**: the timetable one day at a time (a day picker, today marked), each lecture with its room or online.
+  🖼️ Timetable picture opens the same files as Slack's Weekly Timetable button (`/api/timetable.png` and `.pdf`,
+  `data.timetable_file`: yours in `assets/` when you keep one, else the drawn one, never one of each): the picture
+  in a sheet (press and hold to save it on a phone) and Save as PDF.
 - **Courses**: each course of the term (the timetable's, then any other in `gpa.json`) with its next lecture, the
   one thing it needs from you (an absence limit close, or the nearest task) and its marks so far; the colour bar is
   olive when fine, amber when it needs you soon. **One course** has everything about it on one page: the next

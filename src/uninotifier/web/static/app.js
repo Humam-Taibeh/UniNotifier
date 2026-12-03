@@ -93,6 +93,8 @@ const STRINGS = {
     campusDay: "Next campus day", beforeLecture: "Before the next lecture", pickTime: "Pick a day and time",
     setFor: "Remind me {x}", setReminder: "Set reminder", reminderSet: "Reminder set for {x}.",
     editReminder: "Change reminder", reminderChanged: "Reminder changed: {x}.",
+    timetablePicture: "Timetable picture", holdToSave: "On a phone, press and hold the picture to save it.",
+    savePdf: "Save as PDF", noTimetablePicture: "There is no timetable to draw yet.",
     writeFirst: "Write the reminder first.", pickFirst: "Pick when first.",
     attendanceSum: "{n} absences this term", attendanceSum1: "1 absence this term", attendanceClose: "{n} absences this term · a course is close",
     recordDay: "Record a whole day", recordDayHint: "Tap a lecture you missed. One save for the whole day.",
@@ -245,6 +247,8 @@ const STRINGS = {
     campusDay: "يوم الدوام الجاي", beforeLecture: "قبل المحاضرة الجاية", pickTime: "اختار يوم ووقت",
     setFor: "ذكّرني {x}", setReminder: "حط التذكير", reminderSet: "انحط التذكير على {x}.",
     editReminder: "عدّل التذكير", reminderChanged: "تعدّل التذكير: {x}.",
+    timetablePicture: "صورة الجدول", holdToSave: "على التلفون، اكبس على الصورة وطوّل عشان تحفظها.",
+    savePdf: "احفظ PDF", noTimetablePicture: "لسا ما في جدول نرسمه.",
     writeFirst: "اكتب التذكير أول.", pickFirst: "اختار الوقت أول.",
     attendanceSum: "{n} غيابات هالفصل", attendanceSum1: "غياب واحد هالفصل", attendanceClose: "{n} غيابات هالفصل · في مادة قربت",
     recordDay: "سجّل يوم كامل", recordDayHint: "اكبس عالمحاضرة يلي غبت عنها. حفظة وحدة لليوم كله.",
@@ -339,6 +343,7 @@ const ICONS = {
   trash: ["M3 6h18", "M8 6V4h8v2", "M19 6l-1 14H6L5 6"],
   snooze: ["M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18z", "M12 7v5l3 2", "M16 3h5v5"],
   edit: ["M12 20h9", "M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"],
+  image: ["M4 4h16v16H4z", "M8.5 10a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3z", "M20 15l-5-5L5 20"],
   chevron: ["M9 6l6 6-6 6"],
   backArrow: ["M15 18l-6-6 6-6"],
   signout: ["M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4", "M16 17l5-5-5-5", "M21 12H9"],
@@ -845,7 +850,8 @@ function renderSheet() {
   document.body.classList.toggle("sheet-open", !!app.sheet);
   if (!app.sheet) { holder.replaceChildren(); return; }
   const s = app.sheet;
-  const body = s.kind === "check" ? sheetCheck(s) : s.kind === "marks" ? sheetMarks(s) : sheetReminder(s);
+  const body = s.kind === "check" ? sheetCheck(s) : s.kind === "marks" ? sheetMarks(s) : s.kind === "picture" ? sheetPicture(s)
+    : sheetReminder(s);
   holder.replaceChildren(
     h("div", { class: "scrim", onClick: closeSheet }),
     h("section", { class: "sheet", role: "dialog", "aria-modal": "true", "aria-label": body.label },
@@ -924,6 +930,49 @@ function sheetCheck(s) {
       h("span", { class: "step-dot", "aria-hidden": "true" }, state === "done" ? icon("check", 14) : null), text))),
     h("p", { class: "muted", text: s.done ? t("checkDone") : t("checkSub") }),
     h("button", { type: "button", class: "btn", onClick: closeSheet, text: t("close") })) };
+}
+
+async function fileAsDataUrl(path) {
+  /* A file of the app as a data: URL (the page's rules allow those for pictures; a blob: URL is not allowed). */
+  const response = await fetch(path, { credentials: "same-origin" });
+  if (response.status === 401) { app.paired = false; render(); return null; }
+  if (!response.ok) throw new Error("HTTP " + response.status);
+  const blob = await response.blob();
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result));
+    reader.onerror = () => reject(reader.error);
+    reader.readAsDataURL(blob);
+  });
+}
+
+function sheetPicture(s) {
+  /* The weekly timetable as a picture (press and hold to save it on a phone), and its PDF. */
+  if (!s.started) {
+    s.started = true;
+    fileAsDataUrl("/api/timetable.png").then((url) => { s.url = url; s.failed = !url; })
+      .catch(() => { s.failed = true; }).finally(() => { if (app.sheet === s) renderSheet(); });
+  }
+  const savePdf = async () => {
+    if (s.pdfBusy) return;
+    s.pdfBusy = true;
+    try {
+      const url = await fileAsDataUrl("/api/timetable.pdf");
+      if (url) h("a", { href: url, download: "Weekly Timetable.pdf" }).click();
+    } catch (e) {
+      notify(t("actionFailed"));
+    } finally {
+      s.pdfBusy = false;
+    }
+  };
+  return { label: t("timetablePicture"), el: h("div", { class: "sheet-body" },
+    h("h2", { text: t("timetablePicture") }),
+    s.url ? h("img", { class: "timetable-img", src: s.url, alt: t("timetablePicture") })
+      : s.failed ? h("p", { class: "muted", text: t("noTimetablePicture") }) : h("div", { class: "loading" }, h("span", { class: "spinner" })),
+    s.url ? h("p", { class: "muted small", text: t("holdToSave") }) : null,
+    h("div", { class: "btn-row" },
+      s.url ? h("button", { type: "button", class: "btn primary", onClick: savePdf }, icon("file", 18), t("savePdf")) : null,
+      h("button", { type: "button", class: "btn", onClick: closeSheet, text: t("close") }))) };
 }
 
 function sheetMarks(s) {
@@ -1199,7 +1248,9 @@ function viewWeek(w) {
   const campus = days.map((day, n) => ({ day, n })).filter(({ day }) => day.lectures.some((l) => modeClass(l.mode) === "campus")).map(({ n }) => dayName(n));
   const courseCount = new Set(days.flatMap((day) => day.lectures.map((l) => l.course))).size;
   const head = enter(h("header", { class: "page-head" },
-    h("div", { class: "head-line" }, todayWeekSwitch(), h("div", { class: "head-actions" }, topActions())),
+    h("div", { class: "head-line" }, todayWeekSwitch(), h("div", { class: "head-actions" },
+      days.some((day) => day.lectures.length) ? iconButton("image", t("timetablePicture"), () => openSheet({ kind: "picture" })) : null,
+      topActions())),
     h("div", { class: "head-text" }, h("div", { class: "over", text: t("termLine", { n: courseCount }) }), h("h1", { text: t("yourWeek") }))), 0);
   if (!days.some((day) => day.lectures.length)) return h("div", { class: "page" }, head, enter(emptyCard(t("noTimetable")), 1));
   const picker = enter(h("div", { class: "day-picker", role: "tablist", "aria-label": t("week") },

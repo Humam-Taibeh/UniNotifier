@@ -64,6 +64,23 @@ def _guest_portal() -> None:
     portal.fetch_many = fetch_many
 
 
+def _walk_picture(page, where: str, problems: list, shots: Path | None, name: str) -> None:
+    """Week → Timetable picture: the drawn timetable shows in a sheet."""
+    page.evaluate("location.hash = '#week'")
+    page.wait_for_timeout(500)
+    page.click("#main .head-actions .icon-btn >> nth=0")
+    try:
+        page.wait_for_selector("#sheet img.timetable-img", timeout=30000)      # the first drawing takes a few seconds
+        if not page.evaluate("document.querySelector('#sheet img.timetable-img').naturalWidth > 0"):
+            problems.append(f"{where}: the timetable picture did not load")
+    except Exception:
+        problems.append(f"{where}: the timetable picture never showed")
+    if shots:
+        page.screenshot(path=str(shots / f"{name}-sheet-picture.png"))
+    page.keyboard.press("Escape")
+    page.wait_for_timeout(200)
+
+
 def _walk_edit_reminder(page, where: str, problems: list) -> None:
     """A reminder is changed in place: ✏️ opens the sheet with its words and time, saving keeps one reminder."""
     page.evaluate("""fetch('/api/reminders', {method: 'POST', credentials: 'same-origin',
@@ -158,7 +175,8 @@ def _home() -> Path:
     data.mkdir()
     (home / ".env").write_text("WEB_APP=true\n", encoding="utf-8")
     os.environ.update(UNINOTIFIER_ENV=str(home / ".env"), UNINOTIFIER_DATA=str(data),
-                      UNINOTIFIER_SCHEDULE=str(home / "schedule.json"))
+                      UNINOTIFIER_SCHEDULE=str(home / "schedule.json"),
+                      UNINOTIFIER_ASSETS=str(home / "assets"))          # never your own timetable pictures or logo
     early = {"start": "08:00", "end": "09:30", "course": COURSE, "course_ar": "مادة مخترعة",
              "section": "1", "mode": "In-Person", "place": "Room 1"}
     late = {"start": "18:00", "end": "19:15", "course": "Another Course", "course_ar": "مادة ثانية",
@@ -244,6 +262,7 @@ def main(argv: list[str] | None = None) -> int:
                 if shots:
                     shots.mkdir(parents=True, exist_ok=True)
                 _walk_edit_reminder(page, where, problems)
+                _walk_picture(page, where, problems, shots, f"{width}-{lang}-{theme}")
                 _walk_guest(page, where, problems, shots, f"{width}-{lang}-{theme}")
                 page.reload()
                 page.wait_for_timeout(1200)

@@ -547,6 +547,22 @@ def terms_of(semesters, names: Names, overlay: dict | None = None) -> list[dict]
     return terms
 
 
+def timetable_file(kind: str):
+    """The weekly timetable as the Weekly Timetable button sends it: your own file in assets/ when you keep one,
+    else the one the bot draws from the schedule in force (timetable_image.ensure: drawn again only when the schedule
+    changed). kind: "png" | "pdf". None when there is none."""
+    from uninotifier import paths
+    own = {"png": paths.SCHEDULE_IMAGE, "pdf": paths.SCHEDULE_PDF}[kind]
+    if own.is_file():
+        return own
+    if paths.SCHEDULE_IMAGE.is_file() or paths.SCHEDULE_PDF.is_file():
+        return None                                   # you keep the other one only: the drawn one is not mixed in
+    from uninotifier import autoschedule, timetable_image
+    current = schedule.load_schedule()
+    drawn = timetable_image.ensure(current, autoschedule.hours_for(current))
+    return (drawn[0] if kind == "png" else drawn[1]) if drawn else None
+
+
 def guest() -> dict:
     """The guest look-up in the app (web/guest.py): where it stands, and the record once it is read. In memory only."""
     from uninotifier.web import guest as guest_session

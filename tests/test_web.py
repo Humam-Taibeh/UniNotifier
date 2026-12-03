@@ -1305,6 +1305,46 @@ def test_today_asks_about_attendance_once_the_day_is_over():
             restore()
 
 
+def test_the_timetable_picture_from_the_app():
+    """The Week screen's Timetable picture: the same files as Slack's Weekly Timetable button — your own in assets/
+    first, else the drawn one (never one of each) — only for a paired device; none: 404; a failure: reported, 500."""
+    from uninotifier import paths, timetable_image
+    from uninotifier.web import data, server
+    with tempfile.TemporaryDirectory() as tmp:
+        auth, keep_auth = _isolated_auth(tmp)
+        keep = (paths.SCHEDULE_IMAGE, paths.SCHEDULE_PDF, timetable_image.ensure, server.failsafe.bug)
+        own_png, own_pdf = Path(tmp) / "own.png", Path(tmp) / "own.pdf"
+        drawn = (Path(tmp) / "drawn.png", Path(tmp) / "drawn.pdf")
+        drawn[0].write_bytes(b"\x89PNG drawn")
+        drawn[1].write_bytes(b"%PDF drawn")
+        paths.SCHEDULE_IMAGE, paths.SCHEDULE_PDF = own_png, own_pdf
+        timetable_image.ensure = lambda sched, hours=None: drawn
+        reported = []
+        server.failsafe.bug = lambda *a, **k: reported.append(a[0])
+        srv = _Server()
+        try:
+            assert data.timetable_file("png") == drawn[0] and data.timetable_file("pdf") == drawn[1]
+            own_png.write_bytes(b"\x89PNG yours")
+            assert data.timetable_file("png") == own_png and data.timetable_file("pdf") is None, "yours only: never mixed"
+            assert srv.ask("GET", "/api/timetable.png")[0] == 401
+            jar = {"Cookie": srv.pair(auth.new_pairing())[1]["set-cookie"].split(";")[0]}
+            status, headers, body = srv.ask("GET", "/api/timetable.png", headers=jar)
+            assert status == 200 and body == b"\x89PNG yours" and headers["content-type"] == "image/png"
+            assert "nosniff" in headers["x-content-type-options"] and headers["cache-control"] == "no-store"
+            assert srv.ask("GET", "/api/timetable.pdf", headers=jar)[0] == 404
+            own_png.unlink()
+            timetable_image.ensure = lambda sched, hours=None: None
+            assert srv.ask("GET", "/api/timetable.png", headers=jar)[0] == 404, "no class: no picture"
+            timetable_image.ensure = lambda sched, hours=None: 1 / 0
+            assert srv.ask("GET", "/api/timetable.png", headers=jar)[0] == 500 and reported == ["bot:web-timetable"]
+            assert srv.ask("GET", "/api/timetable.gif", headers=jar)[0] == 404, "only the two files"
+        finally:
+            srv.close()
+            paths.SCHEDULE_IMAGE, paths.SCHEDULE_PDF, timetable_image.ensure, server.failsafe.bug = keep
+            auth.STATE_FILE = keep_auth
+            auth._cache.update(mtime=None, state=None)
+
+
 def test_when_the_degree_may_be_finished():
     """Expected to graduate: the hours left after this term at this term's pace (a full load when it says nothing
     useful), regular terms only, and with summer terms (9 hours each) when that is sooner; this term the last one,

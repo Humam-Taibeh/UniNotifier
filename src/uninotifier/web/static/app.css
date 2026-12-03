@@ -380,6 +380,7 @@ a.row:hover { background: var(--sunk); }
 .best-when { font-size: 18px; font-weight: 600; letter-spacing: -0.01em; }
 .best-card .btn { align-self: flex-start; min-height: 40px; }
 .together-facts { margin: 0 4px; }
+.timetable-img { width: 100%; height: auto; border-radius: 12px; border: 1px solid var(--line); background: #fff; }
 .card.grad { gap: 6px; }
 .card.grad .label { color: var(--accent); font-weight: 600; }
 .grad-term { font-size: 19px; font-weight: 600; letter-spacing: -0.01em; }
