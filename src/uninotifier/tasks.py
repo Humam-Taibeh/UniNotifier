@@ -204,6 +204,8 @@ def send_digest(token: str, chat_id: str, state: dict, now: datetime | None = No
     text, rows = message
     if notifier.send_message(token, chat_id, text, rows=rows):
         daily.confirm(key)
+        from uninotifier import feed
+        feed.record("other", text)                      # the phone too (web app): a summary, so quiet hours hold it
         log.info("Sent the open-tasks digest")
         return True
     daily.release(key)          # the next tick tries again

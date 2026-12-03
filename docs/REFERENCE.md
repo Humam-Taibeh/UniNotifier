@@ -937,12 +937,16 @@ GPA screen and the app), `attendance.json` under `attendance.lock`.
   the app's https name, never an e-mail). A device its service reports gone (404/410) is forgotten. The key is
   `data/web_push_key.pem`, made once; the devices `data/web_push.json`. It uses the `cryptography` package
   (PyCA). A tap opens the app on Updates. **Quiet hours** (Settings → Notifications, off until switched on,
-  23:00–07:00 until changed, kept in `web_push.json`): inside them only a reminder is pushed; everything else waits
+  23:00–07:00 until changed, kept in `web_push.json`): inside them only a reminder or a Microsoft sign-in is pushed; everything else waits
   and comes as one notification ("N updates while it was quiet") when they end — a single one as itself; the window
   may cross midnight. The chat (Slack, Telegram) is not affected.
 - **The Updates feed** (`feed.py`, `data/web_feed.json`): every notification the scheduled check delivered
-  (`monitor/notify.deliver`) and every Moodle message or notification the Inbox Watch forwarded is kept once it
-  went out — as plain text, its leading emoji dropped, the last 200 only, https links only. Kept only while
+  (`monitor/notify.deliver`, and its own messages through `alerts.send_telegram`: deadline reminders, closed
+  assignments, a new course, health alerts), every Moodle message or notification the Inbox Watch forwarded, your
+  reminders and lecture alerts (with the meeting link), Midterm and Finals Watch marks, the attendance question, a
+  check-in's result with its link (a silent one stays silent), the open-tasks summary, a failsafe alert (never one about the feed
+  itself), and a Microsoft sign-in that waits for you (kind `signin`: its number or code is said in the chat only,
+  never written down; answer it there) — each kept once it went out — as plain text, its leading emoji dropped, the last 200 only, https links only. Kept only while
   `WEB_APP=true`; both processes write it under a file lock; an unreadable feed reads as empty and is never
   overwritten. It is also what the push notifications will be sent from.
 

@@ -498,6 +498,8 @@ def send_due(token: str, chat_id: str, now: float | None = None) -> int:
             ok = False
         if ok:
             _confirm(item, lead)
+            from uninotifier import feed
+            feed.record("reminder", text)               # the phone too (web app); never raises
             sent += 1
             log.info("Sent reminder %s (%s h before)", item["id"], _hours(lead))
         else:

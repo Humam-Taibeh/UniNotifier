@@ -272,8 +272,11 @@ def tick(now: datetime | None = None) -> bool:
     day = attendance.due(now)
     if day is None:
         return False
-    chat.send_view(*view_ask(day))
+    screen = view_ask(day)
+    chat.send_view(*screen)
     attendance.mark_asked(day, now)
+    from uninotifier import feed
+    feed.record("other", screen[0])                         # the phone too: Today in the app answers it in one tap
     log.info("Attendance: asked about %s (time %s)", day, attendance.load()["asked"][day.isoformat()]["times"])
     return True
 

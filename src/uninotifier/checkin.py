@@ -345,11 +345,14 @@ def screenshot(url: str, want: str | None = None) -> bytes | None:
 
 def _send(token: str, chat_id: str, text: str, rows: list, png: bytes | None, activity: dict,
           silent: bool = False) -> bool:
-    if png and len(text) <= notifier.CAPTION_LIMIT and notifier.send_png_file(
-            token, chat_id, png, f"{archive.safe_name(activity['course'], 'attendance')} - attendance.png",
-            text, rows=rows):
-        return True
-    return notifier.send_message(token, chat_id, text, rows=rows, silent=silent)
+    sent = bool(png and len(text) <= notifier.CAPTION_LIMIT and notifier.send_png_file(
+        token, chat_id, png, f"{archive.safe_name(activity['course'], 'attendance')} - attendance.png",
+        text, rows=rows)) or bool(notifier.send_message(token, chat_id, text, rows=rows, silent=silent))
+    if sent and not silent:                              # the phone too (web app); a silent one stays silent there
+        from uninotifier import feed
+        link = next((b.get("url") for row in rows or [] for b in row if b.get("url")), None)   # e.g. Check In by hand
+        feed.record("other", text, link)
+    return sent
 
 
 def recorded_message(activity: dict, row: dict, by_me: bool) -> str:

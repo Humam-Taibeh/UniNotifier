@@ -109,6 +109,19 @@ def send_with_link(token: str, chat_id: str, text: str, course: str, hint: bool 
     return notifier.send_message(token, chat_id, text, rows=rows)
 
 
+def _to_app(text: str, course: str | None) -> None:
+    """A lecture alert that went out reaches the phone too (web app feed), with its meeting link when it starts.
+    Never raises: the alert itself is already out."""
+    from uninotifier import feed
+    try:
+        url = lecturelinks.entry(course).get("url") if course else None
+    except Exception as e:
+        log.exception("Lecture alert: its link could not be read for the app")
+        failsafe.bug("lectures:app-link", "A lecture alert reached the app without its link", e)
+        url = None
+    feed.record("reminder", text, url)
+
+
 def send_due(token: str, chat_id: str, now: datetime | None = None) -> int:
     """Send every lecture message that is due and not yet sent; returns how
     many went out."""
@@ -125,6 +138,7 @@ def send_due(token: str, chat_id: str, now: datetime | None = None) -> int:
             ok = False
         if ok:
             confirm(key)
+            _to_app(text, course if kind == "start" else None)
             sent += 1
             log.info("Sent lecture message: %s", key)
         else:

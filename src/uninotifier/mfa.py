@@ -137,6 +137,13 @@ def read_number(page) -> str | None:
     return text if re.fullmatch(r"\d{1,3}", text) else None
 
 
+def _tell_app(text: str) -> None:
+    """The phone's notification that the sign-in waits (web app feed). Never the number or the code itself: those are
+    said in the chat only, never written to disk."""
+    from uninotifier import feed
+    feed.record("signin", text)
+
+
 def _write_json(path: Path, data: dict) -> None:
     fileio.write_json_atomic(path, data)
 
@@ -289,6 +296,8 @@ class TelegramMFA:
         self._check_remember(page)
         self._expect("choice")
         self._send_screen(page, approval_text(number, self._remaining()), SMS_ROWS)
+        _tell_app("🔐 Microsoft sign-in needs you\nApprove it in Microsoft Authenticator"
+                  + (" — the number to type is in the chat." if number else "."))
         log.info("Sent the sign-in %s to Telegram", "number" if number else "approval request")
 
     def _handle_code(self, page, response: dict | None) -> None:
@@ -317,6 +326,7 @@ class TelegramMFA:
                 where = page.locator(CODE_DESCRIPTION).first.inner_text().strip()
             self._clear_buttons()
             self._say(code_text(where, self._remaining()))
+            _tell_app("🔐 Microsoft sign-in needs a code\nMicrosoft sent you a verification code: reply with it in the chat.")
         self.awaiting_code = True
         self._expect("code")
 

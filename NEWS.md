@@ -26,6 +26,8 @@ does not have yet when it tells its owner that a new version is ready (newest fi
   between your lectures on campus, your weeks side by side, and the courses you share.
 - 📱 **Your devices** in Settings: see which one you are on, give each a name ("My iPhone"), and sign out one you
   no longer use — for good, notifications included.
+- 🔔 **Every notification on your phone**: reminders, lecture alerts with the Join link, deadlines, midterm and
+  final marks, the attendance question and Microsoft sign-in requests now reach the app too, not only Slack.
 - 🪟 **A glass tab bar** on the phone, like the phone's own apps, that gets out of the way while you read.
 
 ## 2026-11-21 — A faster timetable, midterm marks, absences — and more privacy

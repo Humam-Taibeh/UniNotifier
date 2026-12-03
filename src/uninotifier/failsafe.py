@@ -128,6 +128,9 @@ def _deliver(kind: str, text: str, fingerprint: str) -> bool:
                 state = _load()
                 state[kind] = {"at": time.time(), "fp": fingerprint, "suppressed": 0, "active": True}
                 _save(state)
+            if not kind.startswith(("feed:", "bot:push")):   # the phone too — never about the feed or push itself (no echo)
+                from uninotifier import feed
+                feed.record("other", text)
         return ok
     except Exception:
         log.exception("failsafe: delivery of %s failed", kind)

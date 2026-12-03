@@ -7,6 +7,11 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Added
+- **Phone notifications now carry everything the chat is told**, not only Moodle: reminders and lecture alerts
+  (with the meeting link), deadline reminders, Midterm and Finals marks, the attendance question, check-in results,
+  the open-tasks summary, alerts that something broke, and a Microsoft sign-in that waits for you (never its number
+  or code). Reminders and a sign-in come through quiet hours; marks, reminders and sign-ins are pushed as urgent.
+  The phone tests moved to `tests/test_phone.py`.
 - Web app: **Devices** in Settings — this device marked, each device by what it is (iPhone, Home Screen app,
   Windows · Edge…) or a name you give it, a bell on those that get notifications; **sign another device out for
   good** (two taps): its session is deleted and its phone notifications stop with it (`POST /api/devices`,

@@ -10,8 +10,9 @@ Push notifications for the web app (Web Push): what the bot tells you reaches th
                  A device the service says is gone (404, 410) is forgotten.
   what is sent   every entry of the feed (feed.py) — what the chat got — sent by the bot's push thread a few seconds
                  later, oldest first; the first look only remembers where the feed is (no flood of old messages).
-  quiet hours    off until switched on (Settings; 23:00–07:00 by default). Inside them only a reminder is pushed; the
-                 rest waits and comes as ONE notification when they end (a single one as itself). The chat is unchanged.
+  quiet hours    off until switched on (Settings; 23:00–07:00 by default). Inside them only a reminder, or a Microsoft
+                 sign-in that waits for you, is pushed; the rest waits and comes as ONE notification when they end (a
+                 single one as itself). The chat is unchanged.
 
 The private key never leaves data/, never reaches a log or a message. Requests have a timeout. Never raises out of loop().
 """
@@ -228,8 +229,9 @@ def forget_session(session: str) -> int:
 
 # ------------------------------------------------------------------ quiet hours
 
+URGENT = ("message", "grade", "reminder", "signin")     # pushed at once by the service (Urgency: high)
 QUIET_DEFAULT = {"on": False, "from": "23:00", "to": "07:00"}
-QUIET_BYPASS = ("reminder",)       # a reminder you set for the night still comes on time
+QUIET_BYPASS = ("reminder", "signin")   # a reminder you set for the night still comes on time; so does a sign-in that waits for you
 _HHMM = re.compile(r"([01]\d|2[0-3]):([0-5]\d)")
 
 
@@ -413,7 +415,7 @@ def tick(now: float | None = None) -> int:
     fresh = fresh[:PER_TICK]
     done = 0
     for entry in fresh:
-        took, unreachable = send_all(message(entry), urgent=entry.get("kind") in ("message", "grade"))
+        took, unreachable = send_all(message(entry), urgent=entry.get("kind") in URGENT)
         if not took and unreachable:                    # nobody reached (no network): the next look tries again
             _seen_files["retry"] = True
             break

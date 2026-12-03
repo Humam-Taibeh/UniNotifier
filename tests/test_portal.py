@@ -1026,7 +1026,7 @@ def test_maintenance_and_finals_pause():
             pngs, texts, scans = [], [], []
             monitor.notifier.send_png_file = lambda token, chat, png, name, caption="", url=None, rows=None: \
                 pngs.append((name, caption)) or True
-            monitor.send_telegram = lambda text, url=None: texts.append(text) or True
+            monitor.send_telegram = lambda text, url=None, kind="other": texts.append(text) or True
             course = {"1": {"name": "20261-Big Data-AllSec-3-", "url": "https://x/c"}}
             item = {"1-1": {"name": "Lecture 1", "type": "label", "course": "20261-Big Data-AllSec-3-", "cmid": "1",
                             "url": "https://x/mod/label/view.php?id=1", "hash": "h"}}
