@@ -1383,6 +1383,67 @@ def test_today_asks_about_attendance_once_the_day_is_over():
             restore()
 
 
+def test_your_portal_code_can_be_typed_in_the_app():
+    """While YOUR portal sign-in waits for its verification code, the app shows it (Today's data and /api/portal-code)
+    and takes the code — only then, only a code, only from a paired device — and hands it to the waiting sign-in, as
+    a reply in the chat does. A guest's sign-in never shows there."""
+    from uninotifier.bot import portal_flow
+    from uninotifier.web import data
+    bot = portal_flow.chat
+    with tempfile.TemporaryDirectory() as tmp:
+        auth, keep_auth = _isolated_auth(tmp)
+        keep = (bot.send_view, portal_flow.guest_flow.guest_send, portal_flow.PORTAL_WAIT_FOR_CODE)
+        said = []
+        bot.send_view = lambda text, rows=None, **k: said.append(text)
+        portal_flow.guest_flow.guest_send = lambda text, rows=None: said.append(text)
+        portal_flow.PORTAL_WAIT_FOR_CODE = 30         # the code comes at once; a slow machine never runs out of wait
+        import logging
+        logged = []
+        catcher = type("Catch", (logging.Handler,), {"emit": lambda self, record: logged.append(self.format(record))})()
+        logging.getLogger("uninotifier").addHandler(catcher)
+        srv = _Server()
+        try:
+            jar = {"Cookie": srv.pair(auth.new_pairing())[1]["set-cookie"].split(";")[0]}
+            post = {**jar, **srv.origin, "Content-Type": "application/json"}
+            send = lambda code: srv.ask("POST", "/api/portal-code", headers=post, body=json.dumps({"code": code}).encode())
+            assert json.loads(srv.ask("GET", "/api/portal-code", headers=jar)[2]) == {"waiting": None}
+            assert send("481516")[0] == 409, "nothing waits: no code is taken"
+            assert srv.ask("GET", "/api/portal-code")[0] == 401
+            assert srv.ask("POST", "/api/portal-code", headers={**srv.origin, "Content-Type": "application/json"},
+                           body=b'{"code": "481516"}')[0] == 401
+
+            got = []
+            asker = threading.Thread(target=lambda: got.append(portal_flow.ask_portal_code(1, True)))
+            asker.start()
+            _wait_for(lambda: portal_flow.code_waiting() is not None, "your sign-in waits")
+            shown = json.loads(srv.ask("GET", "/api/portal-code", headers=jar)[2])["waiting"]
+            assert shown["rejected"] is True and shown["until"] > shown["since"]
+            assert data.today()["code"] == shown, "Today's data says so too: the app opens the code sheet"
+            for bad in ("", "abc", "12 34 56 78 90 12", None, 481516):
+                status, _, body = send(bad)
+                assert status == 400 and json.loads(body)["error"], bad
+            assert send("481 516")[0] == 200
+            asker.join(5)
+            assert got == ["481516"] and portal_flow.code_waiting() is None, "handed to the waiting sign-in"
+            assert not any("481516" in text or "481 516" in text for text in said), "never repeated in the chat"
+            assert not any("481516" in line or "481 516" in line for line in logged), "never in a log line"
+
+            # a guest's sign-in: its code is theirs, typed in the chat; the app never asks for it
+            guest = threading.Thread(target=lambda: got.append(portal_flow.ask_portal_code(1, False, for_guest=True)))
+            guest.start()
+            _wait_for(lambda: portal_flow._portal_code is not None, "the guest's sign-in waits")
+            assert portal_flow.code_waiting() is None and send("111111")[0] == 409
+            portal_flow.submit_code("222222")
+            guest.join(5)
+            assert got[-1] == "222222"
+        finally:
+            logging.getLogger("uninotifier").removeHandler(catcher)
+            srv.close()
+            bot.send_view, portal_flow.guest_flow.guest_send, portal_flow.PORTAL_WAIT_FOR_CODE = keep
+            auth.STATE_FILE = keep_auth
+            auth._cache.update(mtime=None, state=None)
+
+
 def test_the_timetable_picture_from_the_app():
     """The Week screen's Timetable picture: the same files as Slack's Weekly Timetable button — your own in assets/
     first, else the drawn one (never one of each) — only for a paired device; none: 404; a failure: reported, 500."""

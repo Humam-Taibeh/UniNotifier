@@ -96,6 +96,9 @@ const STRINGS = {
     quietHours: "Quiet hours", quietOffSub: "Off: notifications come at any hour.",
     quietOnSub: "{a} – {b}: only your reminders come; the rest waits and comes as one notification.",
     quietFrom: "From", quietTo: "Until",
+    codeTitle: "Portal verification code", codeLead: "The registration portal sent you a code by text message or e-mail. Type it here to finish signing in.",
+    codeRejected: "The portal did not accept that code. Type the new one it sent.", codeField: "Code",
+    codeSend: "Send code", codeSent: "Code sent. Signing in…", codeMinutes: "Waits about {n} more minutes.",
     timetablePicture: "Timetable picture", holdToSave: "On a phone, press and hold the picture to save it.",
     savePdf: "Save as PDF", noTimetablePicture: "There is no timetable to draw yet.",
     writeFirst: "Write the reminder first.", pickFirst: "Pick when first.",
@@ -256,6 +259,9 @@ const STRINGS = {
     quietHours: "ساعات الهدوء", quietOffSub: "مطفية: الإشعارات بتوصل بأي ساعة.",
     quietOnSub: "{a} – {b}: بس تذكيراتك بتوصل، والباقي بيستنى وبيوصل بإشعار واحد.",
     quietFrom: "من", quietTo: "لـ",
+    codeTitle: "كود التحقق للبوابة", codeLead: "بوابة التسجيل بعتتلك كود برسالة أو إيميل. اكتبه هون عشان يكمّل الدخول.",
+    codeRejected: "البوابة ما قبلت هالكود. اكتب الكود الجديد يلي بعتته.", codeField: "الكود",
+    codeSend: "ابعت الكود", codeSent: "انبعت الكود. عم بدخل…", codeMinutes: "بيستنى تقريباً {n} دقايق كمان.",
     timetablePicture: "صورة الجدول", holdToSave: "على التلفون، اكبس على الصورة وطوّل عشان تحفظها.",
     savePdf: "احفظ PDF", noTimetablePicture: "لسا ما في جدول نرسمه.",
     writeFirst: "اكتب التذكير أول.", pickFirst: "اختار الوقت أول.",
@@ -380,7 +386,7 @@ const ROUTES = {
   guest: { place: "me", needs: ["guest"], back: "me" },
   settings: { place: "me", needs: ["settings"], back: "me" },
 };
-const ALIASES = { inbox: "updates", tasks: "reminders", degree: "plan", finals: "grades" };    // the old addresses
+const ALIASES = { inbox: "updates", tasks: "reminders", degree: "plan", finals: "grades", code: "today" };   // old addresses; #code: the code notification
 const PLACES = ["today", "courses", "updates", "me"];
 const DESK = ["today", "week", "courses", "updates", null, "grades", "attendance", "plan", "reminders", "record", "guest"];
 const EXTRA = { inbox: "/api/inbox", degree: "/api/degree", settings: "/api/settings", tasks: "/api/tasks", week: "/api/week",
@@ -670,7 +676,7 @@ async function refresh() {
   const route = app.tab;                              // the screen asked for, even if another is open when it answers
   try {
     const [data] = await Promise.all([api("/api/today"), ...needsOf(route).map(loadTab), loadTab("inbox")]);
-    if (data) { app.data = data; app.error = false; app.loadedAt = Date.now(); }
+    if (data) { app.data = data; app.error = false; app.loadedAt = Date.now(); offerCode(data.code, app.wantCode); app.wantCode = false; }
   } catch (e) {
     app.error = true;
   }
@@ -863,7 +869,7 @@ function renderSheet() {
   if (!app.sheet) { holder.replaceChildren(); return; }
   const s = app.sheet;
   const body = s.kind === "check" ? sheetCheck(s) : s.kind === "marks" ? sheetMarks(s) : s.kind === "picture" ? sheetPicture(s)
-    : sheetReminder(s);
+    : s.kind === "code" ? sheetCode(s) : sheetReminder(s);
   holder.replaceChildren(
     h("div", { class: "scrim", onClick: closeSheet }),
     h("section", { class: "sheet", role: "dialog", "aria-modal": "true", "aria-label": body.label },
@@ -942,6 +948,74 @@ function sheetCheck(s) {
       h("span", { class: "step-dot", "aria-hidden": "true" }, state === "done" ? icon("check", 14) : null), text))),
     h("p", { class: "muted", text: s.done ? t("checkDone") : t("checkSub") }),
     h("button", { type: "button", class: "btn", onClick: closeSheet, text: t("close") })) };
+}
+
+function offerCode(waiting, force) {
+  /* Your sign-in waits for its verification code: the sheet opens by itself, once per wait (a refused code is a new
+     wait); the notification's link (#code) opens it again. Closed, the code can still go to the chat's question. */
+  if (!waiting || !waiting.since || (app.sheet && app.sheet.kind !== "code")) return;
+  if (app.codeSeen === waiting.since && !force) return;
+  app.codeSeen = waiting.since;
+  if (app.sheet && app.sheet.kind === "code") { app.sheet.waiting = waiting; renderSheet(); return; }
+  openSheet({ kind: "code", waiting, value: "" });
+}
+
+function watchCode(times) {
+  /* After a code went: look a while longer — a refused one is asked again at once, and the sheet comes back. */
+  if (times <= 0) return;
+  setTimeout(async () => {
+    try {
+      const now = await api("/api/portal-code");
+      if (now && now.waiting) { offerCode(now.waiting); return; }
+    } catch (e) { /* offline a moment */ }
+    watchCode(times - 1);
+  }, 3000);
+}
+
+function sheetCode(s) {
+  clearTimeout(app.codeTimer);
+  app.codeTimer = setTimeout(async () => {               // answered in Slack, or the wait ran out: the sheet goes
+    if (app.sheet !== s) return;
+    try {
+      const now = await api("/api/portal-code");
+      if (app.sheet !== s) return;
+      if (now && !now.waiting) { closeSheet(); return; }
+      if (now && now.waiting && now.waiting.since !== s.waiting.since) { s.waiting = now.waiting; app.codeSeen = now.waiting.since; renderSheet(); return; }
+      const left = document.querySelector("#sheet .code-minutes");
+      if (left) left.textContent = t("codeMinutes", { n: Math.max(0, Math.ceil((s.waiting.until - Date.now() / 1000) / 60)) });
+    } catch (e) { /* offline a moment: the next look */ }
+    sheetCode(s);
+  }, 3000);
+  const field = h("input", { type: "text", class: "field code-field", inputmode: "numeric", autocomplete: "one-time-code",
+    maxlength: 14, "aria-label": t("codeField"), placeholder: "••••••" });
+  field.value = s.value;
+  field.addEventListener("input", () => { s.value = field.value; });
+  const send = async () => {
+    const code = s.value.trim();
+    if (!code || s.busy) return;
+    s.busy = true;
+    try {
+      const answer = await post("/api/portal-code", { code });
+      if (answer.ok) { s.value = ""; notify(t("codeSent")); closeSheet(); watchCode(14); return; }
+      if (answer.status !== 401) notify(answer.body.error || t("actionFailed"));
+      if (answer.status === 409) closeSheet();
+    } catch (e) {
+      notify(t("offline"));
+    } finally {
+      s.busy = false;
+    }
+  };
+  field.addEventListener("keydown", (e) => { if (e.key === "Enter") send(); });
+  const minutes = Math.max(0, Math.ceil((s.waiting.until - Date.now() / 1000) / 60));
+  return { label: t("codeTitle"), el: h("div", { class: "sheet-body" },
+    h("h2", { text: t("codeTitle") }),
+    h("p", { class: "muted", text: t("codeLead") }),
+    s.waiting.rejected ? h("div", { class: "note amber", text: t("codeRejected") }) : null,
+    field,
+    h("span", { class: "muted small code-minutes", text: t("codeMinutes", { n: minutes }) }),
+    h("div", { class: "btn-row" },
+      h("button", { type: "button", class: "btn primary", onClick: send, text: t("codeSend") }),
+      h("button", { type: "button", class: "btn", onClick: closeSheet, text: t("close") }))) };
 }
 
 async function fileAsDataUrl(path) {
@@ -2461,6 +2535,7 @@ function moveTo(show) {
 function parseHash() {
   const raw = location.hash.replace(/^#/, "");
   const [head, ...rest] = raw.split("/");
+  if (head === "code") app.wantCode = true;           // the code notification: its sheet opens even if closed before
   const name = ALIASES[head] || head;
   let arg = "";
   try { arg = decodeURIComponent(rest.join("/")); } catch (e) { arg = ""; }
@@ -2477,6 +2552,7 @@ function route() {
   if (before === "guest" && name !== "guest") guestLeave();               // a typed password never waits on another screen
   app.lastArg = arg;
   if (app.sheet) closeSheet();
+  if (app.wantCode && app.paired) refresh();          // the code notification tapped in an open app: look now
   moveTo(render);                                     // what it has, at once; then fresh data behind it
   Promise.all(needsOf(name).map(loadTab)).then(() => { if (typing()) app.stale = true; else render(); });
   document.getElementById("main").focus({ preventScroll: true });
