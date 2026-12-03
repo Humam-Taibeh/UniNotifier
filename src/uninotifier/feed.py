@@ -24,7 +24,7 @@ FEED_FILE = paths.DATA / "web_feed.json"
 KEEP = 200                     # entries kept (the oldest go first)
 TEXT_LIMIT = 800               # characters of a message's text kept
 LOCK_WAIT = 2                  # seconds to wait for the file: an entry lost beats a notification run held up
-KINDS = ("moodle", "message", "notification", "grade", "reminder", "signin", "other")      # signin: Microsoft waits for you
+KINDS = ("moodle", "message", "notification", "grade", "reminder", "signin", "other")      # signin: entries kept before sign-ins were pushed straight (mfa._tell_app)
 LEADING_SYMBOLS = re.compile(r"^[^\w؀-ۿ]+")     # "💬 New Moodle Message" -> "New Moodle Message"
 
 

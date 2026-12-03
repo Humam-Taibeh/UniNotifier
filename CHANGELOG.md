@@ -7,10 +7,13 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Added
+- Web app: **answer a Microsoft sign-in in the app**. The phone is told at once with the number to type (an encrypted
+  push, never kept), and a sheet lets you ask for a text message and type the code (`/api/signin`, `mfa.waiting`,
+  `mfa.submit_code`, `mfa.ask_for_sms`). The sign-in is no longer kept in the feed.
 - **Phone notifications now carry everything the chat is told**, not only Moodle: reminders and lecture alerts
   (with the meeting link), deadline reminders, Midterm and Finals marks, the attendance question, check-in results,
-  the open-tasks summary, alerts that something broke, and a Microsoft sign-in that waits for you (never its number
-  or code). Reminders and a sign-in come through quiet hours; marks, reminders and sign-ins are pushed as urgent.
+  the open-tasks summary and alerts that something broke. Reminders come through quiet hours; marks and reminders
+  are pushed as urgent.
   The phone tests moved to `tests/test_phone.py`.
 - Web app: **Devices** in Settings — this device marked, each device by what it is (iPhone, Home Screen app,
   Windows · Edge…) or a name you give it, a bell on those that get notifications; **sign another device out for

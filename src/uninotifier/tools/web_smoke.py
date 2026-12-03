@@ -96,6 +96,62 @@ def _walk_code(page, where: str, problems: list, shots: Path | None, name: str) 
         portal_flow.chat.send_view = keep
 
 
+def _walk_signin(page, where: str, problems: list, shots: Path | None, name: str) -> None:
+    """A Microsoft sign-in waits: the sheet opens by itself, "Text me a code instead" reaches the monitor, the sheet
+    comes back for the code, and the code typed there reaches the monitor too (the monitor's files, made up here)."""
+    from uninotifier import mfa
+    keep = (mfa.MFA_REQUEST, mfa.MFA_RESPONSE)
+    folder = Path(tempfile.mkdtemp(prefix="uninotifier-smoke-mfa-"))
+    mfa.MFA_REQUEST, mfa.MFA_RESPONSE = folder / "req.json", folder / "resp.json"
+
+    def answered(want: dict) -> bool:
+        for _ in range(30):
+            try:
+                if json.loads(mfa.MFA_RESPONSE.read_text(encoding="utf-8")) == want:
+                    return True
+            except (OSError, ValueError):
+                pass
+            page.wait_for_timeout(200)
+        return False
+
+    try:
+        now = time.time()
+        mfa._write_json(mfa.MFA_REQUEST, {"id": "smoke", "created": now, "expects": "choice", "number": True,
+                                          "since": now, "until": now + 300})
+        page.evaluate("location.hash = '#signin'")
+        page.reload()
+        try:
+            page.wait_for_selector("#sheet .sheet .btn:not(.primary)", timeout=6000)
+        except Exception:
+            problems.append(f"{where}: the Microsoft sign-in sheet did not open while a sign-in waited")
+            return
+        if shots:
+            page.screenshot(path=str(shots / f"{name}-sheet-signin.png"))
+        page.click("#sheet .sheet .btn:not(.primary)")
+        if not answered({"id": "smoke", "choice": "sms"}):
+            problems.append(f"{where}: 'Text me a code instead' did not reach the sign-in")
+        mfa._write_json(mfa.MFA_REQUEST, {"id": "smoke", "created": time.time(), "expects": "code",
+                                          "since": now, "until": now + 300})
+        try:
+            page.wait_for_selector("#sheet .code-field", timeout=9000)
+        except Exception:
+            problems.append(f"{where}: the sign-in sheet did not come back for the code")
+            return
+        if shots:
+            page.screenshot(path=str(shots / f"{name}-sheet-signin-code.png"))
+        page.fill("#sheet .code-field", "246 802")
+        page.click("#sheet .btn.primary")
+        if not answered({"id": "smoke", "code": "246802"}):
+            problems.append(f"{where}: the Microsoft code typed in the app did not reach the sign-in")
+    finally:
+        mfa.MFA_REQUEST.unlink(missing_ok=True)
+        page.wait_for_timeout(3500)                        # the sheet sees the sign-in is over and goes
+        if page.locator("#sheet .sheet").count():
+            problems.append(f"{where}: the sign-in sheet stayed open after the sign-in ended")
+            page.keyboard.press("Escape")
+        mfa.MFA_REQUEST, mfa.MFA_RESPONSE = keep
+
+
 def _walk_quiet(page, where: str, problems: list) -> None:
     """Settings → Quiet hours: switched on, its times show; switched off again for the next round."""
     page.evaluate("location.hash = '#settings'")
@@ -360,6 +416,7 @@ def main(argv: list[str] | None = None) -> int:
                 if shots:
                     shots.mkdir(parents=True, exist_ok=True)
                 _walk_code(page, where, problems, shots, f"{width}-{lang}-{theme}")
+                _walk_signin(page, where, problems, shots, f"{width}-{lang}-{theme}")
                 _walk_quiet(page, where, problems)
                 _walk_devices(page, where, problems, shots, f"{width}-{lang}-{theme}", width < 960)
                 _walk_edit_reminder(page, where, problems)

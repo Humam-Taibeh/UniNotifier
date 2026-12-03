@@ -409,6 +409,7 @@ def today(now: datetime | None = None) -> dict:
             "reminders_today": [{"id": r["id"], "note": r.get("note", ""), "due": r.get("due")} for r in waiting
                                 if r.get("due") and r["due"] < end_of_day],
             "code": portal_code()["waiting"],
+            "signin": microsoft_signin()["waiting"],
             "generated": time.time()}
 
 
@@ -417,6 +418,13 @@ def portal_code() -> dict:
     it (portal_flow.code_waiting; a guest's code never shows here)."""
     from uninotifier.bot import portal_flow
     return {"waiting": portal_flow.code_waiting()}
+
+
+def microsoft_signin() -> dict:
+    """A Microsoft sign-in waiting for you ({expects, number, rejected, since, until}) or None: the app asks for the
+    code, or to approve in Authenticator (mfa.waiting; never the number or a code)."""
+    from uninotifier import mfa
+    return {"waiting": mfa.waiting()}
 
 
 # ---------------------------------------------------------------- courses, grades, the record

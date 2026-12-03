@@ -5,7 +5,6 @@ Microsoft verification code typed in reply.
 
 import logging
 import os
-import re
 import subprocess
 import sys
 import threading
@@ -197,16 +196,10 @@ def start_check(message_id: int | None) -> bool:
 
 # -------------------------------------------------------------- dispatching
 
-CODE_RE = re.compile(r"\d{4,8}")
-
-
 def handle_mfa_code(text: str) -> bool:
     """A reply with just a verification code, while the monitor waits for
     one, is handed over to it. Returns True when the text was consumed."""
-    digits = re.sub(r"[\s-]", "", text)
-    req = mfa.read_request()
-    if not (req and req.get("expects") == "code" and CODE_RE.fullmatch(digits)):
+    if not mfa.submit_code(text):
         return False
-    mfa.answer_request(code=digits)
     chat.send_view("🔑 *Code received* — entering it on the Microsoft sign-in page…", [])
     return True

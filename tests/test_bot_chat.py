@@ -1786,7 +1786,7 @@ def test_every_command_and_button_reaches_its_own_screen():
         (app.exams_flow, "handle_callback"): None, (app.guest_flow, "handle_guest_callback"): None,
         (app.portal_flow, "handle_record_callback"): None, (app.registration_flow, "handle_callback"): None,
         (app.update_flow, "handle_callback"): None, (app.settings_flow, "handle_callback"): None,
-        (app.mfa, "answer_request"): False}
+        (app.mfa, "ask_for_sms"): False}
     keep = {key: getattr(*key) for key in targets}
     keep_chat = (app.chat.send_view, app.chat.answer, app.chat.edit_view, app.chat.api, app.moodle.http_set_completion,
                  app.set_item_done, app.update_flow.view_status, app.exams_flow.view_status)
@@ -1819,7 +1819,7 @@ def test_every_command_and_button_reaches_its_own_screen():
                               ("reg:home", "registration_flow.handle_callback"), ("update:now", "update_flow.handle_callback"),
                               ("set:open", "settings_flow.handle_callback"), ("finals:status", "finals_flow.handle_finals"),
                               ("portal:grades", "finals_flow.handle_finals"), ("portal:transcript", "portal_flow.start_portal"),
-                              (app.mfa.SMS_CALLBACK, "mfa.answer_request"), ("check", "checks.start_check"),
+                              (app.mfa.SMS_CALLBACK, "mfa.ask_for_sms"), ("check", "checks.start_check"),
                               ("schedule", "views.start_schedule_files")):
             calls.clear()
             app.route_callback(cb, action, 3)

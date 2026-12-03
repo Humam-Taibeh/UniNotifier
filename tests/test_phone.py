@@ -341,8 +341,9 @@ def test_what_the_chat_is_told_reaches_the_phone_too():
     """Not only Moodle: a reminder, a lecture alert, a deadline from the check, a midterm or final mark, the attendance
     question, a check-in, the open-tasks summary, an alert that something broke and a Microsoft sign-in that waits
     all go to the app's feed (so to the phone) once they went out — never one that did not go out, never a silent
-    one, never the sign-in's number; an alert about the feed itself is not fed back into it (no loop). A sign-in and a
-    reminder come through quiet hours."""
+    one; an alert about the feed itself is not fed back into it (no loop). A Microsoft sign-in is pushed straight to the
+    phone with its number, and neither it nor the number is written down. A sign-in and a reminder come through quiet
+    hours."""
     from datetime import date
     from uninotifier import attendance, checkin, failsafe, feed, mfa, notifier, reminders
     from uninotifier.bot import attendance_flow, exams_flow, finals_flow
@@ -435,17 +436,31 @@ def test_what_the_chat_is_told_reaches_the_phone_too():
             mfa.TelegramMFA._check_remember = lambda self, page: None
             keep_files = (mfa.MFA_REQUEST, mfa.MFA_RESPONSE)
             mfa.MFA_REQUEST, mfa.MFA_RESPONSE = Path(tmp) / "req.json", Path(tmp) / "resp.json"
+            keep_push = (push.send_all, push.devices)
+            pushed = []
+            push.send_all = lambda payload, urgent=False, budget=None: pushed.append((json.loads(payload), urgent)) or (1, 0)
+            push.devices = lambda: 1
             sign_in = mfa.TelegramMFA("t", "c")
+            before = len(feed.recent(100))
+            threads = []
+            keep_tell = mfa._tell_app
+            mfa._tell_app = lambda title, body: threads.append(keep_tell(title, body))
             try:
                 sign_in.deadline = time.monotonic() + 300
                 sign_in._report_push(None, "number")
+                for thread in threads:
+                    thread.join(5)
+                request = json.loads(mfa.MFA_REQUEST.read_text(encoding="utf-8"))
             finally:
                 sign_in.close()
+                mfa._tell_app = keep_tell
                 mfa.MFA_REQUEST, mfa.MFA_RESPONSE = keep_files
-            entry = feed.recent(1)[0]
-            assert entry["kind"] == "signin" and "Microsoft" in entry["title"]
-            words = " ".join(e["title"] + " " + e["text"] for e in feed.recent(100) if e["kind"] == "signin")
-            assert "47" not in words and "4️⃣" not in words, "the number is said in the chat only, never written down"
+                push.send_all, push.devices = keep_push
+            (note, urgent), = pushed
+            assert urgent and note["url"] == "/#signin" and "47" in note["title"] + note["body"], "the number, straight to the phone"
+            assert len(feed.recent(100)) == before, "never kept in the feed"
+            assert request["expects"] == "choice" and request["number"] is True
+            assert "47" not in [str(v) for v in request.values()] and "4️⃣" not in json.dumps(request, ensure_ascii=False)
             assert {"reminder", "signin"} <= set(push.QUIET_BYPASS) and {"reminder", "signin", "grade"} <= set(push.URGENT)
         finally:
             del os.environ["WEB_APP"]
@@ -456,3 +471,61 @@ def test_what_the_chat_is_told_reaches_the_phone_too():
             attendance.due, attendance.mark_asked, attendance.load, attendance_flow.chat.send_view = keep["att"]
             exams.screenshots, lecturelinks.entry, lectures.failsafe.bug = keep["shots"], keep["entry"], keep["bug"]
             mfa.read_number, mfa.TelegramMFA._send_screen, mfa.TelegramMFA._check_remember = keep["mfa"]
+
+
+def test_a_microsoft_sign_in_is_answered_in_the_app():
+    """While the monitor waits for a Microsoft sign-in, the app shows what it needs (approve, a number to type, or a
+    code; never the number itself) and takes the answer the chat takes: "text me a code instead", then the code,
+    handed to the monitor and never kept. Nothing waits: the app is told so; a wrong code, a stale request or a code
+    while only approval is asked go nowhere; a device not paired is refused."""
+    from uninotifier import mfa
+    with tempfile.TemporaryDirectory() as tmp:
+        auth, keep = _isolated_auth(tmp)
+        keep_files = (mfa.MFA_REQUEST, mfa.MFA_RESPONSE)
+        mfa.MFA_REQUEST, mfa.MFA_RESPONSE = Path(tmp) / "req.json", Path(tmp) / "resp.json"
+        srv = _Server()
+        try:
+            jar = {"Cookie": srv.pair(auth.new_pairing())[1]["set-cookie"].split(";")[0]}
+            post = {**jar, **srv.origin, "Content-Type": "application/json"}
+            ask = lambda body: srv.ask("POST", "/api/signin", headers=post, body=json.dumps(body).encode())
+            assert json.loads(srv.ask("GET", "/api/signin", headers=jar)[2]) == {"waiting": None}
+            assert ask({"choice": "sms"})[0] == 409 and ask({"code": "123456"})[0] == 409, "nothing waits"
+
+            now = time.time()
+            mfa._write_json(mfa.MFA_REQUEST, {"id": "r1", "created": now, "expects": "choice", "number": True,
+                                              "since": now - 30, "until": now + 270})
+            waiting = json.loads(srv.ask("GET", "/api/signin", headers=jar)[2])["waiting"]
+            assert waiting == {"expects": "choice", "number": True, "rejected": False, "step": 0, "since": now - 30,
+                               "until": now + 270}
+            assert ask({"code": "123456"})[0] == 409 and not mfa.MFA_RESPONSE.exists(), "approval, not a code, is asked"
+            assert ask({"choice": "sms"})[0] == 200
+            assert json.loads(mfa.MFA_RESPONSE.read_text(encoding="utf-8")) == {"id": "r1", "choice": "sms"}
+
+            mfa._write_json(mfa.MFA_REQUEST, {"id": "r1", "created": now, "expects": "code", "rejected": True})
+            assert json.loads(srv.ask("GET", "/api/today", headers=jar)[2])["signin"]["rejected"] is True
+            assert ask({"choice": "sms"})[0] == 409, "a code is asked now"
+            for wrong in ("12", "hello", "1" * 30, 123456, None):
+                assert ask({"code": wrong})[0] == 400, wrong
+            assert ask({"code": "654 321"})[0] == 200
+            assert json.loads(mfa.MFA_RESPONSE.read_text(encoding="utf-8")) == {"id": "r1", "code": "654321"}
+
+            mfa._write_json(mfa.MFA_REQUEST, {"id": "r2", "created": now - 3600, "expects": "code"})
+            assert mfa.waiting() is None and ask({"code": "111111"})[0] == 409, "a stale request is over"
+            sign_in = mfa.TelegramMFA("t", "c")             # each question is a new step: two refusals in a row both show
+            sign_in.deadline = time.monotonic() + 300
+            steps = []
+            for expects, refused in (("code", False), ("checking", False), ("code", True), ("checking", False), ("code", True)):
+                sign_in._expect(expects, rejected=refused)
+                steps.append(mfa.waiting())
+            assert steps[1] is None and steps[3] is None, "nothing is asked while a code is checked"
+            assert steps[2]["rejected"] and steps[4]["rejected"] and steps[2]["step"] != steps[4]["step"]
+            assert ask({"code": "333333"})[0] == 200
+
+            mfa._write_json(mfa.MFA_REQUEST, {"id": "r3", "created": now, "expects": "code"})
+            assert srv.ask("POST", "/api/signin", headers={**srv.origin, "Content-Type": "application/json"},
+                           body=b'{"code": "222222"}')[0] == 401, "only a paired device"
+        finally:
+            srv.close()
+            mfa.MFA_REQUEST, mfa.MFA_RESPONSE = keep_files
+            auth.STATE_FILE = keep
+            auth._cache.update(mtime=None, state=None)

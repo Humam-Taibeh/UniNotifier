@@ -99,6 +99,11 @@ const STRINGS = {
     codeTitle: "Portal verification code", codeLead: "The registration portal sent you a code by text message or e-mail. Type it here to finish signing in.",
     codeRejected: "The portal did not accept that code. Type the new one it sent.", codeField: "Code",
     codeSend: "Send code", codeSent: "Code sent. Signing in…", codeMinutes: "Waits about {n} more minutes.",
+    signinTitle: "Microsoft sign-in", signinNumberLead: "Your portal session expired. Open Microsoft Authenticator and type the number from the notification.",
+    signinApproveLead: "Your portal session expired. Open Microsoft Authenticator and tap Approve.",
+    signinSms: "Text me a code instead", signinSmsSent: "A code is on its way by text message.",
+    signinCodeLead: "Microsoft sent you a verification code by text message. Type it here.",
+    signinRejected: "Microsoft did not accept that code. Type the newest one.",
     timetablePicture: "Timetable picture", holdToSave: "On a phone, press and hold the picture to save it.",
     savePdf: "Save as PDF", noTimetablePicture: "There is no timetable to draw yet.",
     writeFirst: "Write the reminder first.", pickFirst: "Pick when first.",
@@ -269,6 +274,11 @@ const STRINGS = {
     codeTitle: "كود التحقق للبوابة", codeLead: "بوابة التسجيل بعتتلك كود برسالة أو إيميل. اكتبه هون عشان يكمّل الدخول.",
     codeRejected: "البوابة ما قبلت هالكود. اكتب الكود الجديد يلي بعتته.", codeField: "الكود",
     codeSend: "ابعت الكود", codeSent: "انبعت الكود. عم بدخل…", codeMinutes: "بيستنى تقريباً {n} دقايق كمان.",
+    signinTitle: "تسجيل دخول Microsoft", signinNumberLead: "انتهت جلسة البوابة. افتح Microsoft Authenticator واكتب الرقم اللي بالإشعار.",
+    signinApproveLead: "انتهت جلسة البوابة. افتح Microsoft Authenticator واكبس Approve.",
+    signinSms: "ابعتلي كود برسالة بدالها", signinSmsSent: "الكود جاي برسالة نصية.",
+    signinCodeLead: "Microsoft بعتتلك كود تحقق برسالة نصية. اكتبه هون.",
+    signinRejected: "Microsoft ما قبلت هالكود. اكتب آخر كود وصلك.",
     timetablePicture: "صورة الجدول", holdToSave: "على التلفون، اكبس على الصورة وطوّل عشان تحفظها.",
     savePdf: "احفظ PDF", noTimetablePicture: "لسا ما في جدول نرسمه.",
     writeFirst: "اكتب التذكير أول.", pickFirst: "اختار الوقت أول.",
@@ -404,7 +414,7 @@ const ROUTES = {
   guest: { place: "me", needs: ["guest"], back: "me" },
   settings: { place: "me", needs: ["settings"], back: "me" },
 };
-const ALIASES = { inbox: "updates", tasks: "reminders", degree: "plan", finals: "grades", code: "today" };   // old addresses; #code: the code notification
+const ALIASES = { inbox: "updates", tasks: "reminders", degree: "plan", finals: "grades", code: "today", signin: "today" };   // old addresses; #code, #signin: sign-in notifications
 const PLACES = ["today", "courses", "updates", "me"];
 const DESK = ["today", "week", "courses", "updates", null, "grades", "attendance", "plan", "reminders", "record", "guest"];
 const EXTRA = { inbox: "/api/inbox", degree: "/api/degree", settings: "/api/settings", tasks: "/api/tasks", week: "/api/week",
@@ -703,7 +713,7 @@ async function refresh() {
   const route = app.tab;                              // the screen asked for, even if another is open when it answers
   try {
     const [data] = await Promise.all([api("/api/today"), ...needsOf(route).map(loadTab), loadTab("inbox")]);
-    if (data) { app.data = data; app.error = false; app.loadedAt = Date.now(); offerCode(data.code, app.wantCode); app.wantCode = false; }
+    if (data) { app.data = data; app.error = false; app.loadedAt = Date.now(); offerCode(data.code, app.wantCode); offerSignin(data.signin, app.wantSignin); app.wantCode = app.wantSignin = false; }
   } catch (e) {
     app.error = true;
   }
@@ -900,7 +910,7 @@ function renderSheet() {
   if (!app.sheet) { holder.replaceChildren(); return; }
   const s = app.sheet;
   const body = s.kind === "check" ? sheetCheck(s) : s.kind === "marks" ? sheetMarks(s) : s.kind === "picture" ? sheetPicture(s)
-    : s.kind === "code" ? sheetCode(s) : s.kind === "device" ? sheetDevice(s) : sheetReminder(s);
+    : s.kind === "code" ? sheetCode(s) : s.kind === "signin" ? sheetSignin(s) : s.kind === "device" ? sheetDevice(s) : sheetReminder(s);
   holder.replaceChildren(
     h("div", { class: "scrim", onClick: closeSheet }),
     h("section", { class: "sheet", role: "dialog", "aria-modal": "true", "aria-label": body.label },
@@ -1047,6 +1057,85 @@ function sheetCode(s) {
     h("div", { class: "btn-row" },
       h("button", { type: "button", class: "btn primary", onClick: send, text: t("codeSend") }),
       h("button", { type: "button", class: "btn", onClick: closeSheet, text: t("close") }))) };
+}
+
+function signinKey(w) { return w ? [w.since, w.step, w.expects].join(":") : ""; }     // step: each new question
+
+function offerSignin(waiting, force) {
+  /* A Microsoft sign-in waits for you: its sheet opens by itself, once per step (approve, then a code, then a refused
+     code); the notification's link (#signin) opens it again. The chat still takes the same answers. */
+  if (!waiting || !waiting.since || (app.sheet && app.sheet.kind !== "signin")) return;
+  if (app.signinSeen === signinKey(waiting) && !force) return;
+  app.signinSeen = signinKey(waiting);
+  if (app.sheet && app.sheet.kind === "signin") { app.sheet.waiting = waiting; renderSheet(); return; }
+  openSheet({ kind: "signin", waiting, value: "" });
+}
+
+function watchSignin(times) {
+  /* After an answer went: look a while longer — Microsoft may ask for a code next, or refuse one. */
+  if (times <= 0) return;
+  setTimeout(async () => {
+    try {
+      const now = await api("/api/signin");
+      if (now && now.waiting && signinKey(now.waiting) !== app.signinSeen) { offerSignin(now.waiting); return; }
+    } catch (e) { /* offline a moment */ }
+    watchSignin(times - 1);
+  }, 3000);
+}
+
+function sheetSignin(s) {
+  clearTimeout(app.signinTimer);
+  app.signinTimer = setTimeout(async () => {             // answered in the chat, done, or the wait ran out: the sheet goes
+    if (app.sheet !== s) return;
+    try {
+      const now = await api("/api/signin");
+      if (app.sheet !== s) return;
+      if (now && !now.waiting) { closeSheet(); return; }
+      if (now && signinKey(now.waiting) !== signinKey(s.waiting)) { s.waiting = now.waiting; app.signinSeen = signinKey(now.waiting); renderSheet(); return; }
+      const left = document.querySelector("#sheet .code-minutes");
+      if (left) left.textContent = t("codeMinutes", { n: Math.max(0, Math.ceil((s.waiting.until - Date.now() / 1000) / 60)) });
+    } catch (e) { /* offline a moment: the next look */ }
+    sheetSignin(s);
+  }, 3000);
+  const answer = async (body, done) => {
+    if (s.busy) return;
+    s.busy = true;
+    try {
+      const reply = await post("/api/signin", body);
+      if (reply.ok) { s.value = ""; notify(done); closeSheet(); watchSignin(40); return; }
+      if (reply.status !== 401) notify(reply.body.error || t("actionFailed"));
+      if (reply.status === 409) closeSheet();
+    } catch (e) {
+      notify(t("offline"));
+    } finally {
+      s.busy = false;
+    }
+  };
+  const minutes = Math.max(0, Math.ceil((s.waiting.until - Date.now() / 1000) / 60));
+  const left = h("span", { class: "muted small code-minutes", text: t("codeMinutes", { n: minutes }) });
+  if (s.waiting.expects === "code") {
+    const field = h("input", { type: "text", class: "field code-field", inputmode: "numeric", autocomplete: "one-time-code",
+      maxlength: 12, "aria-label": t("codeField"), placeholder: "••••••" });
+    field.value = s.value;
+    field.addEventListener("input", () => { s.value = field.value; });
+    const send = () => { if (s.value.trim()) answer({ code: s.value.trim() }, t("codeSent")); };
+    field.addEventListener("keydown", (e) => { if (e.key === "Enter") send(); });
+    return { label: t("signinTitle"), el: h("div", { class: "sheet-body" },
+      h("h2", { text: t("signinTitle") }),
+      h("p", { class: "muted", text: t("signinCodeLead") }),
+      s.waiting.rejected ? h("div", { class: "note amber", text: t("signinRejected") }) : null,
+      field, left,
+      h("div", { class: "btn-row" },
+        h("button", { type: "button", class: "btn primary", onClick: send, text: t("codeSend") }),
+        h("button", { type: "button", class: "btn", onClick: closeSheet, text: t("close") }))) };
+  }
+  return { label: t("signinTitle"), el: h("div", { class: "sheet-body" },
+    h("h2", { text: t("signinTitle") }),
+    h("p", { class: "muted", text: s.waiting.number ? t("signinNumberLead") : t("signinApproveLead") }),
+    left,
+    h("div", { class: "btn-row" },
+      h("button", { type: "button", class: "btn", onClick: () => answer({ choice: "sms" }, t("signinSmsSent")), text: t("signinSms") }),
+      h("button", { type: "button", class: "btn primary", onClick: closeSheet, text: t("close") }))) };
 }
 
 async function fileAsDataUrl(path) {
@@ -2645,6 +2734,7 @@ function parseHash() {
   const raw = location.hash.replace(/^#/, "");
   const [head, ...rest] = raw.split("/");
   if (head === "code") app.wantCode = true;           // the code notification: its sheet opens even if closed before
+  if (head === "signin") app.wantSignin = true;       // the Microsoft sign-in's, the same
   const name = ALIASES[head] || head;
   let arg = "";
   try { arg = decodeURIComponent(rest.join("/")); } catch (e) { arg = ""; }

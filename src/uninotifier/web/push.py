@@ -231,7 +231,7 @@ def forget_session(session: str) -> int:
 
 URGENT = ("message", "grade", "reminder", "signin")     # pushed at once by the service (Urgency: high)
 QUIET_DEFAULT = {"on": False, "from": "23:00", "to": "07:00"}
-QUIET_BYPASS = ("reminder", "signin")   # a reminder you set for the night still comes on time; so does a sign-in that waits for you
+QUIET_BYPASS = ("reminder", "signin")   # a reminder you set for the night still comes on time (a sign-in is pushed straight, mfa._tell_app)
 _HHMM = re.compile(r"([01]\d|2[0-3]):([0-5]\d)")
 
 
