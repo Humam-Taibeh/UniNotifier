@@ -115,6 +115,21 @@ const STRINGS = {
     v_secured: "Already secured", v_pass: "Passing every course is enough", v_out: "Out of reach ({x})",
     guestRule: "The university's rules: a mark under 35 counts as 35, and a retake replaces the old attempt.",
     owedTitle: "Failed and not passed yet", retakingNow: "being retaken this term", inProgress: "in progress",
+    together: "Free together", bestTime: "Best time to meet", bestCampus: "You are both on campus, between lectures.",
+    bestOff: "Neither of you has a lecture that day.", bothDays: "You are both on campus on {d}.",
+    noBothDays: "You are never on campus on the same day.", offDays: "No lectures for either of you on {d}.",
+    noTogether: "No time when you are both free between 8 am and 8 pm.", you: "You", them: "Them",
+    freeKey: "Free together", campusKey: "on campus", sharedTitle: "Courses you both take", sameSection: "same section",
+    otherSection: "another section", noTheirTimetable: "Their timetable could not be read, so Free together is not shown.",
+    meetNote: "Meet your friend", durationHM: "{h} h {m} min", durationH: "{h} h", durationM: "{m} min",
+    gradTitle: "Expected to graduate", gradComplete: "Every course of the plan is passed.",
+    gradThisTerm: "This term is the last one, passing everything.",
+    gradOne: "1 more term at {h} hours, passing everything on time.",
+    gradMany: "{n} more terms at {h} hours each, passing everything on time.",
+    gradSummer: "With summer terms: {x} ({n} summers)",
+    tabOverview: "Overview", tabDegree: "Degree", tabTerms: "Transcript", tabTogether: "Meet",
+    termMarksTitle: "This term's marks", publishedOf: "{a} of {b} published", avgSoFar: "average so far {x}",
+    notOut: "not out yet", noPlan: "Their study plan could not be read from the portal.",
     pushTitle: "Notifications", pushThisDevice: "Phone notifications",
     pushOnSub: "On — everything the chat gets, even with the app closed.", pushOffSub: "Off on this device.",
     pushUnsupported: "This browser cannot get notifications.",
@@ -247,6 +262,21 @@ const STRINGS = {
     v_secured: "مضمون", v_pass: "بيكفي ينجح بكل المواد", v_out: "مستحيل ({x})",
     guestRule: "قوانين الجامعة: العلامة تحت 35 بتنحسب 35، والمادة المعادة بتشيل المحاولة القديمة.",
     owedTitle: "راسب ولسا ما نجح فيها", retakingNow: "عم يعيدها هالفصل", inProgress: "هالفصل",
+    together: "فاضيين مع بعض", bestTime: "أحسن وقت تلتقوا فيه", bestCampus: "إنتو الثنين بالجامعة، بين المحاضرات.",
+    bestOff: "ولا واحد فيكم عنده محاضرة هاليوم.", bothDays: "إنتو الثنين بالجامعة يوم {d}.",
+    noBothDays: "ولا مرة بتكونوا بالجامعة بنفس اليوم.", offDays: "ما في محاضرات لحدا فيكم يوم {d}.",
+    noTogether: "ما في وقت فاضيين فيه مع بعض بين 8 الصبح و8 المسا.", you: "إنت", them: "هو",
+    freeKey: "فاضيين مع بعض", campusKey: "بالجامعة", sharedTitle: "مواد بتاخدوها إنتو الثنين", sameSection: "نفس الشعبة",
+    otherSection: "شعبة ثانية", noTheirTimetable: "ما قدرنا نقرأ جدوله، فما رح يطلع وقت الفراغ المشترك.",
+    meetNote: "التقي بصاحبك", durationHM: "{h} س {m} د", durationH: "{h} س", durationM: "{m} د",
+    gradTitle: "متوقع يتخرج", gradComplete: "كل مواد الخطة ناجح فيها.",
+    gradThisTerm: "هالفصل آخر فصل، إذا نجح بكل إشي.",
+    gradOne: "فصل واحد كمان بـ {h} ساعة، إذا نجح بكل إشي بوقته.",
+    gradMany: "{n} فصول كمان، كل فصل {h} ساعة، إذا نجح بكل إشي بوقته.",
+    gradSummer: "مع الفصول الصيفية: {x} ({n} صيفي)",
+    tabOverview: "ملخص", tabDegree: "الخطة", tabTerms: "الكشف", tabTogether: "الفراغ",
+    termMarksTitle: "علامات هالفصل", publishedOf: "نزل {a} من {b}", avgSoFar: "المعدل لهلأ {x}",
+    notOut: "لسا ما نزلت", noPlan: "ما قدرنا نقرأ خطته الدراسية من البوابة.",
     pushTitle: "الإشعارات", pushThisDevice: "إشعارات التلفون",
     pushOnSub: "شغّالة: كل إشي بيوصل عالشات، حتى لو التطبيق مسكّر.", pushOffSub: "مطفية على هالجهاز.",
     pushUnsupported: "هالمتصفح ما بيقدر يستقبل إشعارات.",
@@ -553,7 +583,7 @@ const app = { tab: "today", arg: "", data: null, failed: {}, filter: "all", pair
               notice: "", busy: {}, changedAt: {}, seen: {}, prefetched: false, inbox: null, degree: null, settings: null,
               tasks: null, week: null, courses: null, grades: null, plan: null, record: null, planHours: null,
               weekDay: null, attendPick: null, recordPick: null, sheet: null, need: null, updatesSince: 0, guest: null,
-              guestTarget: null, guestTimer: null,
+              guestTarget: null, guestTimer: null, guestTab: "overview", guestPlanHours: null,
               seenAt: readSeen() };
 
 function readSeen() {
@@ -1534,6 +1564,37 @@ function examLine(exam) {
 function viewPlan(d, p) {
   const parts = [pageHead(t("yourDegree"), t("plan"))];
   if (!d || !d.available) return h("div", { class: "page narrow" }, parts, emptyCard(t("degreeMissing")));
+  return h("div", { class: "page narrow" }, parts, planParts(d, p, "planHours"));
+}
+
+function graduationCard(gr) {
+  /* When the degree may be finished at this term's pace (data.graduation): passing everything on time. */
+  if (!gr) return null;
+  if (!gr.terms) {
+    return card({ class: "card padded grad" }, h("span", { class: "label", text: t("gradTitle") }),
+      h("strong", { class: "grad-term", dir: "auto", text: gr.term ? termName(gr.term) : t("gradComplete") }),
+      gr.term ? h("span", { class: "muted small", text: t("gradThisTerm") }) : null);
+  }
+  return card({ class: "card padded grad" },
+    h("span", { class: "label", text: t("gradTitle") }),
+    h("strong", { class: "grad-term", dir: "auto", text: termName(gr.term) }),
+    h("span", { class: "muted small", text: gr.terms === 1 ? t("gradOne", { h: num(gr.load) }) : t("gradMany", { n: gr.terms, h: num(gr.load) }) }),
+    gr.with_summer ? h("div", { class: "line grad-alt" }, icon("week", 16),
+      h("span", { dir: "auto", text: t("gradSummer", { x: termName(gr.with_summer), n: gr.summer_terms }) })) : null);
+}
+
+function termName(term) {
+  /* "Second semester 2027/2028" in the app's language. */
+  if (prefs.lang !== "ar") return term;
+  const year = (String(term).match(/\d{4}\/\d{4}/) || [""])[0];
+  const kind = /summer/i.test(term) ? "الفصل الصيفي" : /second/i.test(term) ? "الفصل الثاني" : /first/i.test(term) ? "الفصل الأول" : null;
+  return kind ? `${kind} ${year}`.trim() : term;
+}
+
+function planParts(d, p, hoursKey) {
+  /* The Degree plan's content, for yours and a friend's: progress, when they may graduate, next term's plan, what is
+     still to take, this term's courses, placement exams. hoursKey: where the chosen number of hours is kept. */
+  const parts = [];
   let i = 1;
   const g = d.progress;
   const term = g.term > 0;
@@ -1550,19 +1611,20 @@ function viewPlan(d, p) {
       term ? h("span", {}, h("i", { class: "s-term" }), `${t("thisTermShort")} ${counted}`) : null,
       h("span", {}, h("i", { class: "s-left" }), `${t("leftShort")} ${left}`)),
     d.read_at ? h("span", { class: "muted small", text: t("readOn", { x: fmtSpan(d.read_at - Date.now() / 1000) }) }) : null), i++));
+  if (d.graduation) parts.push(enter(graduationCard(d.graduation), i++));
 
   if (p && p.available) {
     if (!p.left) parts.push(enter(emptyCard(t("planDone")), i++));
     else {
       const offers = p.proposals || [];
-      const chosen = offers.find((o) => o.hours === app.planHours) || offers[0];
+      const chosen = offers.find((o) => o.hours === app[hoursKey]) || offers[0];
       const byCode = Object.fromEntries(p.entries.map((e) => [e.code, e]));
       const held = p.entries.filter((e) => e.state === "blocked");
       parts.push(enter(h("section", { class: "stack" },
-        sectionTitle(t("nextTerm"), h("span", { class: "muted small", dir: "auto", text: p.term })),
+        sectionTitle(t("nextTerm"), h("span", { class: "muted small", dir: "auto", text: termName(p.term) })),
         offers.length ? h("div", { class: "chips" }, h("span", { class: "muted small", text: t("hours") }),
           offers.map((o) => h("button", { type: "button", class: "chip" + (o === chosen ? " on" : ""), "aria-pressed": String(o === chosen),
-            onClick: () => { app.planHours = o.hours; render(); }, text: String(o.hours) }))) : null,
+            onClick: () => { app[hoursKey] = o.hours; render(); }, text: String(o.hours) }))) : null,
         chosen ? card({ class: "card list" }, chosen.codes.map((code) => byCode[code] ? planEntryRow(byCode[code], true) : null)) : null,
         chosen && chosen.short ? h("span", { class: "muted small", text: t("planShort", { h: chosen.total }) }) : null), i++));
       if (held.length) {
@@ -1594,7 +1656,7 @@ function viewPlan(d, p) {
     parts.push(h("details", { class: "more" }, h("summary", {}, `${t("placementTitle")} · +${d.placement.extra}${d.placement.left ? "" : " · " + t("placementDone")}`, icon("down", 16)),
       card({ class: "card list" }, d.placement.exams.map(examLine))));
   }
-  return h("div", { class: "page narrow" }, parts);
+  return parts;
 }
 
 function viewReminders(d) {
@@ -1721,7 +1783,9 @@ async function guestAct(payload, after) {
   try {
     const answer = await post("/api/guest", payload);
     if (answer.ok) {
+      const before = app.guest && app.guest.state;
       app.guest = answer.body;
+      guestStepped(before);
       app.changedAt.guest = Date.now();
       if (after) after();
     } else if (answer.status !== 401) notify(answer.body.error || t("actionFailed"));
@@ -1737,7 +1801,7 @@ function guestStart() {
   const user = guestForm.user.trim(), password = guestForm.password;
   if (!user || !password) { notify(t("guestNeedId")); return; }
   guestForm.password = "";                                 // gone from the page the moment it is sent
-  app.guestTarget = null;
+  app.guestTarget = null; app.guestTab = "overview"; app.guestPlanHours = null;
   guestAct({ action: "start", user, password });
 }
 
@@ -1770,9 +1834,16 @@ function guestWatch() {
   const g = app.guest;
   if (app.tab !== "guest" || !g || (g.state !== "signing" && g.state !== "code")) return;
   app.guestTimer = setTimeout(async () => {
+    const before = g.state;
     await loadTab("guest");
+    guestStepped(before);
     if (typing()) app.stale = true; else render();
   }, 2000);
+}
+
+function guestStepped(before) {
+  /* A new step (the code field, the record, a failure) comes in as a screen does the first time. */
+  if (app.guest && app.guest.state !== before) app.seen.guest = false;
 }
 
 function guestField(props, key) {
@@ -1794,20 +1865,153 @@ function targetRows(r) {
   });
 }
 
-function guestRecord(g) {
-  const r = g.record;
-  const parts = [];
-  let i = 1;
+const WEEK_INDEX = { sun: 0, mon: 1, tue: 2, wed: 3, thu: 4 };      // dayName / dayShort count from Sunday
+const SPAN_FROM = 8 * 60, SPAN_TO = 20 * 60;                          // freetime.DAY_FROM … DAY_TO
+
+function hm(text) {
+  const [a, b] = String(text).split(":").map(Number);
+  return a * 60 + b;
+}
+
+function duration(minutes) {
+  const h_ = Math.floor(minutes / 60), m = minutes % 60;
+  return h_ && m ? t("durationHM", { h: h_, m }) : h_ ? t("durationH", { h: h_ }) : t("durationM", { m });
+}
+
+function nextAt(day, hhmm) {
+  /* The next time this weekday and time comes (this week, or next week when it has passed). */
+  const now = new Date(), at = new Date(now);
+  const [hh, mm] = String(hhmm).split(":").map(Number);
+  at.setHours(hh, mm, 0, 0);
+  at.setDate(at.getDate() + ((WEEK_INDEX[day] - now.getDay() + 7) % 7));
+  if (at <= now) at.setDate(at.getDate() + 7);
+  return at.getTime() / 1000;
+}
+
+function spanBar(from, to, cls, label) {
+  const start = Math.max(hm(from), SPAN_FROM), end = Math.min(hm(to), SPAN_TO);
+  if (end <= start) return null;
+  const pos = ((start - SPAN_FROM) / (SPAN_TO - SPAN_FROM)) * 100, width = ((end - start) / (SPAN_TO - SPAN_FROM)) * 100;
+  return h("span", { class: "span " + cls, title: label || null, style: `inset-inline-start:${pos.toFixed(2)}%;width:${width.toFixed(2)}%` });
+}
+
+function togetherWeek(tg) {
+  /* Sunday to Thursday as three lanes over 8 am – 8 pm: you, them, and the time you are both free. */
+  const ticks = [8, 12, 16, 20].map((hour) => h("span", { class: "tick-label", style: `inset-inline-start:${(((hour * 60) - SPAN_FROM) / (SPAN_TO - SPAN_FROM) * 100).toFixed(2)}%`,
+    text: clock(`${hour}:00`).replace(":00", "") }));
+  const rows = tg.days.map((d) => h("div", { class: "tw-row" + (d.kind === "both" ? " both" : "") },
+    h("span", { class: "tw-day", text: dayShort(WEEK_INDEX[d.day]) }),
+    h("span", { class: "tw-track" },
+      d.free.map((f) => spanBar(f.from, f.to, "free" + (f.campus ? " campus" : ""), `${clock(f.from)} – ${clock(f.to)}`)),
+      h("span", { class: "lane mine" }, d.mine.map((x) => spanBar(x.from, x.to, x.campus ? "lec" : "lec online"))),
+      h("span", { class: "lane theirs" }, d.theirs.map((x) => spanBar(x.from, x.to, x.campus ? "lec" : "lec online"))))));
+  return card({ class: "card padded tw" },
+    h("div", { class: "tw-legend" },
+      h("span", {}, h("i", { class: "dot mine" }), t("you")), h("span", {}, h("i", { class: "dot theirs" }), t("them")),
+      h("span", {}, h("i", { class: "dot free" }), t("freeKey"))),
+    rows, h("div", { class: "tw-ticks" }, h("span", { class: "tw-day" }), h("span", { class: "tw-track" }, ticks)));
+}
+
+function togetherSection(g) {
+  const tg = g.record.together;
+  if (!tg || !tg.available) return [sectionTitle(t("together")), h("p", { class: "muted small", text: t("noTheirTimetable") })];
+  const days = (list) => joinNames(list.map((d) => dayName(WEEK_INDEX[d])));
+  const parts = [sectionTitle(t("together"))];
+  const b = tg.best;
+  if (b) {
+    parts.push(card({ class: "card padded best-card" },
+      h("span", { class: "label", text: t("bestTime") }),
+      h("div", { class: "line" }, h("strong", { class: "best-when grow", text: `${dayName(WEEK_INDEX[b.day])} · ${clock(b.from)} – ${clock(b.to)}` }),
+        h("span", { class: "pill", text: duration(b.minutes) })),
+      h("span", { class: "muted small", text: b.why === "campus" ? t("bestCampus") : t("bestOff") }),
+      h("button", { type: "button", class: "btn soft", onClick: () => openSheet({ kind: "reminder", note: t("meetNote"),   // never their ID: a reminder is kept
+        due: nextAt(b.day, b.from), pick: true, dueAt: null }) }, icon("reminders", 18), t("remindMe"))));
+  } else {
+    parts.push(emptyCard(t("noTogether")));
+  }
+  const facts = [tg.both_days.length ? t("bothDays", { d: days(tg.both_days) }) : t("noBothDays")];
+  if (tg.off_days.length) facts.push(t("offDays", { d: days(tg.off_days) }));
+  parts.push(h("p", { class: "muted small together-facts", text: facts.join(" ") }), togetherWeek(tg));
+  if (tg.shared && tg.shared.length) {
+    parts.push(sectionTitle(t("sharedTitle")), card({ class: "card list" }, tg.shared.map((c) => h("div", { class: "row" },
+      h("span", { class: "tile olive" }, icon("courses", 16)),
+      rowText(inLang(c.name_en, c.name_ar) || c.code,
+        c.same_section === true ? t("sameSection") : c.same_section === false ? t("otherSection") : null)))));
+  }
+  return parts;
+}
+
+function thisTermCard(r) {
+  /* This term's courses with their marks as published (the results page over the transcript), like Grades. */
+  const term = r.terms && r.terms[0] && r.terms[0].in_progress ? r.terms[0] : null;
+  if (!term) return null;
+  const out = term.courses.filter((c) => c.mark !== null && c.mark !== undefined);
+  const weight = out.reduce((s, c) => s + (Number(c.hours) || 0), 0);
+  const avg = weight ? out.reduce((s, c) => s + Number(c.mark) * (Number(c.hours) || 0), 0) / weight : null;
+  return h("section", { class: "stack" },
+    sectionTitle(t("termMarksTitle")),
+    h("p", { class: "muted small together-facts", text: t("publishedOf", { a: out.length, b: term.courses.length })
+      + (avg !== null ? " · " + t("avgSoFar", { x: fmtNumber(avg, 1) }) : "") }),
+    card({ class: "card list" }, term.courses.map((c) => {
+      const has = c.mark !== null && c.mark !== undefined;
+      const low = has && Number(c.mark) < (r.pass_mark || 50);
+      return h("div", { class: "row bar-row" },
+        h("span", { class: "body" }, h("span", { class: "title", dir: "auto", text: inLang(c.name_en, c.name_ar) }),
+          h("span", { class: "bar" + (low ? " amber" : "") }, h("i", { style: `width:${has ? Math.max(0, Math.min(100, Number(c.mark))) : 0}%` }))),
+        h("span", { class: "end num" + (!has ? " muted" : low ? " danger" : ""), text: has ? num(c.mark) : t("notOut") }));
+    })));
+}
+
+function guestSummary(g) {
+  const r = g.record, deg = r.degree && r.degree.progress;
   const facts = [[t("statusLabel"), inLang(r.status, r.status_ar)], [t("major"), r.major]].filter(([, v]) => v);
-  parts.push(enter(card({ class: "card padded" },
+  return card({ class: "card padded" },
     h("div", { class: "line" }, h("span", { class: "tile olive" }, icon("guest", 18)), h("strong", { class: "grow", dir: "auto", text: t("guestOf", { u: g.user }) })),
     h("div", { class: "stats inline-stats" },
       h("div", { class: "stat" }, h("b", { class: "num", text: fmtNumber(r.cgpa, 2) }), h("span", { text: t("cgpaNow") })),
-      h("div", { class: "stat" }, h("b", { class: "num", text: num(r.passed_hours) }), h("span", { text: t("passedHours") }))),
+      h("div", { class: "stat" }, h("b", { class: "num" }, num(deg ? deg.passed : r.passed_hours), deg ? h("small", { text: ` / ${num(deg.degree)}` }) : null),
+        h("span", { text: t("passedHours") }))),
     r.portal_cgpa !== null && r.portal_cgpa !== undefined && r.cgpa !== r.portal_cgpa
       ? h("span", { class: "muted small", text: t("portalShows", { x: fmtNumber(r.portal_cgpa, 2) }) }) : null,
-    facts.map(([k, v]) => h("div", { class: "line kv" }, h("span", { class: "grow muted", text: k }), h("span", { dir: "auto", text: v })))), i++));
+    facts.map(([k, v]) => h("div", { class: "line kv" }, h("span", { class: "grow muted", text: k }), h("span", { dir: "auto", text: v }))));
+}
 
+function guestRecord(g) {
+  /* A friend's page, as yours: a summary, then Overview (this term, graduation, a target), Degree (their plan),
+     Transcript (failed courses, every term) and Free time (with you). */
+  const r = g.record;
+  const tab = ["overview", "degree", "terms", "together"].includes(app.guestTab) ? app.guestTab : "overview";
+  const parts = [enter(guestSummary(g), 1),
+    enter(segmented(t("guest"), [["overview", t("tabOverview")], ["degree", t("tabDegree")], ["terms", t("tabTerms")], ["together", t("tabTogether")]],
+      tab, (v) => { app.guestTab = v; app.seen.guest = false; moveTo(render); }), 2)];
+  let i = 3;
+  if (tab === "degree") {
+    parts.push(...(r.degree ? planParts(r.degree, r.registration, "guestPlanHours") : [emptyCard(t("noPlan"))]));
+  } else if (tab === "terms") {
+    if (r.owed && r.owed.length) {
+      parts.push(enter(h("section", { class: "stack" }, sectionTitle(t("owedTitle")),
+        card({ class: "card list" }, r.owed.map((c) => h("div", { class: "row" },
+          h("span", { class: "tile amber" }, icon("cross", 16)),
+          rowText(inLang(c.name_en, c.name_ar), [termName(c.term || ""), c.retaking ? t("retakingNow") : ""].filter(Boolean).join(" · ")),
+          h("span", { class: "end num danger", text: num(c.mark) }))))), i++));
+    }
+    parts.push(enter(termsSection(r.terms), i++));
+  } else if (tab === "together") {
+    parts.push(enter(h("section", { class: "stack" }, togetherSection(g)), i++));
+  } else {
+    const term = thisTermCard(r);
+    if (term) parts.push(enter(term, i++));
+    if (r.degree && r.degree.graduation) parts.push(enter(graduationCard(r.degree.graduation), i++));
+    parts.push(...guestTargetParts(i));
+  }
+  parts.push(h("button", { type: "button", class: "btn danger-btn", disabled: app.busy.guest || null, onClick: () => guestEnd(true) },
+    icon("signout", 18), t("guestSignOut")));
+  if (g.forget_at) parts.push(h("p", { class: "foot", text: t("guestForgets", { x: fmtTime(g.forget_at) }) }));
+  return parts;
+}
+
+function guestTargetParts(i) {
+  const parts = [];
   const chosen = app.guestTarget && app.guestTarget.value;
   const chips = [70, 75, 80, 85, 90].map((v) => h("button", { type: "button", class: "chip" + (chosen === v ? " on" : ""),
     "aria-pressed": String(chosen === v), disabled: app.busy.guestTarget || null, onClick: () => guestTarget(v), text: String(v) }));
@@ -1820,19 +2024,7 @@ function guestRecord(g) {
     card({ class: "card padded form" }, h("div", { class: "chips" }, chips), h("div", { class: "pair-fields" }, custom, go)),
     result ? h("div", { class: "result-wrap" }, h("p", { class: "label", text: t("targetLead", { x: num(result.target) }) }),
       card({ class: "card padded table" }, targetRows(result))) : null,
-    h("p", { class: "foot", text: t("guestRule") })), i++));
-
-  if (r.owed && r.owed.length) {
-    parts.push(enter(h("section", { class: "stack" }, sectionTitle(t("owedTitle")),
-      card({ class: "card list" }, r.owed.map((c) => h("div", { class: "row" },
-        h("span", { class: "tile amber" }, icon("cross", 16)),
-        rowText(inLang(c.name_en, c.name_ar), [c.term, c.retaking ? t("retakingNow") : ""].filter(Boolean).join(" · ")),
-        h("span", { class: "end num danger", text: num(c.mark) }))))), i++));
-  }
-  parts.push(enter(termsSection(r.terms), i++));
-  parts.push(h("button", { type: "button", class: "btn danger-btn", disabled: app.busy.guest || null, onClick: () => guestEnd(true) },
-    icon("signout", 18), t("guestSignOut")));
-  if (g.forget_at) parts.push(h("p", { class: "foot", text: t("guestForgets", { x: fmtTime(g.forget_at) }) }));
+    h("p", { class: "foot", text: t("guestRule") })), i));
   return parts;
 }
 
@@ -2088,6 +2280,14 @@ function render() {
   guestWatch();
 }
 
+function moveTo(show) {
+  /* Going to another screen: the old one fades into the new and the bar's pill slides to its place, where the browser
+     can (View Transitions); otherwise, and with motion reduced, it simply changes. */
+  const reduce = prefs.motion === "reduce" || matchMedia("(prefers-reduced-motion: reduce)").matches;
+  if (!document.startViewTransition || reduce || document.hidden) { show(); return; }
+  try { document.startViewTransition(show); } catch (e) { show(); }
+}
+
 function parseHash() {
   const raw = location.hash.replace(/^#/, "");
   const [head, ...rest] = raw.split("/");
@@ -2107,7 +2307,7 @@ function route() {
   if (before === "guest" && name !== "guest") guestLeave();               // a typed password never waits on another screen
   app.lastArg = arg;
   if (app.sheet) closeSheet();
-  render();                                           // what it has, at once; then fresh data behind it
+  moveTo(render);                                     // what it has, at once; then fresh data behind it
   Promise.all(needsOf(name).map(loadTab)).then(() => { if (typing()) app.stale = true; else render(); });
   document.getElementById("main").focus({ preventScroll: true });
   window.scrollTo(0, 0);

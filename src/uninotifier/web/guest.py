@@ -1,6 +1,7 @@
 """
-Guest look-up in the web app: another student's record, once, as /guest does on Slack (the same portal reading,
-guest_flow.GUEST_SECTIONS, and the same summary and target rules of guest.py) — on the owner's paired device.
+Guest look-up in the web app: another student's record, once, as /guest does on Slack (the same pages and the same
+summary and target rules of guest.py), plus their timetable for Free together (freetime.py) — on the owner's paired
+device.
 
   start   {"action": "start", "user": student ID, "password": ...}: the sign-in starts in the background, holding
           the portal lock (one portal reading at a time, the owner's own included). The password is passed to that
@@ -27,6 +28,11 @@ from uninotifier import failsafe, notifier
 log = logging.getLogger("uninotifier")
 
 FORGET_AFTER = 15 * 60          # a guest's record is forgotten this long after it was read
+# /guest's pages (guest_flow.GUEST_SECTIONS), and their home page for their timetable: Free together compares it with
+# yours. The same one sign-in the owner asked for; nothing is read again later.
+def _sections() -> list[str]:
+    from uninotifier.bot import guest_flow
+    return [*guest_flow.GUEST_SECTIONS, "home"]
 CODE_WAIT = 5 * 60              # how long a sign-in waits for the verification code (as on Slack)
 USER_RE = re.compile(r"\w{4,20}")          # a student ID, as guest_flow accepts it
 PASSWORD_MAX = 128
@@ -197,9 +203,8 @@ def _forget(run) -> None:
 def _fetch(run, user: str, password: str) -> dict:
     """One portal reading as the guest -> what the session becomes: done (the record) or failed (and why)."""
     from uninotifier import maintenance, portal
-    from uninotifier.bot import guest_flow
     try:
-        results = portal.fetch_many(guest_flow.GUEST_SECTIONS, lambda a, r: _ask_code(run, a, r),
+        results = portal.fetch_many(_sections(), lambda a, r: _ask_code(run, a, r),
                                     creds=(user, password), keep_debug=False)
     except maintenance.PortalUnavailable:
         return {"state": "failed", "error": "down", "detail": ""}
@@ -245,5 +250,46 @@ def _view(results: dict) -> tuple[dict | None, list]:
             "passed_hours": figures.get("passed_hours"), "record_hours": figures.get("record_hours"),
             "status": portal_pages.english_status(raw_status) if raw_status else None, "status_ar": raw_status,
             "major": major, "terms": data.terms_of(semesters, names, overlay), "owed": owed,
-            "pass_mark": gpa.PASS_MARK}
+            "pass_mark": gpa.PASS_MARK, "together": None, "degree": None, "registration": None}
+    plan = (record.data or {}).get("plan")
+    parts = {"together": lambda: _together(results.get("home"), names),     # each on its own: one that fails
+             "degree": lambda: _degree(plan, semesters, names),             # leaves the rest of the record
+             "registration": lambda: data.registration_of(plan, semesters, names)}
+    for key, build in parts.items():
+        try:
+            view[key] = build()
+        except Exception as e:
+            log.exception("Web app: the guest's %s could not be worked out", key)
+            failsafe.bug(f"bot:web-guest-{key}", f"A guest's {key} could not be worked out in the web app", e,
+                         "The friend's record still shows, without it.")
     return view, semesters
+
+
+def _degree(plan, semesters: list, names) -> dict | None:
+    """Their degree plan from their own study plan (the transcript page lists it): what is done, what is left, this
+    term's courses, the placement exams, and when they may graduate — as your Degree plan shows yours."""
+    from uninotifier.web import data
+    if not isinstance(plan, dict) or not plan.get("categories"):
+        return None
+    return data.degree_of(plan, semesters, names)
+
+
+def _together(home, names) -> dict | None:
+    """Free together: their timetable (their portal home page) beside yours. None when theirs could not be read."""
+    from uninotifier import classtable, freetime, schedule
+    rows = (home.data or {}).get("timetable") if home is not None and home.found else None
+    if not rows:
+        return None
+    slots = classtable.slots_from_rows(rows)
+    mine = schedule.load_schedule()
+    my_codes = {str(code): "" for code in (mine.get("course_codes") or {})}
+    for slot in (classtable.load().get("slots") or []) if classtable.known() else []:     # a past term's: not trusted
+        if isinstance(slot, dict) and slot.get("code"):
+            my_codes[str(slot["code"])] = str(slot.get("section") or "")
+    their_codes = {str(s["code"]): str(s.get("section") or "") for s in slots if s.get("code")}
+    found = freetime.compare(freetime.week(mine.get("days") or {}), freetime.week(freetime.from_slots(slots)),
+                             my_codes, their_codes)
+    arabic = {str(s["code"]): s.get("course_ar") or "" for s in slots if s.get("code")}
+    for course in found["shared"]:
+        course.update(name_ar=arabic.get(course["code"], ""), name_en=names.en.get(course["code"]))
+    return found

@@ -1289,6 +1289,75 @@ def test_today_asks_about_attendance_once_the_day_is_over():
             restore()
 
 
+def test_when_the_degree_may_be_finished():
+    """Expected to graduate: the hours left after this term at this term's pace (a full load when it says nothing
+    useful), regular terms only, and with summer terms (9 hours each) when that is sooner; this term the last one,
+    or the plan complete; none without a year to count from."""
+    from uninotifier.web import data
+    sems = [{"term": "First semester 2026/2027"}, {"term": "Second semester 2025/2026"}]
+    found = data.graduation({"after": 33, "term": 15}, sems)
+    assert found == {"term": "Second semester 2027/2028", "terms": 3, "load": 15.0,
+                     "with_summer": "First semester 2027/2028", "summer_terms": 1}, found
+    assert data.graduation({"after": 30, "term": 15}, sems)["with_summer"] is None, "a summer would not make it sooner"
+    assert data.graduation({"after": 36, "term": 6}, sems)["load"] == data.FULL_LOAD, "6 hours is no pace: a full load"
+    assert data.graduation({"after": 0, "term": 15}, sems) == {"term": "First semester 2026/2027", "terms": 0, "load": 0,
+                                                              "with_summer": None, "summer_terms": 0}, "this term is the last"
+    assert data.graduation({"after": 0, "term": 0}, sems)["term"] is None, "the plan is complete"
+    assert data.graduation({"after": 30, "term": 15}, []) is None
+    assert data.graduation({"after": 30, "term": 15}, [{"term": "First semester"}]) is None, "no year to count from"
+    summer = data.graduation({"after": 9, "term": 0}, [{"term": "Second semester 2025/2026"}])
+    assert summer["term"] == "First semester 2026/2027" and summer["with_summer"] == "Summer semester 2025/2026"
+
+
+def test_free_together_from_two_timetables():
+    """Free together: the stretches between 8 am and 8 pm when neither has a lecture (an online one counts as busy),
+    marked on campus only between both people's campus lectures; the best time is the longest on campus, else a day
+    off for both; the courses both take by code, and whether in the same section. Odd rows are left out, never a crash."""
+    from uninotifier import freetime
+
+    def lec(start, end, mode="In-Person"):
+        return {"start": start, "end": end, "mode": mode}
+    mine = freetime.week({"sun": [lec("08:00", "09:30"), lec("12:30", "14:00")], "tue": [lec("10:00", "11:30")],
+                          "wed": [lec("18:00", "19:15", "Online")], "fri": [lec("09:00", "10:00")],
+                          "mon": ["odd", lec("11:00", "10:00"), lec("x", "10:00"), {"start": "25:00", "end": "26:00"}]})
+    theirs = freetime.week(freetime.from_slots([
+        {"day": "sun", "start": "08:00", "end": "09:30", "mode": "In-Person"},
+        {"day": "sun", "start": "11:00", "end": "12:30", "mode": "Blended"},
+        {"day": "sun", "start": "14:00", "end": "15:30", "mode": "Online"},
+        {"day": "tue", "start": "10:00", "end": "11:30", "mode": "Online"},
+        {"day": "sat", "start": "10:00", "end": "11:30", "mode": "In-Person"}, "odd"]))
+    assert mine["mon"] == [] and "fri" not in mine, "odd rows and days outside the week are left out"
+    found = freetime.compare(mine, theirs, {"0900101": "1", "0900102": ""}, {"0900101": "1", "0900103": "2", "0900102": "3"})
+    days = {d["day"]: d for d in found["days"]}
+    assert [d["day"] for d in found["days"]] == ["sun", "mon", "tue", "wed", "thu"]
+    assert {k: d["kind"] for k, d in days.items()} == {"sun": "both", "mon": "off", "tue": "one", "wed": "away", "thu": "off"}
+    assert days["sun"]["free"] == [{"from": "09:30", "to": "11:00", "minutes": 90, "campus": True},
+                                   {"from": "15:30", "to": "20:00", "minutes": 270, "campus": False}], \
+        "after their last campus lecture (12:30) it is not time on campus together, however long"
+    assert days["mon"]["free"] == [{"from": "08:00", "to": "20:00", "minutes": 720, "campus": False}]
+    assert days["tue"]["free"][0] == {"from": "08:00", "to": "10:00", "minutes": 120, "campus": False}
+    assert found["best"] == {"day": "sun", "from": "09:30", "to": "11:00", "minutes": 90, "campus": True, "why": "campus"}
+    assert found["both_days"] == ["sun"] and found["off_days"] == ["mon", "thu"] and found["available"]
+    assert found["shared"] == [{"code": "0900101", "same_section": True}, {"code": "0900102", "same_section": None}], \
+        "an unknown section of yours: neither 'the same' nor 'another'"
+    assert freetime.compare(mine, theirs, {"0900103": "1"}, {"0900103": "2"})["shared"][0]["same_section"] is False
+    assert days["sun"]["theirs"][-1] == {"from": "14:00", "to": "15:30", "campus": False}
+
+    # a gap shorter than MIN_GAP is no time to meet; no campus day together: the best is a day off for both
+    tight = freetime.week({"sun": [lec("08:00", "10:00"), lec("10:20", "20:00")]})
+    assert freetime.compare(tight, freetime.week({}))["days"][0]["free"] == []
+    apart = freetime.compare(freetime.week({"sun": [lec("08:00", "09:00")]}), freetime.week({"mon": [lec("08:00", "09:00")]}))
+    assert apart["both_days"] == [] and apart["best"]["day"] == "tue" and apart["best"]["why"] == "off"
+    assert apart["available"] and apart["days"][1]["theirs"], "theirs is there on Monday"
+    activity = freetime.compare(freetime.week({"mon": [lec("09:30", "11:00", "Activity")]}), freetime.week({}))
+    assert activity["days"][1]["kind"] == "off" and activity["days"][1]["free"][0]["minutes"] == 720, \
+        "an activity slot is no class: the day stays free"
+    full = {day: [lec("08:00", "20:00")] for day in freetime.DAYS}
+    none = freetime.compare(freetime.week(full), freetime.week(full))
+    assert none["best"] is None and all(d["free"] == [] for d in none["days"])
+    assert freetime.compare(freetime.week(full), freetime.week({}))["available"] is False, "no timetable of theirs"
+
+
 def _wait_for(check, what: str, seconds: float = 5.0):
     end = time.time() + seconds
     while time.time() < end:
@@ -1306,6 +1375,7 @@ def test_a_friends_record_once_in_the_app():
     from support import _guest_sem
     from uninotifier import guest, maintenance, portal
     from uninotifier.bot import portal_flow
+    from uninotifier.web import data as web_data
     from uninotifier.web import guest as web_guest
     secret = "Invented-Pa55word"
     semesters = [
@@ -1319,7 +1389,9 @@ def test_a_friends_record_once_in_the_app():
                                                                           "record_cgpa": 52.4, "record_hours": 12.0},
                                            [], [], {"semesters": semesters, "status": "منتظم"}),
                "grades": portal.Result("grades", True, data={"results": [{"code": "0101221", "mark": 64.0}]}),
-               "balance": portal.Result("balance", True, None, [finance])}
+               "balance": portal.Result("balance", True, None, [finance]),
+               "home": portal.Result("home", True, data={"timetable": [
+                   {"code": "0101221", "name": "جبر خطي (1)", "section": "2", "time": "[ 09:30_11:00 ] ح (و) ث (ك)"}]})}
     calls, release = [], threading.Event()
 
     def fake_fetch(sections, ask_code, creds=None, keep_debug=True):
@@ -1360,7 +1432,8 @@ def test_a_friends_record_once_in_the_app():
         _wait_for(lambda: web_guest.state()["state"] == "code", "the code field")
         shown = web_guest.state()
         assert shown["rejected"] is False and shown["until"] > time.time()
-        assert calls[0] == {"sections": ["transcript", "grades", "balance"], "creds": ("2024001", secret), "keep_debug": False}
+        assert calls[0] == {"sections": ["transcript", "grades", "balance", "home"], "creds": ("2024001", secret),
+                            "keep_debug": False}, "/guest's pages and their timetable, in the one sign-in"
         for bad in ("", "abc", "12 34 56 78 90 12", None, 123456):
             assert web_guest.code(bad), bad
         assert web_guest.act({"action": "code", "code": "111 111"})[1] == ""
@@ -1382,6 +1455,44 @@ def test_a_friends_record_once_in_the_app():
         owed = {c["code"]: c for c in r["owed"]}
         assert set(owed) == {"0112212", "0142251"} and owed["0142251"]["retaking"] and not owed["0112212"]["retaking"]
         assert shown["forget_at"] - web_guest._session["read_at"] == web_guest.FORGET_AFTER
+        together = r["together"]
+        assert together["available"] and [x for d in together["days"] for x in d["theirs"]] == [
+            {"from": "09:30", "to": "11:00", "campus": True}, {"from": "09:30", "to": "11:00", "campus": False}], \
+            "their timetable from their home page: Sunday on campus, Tuesday online"
+        assert {"days", "best", "both_days", "off_days", "shared"} <= set(together)
+
+        # their timetable unreadable, or Free together failing: the record still shows, without it
+        assert web_guest._together(None, None) is None
+        assert web_guest._together(portal.Result("home", False), None) is None
+
+        # your side: your lanes from your schedule, the courses you share from its codes (a past term's class table
+        # is not trusted for sections)
+        from uninotifier import classtable, schedule
+        keep_sched = (schedule.load_schedule, classtable.known, classtable.load)
+        schedule.load_schedule = lambda: {"days": {"sun": [{"start": "08:00", "end": "09:00", "mode": "In-Person"}]},
+                                          "course_codes": {"0101221": "Linear Algebra"}}
+        classtable.load = lambda: {"slots": [{"code": "0101221", "section": "2"}]}
+        try:
+            classtable.known = lambda now=None: True
+            mine = web_guest._together(results["home"], web_data.Names())
+            assert mine["days"][0]["mine"] == [{"from": "08:00", "to": "09:00", "campus": True}]
+            assert mine["shared"] == [{"code": "0101221", "same_section": True, "name_ar": "جبر خطي (1)",
+                                       "name_en": mine["shared"][0]["name_en"]}]
+            classtable.known = lambda now=None: False
+            stale = web_guest._together(results["home"], web_data.Names())
+            assert stale["shared"][0]["same_section"] is None, "a past term's section says nothing"
+        finally:
+            schedule.load_schedule, classtable.known, classtable.load = keep_sched
+
+        # their degree from their own study plan, with graduation; no plan: none (the rest still shows)
+        assert r["degree"] is None and r["registration"] == {"available": False}, "this invented transcript has no plan"
+        from support import _plan_html
+        from uninotifier import degreeplan
+        plan = degreeplan.parse(_plan_html())
+        names = web_data.Names(plan)
+        degree = web_guest._degree(plan, semesters, names)
+        assert degree["available"] and degree["progress"]["degree"] > 0 and "graduation" in degree
+        assert web_guest._degree(None, semesters, names) is None and web_guest._degree({"categories": []}, [], names) is None
 
         # the target calculator: guest.trajectory's own numbers
         answer, problem = web_guest.act({"action": "target", "target": 70})
@@ -1430,6 +1541,13 @@ def test_a_friends_record_once_in_the_app():
         assert web_guest.start("2024006", secret) == "", "a failed look-up can be tried again"
         _wait_for(lambda: web_guest.state()["state"] == "failed", "no courses read")
         assert web_guest.state()["error"] == "unreadable"
+        keep_together = web_guest._together
+        web_guest._together = lambda *a: 1 / 0
+        try:
+            view, _ = web_guest._view(results)
+        finally:
+            web_guest._together = keep_together
+        assert view["together"] is None and view["cgpa"] == 52.4 and reported[-1] == "bot:web-guest-together"
 
         # forgotten on time even when no one looks again (a timer), a failed look-up and its student ID too
         keep_after = web_guest.FORGET_AFTER

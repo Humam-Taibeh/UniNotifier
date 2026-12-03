@@ -13,8 +13,12 @@ does not have yet when it tells its owner that a new version is ready (newest fi
   reach, and what is due.
 - 🎯 **What do I need?** works out the final mark you need in a course, or what a target GPA needs this term.
 - 🔔 **Phone notifications** even when the app is closed, and new Moodle messages from your doctors.
-- 👥 **Look up a friend** in the app: their record and the GPA they need, once — their password is never saved,
-  and their record is forgotten after 15 minutes.
+- 🎓 **Expected to graduate**: your Degree plan now says in which term you can finish, and how much sooner with
+  summer terms.
+- 👥 **Look up a friend** in the app, laid out like your own: this term's marks, their degree plan, what is left
+  and when they can graduate, their transcript, and the GPA they need, once — their password is never saved,
+  and their record is forgotten after 15 minutes. **Free together** shows when you can meet: the best time
+  between your lectures on campus, your weeks side by side, and the courses you share.
 
 ## 2026-11-21 — A faster timetable, midterm marks, absences — and more privacy
 - 📅 **The weekly timetable opens at once on Slack**: it is uploaded the first time only, then shown from

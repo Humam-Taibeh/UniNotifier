@@ -7,6 +7,19 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Added
+- **A friend's page is laid out as yours**: Overview (this term's marks, when they may graduate, a target GPA),
+  Degree (their study plan: passed, this term, left, the Registration Plan for their next term, everything still to
+  take), Transcript and Meet. The degree and registration screens are now built for any plan (`data.degree_of`,
+  `data.registration_of`).
+- **Expected to graduate** (`data.graduation`) on the Degree plan, yours and a friend's: the last term at this
+  term's pace, and sooner with summer terms when that helps.
+- **Free together** (`freetime.py`), in Look up a friend: their timetable (read from their portal home page in the
+  same sign-in) beside yours — the best time to meet (between lectures when you are both on campus, else a day
+  off for both) with Remind me, the week as three lanes (you, them, free together), the days you are both on
+  campus or both off, and the courses you both take (same section or not, when known).
+- Web app: moving between screens cross-fades and the bar's pill glides (View Transitions; off with Reduce
+  motion); a guest's new step comes in with the screen's entrance. The browser check runs two of its rounds with
+  motion on and fails on any console error.
 - **Look up a friend in the web app** (`web/guest.py`, `/api/guest`): `/guest` on the phone — their student ID and
   password, the verification code the portal sends them, then their GPA, passed hours, status and major, the
   Target GPA calculator, the courses failed and not passed yet, and every term. One portal reading at a time; the
