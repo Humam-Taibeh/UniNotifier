@@ -126,17 +126,20 @@ const STRINGS = {
     guestRule: "The university's rules: a mark under 35 counts as 35, and a retake replaces the old attempt.",
     owedTitle: "Failed and not passed yet", retakingNow: "being retaken this term", inProgress: "in progress",
     together: "Free together", bestTime: "Best time to meet", bestCampus: "You are both on campus, between lectures.",
-    bestOff: "Neither of you has a lecture that day.", bothDays: "You are both on campus on {d}.",
-    noBothDays: "You are never on campus on the same day.", offDays: "No lectures for either of you on {d}.",
-    noTogether: "No time when you are both free between 8 am and 8 pm.", you: "You", them: "Them",
+    bestEdge: "One of you finishes and the other starts soon after: one waits a little, the other comes a little early.",
+    bothDays: "You are both on campus on {d}.", noBothDays: "You are never on campus on the same day.",
+    noTogether: "No time when you are both on campus and free.", you: "You", them: "Them",
     freeKey: "Free together", campusKey: "on campus", sharedTitle: "Courses you both take", sameSection: "same section",
     otherSection: "another section", noTheirTimetable: "Their timetable could not be read, so Free together is not shown.",
     meetNote: "Meet your friend", durationHM: "{h} h {m} min", durationH: "{h} h", durationM: "{m} min",
     gradTitle: "Expected to graduate", gradComplete: "Every course of the plan is passed.",
     gradThisTerm: "This term is the last one, passing everything.",
-    gradOne: "1 more term at {h} hours, passing everything on time.",
-    gradMany: "{n} more terms at {h} hours each, passing everything on time.",
-    gradSummer: "With summer terms: {x} ({n} summers)",
+    gradLeft: "{n} hours left after this term, without summer terms.", gradFast: "With summer terms: {x}",
+    notWithin: "Not within the next terms: add hours.", plannerTitle: "Plan your terms",
+    plannerTitle_f: "Plan their terms", termsUsed: "{n} terms", termsUsed1: "1 term",
+    plannerHint: "This term's courses count as passed. A regular term takes 12–18 hours, the graduation term up to 21; a summer 6 or 9, and 12 only when it is the last.",
+    presetNoSummer: "No summer", presetFast: "Fastest", skipTerm: "skip", skippedTerm: "not this term",
+    leftAfter: "{n} hours left after it", gradHere: "Graduation 🎓",
     tabOverview: "Overview", tabDegree: "Degree", tabTerms: "Transcript", tabTogether: "Meet",
     termMarksTitle: "This term's marks", publishedOf: "{a} of {b} published", avgSoFar: "average so far {x}",
     notOut: "not out yet", noPlan: "Their study plan could not be read from the portal.",
@@ -283,17 +286,20 @@ const STRINGS = {
     guestRule: "قوانين الجامعة: العلامة تحت 35 بتنحسب 35، والمادة المعادة بتشيل المحاولة القديمة.",
     owedTitle: "راسب ولسا ما نجح فيها", retakingNow: "عم يعيدها هالفصل", inProgress: "هالفصل",
     together: "فاضيين مع بعض", bestTime: "أحسن وقت تلتقوا فيه", bestCampus: "إنتو الثنين بالجامعة، بين المحاضرات.",
-    bestOff: "ولا واحد فيكم عنده محاضرة هاليوم.", bothDays: "إنتو الثنين بالجامعة يوم {d}.",
-    noBothDays: "ولا مرة بتكونوا بالجامعة بنفس اليوم.", offDays: "ما في محاضرات لحدا فيكم يوم {d}.",
-    noTogether: "ما في وقت فاضيين فيه مع بعض بين 8 الصبح و8 المسا.", you: "إنت", them: "هو",
+    bestEdge: "واحد فيكم بيخلص والثاني بيبلش بعده بشوي: واحد بيستنى شوي والثاني بيجي بكير شوي.",
+    bothDays: "إنتو الثنين بالجامعة يوم {d}.", noBothDays: "ولا مرة بتكونوا بالجامعة بنفس اليوم.",
+    noTogether: "ما في وقت بتكونوا فيه بالجامعة وفاضيين مع بعض.", you: "إنت", them: "هو",
     freeKey: "فاضيين مع بعض", campusKey: "بالجامعة", sharedTitle: "مواد بتاخدوها إنتو الثنين", sameSection: "نفس الشعبة",
     otherSection: "شعبة ثانية", noTheirTimetable: "ما قدرنا نقرأ جدوله، فما رح يطلع وقت الفراغ المشترك.",
     meetNote: "التقي بصاحبك", durationHM: "{h} س {m} د", durationH: "{h} س", durationM: "{m} د",
     gradTitle: "متوقع يتخرج", gradComplete: "كل مواد الخطة ناجح فيها.",
     gradThisTerm: "هالفصل آخر فصل، إذا نجح بكل إشي.",
-    gradOne: "فصل واحد كمان بـ {h} ساعة، إذا نجح بكل إشي بوقته.",
-    gradMany: "{n} فصول كمان، كل فصل {h} ساعة، إذا نجح بكل إشي بوقته.",
-    gradSummer: "مع الفصول الصيفية: {x} ({n} صيفي)",
+    gradLeft: "باقي {n} ساعة بعد هالفصل، بدون صيفي.", gradFast: "مع الصيفي: {x}",
+    notWithin: "مش خلال الفصول الجاية: زيد ساعات.", plannerTitle: "قسّم فصولك",
+    plannerTitle_f: "قسّم فصوله", termsUsed: "{n} فصول", termsUsed1: "فصل واحد",
+    plannerHint: "مواد هالفصل محسوبة ناجحة. الفصل العادي من 12 لـ 18 ساعة، وفصل التخرج لحد 21؛ الصيفي 6 أو 9، و12 بس إذا كان الأخير.",
+    presetNoSummer: "بدون صيفي", presetFast: "الأسرع", skipTerm: "ولا إشي", skippedTerm: "مش هالفصل",
+    leftAfter: "بيضل {n} ساعة بعده", gradHere: "التخرج 🎓",
     tabOverview: "ملخص", tabDegree: "الخطة", tabTerms: "الكشف", tabTogether: "الفراغ",
     termMarksTitle: "علامات هالفصل", publishedOf: "نزل {a} من {b}", avgSoFar: "المعدل لهلأ {x}",
     notOut: "لسا ما نزلت", noPlan: "ما قدرنا نقرأ خطته الدراسية من البوابة.",
@@ -1642,19 +1648,67 @@ function viewPlan(d, p) {
 }
 
 function graduationCard(gr) {
-  /* When the degree may be finished at this term's pace (data.graduation): passing everything on time. */
+  /* When the degree may be finished (data.graduation): this term's courses counted as passed, the most each term may
+     take — without summer terms, and with them when that is sooner. */
   if (!gr) return null;
-  if (!gr.terms) {
+  if (!gr.left) {
     return card({ class: "card padded grad" }, h("span", { class: "label", text: t("gradTitle") }),
-      h("strong", { class: "grad-term", dir: "auto", text: gr.term ? termName(gr.term) : t("gradComplete") }),
-      gr.term ? h("span", { class: "muted small", text: t("gradThisTerm") }) : null);
+      h("strong", { class: "grad-term", dir: "auto", text: gr.done ? termName(gr.done) : t("gradComplete") }),
+      gr.done ? h("span", { class: "muted small", text: t("gradThisTerm") }) : null);
   }
+  const plain = gr.no_summer, fast = gr.fastest;
   return card({ class: "card padded grad" },
     h("span", { class: "label", text: t("gradTitle") }),
-    h("strong", { class: "grad-term", dir: "auto", text: termName(gr.term) }),
-    h("span", { class: "muted small", text: gr.terms === 1 ? t("gradOne", { h: num(gr.load) }) : t("gradMany", { n: gr.terms, h: num(gr.load) }) }),
-    gr.with_summer ? h("div", { class: "line grad-alt" }, icon("week", 16),
-      h("span", { dir: "auto", text: t("gradSummer", { x: termName(gr.with_summer), n: gr.summer_terms }) })) : null);
+    h("strong", { class: "grad-term", dir: "auto", text: plain ? termName(plain.term) : t("notWithin") }),
+    h("span", { class: "muted small", text: t("gradLeft", { n: num(gr.left) }) }),
+    fast && (!plain || fast.term !== plain.term) ? h("div", { class: "line grad-alt" }, icon("week", 16),
+      h("span", { dir: "auto", text: t("gradFast", { x: termName(fast.term) }) })) : null);
+}
+
+function termOptions(kind, left, rules) {
+  /* The hours a term may take with `left` still to pass (registration.py's rules): 0 (not this term), the usual
+     loads, and — only when it can be the last term — all that is left, up to 21 (12 in a summer). */
+  const summer = kind === "summer";
+  const usual = summer ? rules.summer : rules.regular, top = summer ? rules.summer_top : rules.regular_top;
+  const options = new Set([0, ...usual]);
+  if (left > 0 && left <= top) options.add(left);
+  return [...options].filter((hrs) => hrs <= left).sort((a, b) => a - b);
+}
+
+function gradPlanner(gr, key) {
+  /* Split the hours left over the terms ahead yourself: each term's choice, the hours left after it, and the term it
+     ends in. Starts from the quickest plan without summer terms; nothing is saved. */
+  if (!gr || !gr.left || !gr.terms.length) return null;
+  app.gradPlans = app.gradPlans || {};
+  const preset = (p) => gr.terms.map((_, n) => (p && p.hours[n] !== undefined ? p.hours[n] : gr.terms[n].kind === "summer" ? 0 : 18));
+  if (!app.gradPlans[key] || app.gradPlans[key].length !== gr.terms.length) app.gradPlans[key] = preset(gr.no_summer || gr.fastest);
+  const plan = app.gradPlans[key];
+  const set = (values) => { app.gradPlans[key] = values; render(); };
+  let left = gr.left, end = null, used = 0;
+  const rows = [];
+  for (let n = 0; n < gr.terms.length && left > 0; n++) {
+    const term = gr.terms[n], options = termOptions(term.kind, left, gr.rules);
+    let take = plan[n] || 0;
+    if (!options.includes(take)) take = options.filter((o) => o <= take).pop() || 0;
+    plan[n] = take;
+    left -= take;
+    if (take) used++;
+    if (left <= 0) end = term;
+    rows.push(h("div", { class: "plan-row" + (left <= 0 ? " last" : "") + (take ? "" : " skipped") },
+      h("div", { class: "plan-term" }, h("strong", { dir: "auto", text: termName(term.term) }),
+        h("span", { class: "muted small", text: left <= 0 ? t("gradHere") : take ? t("leftAfter", { n: num(left) }) : t("skippedTerm") })),
+      h("div", { class: "chips" }, options.map((o) => h("button", { type: "button", class: "chip" + (o === take ? " on" : ""),
+        "aria-pressed": String(o === take), onClick: () => { plan[n] = o; set(plan.slice()); }, text: o ? num(o) : t("skipTerm") })))));
+  }
+  return card({ class: "card padded planner" },
+    h("div", { class: "line" }, h("div", { class: "grow" }, h("span", { class: "label", text: t("plannerTitle") }),
+      h("strong", { class: "grad-term", dir: "auto", text: end ? termName(end.term) : t("notWithin") }),
+      end ? h("span", { class: "muted small", text: used === 1 ? t("termsUsed1") : t("termsUsed", { n: used }) }) : null)),
+    h("div", { class: "chips" },
+      gr.no_summer ? h("button", { type: "button", class: "chip", onClick: () => set(preset(gr.no_summer)), text: t("presetNoSummer") }) : null,
+      gr.fastest ? h("button", { type: "button", class: "chip", onClick: () => set(preset(gr.fastest)), text: t("presetFast") }) : null),
+    h("div", { class: "plan-rows" }, rows),
+    h("p", { class: "muted small", text: t("plannerHint") }));
 }
 
 function termName(term) {
@@ -1685,7 +1739,7 @@ function planParts(d, p, hoursKey) {
       term ? h("span", {}, h("i", { class: "s-term" }), `${t("thisTermShort")} ${counted}`) : null,
       h("span", {}, h("i", { class: "s-left" }), `${t("leftShort")} ${left}`)),
     d.read_at ? h("span", { class: "muted small", text: t("readOn", { x: fmtSpan(d.read_at - Date.now() / 1000) }) }) : null), i++));
-  if (d.graduation) parts.push(enter(graduationCard(d.graduation), i++));
+  if (d.graduation) parts.push(enter(gradPlanner(d.graduation, hoursKey) || graduationCard(d.graduation), i++));
 
   if (p && p.available) {
     if (!p.left) parts.push(enter(emptyCard(t("planDone")), i++));
@@ -1974,10 +2028,12 @@ function togetherWeek(tg) {
   /* Sunday to Thursday as three lanes over 8 am – 8 pm: you, them, and the time you are both free. */
   const ticks = [8, 12, 16, 20].map((hour) => h("span", { class: "tick-label", style: `inset-inline-start:${(((hour * 60) - SPAN_FROM) / (SPAN_TO - SPAN_FROM) * 100).toFixed(2)}%`,
     text: clock(`${hour}:00`).replace(":00", "") }));
-  const rows = tg.days.map((d) => h("div", { class: "tw-row" + (d.kind === "both" ? " both" : "") },
+  const best = tg.best;
+  const rows = tg.days.filter((d) => d.mine.length || d.theirs.length).map((d) => h("div", { class: "tw-row" + (d.kind === "both" ? " both" : "") },
     h("span", { class: "tw-day", text: dayShort(WEEK_INDEX[d.day]) }),
     h("span", { class: "tw-track" },
-      d.free.map((f) => spanBar(f.from, f.to, "free" + (f.campus ? " campus" : ""), `${clock(f.from)} – ${clock(f.to)}`)),
+      d.free.filter((f) => f.campus).map((f) => spanBar(f.from, f.to, "free campus", `${clock(f.from)} – ${clock(f.to)}`)),
+      best && best.why === "edge" && best.day === d.day ? spanBar(best.from, best.to, "free edge", `${clock(best.from)} – ${clock(best.to)}`) : null,
       h("span", { class: "lane mine" }, d.mine.map((x) => spanBar(x.from, x.to, x.campus ? "lec" : "lec online"))),
       h("span", { class: "lane theirs" }, d.theirs.map((x) => spanBar(x.from, x.to, x.campus ? "lec" : "lec online"))))));
   return card({ class: "card padded tw" },
@@ -1998,15 +2054,14 @@ function togetherSection(g) {
       h("span", { class: "label", text: t("bestTime") }),
       h("div", { class: "line" }, h("strong", { class: "best-when grow", text: `${dayName(WEEK_INDEX[b.day])} · ${clock(b.from)} – ${clock(b.to)}` }),
         h("span", { class: "pill", text: duration(b.minutes) })),
-      h("span", { class: "muted small", text: b.why === "campus" ? t("bestCampus") : t("bestOff") }),
+      h("span", { class: "muted small", text: b.why === "campus" ? t("bestCampus") : t("bestEdge") }),
       h("button", { type: "button", class: "btn soft", onClick: () => openSheet({ kind: "reminder", note: t("meetNote"),   // never their ID: a reminder is kept
         due: nextAt(b.day, b.from), pick: true, dueAt: null }) }, icon("reminders", 18), t("remindMe"))));
   } else {
     parts.push(emptyCard(t("noTogether")));
   }
-  const facts = [tg.both_days.length ? t("bothDays", { d: days(tg.both_days) }) : t("noBothDays")];
-  if (tg.off_days.length) facts.push(t("offDays", { d: days(tg.off_days) }));
-  parts.push(h("p", { class: "muted small together-facts", text: facts.join(" ") }), togetherWeek(tg));
+  parts.push(h("p", { class: "muted small together-facts", text: tg.both_days.length ? t("bothDays", { d: days(tg.both_days) }) : t("noBothDays") }),
+    togetherWeek(tg));
   if (tg.shared && tg.shared.length) {
     parts.push(sectionTitle(t("sharedTitle")), card({ class: "card list" }, tg.shared.map((c) => h("div", { class: "row" },
       h("span", { class: "tile olive" }, icon("courses", 16)),
@@ -2040,7 +2095,7 @@ function thisTermCard(r) {
 function guestSummary(g) {
   const r = g.record, deg = r.degree && r.degree.progress;
   const facts = [[t("statusLabel"), inLang(r.status, r.status_ar)], [t("major"), r.major]].filter(([, v]) => v);
-  return card({ class: "card padded" },
+  return card({ class: "card padded wide" },
     h("div", { class: "line" }, h("span", { class: "tile olive" }, icon("guest", 18)), h("strong", { class: "grow", dir: "auto", text: t("guestOf", { u: g.user }) })),
     h("div", { class: "stats inline-stats" },
       h("div", { class: "stat" }, h("b", { class: "num", text: fmtNumber(r.cgpa, 2) }), h("span", { text: t("cgpaNow") })),

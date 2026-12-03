@@ -35,7 +35,7 @@ from uninotifier.notifier import escape_md
 REGULAR, SUMMER = "regular", "summer"
 REGULAR_HOURS = (12, 15, 18)
 REGULAR_TOP = 21                    # the graduation term, or an excellent CGPA
-SUMMER_HOURS = (3, 6, 9)
+SUMMER_HOURS = (6, 9)              # the university's rule (owner, 2026-12-03): 6 or 9; SUMMER_TOP only when graduating
 SUMMER_TOP = 12                     # only the student's last term
 SENIOR_HOURS = 90                   # passed, before training and the graduation project
 

@@ -7,6 +7,14 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Added
+- **Plan your terms** on the Degree plan (yours and a friend's): split the hours left over the terms ahead, by the
+  university's rules (a regular term 12–18, the graduation term up to 21; a summer 6 or 9, 12 only when it is the
+  last); No summer and Fastest to start from. It replaces "Expected to graduate at this term's pace", which was wrong
+  for a last term (19 hours left graduates next term, in 21 hours). A summer term now takes 6 or 9 hours
+  (`registration.SUMMER_HOURS`), the university's rule.
+- Free together counts only time on campus together; a day off (Thursday) is no longer offered; when there is no
+  gap, the short wait between one person's last lecture and the other's first.
+- Web app on a wide screen: two columns of cards from 1280 px; one centred column on a laptop.
 - Web app: **quiet hours** for phone notifications (Settings, off by default): only reminders come in them; the
   rest comes as one notification when they end.
 - Web app: the timetable picture on Week (🖼️), the same files as Slack's Weekly Timetable button, with Save as PDF.

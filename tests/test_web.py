@@ -1424,23 +1424,32 @@ def test_the_timetable_picture_from_the_app():
 
 
 def test_when_the_degree_may_be_finished():
-    """Expected to graduate: the hours left after this term at this term's pace (a full load when it says nothing
-    useful), regular terms only, and with summer terms (9 hours each) when that is sooner; this term the last one,
-    or the plan complete; none without a year to count from."""
+    """Expected to graduate, by the university's rules on hours with this term's courses counted as passed: a regular
+    term takes 18, the graduation term up to 21; a summer 9, and 12 only when it is the last. 19 hours left after the
+    first semester: the second one is the last. The terms ahead and the rules go to the app's planner; this term the
+    last one, or the plan complete; none without a year to count from."""
+    from uninotifier import registration
     from uninotifier.web import data
     sems = [{"term": "First semester 2026/2027"}, {"term": "Second semester 2025/2026"}]
-    found = data.graduation({"after": 33, "term": 15}, sems)
-    assert found == {"term": "Second semester 2027/2028", "terms": 3, "load": 15.0,
-                     "with_summer": "First semester 2027/2028", "summer_terms": 1}, found
-    assert data.graduation({"after": 30, "term": 15}, sems)["with_summer"] is None, "a summer would not make it sooner"
-    assert data.graduation({"after": 36, "term": 6}, sems)["load"] == data.FULL_LOAD, "6 hours is no pace: a full load"
-    assert data.graduation({"after": 0, "term": 15}, sems) == {"term": "First semester 2026/2027", "terms": 0, "load": 0,
-                                                              "with_summer": None, "summer_terms": 0}, "this term is the last"
-    assert data.graduation({"after": 0, "term": 0}, sems)["term"] is None, "the plan is complete"
+    found = data.graduation({"after": 19, "term": 15}, sems)
+    assert found["no_summer"] == {"term": "Second semester 2026/2027", "hours": [19.0]}, "21 in the graduation term"
+    assert found["fastest"] == found["no_summer"] and found["left"] == 19.0
+    assert [t["term"] for t in found["terms"][:4]] == ["Second semester 2026/2027", "Summer semester 2026/2027",
+                                                       "First semester 2027/2028", "Second semester 2027/2028"]
+    assert [t["kind"] for t in found["terms"][:3]] == ["regular", "summer", "regular"] and len(found["terms"]) == data.PLAN_TERMS
+    assert found["rules"] == {"regular": [12, 15, 18], "regular_top": 21, "summer": [6, 9], "summer_top": 12}
+    thirty = data.graduation({"after": 30, "term": 15}, sems)
+    assert thirty["no_summer"] == {"term": "First semester 2027/2028", "hours": [18.0, 0.0, 12.0]}
+    assert thirty["fastest"] == {"term": "Summer semester 2026/2027", "hours": [18.0, 12.0]}, "12 in a summer: the last one"
+    forty = data.graduation({"after": 40, "term": 15}, sems)
+    assert forty["fastest"] == {"term": "First semester 2027/2028", "hours": [18.0, 9.0, 13.0]}, "9 in a summer that is not the last"
+    assert registration.SUMMER_HOURS == (6, 9), "a summer takes 6 or 9 (the owner's rule, 2026-12-03)"
+    assert data.graduation({"after": 0, "term": 15}, sems)["done"] == "First semester 2026/2027", "this term is the last"
+    complete = data.graduation({"after": 0, "term": 0}, sems)
+    assert complete["done"] is None and complete["left"] == 0 and complete["no_summer"] is None, "the plan is complete"
     assert data.graduation({"after": 30, "term": 15}, []) is None
     assert data.graduation({"after": 30, "term": 15}, [{"term": "First semester"}]) is None, "no year to count from"
-    summer = data.graduation({"after": 9, "term": 0}, [{"term": "Second semester 2025/2026"}])
-    assert summer["term"] == "First semester 2026/2027" and summer["with_summer"] == "Summer semester 2025/2026"
+    assert data.plan_terms(500, found["terms"], True) is None, "longer than the terms laid out"
 
 
 def test_free_together_from_two_timetables():
@@ -1481,8 +1490,16 @@ def test_free_together_from_two_timetables():
     tight = freetime.week({"sun": [lec("08:00", "10:00"), lec("10:20", "20:00")]})
     assert freetime.compare(tight, freetime.week({}))["days"][0]["free"] == []
     apart = freetime.compare(freetime.week({"sun": [lec("08:00", "09:00")]}), freetime.week({"mon": [lec("08:00", "09:00")]}))
-    assert apart["both_days"] == [] and apart["best"]["day"] == "tue" and apart["best"]["why"] == "off"
+    assert apart["both_days"] == [] and apart["best"] is None, "never on campus the same day: no time to meet (a day off is none)"
     assert apart["available"] and apart["days"][1]["theirs"], "theirs is there on Monday"
+    # no gap on campus together, but one finishes and the other comes soon after: the short wait in between
+    edge = freetime.compare(freetime.week({"sun": [lec("08:00", "09:30")]}), freetime.week({"sun": [lec("10:30", "12:00")]}))
+    assert edge["best"] == {"day": "sun", "from": "09:30", "to": "10:30", "minutes": 60, "campus": False, "why": "edge"}
+    far = freetime.compare(freetime.week({"sun": [lec("08:00", "09:30")]}), freetime.week({"sun": [lec("14:00", "15:30")]}))
+    assert far["best"] is None, "more than EDGE_WAIT apart: no one waits that long"
+    online = freetime.compare(freetime.week({"sun": [lec("08:00", "09:30"), lec("10:00", "10:30", "Online")]}),
+                              freetime.week({"sun": [lec("10:30", "12:00")]}))
+    assert online["best"] is None, "an online lecture in the wait: no time"
     activity = freetime.compare(freetime.week({"mon": [lec("09:30", "11:00", "Activity")]}), freetime.week({}))
     assert activity["days"][1]["kind"] == "off" and activity["days"][1]["free"][0]["minutes"] == 720, \
         "an activity slot is no class: the day stays free"

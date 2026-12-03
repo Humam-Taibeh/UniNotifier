@@ -159,7 +159,7 @@ def _walk_guest(page, where: str, problems: list, shots: Path | None, name: str)
             problems.append(f"{where}: the guest's tab {tab} is wider than the screen")
         if shots:
             page.screenshot(path=str(shots / f"{name}-guest-tab{tab}.png"), full_page=True)
-    if not page.locator("#main .best-card").count() or page.locator("#main .tw-row").count() != 5:
+    if not page.locator("#main .best-card").count() or not page.locator("#main .tw-row").count():
         problems.append(f"{where}: Free together did not show the best time and the week")
     else:
         page.click("#main .best-card .btn")
@@ -241,7 +241,7 @@ def main(argv: list[str] | None = None) -> int:
             browser = p.chromium.launch()
             # one round with motion on (screen transitions, the pill gliding along the bar), the others with it reduced
             for width, lang, theme, motion in ((390, "en", "light", "full"), (390, "en", "dark", "reduce"),
-                                               (1440, "ar", "light", "reduce"), (1440, "en", "dark", "full")):
+                                               (1366, "ar", "light", "reduce"), (1920, "en", "dark", "full")):
                 where = f"{width}px {lang} {theme} motion={motion}"
                 page = browser.new_page(viewport={"width": width, "height": 900})
                 page.on("pageerror", lambda e, w=where: problems.append(f"{w}: {e}"))
