@@ -223,6 +223,9 @@ All notable changes to this project are documented here. The format follows
 - `SECURITY.md` says what is kept, where, and who can see it.
 
 ### Fixed
+- Web app: it could stay on its spinner at first open until a tap, as it waited for every answer with no time
+  limit; now each answer shows as it arrives, requests have a 15-second limit, and the last screens seen open at
+  once. On wide screens the two columns' first cards stand level and a one-form page is centred.
 - Phone notifications the bot missed while it was off (up to a day) now arrive when it is back, together as one
   notification, instead of only showing in Updates (`push.MISSED_AGE`).
 - The last messages that reached only the chat now reach the phone too: Cambridge One assignments and

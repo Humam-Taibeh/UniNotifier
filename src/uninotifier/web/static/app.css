@@ -243,16 +243,16 @@ h1, h2, p { margin: 0; }
   .cols { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); gap: 24px; align-items: start; }
   .page.narrow { margin: 0 auto; width: 100%; }
 }
-/* a wide screen: the main column grows, and a page's cards flow into two columns (each card whole, never split);
-   the page's title, its tabs and anything marked .wide run across both */
+/* a wide screen: the main column grows, and a page's cards are laid into two columns (app.js flowColumns: each run
+   of cards between the page's title, tabs and anything .wide is split in two, balanced, and the two columns' first
+   cards start level); a page of one thing (a form, an empty state) stays one centred column */
 @media (min-width: 1280px) {
   .main { max-width: 1320px; padding: 40px 48px 56px; }
-  .page.narrow { max-width: none; display: block; columns: 2; column-gap: 24px; }
-  .page.narrow > * { break-inside: avoid; margin-bottom: 18px; }
-  .page.narrow > .page-head, .page.narrow > .seg, .page.narrow > .wide, .page.narrow > .foot,
-  .page.narrow > .btn, .page.narrow > details { column-span: all; }
-  .page.narrow > .seg { display: flex; }
-  .page.narrow > .btn { display: flex; width: fit-content; }               /* a block, so it can run across both */
+  .page.narrow { max-width: none; }
+  .page.narrow.single { max-width: 720px; margin: 0 auto; }
+  .flow-pair { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); column-gap: 24px; align-items: start; }
+  .flow-col { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+  .page.narrow > .btn { width: fit-content; }
   .page-head h1 { font-size: 32px; }
 }
 @media (min-width: 1680px) {
