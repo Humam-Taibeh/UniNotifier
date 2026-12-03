@@ -849,7 +849,7 @@ def test_teams_meeting_and_attendance_items():
     assert art2["kind"] == "attendance" and len(art2["sessions"]) == 3 and not monitor.needs_screenshot(art2)
     sent = []
     orig = monitor.deliver
-    monitor.deliver = lambda header, body="", url=None, rows=None, shots=(), shot_name="", document=None: \
+    monitor.deliver = lambda header, body="", url=None, rows=None, shots=(), shot_name="", document=None, app=None: \
         sent.append((header, body, rows)) or True
     try:
         assert monitor.notify_new_item(teams, None, art) and monitor.notify_new_item(attend, None, art2)

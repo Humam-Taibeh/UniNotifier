@@ -576,7 +576,7 @@ def test_tasks_and_reminders_planner():
             # 📌 under a forum post: the monitor files the source, the button carries a short key
             delivered = []
             keep_deliver = monitor.deliver
-            monitor.deliver = lambda header, body="", url=None, rows=None, shots=(), shot_name="", document=None: \
+            monitor.deliver = lambda header, body="", url=None, rows=None, shots=(), shot_name="", document=None, app=None: \
                 delivered.append(rows) or True
             try:
                 forum = {"name": "Announcements", "course": "20261-Big Data-AllSec-3-", "url": "https://x/f"}
@@ -742,7 +742,7 @@ def test_pin_rule_and_forum_announcements():
         keep = (reminders.SOURCES_FILE, monitor.deliver)
         reminders.SOURCES_FILE = Path(tmp) / "s.json"
         sent = []
-        monitor.deliver = lambda header, body="", url=None, rows=None, shots=(), shot_name="", document=None: \
+        monitor.deliver = lambda header, body="", url=None, rows=None, shots=(), shot_name="", document=None, app=None: \
             sent.append((header, body, rows or [])) or True
         try:
             def pins(rows):

@@ -22,7 +22,7 @@ import threading
 from http import cookies
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import parse_qs, urlsplit
+from urllib.parse import parse_qs, quote, urlsplit
 
 from uninotifier import envcheck, failsafe, notifier
 from uninotifier.web import auth, data
@@ -54,10 +54,14 @@ SCREENS = {"/api/today": "today", "/api/inbox": "inbox", "/api/degree": "degree"
            "/api/grades": "grades_screen", "/api/record": "record", "/api/guest": "guest",
            "/api/portal-code": "portal_code", "/api/signin": "microsoft_signin"}
 ACTIONS = ("/api/settings", "/api/check", "/api/reminders", "/api/absences", "/api/finals-check",
-           "/api/attend-day", "/api/marks", "/api/gpa-plan", "/api/guest", "/api/portal-code", "/api/signin",
+           "/api/attend-day", "/api/marks", "/api/gpa-plan", "/api/guest", "/api/portal-code", "/api/signin", "/api/done",
            "/api/push/subscribe", "/api/push/unsubscribe", "/api/push/test", "/api/push/quiet")   # POST: web/actions.py
 FILES = {"/api/timetable.png": ("png", "image/png"),                # the weekly timetable (data.timetable_file)
          "/api/timetable.pdf": ("pdf", "application/pdf")}
+SAVED_TYPES = {".pdf": ("application/pdf", "inline"), ".png": ("image/png", "inline"),   # a saved lecture file: how
+               ".jpg": ("image/jpeg", "inline"), ".jpeg": ("image/jpeg", "inline"),     # it opens (the rest downloads)
+               ".gif": ("image/gif", "inline"), ".webp": ("image/webp", "inline")}
+MAX_FILE = 25 * 1024 * 1024         # bytes of a saved file the app opens (a phone holds it whole; a bigger one: Moodle)
 LOCAL_HOSTS = {"localhost", "127.0.0.1"}
 MAX_BODY = 16 * 1024
 PAIR_PAGE = """<!doctype html>
@@ -202,6 +206,8 @@ class Handler(BaseHTTPRequestHandler):
             renew = [self._set_cookie(self._token())] if state == auth.RENEW else None
             if url.path in FILES:
                 return self._file(*FILES[url.path], renew or [])
+            if url.path.startswith("/api/file/"):
+                return self._saved_file(url.path[len("/api/file/"):], renew or [])
             screen = SCREENS.get(url.path)
             if screen:
                 try:
@@ -355,6 +361,9 @@ class Handler(BaseHTTPRequestHandler):
                 if not portal_flow.submit_code(request.get("code")):
                     return self._json(400, {"error": "Type the code the portal sent you."})
                 return self._json(200, {"sent": True})
+            if path == "/api/done":                     # Mark as done on Moodle, pressed in Updates
+                answer, status = actions.mark_done(request)
+                return self._json(status, answer)
             if path == "/api/signin":                   # the Microsoft sign-in: a code or "text me": handed over, never kept
                 from uninotifier import mfa
                 waits = mfa.waiting()
@@ -408,6 +417,29 @@ class Handler(BaseHTTPRequestHandler):
         if body is None:
             return self._json(404, {"error": "no timetable"})
         return self._send(200, body, media, extra=[("Content-Disposition", f'inline; filename="Weekly Timetable.{kind}"'), *extra])
+
+    def _saved_file(self, entry_id: str, extra: list) -> None:
+        """A file a Moodle notification saved, named by its Updates entry: the path comes from the feed and must be a
+        file inside the archive, never from the request. Pictures and PDFs open in place; anything else (a web page
+        too) is only ever downloaded."""
+        from uninotifier import archive, feed
+        entry = feed.find(entry_id)
+        found = body = None
+        try:
+            if entry and entry.get("file"):
+                found = archive.ensure_inside_archive(archive.ARCHIVE_ROOT / entry["file"])
+                if found.is_file() and found.stat().st_size > MAX_FILE:
+                    return self._json(413, {"error": "This file is too big for the app. Open it on Moodle."})
+                if found.is_file():
+                    body = found.read_bytes()
+        except (OSError, archive.ArchiveBoundaryError):
+            body = None
+        if body is None:
+            return self._json(404, {"error": "This file is no longer on the PC."})
+        suffix = found.suffix.lower()
+        kind, shown = SAVED_TYPES.get(suffix, ("application/octet-stream", "attachment"))
+        return self._send(200, body, kind, cache="private, no-store", extra=[
+            ("Content-Disposition", f"{shown}; filename*=UTF-8''{quote(found.name)}"), *extra])
 
     def _after_change(self, screen: str, saved: str) -> None:
         """A change was saved: answer with the screen it shows on. A screen that fails to build is reported, and the
