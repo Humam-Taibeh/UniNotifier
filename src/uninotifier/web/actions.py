@@ -8,10 +8,12 @@ code (never a second copy of the rules):
   finals check                    finals_flow.run_finals_check: one reading of the grades; the result goes to the chat
   check                           checks.start_check: an ordinary /check; its result arrives in the chat as usual
   Mark as done                    moodle.http_set_completion for an Updates item, as the chat's ✅ button
+  new version                     updates.look / update_flow.start, as /update and ⬇️ Update Now
 
 Only a paired device reaches these (server.py), and only by a POST from the app's own origin.
 """
 
+import threading
 import time
 
 from uninotifier import exams_watch, notifier
@@ -220,6 +222,55 @@ def mark_done(request: dict) -> tuple[dict, int]:
         return {"error": "Moodle did not accept the change. Try again later."}, 502
     bot_app.set_item_done(entry["cmid"], done)        # the chat's lists and the app's Updates say so at once
     return {"done": done}, 200
+
+
+NEWS_SHOWN = 3                      # entries of NEWS.md the app shows for a new version
+
+
+_looking = threading.Lock()        # one look at GitHub at a time (two fetches fight over git's locks)
+
+
+def _plain(text) -> str:
+    """A NEWS.md entry as the app shows it: its own marks dropped, as long as the chat shows it."""
+    import re
+    from uninotifier import updates
+    text = re.sub(r"\*\*|`", "", str(text)).strip()
+    return text if len(text) <= updates.ENTRY_CHARS else text[:updates.ENTRY_CHARS].rstrip() + "…"
+
+
+def update(request: dict) -> tuple[dict, int]:
+    """Settings → New version, as /update and ⬇️ Update Now in the chat (updates.py, update_flow): "look" fetches and
+    says what is waiting, with the version it describes and the one running; "install" takes that version back and
+    installs it only while it is still the one offered (a newer one offered since, by the daily look or the chat, is
+    refused: its news was not shown), then restarts the bot, its steps told in the chat. (answer, HTTP status)."""
+    from uninotifier import updates
+    from uninotifier.bot import update_flow
+    if request.get("action") == "look":
+        if not _looking.acquire(blocking=False):
+            return {"error": "Already looking for a new version."}, 409
+        try:
+            found = updates.look()
+        finally:
+            _looking.release()
+        if found is None:
+            return {"state": "unavailable", "clone": updates.is_clone()}, 200
+        if not found["behind"]:
+            return {"state": "current"}, 200
+        updates.offer(found["sha"])
+        return {"state": "ready", "behind": found["behind"], "sha": found["sha"], "running": update_flow.VERSION,
+                "news": [{"title": _plain(e["title"]), "text": _plain(e["text"])} for e in found["news"][:NEWS_SHOWN]],
+                "more": max(0, len(found["news"]) - NEWS_SHOWN),
+                "subjects": updates.visible_subjects(found["subjects"])[:updates.SUBJECTS_SHOWN]}, 200
+    if request.get("action") == "install":
+        offered = updates.offered()
+        if not offered or request.get("sha") != offered:
+            return {"error": "Look for the new version again first."}, 409
+        if not update_flow.start(None):
+            return {"error": "An update is already running."}, 409
+        return {"started": True}, 200
+    if request.get("action") == "status":         # while it installs: is it still running, and which version runs
+        return {"updating": update_flow.running(), "running": update_flow.VERSION}, 200
+    return {"error": "Unknown update action."}, 400
 
 
 def check_now() -> bool:

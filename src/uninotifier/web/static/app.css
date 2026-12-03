@@ -666,6 +666,11 @@ details.term[open] { background: var(--bg); padding-bottom: 10px; }
 .pair .btn { align-self: flex-start; }
 .loading { min-height: 60vh; display: flex; align-items: center; justify-content: center; }
 .spinner { width: 28px; height: 28px; border-radius: 50%; border: 3px solid var(--line-2); border-top-color: var(--accent); animation: spin .8s linear infinite; }
+.spinner.small { width: 20px; height: 20px; border-width: 2px; flex: none; }
+.version-news ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
+.version-news li p { margin: 2px 0 0; white-space: pre-line; }
+.version-install p { flex: 1; margin: 0; }
+.version-install .btn { flex: none; }
 .toast {
   position: fixed; z-index: 40; left: 16px; right: 16px; margin: 0 auto; width: fit-content; bottom: calc(env(safe-area-inset-bottom) + 92px);
   max-width: 480px; padding: 12px 18px; border-radius: 16px; background: var(--ink); color: var(--bg);
