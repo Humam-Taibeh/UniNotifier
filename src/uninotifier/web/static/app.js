@@ -97,6 +97,24 @@ const STRINGS = {
     balance: "Balance", balanceUpdated: "updated {x}", nothingDue: "Nothing due.", amountDue: "{x} JD due",
     credit: "{x} JD in credit", everyTerm: "Every term", termGpa: "term · total", failedNote: "Failed and not retaken yet: {x}.",
     recordMissing: "Open 📜 Transcript and 💰 Balance once in Slack, then they show here.",
+    guest: "Look up a friend", guestSub: "Another student's record, once",
+    guestLead: "Their transcript, GPA and the average they need, read once from the registration portal. Nothing of yours changes.",
+    guestId: "Their student ID", guestPassword: "Their portal password", guestStart: "Sign in as them",
+    guestPrivacy: "Their password is used for this sign-in only: never saved, logged or shown. Their record is forgotten {n} minutes after it is read, or when you sign out.",
+    guestSigning: "Signing in as {u}…", guestSigningSub: "Reading the registration portal. This takes up to a minute.",
+    guestCodeTitle: "Verification code", guestCodeSub: "The portal sent {u} a code by text message or e-mail. Ask them for it.",
+    guestCodeRejected: "The portal did not accept that code. Ask them for the new one.", guestCode: "Code",
+    guestSendCode: "Send code", guestCancel: "Cancel", guestTryAgain: "Try again",
+    guestErr_refused: "The portal did not let them in.", guestErr_down: "The portal is down or under maintenance. Try again later.",
+    guestErr_unreadable: "Signed in, but their transcript could not be read.", guestErr_crashed: "The look-up failed. /guest on Slack still works.",
+    guestOf: "Guest {u}", guestSignOut: "Sign out of their account", guestSignedOut: "Signed out. Nothing of theirs is kept.",
+    guestForgets: "Forgotten by itself at {x}.", guestNeedId: "Type their student ID and password first.",
+    cgpaNow: "Cumulative GPA", portalShows: "The portal shows {x}", passedHours: "Passed hours", statusLabel: "Status", major: "Major",
+    targetTitle: "Target GPA", targetLead: "The average they need to reach a cumulative GPA of {x}:", otherTarget: "Other",
+    thisTermN: "This term", nextTermN: "Next term", plusOne: "{x} + the next one", plusTwo: "{x} + the next two",
+    v_secured: "Already secured", v_pass: "Passing every course is enough", v_out: "Out of reach ({x})",
+    guestRule: "The university's rules: a mark under 35 counts as 35, and a retake replaces the old attempt.",
+    owedTitle: "Failed and not passed yet", retakingNow: "being retaken this term", inProgress: "in progress",
     pushTitle: "Notifications", pushThisDevice: "Phone notifications",
     pushOnSub: "On — everything the chat gets, even with the app closed.", pushOffSub: "Off on this device.",
     pushUnsupported: "This browser cannot get notifications.",
@@ -211,6 +229,24 @@ const STRINGS = {
     balance: "الرصيد", balanceUpdated: "تحدّث {x}", nothingDue: "ما عليك إشي.", amountDue: "عليك {x} دينار",
     credit: "إلك {x} دينار", everyTerm: "كل الفصول", termGpa: "الفصل · التراكمي", failedNote: "راسب ولسا ما أعدتها: {x}.",
     recordMissing: "افتح 📜 Transcript و💰 Balance مرة بـ Slack، وبعدها بيطلعوا هون.",
+    guest: "شوف كشف صاحبك", guestSub: "كشف طالب ثاني، مرة وحدة",
+    guestLead: "كشفه ومعدله والمعدل يلي بيلزمه، بنقرأهم مرة وحدة من بوابة التسجيل. ولا إشي من حسابك بيتغيّر.",
+    guestId: "الرقم الجامعي تبعه", guestPassword: "باسورد البوابة تبعه", guestStart: "ادخل بحسابه",
+    guestPrivacy: "الباسورد بينستخدم لهالدخول بس: ما بينحفظ، ما بينكتب بالسجل، وما بيطلع. وكشفه بينمسح بعد {n} دقيقة من قراءته، أو لما تطلع من حسابه.",
+    guestSigning: "عم بدخل بحساب {u}…", guestSigningSub: "عم بقرأ بوابة التسجيل. بياخد لحد دقيقة.",
+    guestCodeTitle: "كود التحقق", guestCodeSub: "البوابة بعتت لـ {u} كود برسالة أو إيميل. اطلبه منه.",
+    guestCodeRejected: "البوابة ما قبلت هالكود. اطلب منه الكود الجديد.", guestCode: "الكود",
+    guestSendCode: "ابعت الكود", guestCancel: "إلغاء", guestTryAgain: "جرّب كمان مرة",
+    guestErr_refused: "البوابة ما خلّته يدخل.", guestErr_down: "البوابة واقفة أو عليها صيانة. جرّب بعدين.",
+    guestErr_unreadable: "دخلنا، بس ما قدرنا نقرأ كشفه.", guestErr_crashed: "ما زبط البحث. الأمر /guest على Slack لسا شغّال.",
+    guestOf: "الضيف {u}", guestSignOut: "اطلع من حسابه", guestSignedOut: "طلعت من حسابه. ولا إشي إله ضل محفوظ.",
+    guestForgets: "بينمسح لحاله الساعة {x}.", guestNeedId: "اكتب رقمه الجامعي والباسورد أول.",
+    cgpaNow: "المعدل التراكمي", portalShows: "البوابة بتعرض {x}", passedHours: "الساعات الناجحة", statusLabel: "الحالة", major: "التخصص",
+    targetTitle: "المعدل المطلوب", targetLead: "المعدل يلي بيلزمه عشان يوصل تراكمي {x}:", otherTarget: "غير",
+    thisTermN: "هالفصل", nextTermN: "الفصل الجاي", plusOne: "{x} + يلي بعده", plusTwo: "{x} + الفصلين يلي بعده",
+    v_secured: "مضمون", v_pass: "بيكفي ينجح بكل المواد", v_out: "مستحيل ({x})",
+    guestRule: "قوانين الجامعة: العلامة تحت 35 بتنحسب 35، والمادة المعادة بتشيل المحاولة القديمة.",
+    owedTitle: "راسب ولسا ما نجح فيها", retakingNow: "عم يعيدها هالفصل", inProgress: "هالفصل",
     pushTitle: "الإشعارات", pushThisDevice: "إشعارات التلفون",
     pushOnSub: "شغّالة: كل إشي بيوصل عالشات، حتى لو التطبيق مسكّر.", pushOffSub: "مطفية على هالجهاز.",
     pushUnsupported: "هالمتصفح ما بيقدر يستقبل إشعارات.",
@@ -264,6 +300,8 @@ const ICONS = {
   snooze: ["M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18z", "M12 7v5l3 2", "M16 3h5v5"],
   chevron: ["M9 6l6 6-6 6"],
   backArrow: ["M15 18l-6-6 6-6"],
+  signout: ["M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4", "M16 17l5-5-5-5", "M21 12H9"],
+  guest: ["M9 4a4 4 0 1 0 0 8 4 4 0 0 0 0-8z", "M1 21c0-4 3.6-6 8-6s8 2 8 6", "M16 4.2a4 4 0 0 1 0 7.6", "M19 15.3c2.4.8 4 2.6 4 5.7"],
   down: ["M6 9l6 6 6-6"],
 };
 
@@ -281,13 +319,14 @@ const ROUTES = {
   reminders: { place: "me", needs: ["tasks"], back: "me" },
   attendance: { place: "me", needs: ["week"], back: "me" },
   record: { place: "me", needs: ["record"], back: "me" },
+  guest: { place: "me", needs: ["guest"], back: "me" },
   settings: { place: "me", needs: ["settings"], back: "me" },
 };
 const ALIASES = { inbox: "updates", tasks: "reminders", degree: "plan", finals: "grades" };    // the old addresses
 const PLACES = ["today", "courses", "updates", "me"];
-const DESK = ["today", "week", "courses", "updates", null, "grades", "attendance", "plan", "reminders", "record"];
+const DESK = ["today", "week", "courses", "updates", null, "grades", "attendance", "plan", "reminders", "record", "guest"];
 const EXTRA = { inbox: "/api/inbox", degree: "/api/degree", settings: "/api/settings", tasks: "/api/tasks", week: "/api/week",
-                courses: "/api/courses", grades: "/api/grades", plan: "/api/plan", record: "/api/record" };
+                courses: "/api/courses", grades: "/api/grades", plan: "/api/plan", record: "/api/record", guest: "/api/guest" };
 const REFRESH_MS = 60 * 1000;
 
 // ------------------------------------------------------------------ preferences (this device only)
@@ -513,7 +552,8 @@ function joinNames(list) {
 const app = { tab: "today", arg: "", data: null, failed: {}, filter: "all", paired: null, error: false, loadedAt: 0,
               notice: "", busy: {}, changedAt: {}, seen: {}, prefetched: false, inbox: null, degree: null, settings: null,
               tasks: null, week: null, courses: null, grades: null, plan: null, record: null, planHours: null,
-              weekDay: null, attendPick: null, recordPick: null, sheet: null, need: null, updatesSince: 0,
+              weekDay: null, attendPick: null, recordPick: null, sheet: null, need: null, updatesSince: 0, guest: null,
+              guestTarget: null, guestTimer: null,
               seenAt: readSeen() };
 
 function readSeen() {
@@ -1295,7 +1335,7 @@ function viewMe(d) {
   const tiles = [["grades", t("gradesSub")], ["need", t("needSub")], ["plan", left !== null ? t("planSub", { n: left }) : t("notYet")],
     ["reminders", t("remindersSub", { n: waiting })]].map(([name, sub]) => h("a", { href: "#" + name, class: "tile-card" },
     h("span", { class: "tile olive" }, icon(name, 18)), h("span", { class: "tile-text" }, h("strong", { text: t(name) }), h("span", { text: sub }))));
-  const rows = [["attendance", t("attendanceSub")], ["record", t("recordSub")], ["settings", t("settingsSub")]].map(([name, sub]) =>
+  const rows = [["attendance", t("attendanceSub")], ["record", t("recordSub")], ["guest", t("guestSub")], ["settings", t("settingsSub")]].map(([name, sub]) =>
     row({ href: "#" + name }, h("span", { class: "tile" }, icon(name, 18)), rowText(t(name), sub), chevron()));
   return h("div", { class: "page narrow" }, head, stats, enter(h("div", { class: "tiles" }, tiles), 2),
     enter(card({ class: "card list" }, rows), 3));
@@ -1636,17 +1676,212 @@ function viewRecord(r) {
   }
   if (r.transcript) {
     const failed = [];
-    const terms = r.transcript.terms.map((term, n) => {
+    for (const term of r.transcript.terms) {
       for (const c of term.courses) if (c.passed === false && !c.repeated) failed.push(inLang(c.name_en, c.name_ar));
-      return h("details", { class: "term", open: n === 0 || null },
-        h("summary", {}, h("span", { class: "grow", dir: "auto", text: term.term }),
-          h("b", { class: "num", text: fmtNumber(term.average, 1) }), h("span", { class: "muted num", text: fmtNumber(term.cumulative, 2) }), icon("down", 14)),
-        term.courses.map((c) => h("div", { class: "line kv" }, h("span", { class: "grow", dir: "auto", text: inLang(c.name_en, c.name_ar) }),
-          h("b", { class: "num" + (c.passed === false ? " danger" : ""), text: c.mark === null || c.mark === undefined ? "—" : num(c.mark) }))));
-    });
-    parts.push(enter(h("section", { class: "stack" }, sectionTitle(t("everyTerm"), h("span", { class: "muted small", text: t("termGpa") })),
-      card({ class: "card list terms" }, terms)), i++));
+    }
+    parts.push(enter(termsSection(r.transcript.terms), i++));
     if (failed.length) parts.push(enter(h("div", { class: "note amber", text: t("failedNote", { x: joinNames(Array.from(new Set(failed))) }) }), i++));
+  }
+  return h("div", { class: "page narrow" }, parts);
+}
+
+function termsSection(terms) {
+  /* Every term of a transcript, newest open: each course with its mark (a fail in red). Yours and a guest's. */
+  const rows = terms.map((term, n) => h("details", { class: "term", open: n === 0 || null },
+    h("summary", {}, h("span", { class: "grow", dir: "auto", text: term.term }),
+      term.in_progress ? h("span", { class: "muted small", text: t("inProgress") })
+        : [h("b", { class: "num", text: fmtNumber(term.average, 1) }), h("span", { class: "muted num", text: fmtNumber(term.cumulative, 2) })],
+      icon("down", 14)),
+    term.courses.map((c) => h("div", { class: "line kv" }, h("span", { class: "grow", dir: "auto", text: inLang(c.name_en, c.name_ar) }),
+      h("b", { class: "num" + (c.passed === false ? " danger" : ""), text: c.mark === null || c.mark === undefined ? "—" : num(c.mark) })))));
+  return h("section", { class: "stack" }, sectionTitle(t("everyTerm"), h("span", { class: "muted small", text: t("termGpa") })),
+    card({ class: "card list terms" }, rows));
+}
+
+// ------------------------------------------------------------------ a friend's record, once (web/guest.py)
+
+const guestForm = { user: "", password: "", code: "", custom: "" };     // this page only: the password never leaves memory
+
+function guestReset() {
+  guestForm.password = ""; guestForm.code = ""; guestForm.custom = "";
+}
+
+function guestLeave() {
+  /* Away from the screen: what was typed and the friend's record leave the page (the server keeps the session). */
+  guestReset();
+  app.guest = null;
+  app.guestTarget = null;
+  clearTimeout(app.guestTimer);
+}
+
+async function guestAct(payload, after) {
+  if (app.busy.guest) return;
+  app.busy.guest = true;
+  render();
+  try {
+    const answer = await post("/api/guest", payload);
+    if (answer.ok) {
+      app.guest = answer.body;
+      app.changedAt.guest = Date.now();
+      if (after) after();
+    } else if (answer.status !== 401) notify(answer.body.error || t("actionFailed"));
+  } catch (e) {
+    notify(t("offline"));
+  } finally {
+    app.busy.guest = false;
+    render();
+  }
+}
+
+function guestStart() {
+  const user = guestForm.user.trim(), password = guestForm.password;
+  if (!user || !password) { notify(t("guestNeedId")); return; }
+  guestForm.password = "";                                 // gone from the page the moment it is sent
+  app.guestTarget = null;
+  guestAct({ action: "start", user, password });
+}
+
+function guestEnd(said) {
+  guestReset();
+  app.guestTarget = null;
+  guestAct({ action: "end" }, () => { if (said) notify(t("guestSignedOut")); });
+}
+
+async function guestTarget(value) {
+  if (app.busy.guestTarget) return;
+  app.busy.guestTarget = true;
+  app.guestTarget = { value, result: app.guestTarget && app.guestTarget.value === value ? app.guestTarget.result : null };
+  render();
+  try {
+    const answer = await post("/api/guest", { action: "target", target: value });
+    if (answer.ok) app.guestTarget = { value, result: answer.body };
+    else if (answer.status !== 401) { notify(answer.body.error || t("actionFailed")); if (answer.status === 400) await loadTab("guest"); }
+  } catch (e) {
+    notify(t("offline"));
+  } finally {
+    app.busy.guestTarget = false;
+    render();
+  }
+}
+
+function guestWatch() {
+  /* While the sign-in runs or waits for its code, look again every 2 s (only on this screen). */
+  clearTimeout(app.guestTimer);
+  const g = app.guest;
+  if (app.tab !== "guest" || !g || (g.state !== "signing" && g.state !== "code")) return;
+  app.guestTimer = setTimeout(async () => {
+    await loadTab("guest");
+    if (typing()) app.stale = true; else render();
+  }, 2000);
+}
+
+function guestField(props, key) {
+  const el = h("input", Object.assign({ class: "field", autocomplete: "off", autocapitalize: "off", spellcheck: "false" }, props));
+  el.value = guestForm[key];
+  el.addEventListener("input", () => { guestForm[key] = el.value; });
+  return el;
+}
+
+function targetRows(r) {
+  const first = r.in_progress ? t("thisTermN") : t("nextTermN");
+  const label = { 1: first, 2: t("plusOne", { x: first }), 3: t("plusTwo", { x: first }) };
+  return r.rows.map((x) => {
+    const tone = x.verdict === "out" ? " danger" : x.verdict === "secured" || x.verdict === "pass" ? " olive-text" : "";
+    const answer = x.verdict === "ok" ? fmtNumber(Math.ceil(x.needed * 10) / 10, 1) : t("v_" + x.verdict, { x: fmtNumber(Math.ceil(x.needed * 10) / 10, 1) });
+    return h("div", { class: "line kv" },
+      h("span", { class: "grow" }, h("span", { text: label[x.terms] }), h("span", { class: "muted small", text: hours(num(x.hours)) })),
+      x.verdict === "ok" ? h("b", { class: "num", text: answer }) : h("span", { class: "small strong-word" + tone, text: answer }));
+  });
+}
+
+function guestRecord(g) {
+  const r = g.record;
+  const parts = [];
+  let i = 1;
+  const facts = [[t("statusLabel"), inLang(r.status, r.status_ar)], [t("major"), r.major]].filter(([, v]) => v);
+  parts.push(enter(card({ class: "card padded" },
+    h("div", { class: "line" }, h("span", { class: "tile olive" }, icon("guest", 18)), h("strong", { class: "grow", dir: "auto", text: t("guestOf", { u: g.user }) })),
+    h("div", { class: "stats inline-stats" },
+      h("div", { class: "stat" }, h("b", { class: "num", text: fmtNumber(r.cgpa, 2) }), h("span", { text: t("cgpaNow") })),
+      h("div", { class: "stat" }, h("b", { class: "num", text: num(r.passed_hours) }), h("span", { text: t("passedHours") }))),
+    r.portal_cgpa !== null && r.portal_cgpa !== undefined && r.cgpa !== r.portal_cgpa
+      ? h("span", { class: "muted small", text: t("portalShows", { x: fmtNumber(r.portal_cgpa, 2) }) }) : null,
+    facts.map(([k, v]) => h("div", { class: "line kv" }, h("span", { class: "grow muted", text: k }), h("span", { dir: "auto", text: v })))), i++));
+
+  const chosen = app.guestTarget && app.guestTarget.value;
+  const chips = [70, 75, 80, 85, 90].map((v) => h("button", { type: "button", class: "chip" + (chosen === v ? " on" : ""),
+    "aria-pressed": String(chosen === v), disabled: app.busy.guestTarget || null, onClick: () => guestTarget(v), text: String(v) }));
+  const custom = guestField({ type: "number", inputmode: "decimal", min: 40, max: 100, step: "0.1", placeholder: t("otherTarget"),
+    "aria-label": t("otherTarget"), class: "field short" }, "custom");
+  const go = h("button", { type: "button", class: "btn inline", disabled: app.busy.guestTarget || null, text: t("calculate"),
+    onClick: () => { const v = Number(guestForm.custom); if (guestForm.custom !== "" && Number.isFinite(v)) guestTarget(v); else notify(t("typeMarks")); } });
+  const result = app.guestTarget && app.guestTarget.result;
+  parts.push(enter(h("section", { class: "stack" }, sectionTitle(t("targetTitle")),
+    card({ class: "card padded form" }, h("div", { class: "chips" }, chips), h("div", { class: "pair-fields" }, custom, go)),
+    result ? h("div", { class: "result-wrap" }, h("p", { class: "label", text: t("targetLead", { x: num(result.target) }) }),
+      card({ class: "card padded table" }, targetRows(result))) : null,
+    h("p", { class: "foot", text: t("guestRule") })), i++));
+
+  if (r.owed && r.owed.length) {
+    parts.push(enter(h("section", { class: "stack" }, sectionTitle(t("owedTitle")),
+      card({ class: "card list" }, r.owed.map((c) => h("div", { class: "row" },
+        h("span", { class: "tile amber" }, icon("cross", 16)),
+        rowText(inLang(c.name_en, c.name_ar), [c.term, c.retaking ? t("retakingNow") : ""].filter(Boolean).join(" · ")),
+        h("span", { class: "end num danger", text: num(c.mark) }))))), i++));
+  }
+  parts.push(enter(termsSection(r.terms), i++));
+  parts.push(h("button", { type: "button", class: "btn danger-btn", disabled: app.busy.guest || null, onClick: () => guestEnd(true) },
+    icon("signout", 18), t("guestSignOut")));
+  if (g.forget_at) parts.push(h("p", { class: "foot", text: t("guestForgets", { x: fmtTime(g.forget_at) }) }));
+  return parts;
+}
+
+function viewGuest(g) {
+  const parts = [pageHead(t("guest"), t("guestSub"))];
+  const busy = !!app.busy.guest;
+  if (g.state === "done" && g.record) return h("div", { class: "page narrow" }, parts, guestRecord(g));
+  if (g.state === "signing") {
+    parts.push(enter(card({ class: "card padded center", "aria-live": "polite" },
+      h("span", { class: "spinner" }), h("strong", { dir: "auto", text: t("guestSigning", { u: g.user }) }),
+      h("p", { class: "muted", text: t("guestSigningSub") }),
+      h("button", { type: "button", class: "btn", disabled: busy || null, onClick: () => guestEnd(false), text: t("guestCancel") })), 1));
+  } else if (g.state === "code") {
+    const field = guestField({ type: "text", inputmode: "numeric", autocomplete: "one-time-code", maxlength: 14, "aria-label": t("guestCode"),
+      placeholder: t("guestCode") }, "code");
+    field.addEventListener("keydown", (e) => { if (e.key === "Enter") sendCode(); });
+    const sendCode = () => {
+      const value = guestForm.code.trim();
+      if (!value) return;
+      guestForm.code = "";
+      guestAct({ action: "code", code: value });
+    };
+    parts.push(enter(card({ class: "card padded form" },
+      h("strong", { text: t("guestCodeTitle") }),
+      h("p", { class: "muted", dir: "auto", text: t("guestCodeSub", { u: g.user }) }),
+      g.rejected ? h("div", { class: "note amber", text: t("guestCodeRejected") }) : null,
+      field,
+      h("div", { class: "btn-row" },
+        h("button", { type: "button", class: "btn primary", disabled: busy || null, onClick: sendCode, text: t("guestSendCode") }),
+        h("button", { type: "button", class: "btn", disabled: busy || null, onClick: () => guestEnd(false), text: t("guestCancel") }))), 1));
+  } else if (g.state === "failed") {
+    parts.push(enter(card({ class: "card padded amber-card", role: "alert" },
+      h("strong", { text: t("guestErr_" + g.error) }),
+      g.detail ? h("p", { class: "muted small", dir: "auto", text: g.detail }) : null,
+      h("button", { type: "button", class: "btn primary", disabled: busy || null, onClick: () => guestEnd(false), text: t("guestTryAgain") })), 1));
+  } else {
+    const user = guestField({ type: "text", inputmode: "numeric", name: "guest-id", maxlength: 20, "aria-label": t("guestId") }, "user");
+    // A text field drawn as dots where the browser can: a password field would make it offer to save the friend's
+    // password in YOUR keychain (it ignores autocomplete=off there). Elsewhere a real password field, never plain text.
+    const masked = typeof CSS !== "undefined" && CSS.supports("-webkit-text-security", "disc");
+    const password = guestField({ type: masked ? "text" : "password", class: "field" + (masked ? " masked" : ""),
+      name: "guest-secret", maxlength: 128, inputmode: "text", "aria-label": t("guestPassword") }, "password");
+    password.addEventListener("keydown", (e) => { if (e.key === "Enter") guestStart(); });
+    parts.push(enter(card({ class: "card padded form" },
+      h("p", { class: "muted", text: t("guestLead") }),
+      h("label", { class: "label" }, t("guestId"), user),
+      h("label", { class: "label" }, t("guestPassword"), password),
+      h("button", { type: "button", class: "btn primary", disabled: busy || null, onClick: guestStart }, icon("guest", 18), t("guestStart"))), 1));
+    parts.push(h("p", { class: "foot", text: t("guestPrivacy", { n: g.forget_minutes || 15 }) }));
   }
   return h("div", { class: "page narrow" }, parts);
 }
@@ -1845,10 +2080,12 @@ function render() {
   else if (app.tab === "reminders") view = viewReminders(app.tasks);
   else if (app.tab === "attendance") view = viewAttendance(app.week);
   else if (app.tab === "record") view = viewRecord(app.record);
+  else if (app.tab === "guest") view = viewGuest(app.guest);
   else if (app.tab === "settings") view = viewSettings(app.settings);
   else view = viewToday(app.data);
   main.replaceChildren(view);
   showToast();
+  guestWatch();
 }
 
 function parseHash() {
@@ -1867,6 +2104,7 @@ function route() {
   app.arg = arg;
   if (name === "updates" && before !== "updates") { app.updatesSince = app.seenAt; markRead(); }
   if (name !== before || arg !== app.lastArg) app.need = null;            // the calculator starts afresh each visit
+  if (before === "guest" && name !== "guest") guestLeave();               // a typed password never waits on another screen
   app.lastArg = arg;
   if (app.sheet) closeSheet();
   render();                                           // what it has, at once; then fresh data behind it

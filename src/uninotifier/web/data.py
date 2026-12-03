@@ -472,25 +472,39 @@ def _cached(section: str) -> tuple[dict, float] | None:
         return None
 
 
+def terms_of(semesters, names: Names, overlay: dict | None = None) -> list[dict]:
+    """A transcript's terms for the app, newest first as the portal lists them: each course with its mark and
+    whether a newer term holds another attempt (as Slack's 📜 Transcript says). `overlay`: this term's published
+    marks ({code: mark}, finals.marks_overlay), shown on the term in progress."""
+    from uninotifier import transcript as transcript_text
+    semesters = [{**term, "courses": [c for c in term.get("courses") or [] if isinstance(c, dict)]}
+                 for term in semesters or [] if isinstance(term, dict)]
+    terms = []
+    for index, term in enumerate(semesters):
+        current = index == 0 and any(c.get("passed") is None for c in term["courses"])
+        terms.append({"term": str(term.get("term") or ""), "average": term.get("average"),
+                      "cumulative": term.get("cumulative"), "in_progress": current,
+                      "courses": [{"code": (code := str(c.get("code") or "")), "name_ar": str(c.get("name") or ""),
+                                   "name_en": names.en.get(code), "hours": c.get("hours"),
+                                   "mark": (overlay or {}).get(code, c.get("mark")) if current else c.get("mark"),
+                                   "passed": c.get("passed"),
+                                   "repeated": transcript_text._replaced(semesters, index, c)["repeated"]}
+                                  for c in term["courses"]]})
+    return terms
+
+
+def guest() -> dict:
+    """The guest look-up in the app (web/guest.py): where it stands, and the record once it is read. In memory only."""
+    from uninotifier.web import guest as guest_session
+    return guest_session.state()
+
+
 def record() -> dict:
     """Transcript & balance from the last portal answers the bot keeps (portal_flow's cache): every term with its
     courses and averages, and the tuition balance. Nothing is read from the portal here."""
     names = Names(_transcript_plan()[0], _saved_state())
     transcript, balance = _cached("transcript"), _cached("balance")
-    terms = []
-    if transcript:
-        from uninotifier import transcript as transcript_text
-        semesters = [{**term, "courses": [c for c in term.get("courses") or [] if isinstance(c, dict)]}
-                     for term in (transcript[0].get("data") or {}).get("semesters") or [] if isinstance(term, dict)]
-        for index, term in enumerate(semesters):                  # newest first, as the portal lists them
-            terms.append({"term": str(term.get("term") or ""), "average": term.get("average"),
-                          "cumulative": term.get("cumulative"),
-                          "courses": [{"code": str(c.get("code") or ""), "name_ar": str(c.get("name") or ""),
-                                       "name_en": names.en.get(str(c.get("code") or "")), "hours": c.get("hours"),
-                                       "mark": c.get("mark"), "passed": c.get("passed"),
-                                       # replaced as Slack's 📜 Transcript says: a newer term holds another attempt
-                                       "repeated": transcript_text._replaced(semesters, index, c)["repeated"]}
-                                      for c in term["courses"]]})
+    terms = terms_of((transcript[0].get("data") or {}).get("semesters"), names) if transcript else []
     total = ((balance[0].get("figures") or {}).get("balance") if balance else None)
     figures = (transcript[0].get("figures") or {}) if transcript else {}
     return {"transcript": {"at": transcript[1], "terms": terms, "cgpa": figures.get("cgpa"),
