@@ -71,9 +71,14 @@ def _extra(extra: dict | None) -> dict:
     return kept
 
 
+HELD_MERGE = 30                # seconds: a message held from the paused chat and the sender's own entry are one
+
+
 def add(kind: str, title: str, text: str = "", url: str | None = None, now: float | None = None,
-        extra: dict | None = None) -> bool:
-    """Keep one entry. Returns whether it was kept (False when the web app is off or the file is busy/unreadable)."""
+        extra: dict | None = None, held: bool = False) -> bool:
+    """Keep one entry. Returns whether it was kept (False when the web app is off or the file is busy/unreadable).
+    `held`: a message the paused chat did not send (notifier.held keeps every one, so none is lost). When its sender
+    then keeps it too (the same title, within HELD_MERGE), the two become one entry with the sender's kind and link."""
     if not enabled() or not (title or text):
         return False
     from uninotifier.notifier import redact
@@ -81,10 +86,18 @@ def add(kind: str, title: str, text: str = "", url: str | None = None, now: floa
              "kind": kind if kind in KINDS else "other", "title": redact(LEADING_SYMBOLS.sub("", str(title)))[:200],
              "text": redact(str(text or ""))[:TEXT_LIMIT],
              "url": url if isinstance(url, str) and url.startswith("https://") else None, **_extra(extra)}
+    if held:
+        entry["held"] = True
     try:
         with fileio.write_lock(FEED_FILE, wait=LOCK_WAIT):
             entries = _load()
-            entries.append(entry)
+            same = None if held else next((e for e in reversed(entries) if e.get("held") and e.get("title") == entry["title"]
+                                           and abs(entry["at"] - _when(e)) < HELD_MERGE), None)
+            if same is not None:
+                same.update({k: v for k, v in entry.items() if k not in ("id", "at")})
+                same.pop("held", None)
+            else:
+                entries.append(entry)
             fileio.write_json_atomic(FEED_FILE, entries[-KEEP:])
     except ValueError as e:                           # the file is there but unreadable: the feed has stopped
         from uninotifier import failsafe
@@ -94,12 +107,26 @@ def add(kind: str, title: str, text: str = "", url: str | None = None, now: floa
     except (OSError, TimeoutError) as e:
         log.warning("Feed: not kept (%s)", type(e).__name__)
         return False
+    if not held:                                      # a held one waits for its sender's entry (merged), or the next look
+        _wake_push()
     return True
 
 
-def add_message(kind: str, markdown: str, url: str | None = None, extra: dict | None = None) -> bool:
+def _wake_push() -> None:
+    """The bot's push thread looks at once, not at its next tick (in the scheduled check's process it changes nothing:
+    the bot sees the file change within a second). Never fails the entry, which is kept already."""
+    try:
+        from uninotifier.web import push
+        push.wake()
+    except Exception as e:
+        from uninotifier import failsafe
+        failsafe.bug("feed:wake", "Phone notifications could not be woken", e, "They still go out within a second.")
+
+
+def add_message(kind: str, markdown: str, url: str | None = None, extra: dict | None = None,
+                held: bool = False) -> bool:
     title, text = split(markdown)
-    return add(kind, title, text, url, extra=extra)
+    return add(kind, title, text, url, extra=extra, held=held)
 
 
 def record(kind: str, markdown: str, url: str | None = None, extra: dict | None = None) -> bool:

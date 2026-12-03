@@ -7,11 +7,13 @@ exponential backoff. Messages are formatted with Telegram's legacy
 "Markdown" parse mode and carry an inline "Open in Portal" button.
 """
 
+import contextlib
 import json
 import logging
 import logging.handlers
 import os
 import re
+import threading
 import time
 from datetime import datetime
 from pathlib import Path
@@ -232,6 +234,69 @@ def _retry_after(resp) -> float | None:
         return None
 
 
+# ---------------------------------------------------------------- the chat paused for the phone
+# Settings → "Pause Slack notifications" (web/push.py chat_paused): the bot's own notifications go to the app only,
+# while it still answers you in the chat. A notification is what the scheduled check sends (ROUTINE_PROCESS) or a
+# background clock of the bot (its thread's name below); a reply to you, an error alert (failsafe: always) and every
+# edit of a message still go to the chat.
+ROUTINE_THREADS = ("lectures", "finals", "exams", "balance", "registration-watch", "attendance", "probe", "updates",
+                   "checkin", "classtable", "cambridge")
+ROUTINE_PROCESS = False                # monitor.py sets it: everything the scheduled check sends is a notification
+SEND_METHODS = ("sendMessage", "sendPhoto", "sendDocument", "sendMediaGroup")
+_LATER_PART = re.compile(r"_\(part (?:[2-9]|\d{2,})/\d+\)_")     # send_long_message's 2nd, 3rd… part
+_LATER_PART_ANY = re.compile(r"\s*_\(part \d+/\d+\)_\s*$")
+FOLLOW_UPS = ("📝 *Description*",)    # the text that follows a file captioned with its header (monitor/notify._send)
+_here = threading.local()
+
+
+@contextlib.contextmanager
+def always():
+    """What is sent inside reaches the chat even while it is paused (failsafe's alerts)."""
+    before = getattr(_here, "always", False)
+    _here.always = True
+    try:
+        yield
+    finally:
+        _here.always = before
+
+
+def routine() -> bool:
+    """Whether what is being sent now is one of the bot's own notifications (not a reply to you)."""
+    if getattr(_here, "always", False):
+        return False
+    return ROUTINE_PROCESS or threading.current_thread().name in ROUTINE_THREADS
+
+
+def held(method: str, data: dict | None = None) -> bool:
+    """A notification while the chat is paused for the phone: not sent, and counted as delivered. Its words are kept
+    in the app's feed here, so none is lost even when its sender keeps nothing; a sender that keeps it too is merged
+    into the same entry (feed.add). The second and later parts of a long message are part of the first."""
+    if method not in SEND_METHODS or not routine():
+        return False
+    try:
+        from uninotifier.web import push
+        if not push.chat_paused():
+            return False
+    except Exception as e:             # never let the pause stop a message: unreadable, it is simply sent
+        log.warning("The chat pause could not be read; the message is sent", exc_info=True)
+        from uninotifier import failsafe
+        failsafe.bug("notifier:chat-pause", "Pausing Slack for the phone is failing", e,
+                     "Every notification goes to Slack as before until it is fixed.")
+        return False
+    words = str((data or {}).get("text") or (data or {}).get("caption") or "")
+    if not words or _LATER_PART.search(words) or words.startswith(FOLLOW_UPS):
+        return True                    # a picture alone, or the rest of a message already kept
+    from uninotifier import feed
+    try:
+        if feed.add_message("other", _LATER_PART_ANY.sub("", words), held=True):
+            return True
+    except Exception as e:
+        from uninotifier import failsafe
+        failsafe.bug("notifier:chat-pause-keep", "A paused notification could not be kept for the app", e,
+                     "It went to Slack instead.")
+    return False                       # not kept for the app (the feed busy or unreadable): to the chat after all
+
+
 def _request(token: str, method: str, data: dict, file_field: str | None = None,
              file_path: Path | None = None, file_bytes: bytes | None = None,
              file_name: str = "file", attachments: dict[str, tuple[str, bytes]] | None = None,
@@ -239,6 +304,10 @@ def _request(token: str, method: str, data: dict, file_field: str | None = None,
     """`outcome`, when given, is filled in: {"body": Telegram's JSON reply} on success, or
     {"status": 4xx, "description": ...} when Telegram refused the request for good.
     With NOTIFY_VIA=slack the same call is delivered to Slack instead (slack.deliver)."""
+    if held(method, data):
+        if outcome is not None:
+            outcome["body"] = None
+        return True
     if slack.active():
         return slack.deliver(method, data, file_name=file_name, file_path=file_path, file_bytes=file_bytes,
                              attachments=attachments, outcome=outcome)
@@ -360,6 +429,8 @@ def call_api(token: str, method: str, data: dict | None = None, timeout: int = 2
     field, or None on any failure. No retry loop: the polling loop retries.
     `outcome`, when given, receives {"retry_after": seconds} when Telegram asked to slow down.
     With the bot living in Slack (slackbot.interactive) the same call is answered there."""
+    if held(method, data):
+        return {}
     if slackbot.interactive():
         return slackbot.call(method, data or {}, timeout)
     try:
@@ -483,6 +554,8 @@ def send_png_files(token: str, chat_id: str, pngs: list[bytes], filename: str) -
 def upload(token: str, method: str, data: dict, field: str, file_name: str, payload: bytes) -> dict | None:
     """Single-shot upload that returns Telegram's result (e.g. the message id,
     needed to edit the message later). None on any failure."""
+    if held(method, data):
+        return {}
     if slackbot.interactive():
         return slackbot.upload(method, data, field, file_name, payload)
     try:

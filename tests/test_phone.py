@@ -769,3 +769,108 @@ def test_the_last_automatic_messages_reach_the_phone_too():
             (classtable.wanted, classtable.due, classtable.refresh, classtable.load, classtable.summary,
              classtable.checks_in, classtable.send_picture) = keep["tt"]
             update_flow.chat.send_view = keep["view"]
+
+
+def test_slack_can_be_paused_for_the_phone_and_still_answers():
+    """Settings → Pause Slack notifications: the bot's own notifications (the scheduled check, its background clocks)
+    are not sent to the chat and count as delivered — the app has them — while a reply to you, an edit and an error
+    alert still go. Only with the web app on and a device that gets notifications; the switch is refused before one
+    does. A feed entry wakes the push thread at once."""
+    import threading
+    from cryptography.hazmat.primitives.asymmetric import ec
+    from uninotifier import failsafe, notifier, slack, slackbot, telegram
+    from uninotifier.web import push
+    with tempfile.TemporaryDirectory() as tmp:
+        auth, keep = _isolated_auth(tmp)
+        feed, keep_feed = _isolated_feed(tmp)
+        keep_push = (push.KEY_FILE, push.STATE_FILE)
+        push.KEY_FILE, push.STATE_FILE = Path(tmp) / "key.pem", Path(tmp) / "push.json"
+        keep_out = (telegram.request, slack.active, slackbot.interactive)
+        went = []
+        telegram.request = lambda token, method, **k: went.append(method) or type(
+            "R", (), {"ok": True, "status_code": 200, "json": lambda self: {"ok": True, "result": {"message_id": 1}}})()
+        slack.active = slackbot.interactive = lambda: False
+        os.environ["WEB_APP"] = "true"
+        srv = _Server()
+        try:
+            jar = {"Cookie": srv.pair(auth.new_pairing())[1]["set-cookie"].split(";")[0]}
+            post = {**jar, **srv.origin, "Content-Type": "application/json"}
+            ask = lambda on: srv.ask("POST", "/api/push/chat", headers=post, body=json.dumps({"on": on}).encode())
+            assert ask(True)[0] == 400 and not push.chat_paused(), "no device gets notifications yet: refused"
+            keys = {"p256dh": push.b64(push.raw_public(ec.generate_private_key(ec.SECP256R1()))), "auth": push.b64(os.urandom(16))}
+            assert push.subscribe("https://web.push.apple.com/x", keys) == ""
+            assert ask("yes")[0] == 400
+            status, _, body = ask(True)
+            assert status == 200 and json.loads(body)["push"]["chat_paused"] is True and push.chat_paused()
+
+            def in_thread(name, job):
+                out = []
+                worker = threading.Thread(target=lambda: out.append(job()), name=name)
+                worker.start()
+                worker.join(5)
+                return out[0]
+
+            went.clear()
+            assert in_thread("lectures", lambda: notifier.send_message("t", "c", "🎥 Lecture now")) and went == []
+            assert in_thread("attendance", lambda: notifier.call_api("t", "sendMessage", {"text": "x"})) == {}
+            assert in_thread("cambridge", lambda: notifier.upload("t", "sendPhoto", {}, "photo", "a.png", b"x")) == {}
+            assert went == [], "the bot's own notifications: the app only"
+            entries = lambda title: [e for e in feed.recent(100) if e["title"] == title]
+            assert len(entries("Lecture now")) == 1 and entries("Lecture now")[0].get("held"), "kept even if its sender keeps nothing"
+            assert feed.record("reminder", "🎥 Lecture now", "https://meet.example/x")
+            (one,) = entries("Lecture now")
+            assert one["kind"] == "reminder" and one["url"] == "https://meet.example/x" and "held" not in one, "merged, not doubled"
+            assert in_thread("finals", lambda: notifier.send_long_message("t", "c", "🏁 *Finals Watch*\n" + "line\n" * 2000))
+            assert len(entries("Finals Watch")) == 1 and len(feed.recent(100)) <= 4, "a long message is one entry"
+            assert in_thread("lectures", lambda: notifier.send_message("t", "c", "📝 *Description*\n\nThe file's words"))
+            assert not entries("Description") and went == [], "a file's description belongs to its file"
+            keep_file, feed.FEED_FILE = feed.FEED_FILE, Path(tmp)             # a folder: the feed cannot keep anything
+            try:
+                assert in_thread("lectures", lambda: notifier.send_message("t", "c", "🎥 Lost?")) and went == ["sendMessage"], \
+                    "not kept for the app: it goes to the chat after all"
+            finally:
+                feed.FEED_FILE = keep_file
+            went.clear()
+            assert in_thread("lectures", lambda: notifier.call_api("t", "editMessageText", {"text": "x"})), "an edit goes"
+            assert notifier.send_message("t", "c", "Your transcript") and went[-1] == "sendMessage", "a reply to you goes"
+            with notifier.always():
+                assert in_thread("probe", lambda: notifier.routine()) is True       # the flag is per thread
+            notifier.ROUTINE_PROCESS = True
+            try:
+                went.clear()
+                assert notifier.send_message("t", "c", "📁 New file") and went == [], "the scheduled check"
+                with notifier.always():
+                    assert notifier.send_message("t", "c", "⚠️ broke") and went == ["sendMessage"], "an alert still goes"
+                keep_fs = (failsafe._credentials,)
+                failsafe._credentials = lambda: ("t", "c")
+                try:
+                    assert failsafe.report("test:pause", "Something broke") and went[-1] == "sendMessage"
+                finally:
+                    failsafe._credentials = keep_fs[0]
+                from uninotifier import mfa
+                went.clear()
+                before = len(feed.recent(100))
+                mfa.TelegramMFA("t", "c")._say("🔐 Type 47 in Authenticator")
+                assert went == ["sendMessage"] and len(feed.recent(100)) == before, \
+                    "the sign-in stays in the chat: its number is never kept in the feed"
+            finally:
+                notifier.ROUTINE_PROCESS = False
+
+            del os.environ["WEB_APP"]
+            assert not push.chat_paused(), "the web app off: nothing is paused"
+            os.environ["WEB_APP"] = "true"
+            assert ask(False)[0] == 200 and not push.chat_paused()
+            went.clear()
+            assert in_thread("lectures", lambda: notifier.send_message("t", "c", "🎥 Lecture now")) and went == ["sendMessage"]
+
+            push._wake.clear()
+            assert feed.add("moodle", "New file") and push._wake.is_set(), "the push thread looks at once"
+        finally:
+            srv.close()
+            os.environ.pop("WEB_APP", None)
+            telegram.request, slack.active, slackbot.interactive = keep_out
+            push.KEY_FILE, push.STATE_FILE = keep_push
+            push._key_cache.clear()
+            feed.FEED_FILE = keep_feed
+            auth.STATE_FILE = keep
+            auth._cache.update(mtime=None, state=None)

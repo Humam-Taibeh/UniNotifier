@@ -37,7 +37,8 @@ def state() -> dict:
     from uninotifier.web import push
     try:
         notifications = {"public_key": push.public_key(), "devices": push.devices(), "quiet": push.quiet(),
-                         "sessions": push.sessions()}          # which signed-in devices get notifications
+                         "sessions": push.sessions(),          # which signed-in devices get notifications
+                         "chat_paused": push.chat_paused()}
     except (OSError, ValueError):                      # an unreadable push key: Settings still work, without push
         notifications = None
     return {"switches": [{"name": name, "on": is_on(name)} for name in SWITCHES],

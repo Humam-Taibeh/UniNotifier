@@ -20,4 +20,9 @@ except Exception as exc:                  # a broken edit must not make every ch
     raise
 
 if __name__ == "__main__":
+    import os                              # noqa: E402
+    from uninotifier import notifier       # noqa: E402
+    # the scheduled check's messages are notifications (the chat may be paused for the phone); a /check you asked
+    # for answers in the chat as ever
+    notifier.ROUTINE_PROCESS = os.getenv("UNINOTIFIER_MANUAL") != "1"
     main()

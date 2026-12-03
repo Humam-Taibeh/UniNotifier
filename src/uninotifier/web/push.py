@@ -48,7 +48,8 @@ MAX_AGE = 3600                     # a feed entry older than this is not pushed 
 MISSED_AGE = 24 * 3600             # ... but as one "you missed" notification, up to a day old (older: Updates only)
 KEEP_PUSHED = 400                  # ids of pushed entries remembered (each entry is pushed once)
 TTL = 24 * 3600                    # a push the phone does not take within a day is dropped by the service
-TICK = 5                           # seconds between looks at the feed
+TICK = 1                           # seconds between looks at the feed (a look only reads two files' times)
+SLOW_TICK = 5                      # ... while no push service answers, or quiet hours hold something
 PER_TICK = 5                       # at most this many feed entries are pushed in one look (the rest the next)
 TEXT_LIMIT = 300                   # characters of a notification's body
 MAX_DEVICES = 10
@@ -263,6 +264,36 @@ def set_quiet(on, start, end) -> str:
     return ""
 
 
+def chat_paused() -> bool:
+    """Settings → Pause Slack notifications: the bot's own notifications reach the app only (notifier.held). Only
+    while the web app is on and a device gets notifications — never a pause that leaves you told nothing."""
+    if envcheck.value("WEB_APP").lower() != "true":
+        return False
+    state = _load()
+    return bool(state.get("chat_paused")) and bool(state.get("subs"))
+
+
+def set_chat_paused(on) -> str:
+    """Pause the chat's notifications for the phone, or bring them back: "" when kept, else why not."""
+    if not isinstance(on, bool):
+        return "Choose on or off."
+    with _lock:
+        state = _load()
+        if on and not state.get("subs"):
+            return "Turn on notifications on this device first, so nothing is missed."
+        state["chat_paused"] = on
+        _save(state)
+    return ""
+
+
+_wake = threading.Event()
+
+
+def wake() -> None:
+    """A feed entry was just kept in this process: look now, not at the next tick."""
+    _wake.set()
+
+
 def _minutes(hhmm: str) -> int:
     hours, minutes = hhmm.split(":")
     return int(hours) * 60 + int(minutes)
@@ -402,7 +433,7 @@ def tick(now: float | None = None) -> int:
         if len(held) > 1:
             took, unreachable = send_all(summary(held))
             if not took and unreachable:
-                _seen_files["retry"] = True
+                _seen_files["retry"] = _seen_files["slow"] = True
                 return 0
             _remember([e.get("id") for e in held])
             return len(held)
@@ -414,7 +445,7 @@ def tick(now: float | None = None) -> int:
             took, unreachable = send_all(summary(missed, "{n} updates you missed") if len(missed) > 1
                                          else message(missed[0]))
             if not took and unreachable:
-                _seen_files["retry"] = True
+                _seen_files["retry"] = _seen_files["slow"] = True
                 return 0
             _remember([e.get("id") for e in missed])
             return len(missed)
@@ -424,13 +455,13 @@ def tick(now: float | None = None) -> int:
         fresh = [e for e in fresh if e.get("kind") in QUIET_BYPASS]
         if any(e.get("id") not in pushed and e.get("kind") not in QUIET_BYPASS and feed._when(e) >= max(since, start)
                for e in feed.recent(feed.KEEP)):
-            _seen_files["retry"] = True                 # looked at again until the window ends (then sent as one)
+            _seen_files["retry"] = _seen_files["slow"] = True   # looked at again until the window ends (sent as one)
     fresh = fresh[:PER_TICK]
     done = 0
     for entry in fresh:
         took, unreachable = send_all(message(entry), urgent=entry.get("kind") in URGENT)
         if not took and unreachable:                    # nobody reached (no network): the next look tries again
-            _seen_files["retry"] = True
+            _seen_files["retry"] = _seen_files["slow"] = True
             break
         _remember([entry.get("id")])                    # remembered one by one: never sent twice
         done += 1
@@ -454,7 +485,8 @@ def loop() -> None:
         except Exception as e:
             log.exception("Push notifications failed")
             failsafe.bug("bot:push", "Phone notifications are failing", e, "Slack still gets every message.")
-        time.sleep(TICK)
+        _wake.wait(SLOW_TICK if _seen_files.pop("slow", False) else TICK)   # offline, or quiet: no need to hurry
+        _wake.clear()
 
 
 def start() -> bool:

@@ -7,6 +7,9 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Added
+- Web app: **Pause Slack notifications** in Settings — the bot's own notifications reach the app only while the
+  bot still answers in Slack (error alerts still reach it), held at the one place messages leave (`notifier.held`).
+  Phone notifications go out within a second, at once for what the bot itself sends (`push.wake`).
 - Web app: the phone's tab bar has a **liquid glass lens** — it flows between tabs, lifts under your finger, follows
   a drag across the bar and opens the tab where you let go (`placeLens`, `lensDown`, `lensFollow`, `lensUp`).
 - Web app: **New version** in Settings — look for a new version and install it, as /update and Update Now in the

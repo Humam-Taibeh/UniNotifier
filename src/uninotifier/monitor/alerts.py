@@ -37,11 +37,13 @@ def alert_error(saved: dict, kind: str, text: str, png: bytes | None = None) -> 
     if now - saved["alerts"].get(kind, 0) < config.ERROR_ALERT_COOLDOWN:
         log.info("Suppressing repeated '%s' alert (cooldown)", kind)
         return
-    shown = bool(png and notifier.send_png_file(config.BOT_TOKEN, config.CHAT_ID, png, maintenance.SNAPSHOT.name, text))
-    if shown:
-        from uninotifier import feed
-        feed.record("other", text)
-    if shown or send_telegram(text):
+    with notifier.always():                   # an error alert reaches the chat even while it is paused for the phone
+        shown = bool(png and notifier.send_png_file(config.BOT_TOKEN, config.CHAT_ID, png, maintenance.SNAPSHOT.name, text))
+        if shown:
+            from uninotifier import feed
+            feed.record("other", text)
+        sent = shown or send_telegram(text)
+    if sent:
         saved["alerts"][kind] = now
         saved["failures"]["alerted"] = True
         state.save_data(saved)

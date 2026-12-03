@@ -608,9 +608,13 @@ def send_registration_answer(result: portal.Result, alert: bool = False) -> None
                 "\n\nI look every 15 minutes and tell you the moment it opens.")
     rows = [[{"text": "🏛️ Open Registration Portal ↗️", "url": portal.LOGIN_URL}],
             [{"text": "🔙 Registration Plan", "callback_data": "reg:home"}, {"text": "🏠 Main Menu", "callback_data": "menu"}]]
-    if not (result.png and notifier.send_png_file(chat.BOT_TOKEN, chat.CHAT_ID, result.png,
-                                                  "ZUJ Portal - Registration.png", text, rows=rows)):
-        notifier.send_message(chat.BOT_TOKEN, chat.CHAT_ID, text, rows=rows)
+    sent = bool(result.png and notifier.send_png_file(chat.BOT_TOKEN, chat.CHAT_ID, result.png,
+                                                      "ZUJ Portal - Registration.png", text, rows=rows))
+    if not sent:
+        sent = notifier.send_message(chat.BOT_TOKEN, chat.CHAT_ID, text, rows=rows)
+    if alert and sent:
+        from uninotifier import feed
+        feed.record("other", text, portal.LOGIN_URL)    # the watch's news reaches the phone too (web app)
 
 
 def check_registration(message_id: int | None) -> None:

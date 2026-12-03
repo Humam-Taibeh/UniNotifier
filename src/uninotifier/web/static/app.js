@@ -48,6 +48,9 @@ const STRINGS = {
     versionInstall: "Update now", versionInstalling: "Updating… the app reloads by itself when the bot is back.",
     versionLate: "The bot has not come back yet. The chat says what happened.",
     versionFailed: "Not updated. The chat says why.",
+    chatPause: "Pause Slack notifications", chatPauseSub: "Alerts come to this app only. The bot still answers you in Slack.",
+    chatPausedSub: "On: alerts come here only. Error alerts still reach Slack.",
+    chatPausedNow: "Slack notifications paused. Everything comes here.", chatBackNow: "Slack gets its notifications again.",
     remindMe: "Remind me", clearMarks: "Clear mine", open: "Open", courseMissing: "That course is not in this term's list.",
     nOfTotal: "{n} new since you last looked", allCaught: "All caught up", markAllRead: "Mark all read",
     all: "All", messages: "Messages", moodle: "Moodle", marksFilter: "Marks", other: "Other",
@@ -235,6 +238,9 @@ const STRINGS = {
     versionInstall: "حدّث هسا", versionInstalling: "عم يحدّث… التطبيق بيرجع يفتح لحاله لما يرجع البوت.",
     versionLate: "البوت لسا ما رجع. الشات بيحكي شو صار.",
     versionFailed: "ما تحدّث. الشات بيحكي ليش.",
+    chatPause: "وقّف إشعارات Slack", chatPauseSub: "التنبيهات بتوصل على هالتطبيق بس. البوت بضل يرد عليك بـ Slack.",
+    chatPausedSub: "شغّال: التنبيهات بتوصل هون بس. تنبيهات الأعطال بتضل توصل Slack.",
+    chatPausedNow: "وقّفت إشعارات Slack. كل إشي بيوصل هون.", chatBackNow: "رجعت إشعارات Slack.",
     remindMe: "ذكّرني", clearMarks: "امسح يلي كتبته", open: "افتح", courseMissing: "هالمادة مش من مواد هالفصل.",
     nOfTotal: "{n} جديد من آخر مرة فتحت", allCaught: "ما في إشي جديد", markAllRead: "علّم الكل مقروء",
     all: "الكل", messages: "الرسائل", moodle: "Moodle", marksFilter: "العلامات", other: "غيره",
@@ -2554,7 +2560,29 @@ async function testPush() {
 
 function pushRows(s) {
   /* This device's notifications, then quiet hours (for every device: shown whatever this one says). */
-  return [...deviceRows(s), ...(s && s.push ? quietRows(s.push.quiet) : [])];
+  return [...deviceRows(s), ...(s && s.push ? quietRows(s.push.quiet) : []), ...chatRows(s)];
+}
+
+function chatRows(s) {
+  /* Pause Slack's notifications (web/push.py chat_paused): the bot's own alerts come to this app only; it still
+     answers in Slack, and an error alert still reaches Slack. Offered once a device gets notifications. */
+  if (!s || !s.push || !s.push.devices) return [];
+  const on = !!s.push.chat_paused, busy = !!app.busy.chat;
+  const flip = async () => {
+    if (app.busy.chat) return;
+    app.busy.chat = true; render();
+    try {
+      const answer = await post("/api/push/chat", { on: !on });
+      if (answer.ok) { app.settings = answer.body; app.changedAt.settings = Date.now(); notify(!on ? t("chatPausedNow") : t("chatBackNow")); }
+      else if (answer.status !== 401) notify(answer.body.error || t("actionFailed"));
+    } catch (e) {
+      notify(t("offline"));
+    } finally {
+      app.busy.chat = false; render();
+    }
+  };
+  return [h("div", { class: "row" }, rowText(t("chatPause"), on ? t("chatPausedSub") : t("chatPauseSub")),
+    switchButton(on, t("chatPause"), busy, flip))];
 }
 
 function deviceRows(s) {
