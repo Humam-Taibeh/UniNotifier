@@ -38,6 +38,16 @@ const STRINGS = {
     bestReach: "Best you can still reach", changeMarks: "Change marks", toDo: "To do", latest: "Latest on Moodle",
     openFile: "Open file", openingFile: "Opening the file…", fileGone: "This file is no longer on the PC.", fileTooBig: "This file is too big for the app. Open it on Moodle.", onMoodle: "Moodle", markDone: "Mark as done", doneMark: "Done", markingDone: "Telling Moodle…",
     markedDone: "Marked as done on Moodle.", markedNotDone: "Marked as not done on Moodle.",
+    versionTitle: "New version", versionRow: "UniNotifier", versionLook: "Check",
+    versionSub: "Looks for a new version on GitHub. The bot also looks once a day and tells you in the chat.",
+    versionLooking: "Looking for a new version…", versionCurrent: "You are on the newest version.",
+    versionOffline: "GitHub cannot be reached right now. Try again later.",
+    versionZip: "This copy was downloaded as a ZIP, so it cannot update itself. See Updating in the README.",
+    versionReady: "A new version is ready ({n} changes).", versionMore: "…and {n} more in NEWS.md.",
+    versionNote: "Installs it and restarts the bot, about a minute. Your settings and data stay as they are.",
+    versionInstall: "Update now", versionInstalling: "Updating… the app reloads by itself when the bot is back.",
+    versionLate: "The bot has not come back yet. The chat says what happened.",
+    versionFailed: "Not updated. The chat says why.",
     remindMe: "Remind me", clearMarks: "Clear mine", open: "Open", courseMissing: "That course is not in this term's list.",
     nOfTotal: "{n} new since you last looked", allCaught: "All caught up", markAllRead: "Mark all read",
     all: "All", messages: "Messages", moodle: "Moodle", marksFilter: "Marks", other: "Other",
@@ -215,6 +225,16 @@ const STRINGS = {
     bestReach: "أعلى علامة لسا بتقدر توصلها", changeMarks: "عدّل العلامات", toDo: "المطلوب", latest: "آخر إشي على Moodle",
     openFile: "افتح الملف", openingFile: "عم بفتح الملف…", fileGone: "هالملف مش موجود على الكمبيوتر هلأ.", fileTooBig: "هالملف كبير على التطبيق. افتحه من Moodle.", onMoodle: "Moodle", markDone: "علّمه إنه خلص", doneMark: "خلص", markingDone: "عم بحكي لـ Moodle…",
     markedDone: "تعلّم إنه خلص على Moodle.", markedNotDone: "انشال علامة إنه خلص على Moodle.",
+    versionTitle: "نسخة جديدة", versionRow: "UniNotifier", versionLook: "افحص",
+    versionSub: "بيدوّر على نسخة جديدة على GitHub. البوت كمان بيدوّر مرة باليوم وبيحكيلك بالشات.",
+    versionLooking: "عم يدوّر على نسخة جديدة…", versionCurrent: "معك آخر نسخة.",
+    versionOffline: "GitHub مش متاح هسا. جرّب بعدين.",
+    versionZip: "هالنسخة منزّلة كملف ZIP، فما بتقدر تحدّث حالها. شوف Updating بالـ README.",
+    versionReady: "في نسخة جديدة جاهزة ({n} تغييرات).", versionMore: "…و{n} كمان بـ NEWS.md.",
+    versionNote: "بتنزّلها وبتعيد تشغيل البوت، تقريباً دقيقة. إعداداتك وبياناتك بتضل زي ما هي.",
+    versionInstall: "حدّث هسا", versionInstalling: "عم يحدّث… التطبيق بيرجع يفتح لحاله لما يرجع البوت.",
+    versionLate: "البوت لسا ما رجع. الشات بيحكي شو صار.",
+    versionFailed: "ما تحدّث. الشات بيحكي ليش.",
     remindMe: "ذكّرني", clearMarks: "امسح يلي كتبته", open: "افتح", courseMissing: "هالمادة مش من مواد هالفصل.",
     nOfTotal: "{n} جديد من آخر مرة فتحت", allCaught: "ما في إشي جديد", markAllRead: "علّم الكل مقروء",
     all: "الكل", messages: "الرسائل", moodle: "Moodle", marksFilter: "العلامات", other: "غيره",
@@ -2611,7 +2631,73 @@ function viewSettings(s) {
       h("div", { class: "row" }, rowText(t("motion"), t("motionSub")),
         switchButton(prefs.motion === "reduce", t("motion"), false, () => { prefs.motion = prefs.motion === "reduce" ? "full" : "reduce"; savePrefs(); }))], 5),
     group(t("devices"), deviceList(s, devices), 6),
+    group(t("versionTitle"), versionRows(), 7),
     h("p", { class: "foot", text: `${t("signOutSub")} ${t("footNote")}` }));
+}
+
+function versionRows() {
+  /* Settings → New version, as /update in the chat: look when asked; a version found can be installed, and the app
+     waits for the bot to come back on it, then reloads itself. */
+  const v = app.version || {};
+  const look = async () => {
+    if (v.busy) return;
+    app.version = { busy: true }; render();
+    try {
+      const answer = await post("/api/update", { action: "look" });
+      app.version = answer.ok ? answer.body : null;
+      if (!answer.ok && answer.status !== 401) notify(answer.body.error || t("actionFailed"));
+    } catch (e) {
+      app.version = null; notify(t("offline"));
+    }
+    render();
+  };
+  const install = async () => {
+    if (v.busy) return;
+    v.busy = true; render();
+    try {
+      const answer = await post("/api/update", { action: "install", sha: v.sha });
+      if (answer.ok) { app.version = { state: "installing" }; render(); waitForNewVersion(Date.now(), v.running); return; }
+      if (answer.status !== 401) notify(answer.body.error || t("actionFailed"));
+    } catch (e) {
+      notify(t("offline"));
+    }
+    v.busy = false; render();
+  };
+  const sub = v.busy ? t("versionLooking") : v.state === "current" ? t("versionCurrent")
+    : v.state === "unavailable" ? (v.clone === false ? t("versionZip") : t("versionOffline"))
+    : v.state === "ready" ? t("versionReady", { n: v.behind }) : v.state === "installing" ? t("versionInstalling")
+    : v.state === "failed" ? t("versionFailed") : v.state === "late" ? t("versionLate") : t("versionSub");
+  const rows = [h("div", { class: "row" }, rowText(t("versionRow"), sub, v.state === "ready" ? "accent" : null),
+    v.state === "installing" ? h("span", { class: "spinner small", "aria-hidden": "true" })
+      : v.state === "ready" ? null
+      : h("button", { type: "button", class: "mini-btn strong", disabled: v.busy || null, onClick: look, text: t("versionLook") }))];
+  if (v.state === "ready") {
+    const said = (v.news || []).length ? v.news.map((e) => h("li", {}, h("strong", { dir: "auto", text: e.title }),
+      e.text ? h("p", { class: "muted small", dir: "auto", text: e.text }) : null))
+      : (v.subjects || []).map((x) => h("li", { dir: "auto", text: x }));
+    rows.push(h("div", { class: "row version-news" }, h("ul", { class: "plain-list" }, said,
+      v.more ? h("li", { class: "muted small", text: t("versionMore", { n: v.more }) }) : null)));
+    rows.push(h("div", { class: "row version-install" }, h("p", { class: "muted small", text: t("versionNote") }),
+      h("button", { type: "button", class: "btn primary", disabled: v.busy || null, onClick: install, text: t("versionInstall") })));
+  }
+  return rows;
+}
+
+function waitForNewVersion(started, before) {
+  /* The bot installs, then restarts on the new version: reload once it answers running another version than before.
+     Not updating any more and still the old version: it was not updated (the chat says why). While it restarts it
+     does not answer: keep looking, five minutes at most. */
+  setTimeout(async () => {
+    let now = null;
+    try {
+      const answer = await post("/api/update", { action: "status" });
+      now = answer.ok ? answer.body : null;
+    } catch (e) { /* restarting */ }
+    if (now && now.running && now.running !== before) { location.reload(); return; }
+    if (now && !now.updating) { app.version = { state: "failed" }; render(); return; }
+    if (Date.now() - started > 5 * 60000) { app.version = { state: "late" }; render(); return; }
+    waitForNewVersion(started, before);
+  }, 3000);
 }
 
 function deviceTitle(d) {

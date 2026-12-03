@@ -54,7 +54,7 @@ SCREENS = {"/api/today": "today", "/api/inbox": "inbox", "/api/degree": "degree"
            "/api/grades": "grades_screen", "/api/record": "record", "/api/guest": "guest",
            "/api/portal-code": "portal_code", "/api/signin": "microsoft_signin"}
 ACTIONS = ("/api/settings", "/api/check", "/api/reminders", "/api/absences", "/api/finals-check",
-           "/api/attend-day", "/api/marks", "/api/gpa-plan", "/api/guest", "/api/portal-code", "/api/signin", "/api/done",
+           "/api/attend-day", "/api/marks", "/api/gpa-plan", "/api/guest", "/api/portal-code", "/api/signin", "/api/done", "/api/update",
            "/api/push/subscribe", "/api/push/unsubscribe", "/api/push/test", "/api/push/quiet")   # POST: web/actions.py
 FILES = {"/api/timetable.png": ("png", "image/png"),                # the weekly timetable (data.timetable_file)
          "/api/timetable.pdf": ("pdf", "application/pdf")}
@@ -363,6 +363,9 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(200, {"sent": True})
             if path == "/api/done":                     # Mark as done on Moodle, pressed in Updates
                 answer, status = actions.mark_done(request)
+                return self._json(status, answer)
+            if path == "/api/update":                   # a new version: look, or install the one looked at
+                answer, status = actions.update(request)
                 return self._json(status, answer)
             if path == "/api/signin":                   # the Microsoft sign-in: a code or "text me": handed over, never kept
                 from uninotifier import mfa

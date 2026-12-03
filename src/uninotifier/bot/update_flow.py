@@ -15,6 +15,15 @@ from uninotifier.bot import chat
 log = logging.getLogger("uninotifier")
 
 _busy = threading.Lock()
+VERSION = updates.head()            # the version this bot started on (the files on disk change before it restarts)
+
+
+_restarting = threading.Event()     # installed: the bot is about to restart on it
+
+
+def running() -> bool:
+    """An update is being installed now, or the bot is restarting on it (the web app waits for that)."""
+    return _busy.locked() or _restarting.is_set()
 RESTART_WAIT = 2                    # seconds for the last message and the button's answer to leave
 
 
@@ -81,7 +90,11 @@ def run_update(message_id: int | None) -> None:
         chat.send_view(f"✅ {done}", [chat.BACK_ROW])
         return
     chat.send_view(f"✅ *{done}* The bot restarts now — it answers again in a few seconds.", [])
-    restart()
+    _restarting.set()
+    try:
+        restart()
+    finally:
+        _restarting.clear()                     # reached only when the restart could not be arranged
 
 
 def handle_callback(cb: dict, action: str, message_id: int | None) -> None:

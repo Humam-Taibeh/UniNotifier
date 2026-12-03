@@ -934,7 +934,18 @@ browser has them; never with Reduce motion). Each thing has one home:
   when the code was answered in the chat or the wait ran out. A guest's sign-in never shows here.
 - **Settings**: 🔄 Check now (an ordinary /check; a sheet follows it until it is done), phone notifications, the
   same switches as Slack's Settings (Auto Check-In with its warning, Auto Mark as done), Midterm and Finals
-  Watch, language, theme, motion, the paired devices, and signing this device out.
+  Watch, language, theme, motion, the paired devices, signing this device out, and **New version**.
+- **New version** (Settings): what /update and ⬇️ Update Now do in the chat, through the same code. **Check**
+  (`POST /api/update {"action": "look"}`, `actions.update`) runs `updates.look` and shows what is waiting: the
+  NEWS.md entries this copy does not have (as plain text, as long as the chat shows them) or the visible commit
+  subjects, or why it cannot look (a ZIP copy, GitHub out of reach); one look runs at a time. The version shown is
+  offered (`updates.offer`) and sent back by **Update now** (`{"action": "install", "sha"}`): it installs only while
+  that is still the version offered (one offered since by the daily look or the chat is refused, its news was not
+  shown), through `update_flow.start` (one update at a time). Its steps are told in the chat as usual. The app then
+  asks `{"action": "status"}` every few seconds: whether it is still installing or restarting
+  (`update_flow.running`) and which version the bot started on (`update_flow.VERSION`). It reloads itself once
+  another version runs (its own files are fetched fresh), says "Not updated" when the update ended on the old
+  version (the chat says why), and stops waiting after five minutes.
 - **Devices** (Settings): this device first, marked; each one by what its browser says it is (an iPhone never tells
   its model; the Home Screen app is told apart from Safari) or by the name you gave it, with a bell when it gets
   notifications. Tapping one opens its sheet: when it paired and was last used, a name of your own (printable, at

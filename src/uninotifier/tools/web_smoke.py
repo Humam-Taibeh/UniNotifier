@@ -192,6 +192,48 @@ def _walk_saved_file(page, where: str, problems: list, shots: Path | None, name:
         archive.ARCHIVE_ROOT, archive._ARCHIVE_ROOT_RESOLVED, moodle.http_set_completion, bot_app.set_item_done = keep
 
 
+def _walk_version(page, where: str, problems: list, shots: Path | None, name: str) -> None:
+    """Settings → New version: Check finds an (invented) version with its news, Update now starts the update (made up
+    here: nothing is fetched or installed) and the app says it waits for the bot."""
+    from uninotifier import updates
+    from uninotifier.bot import update_flow
+    keep = (updates.look, updates.offer, updates.offered, update_flow.start)
+    offered, started = [], []
+    updates.look = lambda root=None: {"sha": "c" * 40, "behind": 3, "subjects": ["feat: an invented change"],
+                                      "news": [{"id": "x", "title": "2030-01-01 — An invented version",
+                                                "text": "- 📂 **Something new** to try."}]}
+    updates.offer = lambda sha: offered.append(sha)
+    updates.offered = lambda: offered[-1] if offered else None
+    update_flow.start = lambda message_id=None: started.append(message_id) or True
+    try:
+        page.evaluate("location.hash = '#settings'")
+        page.reload()
+        try:
+            check = page.get_by_role("button", name="افحص" if "ar" in name.split("-") else "Check", exact=True)
+            check.wait_for(state="attached", timeout=6000)
+            check.evaluate("el => el.scrollIntoView({block: 'center'})")    # never under the floating tab bar
+            check.click(timeout=6000)
+            page.wait_for_selector(".version-news", timeout=6000)
+        except Exception as e:
+            problems.append(f"{where}: Settings → New version did not show the version found "
+                            f"({type(e).__name__}: {str(e).splitlines()[0][:160]})")
+            if shots:
+                page.screenshot(path=str(shots / f"{name}-settings-version-failed.png"))
+            return
+        if shots:
+            page.locator(".version-news").scroll_into_view_if_needed()
+            page.screenshot(path=str(shots / f"{name}-settings-version.png"))
+        install = page.locator(".version-install .btn.primary")
+        install.evaluate("el => el.scrollIntoView({block: 'center'})")
+        install.click(timeout=6000)
+        page.wait_for_timeout(600)
+        if started != [None] or not page.locator(".row .spinner.small").count():
+            problems.append(f"{where}: Update now did not start the update or say it waits ({started})")
+    finally:
+        updates.look, updates.offer, updates.offered, update_flow.start = keep
+        page.reload()                                    # its wait for the bot ends here: nothing restarts in this test
+
+
 def _walk_quiet(page, where: str, problems: list) -> None:
     """Settings → Quiet hours: switched on, its times show; switched off again for the next round."""
     page.evaluate("location.hash = '#settings'")
@@ -458,6 +500,7 @@ def main(argv: list[str] | None = None) -> int:
                 _walk_code(page, where, problems, shots, f"{width}-{lang}-{theme}")
                 _walk_signin(page, where, problems, shots, f"{width}-{lang}-{theme}")
                 _walk_saved_file(page, where, problems, shots, f"{width}-{lang}-{theme}")
+                _walk_version(page, where, problems, shots, f"{width}-{lang}-{theme}")
                 _walk_quiet(page, where, problems)
                 _walk_devices(page, where, problems, shots, f"{width}-{lang}-{theme}", width < 960)
                 _walk_edit_reminder(page, where, problems)
