@@ -984,8 +984,9 @@ GPA screen and the app), `attendance.json` under `attendance.lock`.
   (`monitor/notify.deliver`, and its own messages through `alerts.send_telegram`: deadline reminders, closed
   assignments, a new course, health alerts), every Moodle message or notification the Inbox Watch forwarded, your
   reminders and lecture alerts (with the meeting link), Midterm and Finals Watch marks, the attendance question, a
-  check-in's result with its link (a silent one stays silent), the open-tasks summary and a failsafe alert (never one
-  about the feed itself) — each kept once it went out — as plain text, its leading emoji dropped, the last 200 only, https links only. Kept only while
+  check-in's result with its link (a silent one stays silent), the open-tasks summary, Cambridge One's assignments
+  and reminders, a tuition balance that changed, a timetable the portal changed, the daily news of a new version and
+  a failsafe alert (never one about the feed itself) — each kept once it went out — as plain text, its leading emoji dropped, the last 200 only, https links only. Kept only while
   `WEB_APP=true`; both processes write it under a file lock; an unreadable feed reads as empty and is never
   overwritten. It is also what the push notifications will be sent from.
 

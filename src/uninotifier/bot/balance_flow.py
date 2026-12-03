@@ -32,9 +32,13 @@ def check_once() -> bool:
         return False
     text = balance_watch.message(before, total)
     rows = [[{"text": "💰 Balance", "callback_data": "portal:balance"}], chat.BACK_ROW]
-    if not (result.png and notifier.send_png_file(chat.BOT_TOKEN, chat.CHAT_ID, result.png,
-                                                  "ZUJ Portal - Tuition Balance.png", text, rows=rows)):
-        notifier.send_message(chat.BOT_TOKEN, chat.CHAT_ID, text, rows=rows)
+    sent = bool(result.png and notifier.send_png_file(chat.BOT_TOKEN, chat.CHAT_ID, result.png,
+                                                      "ZUJ Portal - Tuition Balance.png", text, rows=rows))
+    if not sent:
+        sent = notifier.send_message(chat.BOT_TOKEN, chat.CHAT_ID, text, rows=rows)
+    if sent:
+        from uninotifier import feed
+        feed.record("other", text)                      # the phone too (web app)
     return True
 
 

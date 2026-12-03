@@ -27,7 +27,8 @@ does not have yet when it tells its owner that a new version is ready (newest fi
 - 📱 **Your devices** in Settings: see which one you are on, give each a name ("My iPhone"), and sign out one you
   no longer use — for good, notifications included.
 - 🔔 **Every notification on your phone**: reminders, lecture alerts with the Join link, deadlines, midterm and
-  final marks, the attendance question and Microsoft sign-in requests now reach the app too, not only Slack.
+  final marks, the attendance question, Microsoft sign-in requests, Cambridge One, balance and timetable changes,
+  and new versions now reach the app too, not only Slack.
 - 🔐 **Microsoft sign-in in the app**: the notification shows the number to type in Authenticator, and you can ask
   for a text message and type its code in the app — no need to open Slack.
 - 📂 **Lecture files in the app**: open a file the bot saved straight from Updates, and tick *Mark as done* there.

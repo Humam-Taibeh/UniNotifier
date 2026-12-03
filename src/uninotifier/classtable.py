@@ -234,8 +234,11 @@ def update(token: str, chat_id: str, lock=None, now: float | None = None, force:
             return False
         after = load()
         if (after["slots"], after.get("unreadable")) != (before.get("slots"), before.get("unreadable")):
-            notifier.send_message(token, chat_id, summary(after["slots"], first=not before.get("slots"),
-                                                          unclear=after.get("unreadable"), check_in=checks_in()))
+            told = summary(after["slots"], first=not before.get("slots"), unclear=after.get("unreadable"),
+                           check_in=checks_in())
+            if notifier.send_message(token, chat_id, told):
+                from uninotifier import feed
+                feed.record("other", told)              # the phone too (web app)
             send_picture(token, chat_id)
         return True
     finally:

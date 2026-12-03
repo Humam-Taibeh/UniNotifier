@@ -697,3 +697,63 @@ def test_a_new_version_is_found_and_installed_from_the_app():
             updates.look, updates.offer, updates.offered, updates.is_clone, update_flow.start = keep_up
             auth.STATE_FILE = keep
             auth._cache.update(mtime=None, state=None)
+
+
+def test_the_last_automatic_messages_reach_the_phone_too():
+    """Cambridge One's new assignments and reminders, a tuition balance that changed, a timetable the portal changed
+    and the daily news of a new version go to the app's feed (so to the phone) once they went out — never one that
+    did not go out."""
+    from types import SimpleNamespace
+    from uninotifier import balance_watch, cambridge, classtable, notifier, portal
+    from uninotifier.bot import balance_flow, update_flow
+    with tempfile.TemporaryDirectory() as tmp:
+        feed, keep_feed = _isolated_feed(tmp)
+        keep = {"send": (notifier.send_message, notifier.send_long_message, notifier.send_png_file),
+                "bal": (portal.fetch_many, balance_watch.observe, balance_watch.changed, balance_watch.message),
+                "tt": (classtable.wanted, classtable.due, classtable.refresh, classtable.load, classtable.summary,
+                       classtable.checks_in, classtable.send_picture),
+                "view": update_flow.chat.send_view}
+        os.environ["WEB_APP"] = "true"
+        out = {"ok": True}
+        notifier.send_message = notifier.send_long_message = lambda *a, **k: out["ok"]
+        notifier.send_png_file = lambda *a, **k: False
+        last = lambda: sorted(feed.recent(100), key=lambda e: e["at"])[-1]
+        try:
+            assert cambridge.send("🚨 *Reminder — Cambridge One*", "Unit 3", "https://cambridge.example/a")
+            assert last()["kind"] == "reminder" and last()["url"] == "https://cambridge.example/a"
+            assert cambridge.send("📘 *New Cambridge One assignment*", "Unit 4", "https://cambridge.example/b")
+            assert last()["kind"] == "moodle" and "Unit 4" in last()["text"]
+
+            portal.fetch_many = lambda sections, ask, **k: {"balance": SimpleNamespace(figures={"balance": 120.0},
+                                                                                       found=True, png=None)}
+            balance_watch.observe = lambda total: 80.0
+            balance_watch.changed = lambda before, total: True
+            balance_watch.message = lambda before, total: "💰 *Your balance changed*\n\n120 JOD"
+            assert balance_flow.check_once() and last()["title"] == "Your balance changed"
+
+            states = iter([{"slots": []}, {"slots": [{"day": "sun"}]}])
+            classtable.wanted, classtable.due, classtable.refresh = (lambda: True), (lambda now: True), (lambda now: True)
+            classtable.load, classtable.checks_in = (lambda: next(states)), (lambda: False)
+            classtable.summary = lambda slots, first, unclear=None, check_in=True: "🗓️ *Your timetable changed*\n\nSunday"
+            classtable.send_picture = lambda token, chat_id: False
+            assert classtable.update("t", "c") and last()["title"] == "Your timetable changed"
+
+            update_flow.chat.send_view = lambda text, rows: 7
+            assert update_flow._send("🆕 *A new version of UniNotifier is ready*", [])
+            assert last()["title"] == "A new version of UniNotifier is ready"
+
+            count = len(feed.recent(100))
+            out["ok"] = False                                    # not sent: not on the phone either
+            update_flow.chat.send_view = lambda text, rows: None
+            assert not cambridge.send("🚨 *Reminder — Cambridge One*", "Unit 5", "https://cambridge.example/c")
+            assert not update_flow._send("🆕 *Another version*", [])
+            balance_flow.check_once()
+            assert len(feed.recent(100)) == count
+        finally:
+            del os.environ["WEB_APP"]
+            feed.FEED_FILE = keep_feed
+            notifier.send_message, notifier.send_long_message, notifier.send_png_file = keep["send"]
+            portal.fetch_many, balance_watch.observe, balance_watch.changed, balance_watch.message = keep["bal"]
+            (classtable.wanted, classtable.due, classtable.refresh, classtable.load, classtable.summary,
+             classtable.checks_in, classtable.send_picture) = keep["tt"]
+            update_flow.chat.send_view = keep["view"]

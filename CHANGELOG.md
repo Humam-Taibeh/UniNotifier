@@ -218,6 +218,8 @@ All notable changes to this project are documented here. The format follows
 - `SECURITY.md` says what is kept, where, and who can see it.
 
 ### Fixed
+- The last messages that reached only the chat now reach the phone too: Cambridge One assignments and
+  reminders, a tuition balance that changed, a timetable the portal changed, and the news of a new version.
 - A log line never carries text from a request: a switch's name and a failed web action are logged by the program's
   own names (three CodeQL log-injection alerts).
 - Two tests no longer fail by chance: Record today read the clock twice (it failed between 23:59 and 00:02; the
