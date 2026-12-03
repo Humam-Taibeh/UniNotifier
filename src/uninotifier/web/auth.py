@@ -11,6 +11,9 @@ Who may open the web app: the owner, on the devices they paired — nobody else.
             under fileio.write_lock. A file that exists but cannot be read is never taken as empty (that would
             sign every device out): the change is refused and checks answer "no" until it reads again. Reads
             are cached until the file's modification time changes.
+  devices   Settings lists them by a public id (the start of a token's hash: it opens nothing), with the name you
+            may give each. Signing another device out (forget) deletes its session: it must pair again with a new
+            link from this PC. Its phone notifications stop with it (push.py drops what that session subscribed).
 
 No password is ever asked or stored here: the link is the key, and it is shown only on the owner's own PC.
 """
@@ -18,6 +21,7 @@ No password is ever asked or stored here: the link is the key, and it is shown o
 import hashlib
 import hmac
 import json
+import re
 import secrets
 import threading
 import time
@@ -32,6 +36,9 @@ SESSION_IDLE = 90 * 24 * 3600      # a device not seen this long must pair again
 SEEN_EVERY = 3600                  # "last seen" is written (and the cookie renewed) at most this often
 MAX_SESSIONS = 10                  # the oldest device is signed out beyond this many
 DEVICE_LIMIT = 80                  # characters of the browser's name kept to tell devices apart
+NAME_LIMIT = 30                    # characters of a name you give a device ("My iPhone")
+ID_LENGTH = 16                     # hex characters of a device's public id (the start of its token's hash)
+_ID = re.compile(r"[0-9a-f]{%d}" % ID_LENGTH)
 
 FRESH_SECONDS = 2                  # a file changed this recently is always read again (not trusted to the cache)
 OK, RENEW = "ok", "renew"          # check(): a live session; one whose cookie should be sent again
@@ -177,11 +184,82 @@ def sign_out(token: str | None) -> bool:
     return found is not None
 
 
-def devices() -> list[dict]:
-    """The signed-in devices, most recently seen first (no token or hash leaves this module)."""
+def session_id(token: str | None) -> str:
+    """A device's public name in the app: the start of its token's hash. It opens nothing (the hash itself does not)."""
+    return _hash(token)[:ID_LENGTH] if token else ""
+
+
+def _key_of(state: dict, device_id) -> str | None:
+    """The session whose public id this is; None for anything else (a short or odd id never matches several)."""
+    if not (isinstance(device_id, str) and _ID.fullmatch(device_id)):
+        return None
+    return next((key for key in state["sessions"] if key[:ID_LENGTH] == device_id), None)
+
+
+def clean_name(name) -> str | None:
+    """A name you give a device: printable text, at most NAME_LIMIT characters; "" clears it; None when not text."""
+    if not isinstance(name, str):
+        return None
+    return " ".join("".join(ch for ch in name if ch.isprintable()).split())[:NAME_LIMIT]
+
+
+def forget(device_id, current: str | None) -> str:
+    """Sign another device out for good: its session is gone, so it must pair again with a new link made on this PC.
+    "" when done, else why not (this device signs out with sign_out; an unknown id changes nothing)."""
     try:
-        sessions = _load()["sessions"].values()
+        with _lock, fileio.write_lock(STATE_FILE):
+            state = _load()
+            key = _key_of(state, device_id)
+            if key is None:
+                return "That device is not signed in any more."
+            if current and key == _hash(current):
+                return "This is the device you are using: sign out of it below."
+            del state["sessions"][key]
+            _save(state)
+    except (Unreadable, TimeoutError):
+        return "The list of devices could not be read — nothing was changed."
+    return ""
+
+
+def rename(device_id, name) -> str:
+    """Give a device your own name ("My iPhone"); "" clears it. "" when done, else why not."""
+    name = clean_name(name)
+    if name is None:
+        return "Type a name for the device."
+    try:
+        with _lock, fileio.write_lock(STATE_FILE):
+            state = _load()
+            key = _key_of(state, device_id)
+            if key is None:
+                return "That device is not signed in any more."
+            if name:
+                state["sessions"][key]["name"] = name
+            else:
+                state["sessions"][key].pop("name", None)
+            _save(state)
+    except (Unreadable, TimeoutError):
+        return "The list of devices could not be read — nothing was changed."
+    return ""
+
+
+def live_ids(now: float | None = None) -> set[str] | None:
+    """The public ids of the devices still signed in (not idle past SESSION_IDLE); None when the file cannot be read."""
+    now = time.time() if now is None else now
+    try:
+        sessions = _load()["sessions"]
+    except Unreadable:
+        return None
+    return {key[:ID_LENGTH] for key, s in sessions.items()
+            if isinstance(s, dict) and now - _number(s.get("seen")) <= SESSION_IDLE}
+
+
+def devices() -> list[dict]:
+    """The signed-in devices, most recently seen first: a public id (no token or hash leaves this module), the
+    browser's own name, the name you gave it, when it paired and when it was last used."""
+    try:
+        sessions = _load()["sessions"]
     except Unreadable:
         return []
-    return sorted(({"device": s.get("device", ""), "created": s.get("created"), "seen": s.get("seen")}
-                   for s in sessions if isinstance(s, dict)), key=lambda s: -_number(s["seen"]))
+    return sorted(({"id": key[:ID_LENGTH], "device": s.get("device", ""), "name": clean_name(s.get("name")) or "",
+                    "created": s.get("created"), "seen": s.get("seen")}
+                   for key, s in sessions.items() if isinstance(s, dict)), key=lambda s: -_number(s["seen"]))

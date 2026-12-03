@@ -911,6 +911,18 @@ browser has them; never with Reduce motion). Each thing has one home:
 - **Settings**: 🔄 Check now (an ordinary /check; a sheet follows it until it is done), phone notifications, the
   same switches as Slack's Settings (Auto Check-In with its warning, Auto Mark as done), Midterm and Finals
   Watch, language, theme, motion, the paired devices, and signing this device out.
+- **Devices** (Settings): this device first, marked; each one by what its browser says it is (an iPhone never tells
+  its model; the Home Screen app is told apart from Safari) or by the name you gave it, with a bell when it gets
+  notifications. Tapping one opens its sheet: when it paired and was last used, a name of your own (printable, at
+  most 30 characters), and **Sign this device out** — two taps, then its session is deleted (it must pair again
+  with a new link from this PC) and its phone notifications stop: each subscription carries the public id of the
+  device that made it (`auth.session_id`, the start of its token's hash — it opens nothing), `push.forget_session`
+  drops it, and a subscription whose device is no longer signed in (signed out, or unused for 90 days) is never
+  sent to. A subscription made before devices were named is left alone — it may be the phone in use; each device
+  names its own the next time the app opens there, and the push service drops the rest. This device
+  signs out with its own button. `POST /api/devices {action: forget | rename, id, name}`.
+- **The phone's tab bar** is a floating capsule of glass (backdrop blur; a solid bar where the browser has none):
+  it shrinks to its icons while you scroll down and comes back when you scroll up.
 
 A change goes through the bot's own code (`settings_flow.switch`, `exams_watch.set_enabled`, `checks.start_check`,
 `attendance`, `gpa`, `reminders` — `web/actions.py`), only from a paired device and only as a JSON POST from the

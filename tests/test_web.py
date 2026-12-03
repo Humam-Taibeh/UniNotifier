@@ -1127,6 +1127,102 @@ def test_the_app_subscribes_a_device_through_the_server():
             auth._cache.update(mtime=None, state=None)
 
 
+def test_another_device_can_be_named_and_signed_out_for_good():
+    """Settings lists each device by a public id that opens nothing and marks the one asking. A device can be given
+    your own name (printable, short) and another one signed out: its session is gone (it must pair again) and so are
+    its phone notifications — also the ones subscribed before devices were named. This device is never signed out
+    this way, an unknown id changes nothing, and the request is the app's own JSON from a paired device."""
+    from cryptography.hazmat.primitives.asymmetric import ec
+    from uninotifier.web import push
+    with tempfile.TemporaryDirectory() as tmp:
+        auth, keep = _isolated_auth(tmp)
+        keep_push = (push.KEY_FILE, push.STATE_FILE, push.send)
+        push.KEY_FILE, push.STATE_FILE = Path(tmp) / "key.pem", Path(tmp) / "push.json"
+        sent = []
+        push.send = lambda sub, payload, urgent=False: sent.append(sub["endpoint"]) or 201
+        srv = _Server()
+        try:
+            phone = {"Cookie": srv.pair(auth.new_pairing())[1]["set-cookie"].split(";")[0]}
+            laptop = {"Cookie": srv.pair(auth.new_pairing())[1]["set-cookie"].split(";")[0]}
+            phone_token, laptop_token = phone["Cookie"].split("=", 1)[1], laptop["Cookie"].split("=", 1)[1]
+            settings = json.loads(srv.ask("GET", "/api/settings", headers=phone)[2])
+            ids = {d["id"] for d in settings["devices"]}
+            assert settings["this_device"] == auth.session_id(phone_token) and settings["this_device"] in ids
+            assert len(ids) == 2 and all(len(i) == auth.ID_LENGTH for i in ids)
+            saved = auth.STATE_FILE.read_text(encoding="utf-8")
+            assert phone_token not in saved and laptop_token not in saved, "only hashes are kept"
+
+            keys = lambda: {"p256dh": push.b64(push.raw_public(ec.generate_private_key(ec.SECP256R1()))), "auth": push.b64(os.urandom(16))}
+            ask = lambda jar, path, body: srv.ask("POST", path, headers={**jar, **srv.origin, "Content-Type": "application/json"},
+                                                  body=json.dumps(body).encode())
+            assert ask(phone, "/api/push/subscribe", {"endpoint": "https://web.push.apple.com/phone", "keys": keys()})[0] == 200
+            assert ask(laptop, "/api/push/subscribe", {"endpoint": "https://wns2.notify.windows.com/laptop", "keys": keys()})[0] == 200
+            assert push.subscribe("https://fcm.googleapis.com/old", keys()) == "", "subscribed before devices were named"
+            assert sorted(push.sessions()) == sorted(ids)
+
+            # a name of your own: printable text, cut to NAME_LIMIT; "" clears it; never anything else
+            laptop_id = auth.session_id(laptop_token)
+            status, _, body = ask(phone, "/api/devices", {"action": "rename", "id": laptop_id, "name": "  My‮ laptop\x00 " + "x" * 40})
+            named = {d["id"]: d["name"] for d in json.loads(body)["devices"]}
+            assert status == 200 and named[laptop_id].startswith("My laptop") and len(named[laptop_id]) == auth.NAME_LIMIT
+            assert json.loads(body)["this_device"] == auth.session_id(phone_token)
+            assert ask(phone, "/api/devices", {"action": "rename", "id": laptop_id, "name": 5})[0] == 400
+            assert ask(phone, "/api/devices", {"action": "rename", "id": "0" * auth.ID_LENGTH, "name": "x"})[0] == 400
+            status, _, body = ask(phone, "/api/devices", {"action": "rename", "id": laptop_id, "name": ""})
+            assert status == 200 and {d["id"]: d["name"] for d in json.loads(body)["devices"]}[laptop_id] == ""
+
+            # the request: paired, the app's own origin, JSON; odd ids and actions change nothing
+            assert srv.ask("POST", "/api/devices", headers={**srv.origin, "Content-Type": "application/json"},
+                           body=json.dumps({"action": "forget", "id": laptop_id}).encode())[0] == 401
+            assert srv.ask("POST", "/api/devices", headers={**phone, "Origin": "https://evil.example", "Content-Type": "application/json"},
+                           body=json.dumps({"action": "forget", "id": laptop_id}).encode())[0] == 403
+            assert srv.ask("POST", "/api/devices", headers={**phone, **srv.origin, "Content-Type": "text/plain"},
+                           body=b'{"action": "forget"}')[0] == 415
+            assert srv.ask("POST", "/api/devices", headers={**phone, **srv.origin, "Content-Type": "application/json"}, body=b"[1]")[0] == 400
+            for odd in (laptop_id[:8], laptop_id.upper(), None, ["x"], "", "../" + laptop_id):
+                assert ask(phone, "/api/devices", {"action": "forget", "id": odd})[0] == 400, odd
+            assert ask(phone, "/api/devices", {"action": "explode", "id": laptop_id})[0] == 400
+            assert ask(phone, "/api/devices", {"action": "forget", "id": auth.session_id(phone_token)})[0] == 400, \
+                "this device signs out with its own button"
+            assert srv.ask("GET", "/api/session", headers=laptop)[0] == 200, "nothing changed yet"
+
+            # signed out for good: no session, no notifications; the phone untouched, and a subscription made before
+            # devices were named left alone (it may be the phone you use: it names itself when the app next opens)
+            status, _, body = ask(phone, "/api/devices", {"action": "forget", "id": laptop_id})
+            assert status == 200 and [d["id"] for d in json.loads(body)["devices"]] == [auth.session_id(phone_token)]
+            assert srv.ask("GET", "/api/session", headers=laptop)[0] == 401 and srv.ask("GET", "/api/today", headers=laptop)[0] == 401
+            assert ask(laptop, "/api/push/subscribe", {"endpoint": "https://wns2.notify.windows.com/laptop", "keys": keys()})[0] == 401
+            endpoints = sorted(sub["endpoint"] for sub in push._load()["subs"].values())
+            assert endpoints == ["https://fcm.googleapis.com/old", "https://web.push.apple.com/phone"], endpoints
+            assert ask(phone, "/api/devices", {"action": "forget", "id": laptop_id})[0] == 400, "already gone"
+            assert srv.ask("GET", "/api/session", headers=phone)[0] == 200
+            assert push.unsubscribe("https://fcm.googleapis.com/old")
+
+            # a device that went without its notifications being dropped (signed out idle, or a crash) gets none
+            state = push._load()
+            state["subs"]["stale"] = {**next(iter(state["subs"].values())), "endpoint": "https://web.push.apple.com/stale",
+                                      "session": "f" * auth.ID_LENGTH}
+            push._save(state)
+            assert push.send_all(b"{}") == (1, 0) and sent == ["https://web.push.apple.com/phone"]
+            assert "stale" not in push._load()["subs"]
+            auth.STATE_FILE.write_text("not json", encoding="utf-8")
+            assert auth.live_ids() is None and push.send_all(b"{}") == (1, 0), "an unreadable devices file cuts nobody off"
+            assert auth.forget(laptop_id, None) and auth.rename(laptop_id, "x"), "nothing is decided from it"
+            auth.STATE_FILE.write_text("{}", encoding="utf-8")
+
+            # this device's own sign-out drops its notifications too
+            phone = {"Cookie": srv.pair(auth.new_pairing())[1]["set-cookie"].split(";")[0]}
+            assert ask(phone, "/api/push/subscribe", {"endpoint": "https://web.push.apple.com/phone", "keys": keys()})[0] == 200
+            assert ask(phone, "/api/sign-out", {})[0] == 200 and push.devices() == 0
+            assert push.forget_session("") == 0
+        finally:
+            srv.close()
+            push.KEY_FILE, push.STATE_FILE, push.send = keep_push
+            push._key_cache.clear()
+            auth.STATE_FILE = keep
+            auth._cache.update(mtime=None, state=None)
+
+
 def _isolated_term(tmp: str):
     """gpa.json, attendance.json, the feed, Moodle's saved state and the portal cache, all in `tmp`."""
     from uninotifier import attendance, feed, gpa

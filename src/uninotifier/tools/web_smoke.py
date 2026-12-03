@@ -112,6 +112,56 @@ def _walk_quiet(page, where: str, problems: list) -> None:
     page.wait_for_timeout(500)
 
 
+def _walk_devices(page, where: str, problems: list, shots: Path | None, name: str, phone: bool) -> None:
+    """Settings → Devices: this device comes first and says so; another one (each round pairs one more) is named in
+    its sheet, then signed out with two taps and leaves the list. On a phone the tab bar shrinks while scrolling down."""
+    page.evaluate("location.hash = '#settings'")
+    page.wait_for_timeout(800)
+    rows = page.locator("#main .device-row")
+    if not rows.count() or not rows.first.locator(".tile.on").count():
+        problems.append(f"{where}: Settings does not show this device first")
+        return
+    if phone:
+        page.evaluate("window.scrollTo(0, 0)")
+        page.wait_for_timeout(150)
+        for y in (200, 500, 900):
+            page.evaluate(f"window.scrollTo(0, {y})")
+            page.wait_for_timeout(120)
+        if not page.evaluate("document.getElementById('nav').classList.contains('compact')"):
+            problems.append(f"{where}: the tab bar did not shrink while scrolling down")
+        page.evaluate("window.scrollTo(0, 300)")
+        page.wait_for_timeout(150)
+        if page.evaluate("document.getElementById('nav').classList.contains('compact')"):
+            problems.append(f"{where}: the tab bar did not come back when scrolling up")
+    rows.first.click()
+    page.wait_for_timeout(400)
+    if not page.locator("#sheet .device-head").count():
+        problems.append(f"{where}: this device's sheet did not open")
+    elif shots:
+        page.screenshot(path=str(shots / f"{name}-sheet-device.png"))
+    page.keyboard.press("Escape")
+    if rows.count() < 2:
+        return
+    before = rows.count()
+    rows.nth(1).click()
+    page.wait_for_timeout(400)
+    page.fill("#sheet input.field", "Old laptop")
+    page.click("#sheet .btn.primary")
+    page.wait_for_timeout(700)
+    if not page.locator("#main .device-row .title", has_text="Old laptop").count():
+        problems.append(f"{where}: a device's new name does not show")
+    page.locator("#main .device-row", has_text="Old laptop").first.click()
+    page.wait_for_timeout(400)
+    page.click("#sheet .btn.danger-btn")
+    page.wait_for_timeout(200)
+    if not page.locator("#sheet .btn.danger-btn.sure").count():
+        problems.append(f"{where}: signing a device out did not ask for a second tap")
+    page.click("#sheet .btn.danger-btn")
+    page.wait_for_timeout(800)
+    if page.locator("#main .device-row").count() != before - 1 or page.locator("#main .device-row .title", has_text="Old laptop").count():
+        problems.append(f"{where}: the signed-out device is still listed")
+
+
 def _walk_picture(page, where: str, problems: list, shots: Path | None, name: str) -> None:
     """Week → Timetable picture: the drawn timetable shows in a sheet."""
     page.evaluate("location.hash = '#week'")
@@ -311,6 +361,7 @@ def main(argv: list[str] | None = None) -> int:
                     shots.mkdir(parents=True, exist_ok=True)
                 _walk_code(page, where, problems, shots, f"{width}-{lang}-{theme}")
                 _walk_quiet(page, where, problems)
+                _walk_devices(page, where, problems, shots, f"{width}-{lang}-{theme}", width < 960)
                 _walk_edit_reminder(page, where, problems)
                 _walk_picture(page, where, problems, shots, f"{width}-{lang}-{theme}")
                 _walk_guest(page, where, problems, shots, f"{width}-{lang}-{theme}")

@@ -163,8 +163,9 @@ def _id(endpoint: str) -> str:
     return hashlib.sha256(endpoint.encode("utf-8")).hexdigest()[:24]
 
 
-def subscribe(endpoint, keys, device: str = "", now: float | None = None) -> str:
-    """Keep a device's subscription: "" when kept, else why not."""
+def subscribe(endpoint, keys, device: str = "", now: float | None = None, session: str = "") -> str:
+    """Keep a device's subscription: "" when kept, else why not. `session`: the public id of the signed-in device
+    that subscribed (auth.session_id), so signing that device out stops its notifications too."""
     if not allowed(endpoint):
         return "That push address is not one of the known push services."
     p256dh, auth = (keys or {}).get("p256dh") if isinstance(keys, dict) else None, (keys or {}).get("auth") if isinstance(keys, dict) else None
@@ -179,7 +180,8 @@ def subscribe(endpoint, keys, device: str = "", now: float | None = None) -> str
         if not state["subs"]:                           # the first device: only what comes from now on
             state["pushed"], state["since"] = [], time.time() if now is None else now
         state["subs"][_id(endpoint)] = {"endpoint": endpoint, "p256dh": p256dh, "auth": auth, "key": public_key(),
-                                        "device": (device or "")[:80], "created": time.time() if now is None else now}
+                                        "device": (device or "")[:80], "created": time.time() if now is None else now,
+                                        "session": session or ""}
         for old in sorted(state["subs"], key=lambda k: state["subs"][k].get("created", 0))[:-MAX_DEVICES]:
             del state["subs"][old]
         _save(state)
@@ -199,6 +201,29 @@ def unsubscribe(endpoint) -> bool:
 
 def devices() -> int:
     return len(_load()["subs"])
+
+
+def sessions() -> list[str]:
+    """The public ids of the signed-in devices that get notifications (Settings shows a bell beside them)."""
+    return sorted({sub.get("session") for sub in _load()["subs"].values() if sub.get("session")})
+
+
+def forget_session(session: str) -> int:
+    """A device was signed out: drop what it subscribed. A subscription made before devices were named is left alone
+    (it cannot be told whose it is, and dropping it could silence the phone you use); each device names its own the
+    next time the app opens there, and the push service drops the rest once their device is gone."""
+    if not session:
+        return 0
+    with _lock:
+        state = _load()
+        gone = [key for key, sub in state["subs"].items() if sub.get("session") == session]
+        for key in gone:
+            del state["subs"][key]
+        if gone:
+            _save(state)
+    if gone:
+        log.info("Push: %d subscription(s) of a signed-out device dropped", len(gone))
+    return len(gone)
 
 
 # ------------------------------------------------------------------ quiet hours
@@ -293,9 +318,14 @@ def send_all(payload: bytes, urgent: bool = False, budget: float = TICK_BUDGET) 
     sent, unreachable, gone = 0, 0, []
     deadline = time.monotonic() + budget
     current = public_key()
+    from uninotifier.web import auth
+    live = auth.live_ids()                              # None: the devices file cannot be read — nobody is cut off
     for key, sub in list(_load()["subs"].items()):
         if sub.get("key") not in (None, current):       # subscribed with a key this PC no longer has
             gone.append(key)
+            continue
+        if live is not None and sub.get("session") and sub["session"] not in live:
+            gone.append(key)                            # its device was signed out, or unused past SESSION_IDLE
             continue
         if time.monotonic() > deadline:
             unreachable += 1
