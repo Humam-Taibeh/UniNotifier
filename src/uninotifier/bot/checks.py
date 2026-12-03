@@ -183,6 +183,11 @@ def run_check(message_id: int | None) -> None:
         _check_lock.release()
 
 
+def running() -> bool:
+    """Whether a /check is running now."""
+    return _check_lock.locked()
+
+
 def start_check(message_id: int | None) -> bool:
     if _check_lock.locked():
         return False

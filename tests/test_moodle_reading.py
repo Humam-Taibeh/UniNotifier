@@ -963,6 +963,186 @@ def test_the_moodle_probe():
             probe.HttpContext.from_state_file, moodle.ajax_batch, probe.launch_check, probe.MONITOR_LOCK = keep
 
 
+def test_the_moodle_inbox_watch():
+    """A doctor's Moodle message, or a Moodle notification, is forwarded as a chat message. It rides on the
+    probe's one request; the first look only remembers; your own replies, forum posts (told by the check)
+    and notifications already read are not news; several messages between two looks all arrive, in order;
+    a message that could not be sent is tried again; a refused read changes nothing; old conversations
+    never flood in."""
+    import requests
+    from uninotifier import httpctx, inbox, probe
+
+    assert inbox.user_id_in('<a data-region="popover" data-userid="4321">') == 4321
+    assert inbox.user_id_in('<div data-user-id="77" data-region="message-drawer">') == 77
+    assert inbox.user_id_in("<html>no user here</html>") is None and inbox.user_id_in('data-userid="0"') is None
+    assert [m for m, _ in inbox.calls(5)] == ["core_message_get_conversations", "message_popup_get_popup_notifications"]
+
+    ME, DOCTOR = 5, 900
+
+    def conv(cid, *msgs, kind=1, name=""):
+        return {"id": cid, "type": kind, "name": name,
+                "members": [{"id": DOCTOR, "fullname": "Dr. Invented Person"}, {"id": ME, "fullname": "Student"}],
+                "messages": [{"id": mid, "useridfrom": who, "text": f"<p>{text}</p>", "timecreated": at}
+                             for mid, who, text, at in msgs]}
+
+    def convs(*items):
+        return {"data": {"conversations": list(items)}}
+
+    def notes(*items):
+        return {"data": {"notifications": list(items), "unreadcount": len(items)}}
+
+    def note(nid, subject, component="mod_assign", read=False):
+        return {"id": nid, "subject": subject, "smallmessage": f"{subject} body", "component": component,
+                "timecreated": 3_000_000, "read": read, "contexturl": f"{inbox.BASE_URL}/mod/assign/view.php?id=3"}
+
+    sent, outcome, extra = [], [], []
+
+    def send(text, url, button):
+        ok = outcome.pop(0) if outcome else True
+        if ok:
+            sent.append((text, url, button))
+        return ok
+
+    keep = (inbox.STATE_FILE, moodle.ajax_batch)
+    moodle.ajax_batch = lambda http, key, calls: extra.append(calls) or [
+        {"data": {"id": c[1]["convid"], "members": [{"id": DOCTOR, "fullname": "Dr. Invented Person"}],
+                  "messages": [{"id": 12, "useridfrom": DOCTOR, "text": "first", "timecreated": 2_000_100},
+                               {"id": 13, "useridfrom": ME, "text": "my reply", "timecreated": 2_000_150},
+                               {"id": 14, "useridfrom": DOCTOR, "text": "second", "timecreated": 2_000_200},
+                               {"id": 10, "useridfrom": DOCTOR, "text": "already told", "timecreated": 1_000_000}]}}
+        for c in calls]
+    with tempfile.TemporaryDirectory() as tmp:
+        inbox.STATE_FILE = Path(tmp) / "inbox_watch.json"
+        try:
+            # the first look only remembers
+            first = [convs(conv(1, (10, DOCTOR, "old", 1_000_000))), notes(note(50, "Old grade"))]
+            assert inbox.handle(None, "k", ME, first, send=send, now=2_000_000) == 0 and not sent
+            assert inbox.load()["conversations"] == {"1": 10} and inbox.load()["notification"] == 50
+            assert inbox.handle(None, "k", ME, first, send=send, now=2_000_100) == 0 and not sent and not extra
+
+            # two new doctor messages and my reply in between: the conversation is read in full, both told in order
+            look = [convs(conv(1, (14, DOCTOR, "second", 2_000_200))), notes(note(50, "Old grade"))]
+            assert inbox.handle(None, "k", ME, look, send=send) == 2
+            assert extra[-1][0][0] == "core_message_get_conversation_messages" and extra[-1][0][1]["convid"] == 1
+            assert "first" in sent[0][0] and "second" in sent[1][0] and "my reply" not in "".join(s[0] for s in sent)
+            assert "Dr. Invented Person" in sent[0][0] and sent[0][1].endswith("/message/index.php?convid=1")
+            assert inbox.load()["conversations"]["1"] == 14
+            for text, _, _ in sent:
+                assert _legacy_markdown_ok(text), text
+            sent.clear()
+            assert inbox.handle(None, "k", ME, look, send=send) == 0, "told once"
+
+            # notifications: a new one is told; a forum post and one already read are skipped
+            look = [convs(conv(1, (14, DOCTOR, "second", 2_000_200))),
+                    notes(note(53, "Assignment graded"), note(52, "Already seen", read=True), note(51, "New post", "mod_forum"))]
+            assert inbox.handle(None, "k", ME, look, send=send) == 1
+            assert "Assignment graded" in sent[0][0] and sent[0][1].endswith("/mod/assign/view.php?id=3")
+            assert inbox.load()["notification"] == 53
+            sent.clear()
+
+            # a failed send is remembered as not told: the next look tells it again
+            look = [convs(conv(1, (14, DOCTOR, "second", 2_000_200))), notes(note(54, "Quiz opens"))]
+            outcome[:] = [False]
+            assert inbox.handle(None, "k", ME, look, send=send) == 0 and inbox.load()["notification"] == 53
+            assert inbox.handle(None, "k", ME, look, send=send) == 1 and inbox.load()["notification"] == 54
+            sent.clear()
+
+            # an old conversation that was not among those read at the start: nothing from before the watch
+            moodle.ajax_batch = lambda http, key, calls: [{"error": True}]       # the full read refused: newest only
+            look = [convs(conv(1, (14, DOCTOR, "second", 2_000_200)), conv(2, (8, DOCTOR, "ancient", 900_000))),
+                    notes(note(54, "Quiz opens"))]
+            assert inbox.handle(None, "k", ME, look, send=send) == 0 and inbox.load()["conversations"]["2"] == 8
+            look[0] = convs(conv(1, (14, DOCTOR, "second", 2_000_200)), conv(2, (9, DOCTOR, "fresh", 2_500_000)))
+            assert inbox.handle(None, "k", ME, look, send=send) == 1 and "fresh" in sent[0][0]
+            sent.clear()
+
+            # the text reads cleanly: no doubled escapes, a link as "label (url)", Markdown that parses
+            text = inbox.message_text({"name": "Dr_X", "group": None, "at": 10**20, "conversation": 1,
+                                       "text": '<p>see <b>file_1</b> at <a href="https://x.y/a_b">link</a> *c*</p>'})
+            assert "\\\\" not in text and "file\\_1" in text and "link (https://x.y/a\\_b)" in text, text
+            assert _legacy_markdown_ok(text) and "Sent" not in text, "an odd timestamp is left out, not a crash"
+
+            # due-date reminders are the bot's own job; a network blip on the full read is quiet, the newest still goes
+            assert inbox.skipped({"component": "mod_assign", "eventtype": "assign_due_soon"})
+            assert not inbox.skipped({"component": "mod_assign", "eventtype": "assign_notification"})
+
+            def offline(*a):
+                raise requests.ConnectionError("down")
+            moodle.ajax_batch = offline
+            look = [convs(conv(1, (15, DOCTOR, "while offline", 2_600_000))), notes(note(54, "Quiz opens"))]
+            assert inbox.handle(None, "k", ME, look, send=send) == 1 and "while offline" in sent[0][0]
+            sent.clear()
+
+            # once a send fails nothing more goes this look; the rest follow, in order, at the next
+            look = [convs(conv(1, (16, DOCTOR, "a", 2_700_000)), conv(3, (30, DOCTOR, "b", 2_700_001))),
+                    notes(note(55, "Graded"))]
+            moodle.ajax_batch = lambda http, key, calls: [{"error": True}]
+            outcome[:] = [False]
+            assert inbox.handle(None, "k", ME, look, send=send) == 0 and outcome == [], "one try, then it waits"
+            assert inbox.handle(None, "k", ME, look, send=send) == 3
+            assert ["a" in sent[0][0], "b" in sent[1][0], "Graded" in sent[2][0]] == [True, True, True]
+            sent.clear()
+
+            # refused reads (an older Moodle, an ended session) and odd answers change nothing and never crash
+            before = inbox.load()
+            assert inbox.handle(None, "k", ME, [{"error": True}, {"error": True}], send=send) == 0
+            assert inbox.handle(None, "k", ME, [], send=send) == 0
+            assert inbox.handle(None, "k", ME, [{"data": "oops"}, {"data": {"notifications": ["x", None]}}], send=send) == 0
+            assert inbox.load()["conversations"] == before["conversations"] and not sent
+
+            # notifications refused at the first look: their first good read only remembers (no flood of old ones)
+            inbox.STATE_FILE.unlink()
+            assert inbox.handle(None, "k", ME, [convs(), {"error": True}], send=send, now=5_000_000) == 0
+            assert inbox.handle(None, "k", ME, [convs(), notes(note(70, "Old one"), note(71, "Older"))], send=send) == 0
+            assert inbox.load()["notification"] == 71 and not sent
+
+            # in the probe: the same request; the probe still reads its own part when the inbox calls are refused
+            class FakeHttp:
+                user_id = ME
+
+                def sesskey(self):
+                    return "k"
+
+            handled = []
+            keep_probe = (probe.HttpContext.from_state_file, probe.inbox.handle)
+            probe.HttpContext.from_state_file = staticmethod(lambda path: FakeHttp())
+            probe.inbox.handle = lambda http, key, me, answers: handled.append(answers)
+            try:
+                courses = probe.course_ids()
+                quiet = [{"data": {"instances": []}} for _ in courses] + [{"data": {"events": []}}]
+                asked = []
+                moodle.ajax_batch = lambda http, key, calls: asked.append(calls) or quiet + [{"error": True}]
+                p = probe.Probe()
+                assert not probe.look(p, 1_000_000.0) and p.sesskey == "k", "a refused inbox call is not a refused probe"
+                assert [m for m, _ in asked[0][-2:]] == [m for m, _ in inbox.calls(ME)]
+                assert handled == [[{"error": True}]]
+
+                def broken(*a):
+                    raise KeyError("odd answer")
+                probe.inbox.handle = broken
+                reported = []
+                keep_bug = probe.failsafe.bug
+                probe.failsafe.bug = lambda *a, **k: reported.append(a[0])
+                try:
+                    assert not probe.look(p, 1_000_120.0) and reported == ["bot:inbox"], "a failing inbox is reported, the probe goes on"
+                finally:
+                    probe.failsafe.bug = keep_bug
+            finally:
+                probe.HttpContext.from_state_file, probe.inbox.handle = keep_probe
+        finally:
+            inbox.STATE_FILE, moodle.ajax_batch = keep
+
+    # the dashboard page that gives the session key also gives the user id
+    class Page:
+        status, ok, url = 200, True, f"{inbox.BASE_URL}/my/"
+
+        def text(self):
+            return '"sesskey":"abc123" <a data-userid="4321">'
+    http = httpctx.HttpContext(None)
+    http.get = lambda url, timeout=30000: Page()
+    assert http.sesskey() == "abc123" and http.user_id == 4321
+
+
 def test_unreadable_instructor_pages_do_not_start_the_browser_every_check():
     """The instructors' names are read with the browser once a week. When no course's participants
     page could be read, nothing was kept, so EVERY check started the browser and waited up to 90 s

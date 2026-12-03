@@ -7,6 +7,39 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Added
+- **The web app, redesigned** around four places — Today, Courses, Updates, Me — in an olive look (light and dark,
+  Readex Pro, a new icon). Today is the day as a rail with the next lecture as a card (with Join when the bot has
+  saved its meeting link), *Did you attend today?*
+  (All / Missed some / None, one save for the whole day) and what is coming up; Week shows one day at a time.
+  Each course has its own page (next lecture, absences with one more / one fewer, marks and the best it can still
+  reach, its tasks with Remind me, the updates that name it). Updates are grouped New / Today / Earlier with a
+  count on the bar. Me leads to Grades (marks as bars, typing your marks before the final, Finals Watch), What do
+  I need? (the final mark needed in one course; what a target GPA needs, through `gpa.plan`), the Degree plan,
+  Reminders (a sheet with quick times), Attendance (record a whole day of the last 14), Transcript & balance
+  (from the portal answers the bot keeps) and Settings. New server data: `/api/courses`, `/api/grades`,
+  `/api/record`; actions `/api/attend-day`, `/api/marks`, `/api/gpa-plan`. Nothing new is read from the
+  university. Phone notifications now open Updates.
+- **Web app, first part** (`web/`, `WEB_APP=true`): UniNotifier in the browser, on the phone (Add to Home Screen)
+  and the computer, English or Arabic (right to left), light or dark. Today shows the next lecture, the open
+  tasks and the GPA; Inbox, what the bot told you lately (a feed kept only while the app is on); Degree, the plan
+  from the last transcript, laid out as Remaining Courses; Settings, with Check now and the same switches as
+  Slack (Auto Check-In, Auto Mark as done, Midterm Watch) through the bot's own code.
+  Tasks & reminders: every open task; add, snooze and delete reminders in the bot's own store. Reminder
+  changes are now serialised, so the chat and the app changing them at once cannot lose one.
+  Week & absences: the timetable and each course's absences, one more or fewer, as on Slack; attendance
+  changes are serialised the same way.
+  Finals Watch on the Grades screen and the Registration Plan on Degree, as on Slack.
+  `/app` (the word `app` on Slack) sends a one-time link that opens the app on the phone; with a Tailscale Funnel
+  name in `WEB_HOST` it opens from anywhere.
+  Phone notifications (Web Push): every message the chat gets, on the phone even with the app closed —
+  encrypted for the device, signed with this PC's key, sent only to the known push services. New package:
+  `cryptography` (PyCA). Only devices paired with a one-time link (`python -m uninotifier.web pair`) get in; it serves
+  this PC only for now; no new package, no request to the university. Reaching it from anywhere, push
+  notifications and the remaining screens follow.
+- **Moodle Inbox Watch** (`inbox.py`): private and group messages on Moodle and the bell's notifications are
+  forwarded to the chat within 2 minutes, with an *Open on Moodle* button. The reads ride on the 2-minute probe's
+  request (no new polling); forum-post notifications (already told), your own replies and notifications already
+  read are skipped; nothing from before the first look is sent; nothing is marked as read on Moodle.
 - **Slack is the way in**: the setup asks where the messages go (Enter = Slack: it works on every network) and a
   Slack-only install needs no Telegram at all. The README is written around Slack.
 - **Midterm Watch** (`/midterms`): with the portal login, the exams site (`exams.zuj.edu.jo`, the same sign-in) is
@@ -78,6 +111,11 @@ All notable changes to this project are documented here. The format follows
   once — no more sign-ins or *sign in again* alerts after the course is over. `--login` turns it back on.
 
 ### Changed
+- **Remaining Courses reads the way you plan**: what is still to take after this term comes first, group by group;
+  an elective group says how many courses to pick and lists the choices only while something is left to pick
+  (this term's electives no longer leave a long list of options); this term's courses are listed apart; the
+  groups this term completes are named; placement exams say in words what happened. The transcript summary names
+  the failed course to retake ("Failed, Must Retake") instead of only counting it.
 - **`/check` looks at everything**: besides Moodle it now reads the Cambridge One assignments, the Midterm marks, the
   timetable, the final grades, the tuition balance and registration at once, whatever their own schedules say, and
   says *Check Complete* when every part has looked. Each part speaks only when it has news.
@@ -125,6 +163,13 @@ All notable changes to this project are documented here. The format follows
 - `SECURITY.md` says what is kept, where, and who can see it.
 
 ### Fixed
+- `gpa.json` is changed under one lock (`gpa.lock`) by the Midterm Watch, Slack's GPA screen and the web app: a
+  mark typed while the watch saves is no longer lost.
+- Web app: moving to another screen could leave it on its spinner until a reload (a notice that called
+  itself). `tools.web_smoke` now clicks through every screen in a real browser and fails on any page error.
+- Finals Watch: a reading no longer undoes a switch made while it read (turning it off during a check could
+  turn it back on), the "needs a verification code" notice is not repeated every 15 minutes, and turning it off
+  inside the timetable's finals window now pauses that window. Its file is changed under a lock.
 - A server error (HTTP 5xx) on the e-learning dashboard is no longer taken for an ended session: it is retried like
   any dropped connection, so it no longer ends in a false "portal sign-in" alert.
 - The 2-minute Moodle probe no longer crashes on an answer whose data is text instead of an object.

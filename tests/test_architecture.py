@@ -29,7 +29,8 @@ TOPICS = ("test_cambridge",
           "test_portal",
           "test_portal_sign_in",
           "test_archive",
-          "test_moodle_reading")
+          "test_moodle_reading",
+          "test_web")
 
 
 def collect() -> list:

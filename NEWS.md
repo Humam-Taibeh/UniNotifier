@@ -4,6 +4,16 @@ What is new, in plain words, for the people who use UniNotifier. The bot shows t
 does not have yet when it tells its owner that a new version is ready (newest first; one entry is
 `## YYYY-MM-DD — Title`, then the text). The full list of changes is in [CHANGELOG.md](CHANGELOG.md).
 
+## 2026-12-02 — UniNotifier as an app on your phone
+- 📱 **An app of its own**, beside Slack: on your phone's Home Screen and on the computer, in English or Arabic,
+  light or dark. Turn it on with `WEB_APP=true` in `.env`, then send `app` to the bot for a one-time link.
+- 🗓️ **Today** shows your day as a timeline with the next lecture on top, and asks *Did you attend today?* —
+  one tap for the whole day.
+- 📚 **Each course has its own page**: the next lecture, your absences, your marks and the best you can still
+  reach, and what is due.
+- 🎯 **What do I need?** works out the final mark you need in a course, or what a target GPA needs this term.
+- 🔔 **Phone notifications** even when the app is closed, and new Moodle messages from your doctors.
+
 ## 2026-11-21 — A faster timetable, midterm marks, absences — and more privacy
 - 📅 **The weekly timetable opens at once on Slack**: it is uploaded the first time only, then shown from
   Slack's own copy — about a third of a second instead of several seconds.

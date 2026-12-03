@@ -1,0 +1,499 @@
+"""
+What the web app shows, as plain JSON-ready data — read from what the bot already keeps on this PC. Nothing here
+signs in or reads Moodle or the portal: a screen never costs a request to the university.
+
+  today()   the next lecture (or the one on now), today's lectures, the open tasks closest first, and the GPA.
+  inbox()   what the bot told you lately (the feed: Moodle files and posts, doctors' messages, notifications).
+  degree()  the study plan from the last transcript the bot read: what is left, this term, the placement exams.
+  courses_screen()  each course of this term in one place: next lecture, absences, marks, open tasks, updates.
+  grades_screen()   the GPA, each course's marks (gpa.json) and Finals Watch.
+  record()  every term of the transcript and the tuition balance, from the portal answers the bot keeps.
+  week()    the timetable, the absences, and the days whose attendance can be recorded at once.
+"""
+
+import json
+import re
+import time
+from datetime import datetime, timedelta
+
+from uninotifier import attendance, autoschedule, degreeplan, feed, finals, gpa, paths, registration, reminders, schedule, tasks
+
+STATE_FILE = paths.DATA / "saved_items.json"      # what the scheduled check last read from Moodle
+TRANSCRIPT_FILE = paths.DATA / "portal_cache" / "transcript.json"   # the last transcript read (portal_flow keeps it)
+DAY_KEYS = ("mon", "tue", "wed", "thu", "fri", "sat", "sun")      # datetime.weekday() order
+TASKS_SHOWN = 8
+
+
+def _saved_state() -> dict:
+    try:
+        state = json.loads(STATE_FILE.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return state if isinstance(state, dict) else {}
+
+
+def _minutes(hhmm: str) -> int | None:
+    try:
+        hours, minutes = str(hhmm).split(":")
+        return int(hours) * 60 + int(minutes)
+    except ValueError:
+        return None
+
+
+def _lecture(lecture: dict, day: datetime) -> dict | None:
+    """One timetable entry on a given date, with its start and end as timestamps; None when unreadable."""
+    start, end = _minutes(lecture.get("start", "")), _minutes(lecture.get("end", ""))
+    if start is None or end is None:
+        return None
+    midnight = day.replace(hour=0, minute=0, second=0, microsecond=0)
+    return {"course": str(lecture.get("course") or ""), "course_ar": str(lecture.get("course_ar") or ""),
+            "mode": str(lecture.get("mode") or ""), "place": str(lecture.get("place") or ""),
+            "section": str(lecture.get("section") or ""), "start": lecture.get("start"), "end": lecture.get("end"),
+            "starts": (midnight + timedelta(minutes=start)).timestamp(),
+            "ends": (midnight + timedelta(minutes=end)).timestamp()}
+
+
+def lectures_on(days: dict, day: datetime) -> list[dict]:
+    found = [_lecture(lec, day) for lec in days.get(DAY_KEYS[day.weekday()]) or [] if isinstance(lec, dict)]
+    return sorted((lec for lec in found if lec), key=lambda lec: lec["starts"])
+
+
+def next_lecture(days: dict, now: datetime) -> dict | None:
+    """The lecture on now, else the next one within a week; with "live" and "in_minutes"."""
+    for offset in range(8):
+        for lec in lectures_on(days, now + timedelta(days=offset)):
+            if lec["ends"] > now.timestamp():
+                live = lec["starts"] <= now.timestamp()
+                return {**lec, "live": live, "in_minutes": 0 if live else int((lec["starts"] - now.timestamp()) // 60)}
+    return None
+
+
+def _task(task: dict) -> dict:
+    return {"kind": task["kind"], "name": str(task["name"]), "course": str(task["course"]), "url": task.get("url"),
+            "due": task.get("due"), "opens": task.get("opens"), "late": bool(task.get("late")),
+            "progress": task.get("progress")}
+
+
+def _gpa() -> dict:
+    state = gpa.load()
+    courses = state.get("courses") or {}
+    return {"cumulative": state.get("cgpa"),
+            "projected": gpa.cumulative(courses, state.get("cgpa"), state.get("passed_hours")),
+            "semester": gpa.semester_average(courses)}
+
+
+def tasks_screen(now: datetime | None = None) -> dict:
+    """Tasks & Reminders: every open task (closest first), the reminders still to come, and the two quick times a
+    new reminder can take — the next campus day, the next lecture — as on Slack."""
+    now = now or datetime.now()
+    saved = _saved_state()
+    names = Names(_transcript_plan()[0], saved)
+    lecture = reminders.before_next_lecture(None, now)
+    campus = reminders.next_campus_day(now)
+    return {"now": now.timestamp(),
+            "tasks": [{**_task(t), "course_ar": names.ar_by_en.get(str(t["course"]), "")}
+                      for t in tasks.open_tasks(saved, now.timestamp())],
+            "reminders": [{"id": r["id"], "note": r.get("note", ""), "due": r.get("due"), "course": r.get("course") or "",
+                           "url": r.get("url")} for r in reminders.pending(now.timestamp())],
+            "choices": {"campus": campus.timestamp() if campus else None,
+                        "lecture": {"at": lecture[0].timestamp(), "course": lecture[1]} if lecture else None},
+            "note_limit": reminders.NOTE_LIMIT}
+
+
+def registration_plan() -> dict:
+    """🗓️ Registration Plan for the term after this one, from the last transcript's study plan (registration.py — pure
+    rules, no portal): every course still to take, open or not yet and why, and a suggestion for each number of hours
+    offered. Reasons go as codes (the app words them in its language); never registers anything."""
+    try:
+        saved = json.loads(TRANSCRIPT_FILE.read_text(encoding="utf-8"))
+        found = saved["result"]["data"]
+        plan, semesters = found.get("plan"), found.get("semesters") or []
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return {"available": False}
+    try:
+        if not isinstance(plan, dict) or not plan.get("categories") or any(
+                "prereqs" not in c for cat in plan["categories"] for c in cat["courses"]):
+            return {"available": False}
+        term, kind = registration.next_term(registration.latest_term(semesters))
+        advice = registration.advise(plan, kind)
+    except (KeyError, TypeError, AttributeError, ValueError):      # a plan of an older shape: none rather than a crash
+        return {"available": False}
+    names = Names(plan, _saved_state())
+
+    def entry(e: dict) -> dict:
+        course = e["course"]
+        return {"code": course["code"], "name_en": names.en.get(course["code"]), "name_ar": course["name"],
+                "hours": course["hours"], "kind": e["kind"], "state": e["state"], "reason": e.get("reason"),
+                "waits": [{"name_en": names.en.get(w["code"]), "name_ar": w["name"]} for w in e.get("waits") or []],
+                "unknown": list(e.get("unknown") or []), "approval": bool(e.get("approval"))}
+    proposals = []
+    for hours, label in registration.options(advice) if advice["left"] else []:
+        picked = registration.propose(advice, hours)
+        proposals.append({"hours": hours, "codes": [e["course"]["code"] for e in picked["entries"]],
+                          "total": picked["total"], "short": picked["short"]})
+    return {"available": True, "term": term, "kind": kind, "left": advice["left"], "open_hours": advice["open_hours"],
+            "graduating": advice["graduating"], "entries": [entry(e) for e in advice["entries"]], "proposals": proposals}
+
+
+def finals_screen() -> dict:
+    """🏁 Finals Watch as the bot keeps it: on or off (by hand, or inside the timetable's finals window), and this
+    term's grades from the last reading — each course with its mark, or none while it is not published."""
+    state = finals.load()
+    window = finals.window()
+    return {"on": finals.active(state=state), "enabled": bool(state["enabled"]), "complete": bool(state["complete"]),
+            "interval_minutes": finals.interval_seconds() // 60, "window": {"from": window.get("from"), "to": window.get("to")},
+            "term": state["term"], "published": state["published"], "total": state["total"], "pass_mark": gpa.PASS_MARK,
+            "courses": [{"code": c.get("code"), "name_en": finals.display_name(c.get("code"), c.get("name") or ""),
+                         "name_ar": c.get("name") or "", "mark": c.get("mark")} for c in state.get("courses") or []]}
+
+
+WEEK = ("sun", "mon", "tue", "wed", "thu", "fri", "sat")
+
+
+def week(now: datetime | None = None) -> dict:
+    """The weekly timetable (Sunday first) and the absences counted per course, as 🎒 Attendance shows them on Slack:
+    used, allowed (the rule's number or the one you set), left, and the state (ok, last, limit, deprived)."""
+    now = now or datetime.now()
+    sched = schedule.load_schedule()
+    names = Names(_transcript_plan()[0], _saved_state())
+    days = []
+    for key in WEEK:
+        lectures = []
+        for lec in (sched.get("days") or {}).get(key) or []:
+            if isinstance(lec, dict) and lec.get("start") and lec.get("end"):
+                course = str(lec.get("course") or "")
+                lectures.append({"course": course, "course_ar": str(lec.get("course_ar") or names.ar_by_en.get(course, "")),
+                                 "start": str(lec["start"]), "end": str(lec["end"]), "mode": str(lec.get("mode") or ""),
+                                 "place": str(lec.get("place") or ""), "section": str(lec.get("section") or "")})
+        days.append({"day": key, "today": DAY_KEYS[now.weekday()] == key,
+                     "lectures": sorted(lectures, key=lambda lec: _minutes(lec["start"]) or 0)})
+    record = attendance.load()
+    kinds = attendance.kinds(sched)
+    counted = [{"course": course, "course_ar": names.ar_by_en.get(course, ""), "kind": kinds[course],
+                **attendance.status(course, kinds[course], record)} for course in attendance.ordered(sched)]
+    return {"now": now.timestamp(), "days": days, "attendance": counted,
+            "question": attend_question(now, sched, record, names), "recent": recent_days(now, sched, record, names)}
+
+
+def settings() -> dict:
+    """The switches the app can change, whether a check runs, the paired devices (web/actions.py)."""
+    from uninotifier.web import actions                 # imports the bot's Settings: only when asked
+    return actions.state()
+
+
+def inbox(limit: int = 60) -> dict:
+    """What the bot told you lately (feed.py), newest first."""
+    return {"items": feed.recent(limit), "generated": time.time()}
+
+
+def _transcript_plan() -> tuple[dict | None, float | None]:
+    """The study plan read with the last transcript (the portal answer the bot keeps), and when it was read."""
+    try:
+        saved = json.loads(TRANSCRIPT_FILE.read_text(encoding="utf-8"))
+        plan = saved["result"]["data"].get("plan")
+        return (plan if isinstance(plan, dict) and plan.get("categories") else None), float(saved["at"])
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return None, None
+
+
+PLACEMENT_AR = {"Arabic": "اللغة العربية", "English": "اللغة الإنجليزية", "Computer Skills": "مهارات الحاسوب"}
+
+
+class Names:
+    """Each course's name in both languages, joined by the portal's course code — never by comparing names:
+    English from your schedule.json's course_codes, then from Moodle (its course list carries the portal's code and
+    the name students know); Arabic from the study plan the portal lists. A course Moodle has never shown you (one
+    still to take) has no English name here yet: `en` lacks it, and the app says so rather than guessing."""
+
+    def __init__(self, plan: dict | None = None, saved: dict | None = None):
+        sched = schedule.load_schedule()
+        self.en = {str(code): str(name) for code, name in (sched.get("course_codes") or {}).items() if name}
+        for code, found in autoschedule.course_index((saved or {}).get("courses") or {}).items():
+            self.en.setdefault(code, found["name"])
+        self.ar = {str(c["code"]): str(c["name"]) for cat in (plan or {}).get("categories") or []
+                   for c in cat.get("courses") or [] if isinstance(c, dict) and c.get("code") and c.get("name")}
+        self.ar_by_en = {self.en[code]: self.ar[code] for code in self.en if code in self.ar}
+        for lectures in (sched.get("days") or {}).values():
+            for lec in lectures or []:
+                if isinstance(lec, dict) and lec.get("course") and lec.get("course_ar"):
+                    self.ar_by_en.setdefault(str(lec["course"]), str(lec["course_ar"]))
+
+
+def _course(course: dict, names: Names | None = None) -> dict:
+    code = str(course.get("code") or "")
+    arabic = str(course.get("name") or code)
+    return {"name": arabic, "name_ar": arabic, "name_en": names.en.get(code) if names else None, "code": code,
+            "hours": course.get("hours"), "status": course.get("status")}
+
+
+def _subject(course: dict) -> str:
+    for word, english in degreeplan._SUBJECTS:
+        if word in (course.get("name") or ""):
+            return english
+    return str(course.get("name") or course.get("code") or "")
+
+
+def degree() -> dict:
+    """The degree plan the way a student plans it (as 📚 Remaining Courses on Slack): what is still to take after
+    this term group by group (a failed course first; an elective group says how many to pick), this term's
+    courses, the groups this term completes, and the placement exams when they added hours."""
+    plan, read_at = _transcript_plan()
+    if not plan:
+        return {"available": False}
+    progress = degreeplan.progress(plan)
+    names = Names(plan, _saved_state())
+    groups, this_term, completes = [], [], []
+    for category in degreeplan._counted(plan):
+        title = degreeplan.english(category["name"])
+        if category["remaining"] <= 0:
+            continue
+        this_term += [{**_course(c, names), "group": title, "group_ar": category["name"]}
+                      for c in category["courses"] if c["status"] == "in_progress"]
+        left = degreeplan.after_term(category)
+        if left <= 0:
+            completes.append({"title": title, "title_ar": category["name"]})
+            continue
+        others = sorted((c for c in category["courses"] if c["status"] not in degreeplan.DONE and c["status"] != "in_progress"),
+                        key=lambda c: c["status"] != "failed")
+        choice = degreeplan.is_choice(category)
+        sizes = {c["hours"] for c in others}
+        pick = int(-(-left // next(iter(sizes)))) if choice and len(sizes) == 1 and next(iter(sizes)) > 0 else None
+        groups.append({"title": title, "title_ar": category["name"], "left": left, "choice": choice, "pick": pick,
+                       "courses": [_course(c, names) for c in others]})
+    exams = degreeplan.placement(plan)
+    placement = None
+    if exams and exams["extra"]:
+        placement = {"extra": exams["extra"], "left": exams["left"],
+                     "exams": [{"subject": _subject(c), "subject_ar": PLACEMENT_AR.get(_subject(c), c.get("name") or ""), "status": c["status"], "hours": c["hours"]} for c in exams["courses"]]}
+    counted = progress["remaining"] - progress["after"]      # this term's hours that count (an extra elective does not)
+    from uninotifier import portal
+    return {"available": True, "read_at": read_at, "portal_url": portal.LOGIN_URL,
+            "progress": {**{k: progress[k] for k in ("degree", "passed", "remaining", "term", "after", "failed")},
+                         "term_counted": counted},
+            "groups": groups, "this_term": this_term, "completes": completes, "placement": placement}
+
+
+def _join_links() -> dict:
+    """Each online course's meeting link as the bot saved it from Moodle (lecturelinks.py, the link the lecture
+    reminder's 🎥 Join Meeting opens): https only. Nothing is read from Moodle here."""
+    from uninotifier import lecturelinks
+    found, saved_links = {}, lecturelinks.load()
+    for course, saved in (saved_links.items() if isinstance(saved_links, dict) else []):
+        url = saved.get("url") if isinstance(saved, dict) else None
+        if isinstance(url, str) and url.lower().startswith("https://"):
+            found[str(course)] = url
+    return found
+
+
+ATTEND_LOOKBACK_DAYS = 3         # "Did you attend?" waits on Today this long for an answer (Slack asks twice, then stops)
+RECORD_DAYS = 14                  # a whole day's attendance can be recorded (or corrected) this far back
+
+
+def _attend_day(day, sched: dict, record: dict, names: Names) -> dict:
+    return {"day": day.isoformat(), "answered": record["answered"].get(day.isoformat()),
+            "courses": [{"course": c, "course_ar": names.ar_by_en.get(c, ""),
+                         "absent": day.isoformat() in record["absences"].get(c, [])}
+                        for c in attendance.courses_on(day, sched)]}
+
+
+def attend_question(now: datetime, sched: dict, record: dict, names: Names) -> dict | None:
+    """The latest day whose counted lectures are over and that has no answer yet (today first, then up to
+    ATTEND_LOOKBACK_DAYS back): what Today asks — "Did you attend?" — as Slack's 🎒 question does."""
+    for back in range(ATTEND_LOOKBACK_DAYS):
+        day = (now - timedelta(days=back)).date()
+        over = attendance.day_over_at(day, sched)
+        if over is None or over > now or day.isoformat() in record["answered"]:
+            continue
+        return _attend_day(day, sched, record, names)
+    return None
+
+
+def recent_days(now: datetime, sched: dict, record: dict, names: Names) -> list[dict]:
+    """The days of the last RECORD_DAYS with counted lectures that have begun, newest first: a whole day can be
+    recorded at once (attendance.record_day), or corrected."""
+    found = []
+    for back in range(RECORD_DAYS):
+        day = (now - timedelta(days=back)).date()
+        lectures = attendance.classes_on(day, sched)
+        if lectures and datetime.combine(day, datetime.min.time()) + timedelta(
+                minutes=_minutes(lectures[0]["start"]) or 0) <= now:
+            found.append(_attend_day(day, sched, record, names))
+    return found
+
+
+def today(now: datetime | None = None) -> dict:
+    now = now or datetime.now()
+    sched = schedule.load_schedule()
+    days = (sched.get("days") or {})
+    saved = _saved_state()
+    names = Names(_transcript_plan()[0], saved)
+    open_now = tasks.open_tasks(saved, now.timestamp())
+    links = _join_links()
+    nxt = next_lecture(days, now)
+    if nxt:
+        nxt["course_ar"] = nxt["course_ar"] or names.ar_by_en.get(nxt["course"], "")
+        nxt["join"] = links.get(nxt["course"]) if "online" in nxt["mode"].lower() else None
+    lectures = lectures_on(days, now)
+    waiting = reminders.pending(now.timestamp())
+    end_of_day = (now.replace(hour=0, minute=0, second=0, microsecond=0) + timedelta(days=1)).timestamp()
+    for lec in lectures:
+        lec["course_ar"] = lec["course_ar"] or names.ar_by_en.get(lec["course"], "")
+        lec["join"] = links.get(lec["course"]) if "online" in lec["mode"].lower() else None
+    return {"now": now.timestamp(),
+            "next": nxt,
+            "today": lectures,
+            "tasks": [{**_task(t), "course_ar": names.ar_by_en.get(str(t["course"]), "")} for t in open_now[:TASKS_SHOWN]],
+            "task_count": len(open_now),
+            "gpa": _gpa(),
+            "attend": attend_question(now, sched, attendance.load(), names),
+            "reminders": len(waiting),
+            "reminders_today": [{"id": r["id"], "note": r.get("note", ""), "due": r.get("due")} for r in waiting
+                                if r.get("due") and r["due"] < end_of_day],
+            "generated": time.time()}
+
+
+# ---------------------------------------------------------------- courses, grades, the record
+
+def _marks(course: dict | None) -> dict | None:
+    """One course of gpa.json as the app shows it: the official mark (portal) or the one typed, the midterm the
+    Midterm Watch read, the coursework before the final, and the best the course can still end on."""
+    if not course:
+        return None
+    work = gpa.coursework(course)
+    mid = course.get("midterm") if isinstance(course.get("midterm"), dict) else None
+    return {"hours": course.get("hours"), "grade": gpa.course_grade(course),
+            "official": course.get("portal_grade") is not None,
+            "midterm": {"got": mid.get("got"), "out_of": mid.get("out_of")} if mid else None,
+            "coursework": {"got": work[0], "out_of": work[1]} if work else None,
+            "ceiling": gpa.ceiling(course), "retake": bool(course.get("retake"))}
+
+
+def _timetable_names(sched: dict) -> set[str]:
+    return {str(lec["course"]) for lectures in (sched.get("days") or {}).values() for lec in lectures or []
+            if isinstance(lec, dict) and lec.get("course")}
+
+
+def _course_names(sched: dict, marks: dict) -> list[str]:
+    """This term's courses: the timetable's, then any the GPA store has that the timetable does not."""
+    found = _timetable_names(sched)
+    ordered = schedule.sort_courses(found) if found else []
+    return list(ordered) + [name for name in marks if name not in found and schedule.canonical_course(name) not in found]
+
+
+def _marks_key(name: str, marks: dict) -> str | None:
+    """The name a timetable course is kept under in gpa.json (the timetable's spelling or the portal's)."""
+    if name in marks:
+        return name
+    return next((key for key in marks if schedule.canonical_course(key) == name), None)
+
+
+def _page_name(key: str, found: set[str]) -> str:
+    """The name a gpa.json course has on the Courses screen (the timetable's spelling when it has one)."""
+    if key in found:
+        return key
+    canonical = schedule.canonical_course(key)
+    return canonical if canonical in found else key
+
+
+def _owner(entry: dict, names: list[str]) -> str | None:
+    """The course an update is about: the longest course name it mentions as whole words, so a post about
+    "Physics Lab" belongs to that course and not to "Physics"."""
+    text = f"{entry.get('title', '')} {entry.get('text', '')}"
+    found = [n for n in names if n and re.search(r"(?<!\w)" + re.escape(n) + r"(?!\w)", text, re.I)]
+    return max(found, key=len) if found else None
+
+
+def _same(a: str, b: str) -> bool:
+    return a.strip().casefold() == b.strip().casefold()
+
+
+def courses_screen(now: datetime | None = None) -> dict:
+    """Courses: each course of this term with everything about it in one place — the next lecture, the absences,
+    the marks, what is open in it, and the latest updates that name it."""
+    now = now or datetime.now()
+    sched = schedule.load_schedule()
+    days = sched.get("days") or {}
+    saved = _saved_state()
+    names = Names(_transcript_plan()[0], saved)
+    marks = gpa.load().get("courses") or {}
+    kinds = attendance.kinds(sched)
+    record = attendance.load()
+    open_now = tasks.open_tasks(saved, now.timestamp())
+    recent = feed.recent(60)
+    term = _course_names(sched, marks)
+    owners = {e.get("id"): _owner(e, term) for e in recent}
+    links = _join_links()
+    courses = []
+    for name in term:
+        upcoming = None
+        for offset in range(8):
+            upcoming = next((lec for lec in lectures_on(days, now + timedelta(days=offset))
+                             if _same(lec["course"], name) and lec["ends"] > now.timestamp()), None)
+            if upcoming:
+                break
+        week_slots = [{"day": key, "start": str(lec.get("start")), "end": str(lec.get("end")),
+                       "mode": str(lec.get("mode") or ""), "place": str(lec.get("place") or ""),
+                       "section": str(lec.get("section") or "")}
+                      for key in WEEK for lec in days.get(key) or []
+                      if isinstance(lec, dict) and _same(str(lec.get("course") or ""), name)]
+        courses.append({
+            "name": name, "name_ar": names.ar_by_en.get(name, ""),
+            "next": {**upcoming, "join": links.get(name) if "online" in upcoming["mode"].lower() else None} if upcoming else None,
+            "slots": week_slots,
+            "absences": {**attendance.status(name, kinds[name], record), "kind": kinds[name]} if name in kinds else None,
+            "marks": {**_marks(marks[key]), "key": key} if (key := _marks_key(name, marks)) else None,
+            "tasks": [{**_task(t), "course_ar": names.ar_by_en.get(name, "")} for t in open_now if _same(str(t["course"]), name)],
+            "updates": [e for e in recent if owners.get(e.get("id")) == name][:4]})
+    return {"now": now.timestamp(), "courses": courses}
+
+
+def grades_screen() -> dict:
+    """Grades: the GPA now and with this term, each course's marks (gpa.json, kept by the Midterm Watch, the Finals
+    Watch and what you typed), and Finals Watch as finals_screen() has it."""
+    state = gpa.load()
+    courses = state.get("courses") or {}
+    names = Names(_transcript_plan()[0], _saved_state())
+    found = _timetable_names(schedule.load_schedule())
+    return {"cumulative": state.get("cgpa"), "passed_hours": state.get("passed_hours"),
+            "semester": gpa.semester_average(courses),
+            "projected": gpa.cumulative(courses, state.get("cgpa"), state.get("passed_hours")),
+            "pass_mark": gpa.PASS_MARK,
+            "courses": [{"name": name, "page": (page := _page_name(name, found)),
+                         "name_ar": names.ar_by_en.get(name) or names.ar_by_en.get(page, ""), **_marks(c)}
+                        for name, c in courses.items()],
+            "finals": finals_screen()}
+
+
+def _cached(section: str) -> tuple[dict, float] | None:
+    try:
+        saved = json.loads((TRANSCRIPT_FILE.parent / f"{section}.json").read_text(encoding="utf-8"))
+        return saved["result"], float(saved["at"])
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+
+
+def record() -> dict:
+    """Transcript & balance from the last portal answers the bot keeps (portal_flow's cache): every term with its
+    courses and averages, and the tuition balance. Nothing is read from the portal here."""
+    names = Names(_transcript_plan()[0], _saved_state())
+    transcript, balance = _cached("transcript"), _cached("balance")
+    terms = []
+    if transcript:
+        from uninotifier import transcript as transcript_text
+        semesters = [{**term, "courses": [c for c in term.get("courses") or [] if isinstance(c, dict)]}
+                     for term in (transcript[0].get("data") or {}).get("semesters") or [] if isinstance(term, dict)]
+        for index, term in enumerate(semesters):                  # newest first, as the portal lists them
+            terms.append({"term": str(term.get("term") or ""), "average": term.get("average"),
+                          "cumulative": term.get("cumulative"),
+                          "courses": [{"code": str(c.get("code") or ""), "name_ar": str(c.get("name") or ""),
+                                       "name_en": names.en.get(str(c.get("code") or "")), "hours": c.get("hours"),
+                                       "mark": c.get("mark"), "passed": c.get("passed"),
+                                       # replaced as Slack's 📜 Transcript says: a newer term holds another attempt
+                                       "repeated": transcript_text._replaced(semesters, index, c)["repeated"]}
+                                      for c in term["courses"]]})
+    total = ((balance[0].get("figures") or {}).get("balance") if balance else None)
+    figures = (transcript[0].get("figures") or {}) if transcript else {}
+    return {"transcript": {"at": transcript[1], "terms": terms, "cgpa": figures.get("cgpa"),
+                           "passed_hours": figures.get("passed_hours")} if transcript else None,
+            "balance": {"at": balance[1], "total": total} if balance and total is not None else None,
+            "pass_mark": gpa.PASS_MARK}

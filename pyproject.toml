@@ -19,6 +19,7 @@ dependencies = [
     "pypdf>=5.0",
     "lxml>=5.0",
     "slack_sdk>=3.33",
+    "cryptography>=46.0",
 ]
 
 [project.optional-dependencies]
@@ -26,6 +27,9 @@ dev = ["pyflakes>=3.0", "pylint>=3.0", "coverage>=7.0"]
 
 [tool.setuptools.packages.find]
 where = ["src"]
+
+[tool.setuptools.package-data]
+"uninotifier.web" = ["static/*", "static/fonts/*"]      # the web app's own files (HTML, CSS, JavaScript, icons, font)
 
 # Coverage of the bot's own logic (lines and branches together): python -m coverage run tests/test_architecture.py,
 # then python -m coverage report. tools/ (helpers run by hand: a benchmark, a migration, the screenshot maker) are

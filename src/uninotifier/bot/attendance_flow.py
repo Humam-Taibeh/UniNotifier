@@ -245,16 +245,18 @@ def _handle_day(message_id: int | None, what: str, day: date, parts: list[str]) 
     elif what == "pick":
         _show(message_id, view_pick(day))
     elif what == "t" and len(parts) > 3 and parts[3].isdigit() and int(parts[3]) < len(courses):
-        data = attendance.load()
-        chosen = data["pick"].setdefault(stamp, [])
-        course = courses[int(parts[3])]
-        chosen.remove(course) if course in chosen else chosen.append(course)
-        attendance.save(data)
+        with attendance.lock:                         # one change of attendance.json at a time
+            data = attendance.load()
+            chosen = data["pick"].setdefault(stamp, [])
+            course = courses[int(parts[3])]
+            chosen.remove(course) if course in chosen else chosen.append(course)
+            attendance.save(data)
         _show(message_id, view_pick(day))
     elif what in ("all", "none", "save"):
-        absent = (courses if what == "none" else [] if what == "all"
-                  else [c for c in courses if c in attendance.load()["pick"].get(stamp, [])])
-        attendance.record_day(day, absent)
+        with attendance.lock:                         # the picks read and the day settled in one go
+            absent = (courses if what == "none" else [] if what == "all"
+                      else [c for c in courses if c in attendance.load()["pick"].get(stamp, [])])
+            attendance.record_day(day, absent)
         _show(message_id, view_result(day))
 
 

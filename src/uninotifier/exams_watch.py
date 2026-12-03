@@ -157,19 +157,20 @@ def apply_to_gpa(state: dict | None = None) -> list[str]:
     still reach is known from now on. A course with no mark loses an old one. Returns the courses changed."""
     from uninotifier import gpa
     state = load() if state is None else state
-    record = gpa.load()
-    changed = []
-    for name, course in record["courses"].items():
-        mark = effective(state, name)
-        wanted = {"got": mark["got"], "out_of": mark["out_of"]} if mark else None
-        if course.get("midterm") != wanted:
-            if wanted:
-                course["midterm"] = wanted
-            else:
-                course.pop("midterm", None)
-            changed.append(name)
-    if changed:
-        gpa.save(record)
+    with gpa.lock:                                   # the web app may type a mark meanwhile: never lose it
+        record = gpa.load()
+        changed = []
+        for name, course in record["courses"].items():
+            mark = effective(state, name)
+            wanted = {"got": mark["got"], "out_of": mark["out_of"]} if mark else None
+            if course.get("midterm") != wanted:
+                if wanted:
+                    course["midterm"] = wanted
+                else:
+                    course.pop("midterm", None)
+                changed.append(name)
+        if changed:
+            gpa.save(record)
     return changed
 
 

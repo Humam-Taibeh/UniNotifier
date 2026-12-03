@@ -1,0 +1,196 @@
+"""
+What the web app can change — the same switches and actions as Slack's ⚙️ Settings and /check, through the same
+code (never a second copy of the rules):
+
+  AUTO_CHECK_IN, AUTO_MARK_DONE   settings_flow.switch: written to .env, applied at once, with its own warnings
+  MIDTERM_WATCH                   exams_watch.set_enabled: the Midterm Watch on or off
+  FINALS_WATCH                    finals.json "enabled", as /finals on|off does (the timetable's window still applies)
+  finals check                    finals_flow.run_finals_check: one reading of the grades; the result goes to the chat
+  check                           checks.start_check: an ordinary /check; its result arrives in the chat as usual
+
+Only a paired device reaches these (server.py), and only by a POST from the app's own origin.
+"""
+
+import time
+
+from uninotifier import exams_watch, notifier
+from uninotifier.bot import checks, settings_flow
+from uninotifier.web import auth
+
+ENV_SWITCHES = tuple(name for name, _, _ in settings_flow.SWITCHES)
+SWITCHES = ENV_SWITCHES + ("MIDTERM_WATCH", "FINALS_WATCH")
+UNKNOWN = "That setting is not known."
+
+
+def is_on(name: str) -> bool:
+    if name == "FINALS_WATCH":
+        from uninotifier import finals
+        return finals.active()                       # on by hand, or inside the timetable's finals window
+    return exams_watch.enabled() if name == "MIDTERM_WATCH" else settings_flow.is_on(name)
+
+
+def state() -> dict:
+    """The Settings screen: every switch, whether a check is running, the paired devices."""
+    from uninotifier.web import push
+    try:
+        notifications = {"public_key": push.public_key(), "devices": push.devices()}
+    except (OSError, ValueError):                      # an unreadable push key: Settings still work, without push
+        notifications = None
+    return {"switches": [{"name": name, "on": is_on(name)} for name in SWITCHES],
+            "checking": checks.running(), "devices": auth.devices(), "push": notifications}
+
+
+def switch(name: str, on: bool) -> tuple[bool, str]:
+    """Turn one switch on or off: (saved, what to say). It counts as saved when the switch now reads as asked —
+    a switch that was saved with a warning (Auto Check-In without the portal login) is saved, and says why it
+    may not act yet; one that was not saved says why not."""
+    if name not in SWITCHES or not isinstance(on, bool):
+        return False, UNKNOWN
+    if name == "MIDTERM_WATCH":
+        exams_watch.set_enabled(on)
+        note = ""
+    elif name == "FINALS_WATCH":
+        note = _finals_switch(on)
+    else:
+        note = notifier.plain_text(settings_flow.switch(name, on)).removeprefix("⚠️").strip()
+    return is_on(name) == on, note
+
+
+MAX_AHEAD = 400 * 86400            # a reminder is set at most this far ahead
+
+
+def reminder(request: dict, now: float | None = None) -> tuple[bool, str]:
+    """Add, delete or snooze a reminder through reminders.py (the same store and delivery as Slack's).
+    add: {"note": text, "due": a timestamp ahead}; delete / snooze: {"id": number}. (done?, what went wrong)."""
+    from uninotifier import reminders
+    now = time.time() if now is None else now
+    action = request.get("action")
+    if action == "add":
+        note, due = request.get("note"), request.get("due")
+        if not isinstance(note, str) or not note.strip():
+            return False, "Write what to remind you of."
+        if len(note) > reminders.NOTE_LIMIT:
+            return False, f"Keep it under {reminders.NOTE_LIMIT} characters."
+        if isinstance(due, bool) or not isinstance(due, (int, float)) or not now < due < now + MAX_AHEAD:
+            return False, "Pick a time in the future."
+        reminders.add(note, float(due))
+        return True, ""
+    reminder_id = request.get("id")
+    if isinstance(reminder_id, bool) or not isinstance(reminder_id, int) or action not in ("delete", "snooze"):
+        return False, "That reminder is not known."
+    found = reminders.remove(reminder_id) if action == "delete" else reminders.snooze(reminder_id, now)
+    return (True, "") if found else (False, "That reminder is not there any more.")
+
+
+def absence(request: dict) -> tuple[bool, str]:
+    """One absence more or fewer in a counted course (attendance.adjust, as 🎒 Attendance's +/- on Slack): an earlier
+    absence the bot did not count, or one counted by mistake. {"course": name, "delta": 1 | -1}."""
+    from uninotifier import attendance
+    course, delta = request.get("course"), request.get("delta")
+    if not isinstance(course, str) or course not in attendance.kinds():
+        return False, "That course is not one whose absences are counted."
+    if isinstance(delta, bool) or delta not in (1, -1):
+        return False, "Add or remove one absence at a time."
+    attendance.adjust(course, delta)
+    return True, ""
+
+
+def attend_day(request: dict, now: float | None = None) -> tuple[bool, str]:
+    """A whole day's attendance at once, as Slack's 🎒 question records it (attendance.record_day): the courses
+    missed that day; every other counted course of that day is attended. {"day": "YYYY-MM-DD", "absent": [names]}.
+    Only a day of the last RECORD_DAYS that had counted lectures; answering it again replaces the earlier answer."""
+    from datetime import date, datetime, timedelta
+    from uninotifier import attendance
+    from uninotifier.web import data
+    stamp, absent = request.get("day"), request.get("absent")
+    try:
+        day = date.fromisoformat(stamp) if isinstance(stamp, str) else None
+    except ValueError:
+        day = None
+    moment = datetime.fromtimestamp(time.time() if now is None else now)
+    today = moment.date()
+    if day is None or not today - timedelta(days=data.RECORD_DAYS - 1) <= day <= today:
+        return False, "Pick a day of the last two weeks."
+    courses = attendance.courses_on(day)
+    if not courses:
+        return False, "That day had no lectures that count."
+    first = attendance.classes_on(day)[0]
+    if datetime.combine(day, datetime.min.time()) + timedelta(minutes=data._minutes(first["start"]) or 0) > moment:
+        return False, "That day's lectures have not started yet."       # the same days the app offers (recent_days)
+    if not isinstance(absent, list) or len(absent) > 50 or any(not isinstance(c, str) or c not in courses for c in absent):
+        return False, "Pick the lectures of that day you missed."
+    attendance.record_day(day, list(dict.fromkeys(absent)))        # each course once
+    return True, ""
+
+
+def marks(request: dict) -> tuple[bool, str]:
+    """Your marks before the final in one course, typed by you (as the GPA screen's Coursework on Slack):
+    {"course": name, "got": 42, "out_of": 60} — the final is the rest of the 100 — or {"course": name, "clear": true}."""
+    from uninotifier import gpa
+    course = request.get("course")
+    with gpa.lock:
+        state = gpa.load()
+        found = state["courses"].get(course) if isinstance(course, str) else None
+        if found is None:
+            return False, "That course is not one of this term's."
+        if request.get("clear") is True:
+            gpa.clear_coursework(found)
+        else:
+            got, out_of = request.get("got"), request.get("out_of")
+            if any(isinstance(v, bool) or not isinstance(v, (int, float)) for v in (got, out_of)):
+                return False, "Type your marks and what they are out of."
+            if not 0 < out_of < 100:
+                return False, "The marks before the final are out of less than 100 (the final is the rest)."
+            if not 0 <= got <= out_of:
+                return False, "Your marks cannot be more than what they are out of."
+            gpa.set_coursework(found, float(got), float(out_of))
+        gpa.save(state)
+    return True, ""
+
+
+def gpa_plan(request: dict) -> tuple[dict | None, str]:
+    """What this term's courses without a grade need for a target (gpa.plan, as Slack's 🎯 Grade Needed):
+    {"target": 0-100, "scope": "semester" | "cgpa"}. Changes nothing."""
+    from uninotifier import gpa
+    target, scope = request.get("target"), request.get("scope")
+    if isinstance(target, bool) or not isinstance(target, (int, float)) or not 0 < target <= 100:
+        return None, "Pick a target between 1 and 100."
+    if scope not in ("semester", "cgpa"):
+        return None, "Pick this term or the cumulative GPA."
+    state = gpa.load()
+    found = gpa.plan(state["courses"], float(target), scope, state.get("cgpa"), state.get("passed_hours"))
+    return {"target": float(target), "scope": scope, "status": found["status"], "needed": found["needed"],
+            "each": found["each"], "semester": found["semester"], "cgpa": found["cgpa"],
+            "ceilings": {name: gpa.ceiling(c) for name, c in found["open"]}}, ""
+
+
+def _finals_switch(on: bool) -> str:
+    """/finals on|off, as finals_flow.handle_finals does it: the first check comes at once."""
+    from uninotifier import finals, portal
+    finals.set_enabled(on)
+    if on and portal.credentials() is None:
+        return "Finals Watch needs the portal login (PORTAL_USERNAME, PORTAL_PASSWORD in .env) to read your grades."
+    return ""
+
+
+def finals_check() -> tuple[bool, str]:
+    """🔄 Check Grades Now: one reading of the portal, in the background; its result arrives in the chat.
+    (done?, why not)."""
+    import threading
+    from uninotifier import portal
+    from uninotifier.bot import finals_flow, portal_flow
+    if portal.credentials() is None:
+        return False, "Finals Watch needs the portal login (PORTAL_USERNAME, PORTAL_PASSWORD in .env)."
+    if not portal_flow._portal_lock.acquire(blocking=False):
+        return False, "A portal request is already running — try again in a minute."
+    try:
+        threading.Thread(target=finals_flow.run_finals_check, args=(True, None), name="finals-web", daemon=True).start()
+    except BaseException:
+        portal_flow._portal_lock.release()          # never left held: every portal feature would wait for it
+        raise
+    return True, ""        # run_finals_check releases the portal lock
+
+
+def check_now() -> bool:
+    """Start /check. False when one is already running."""
+    return checks.start_check(None)

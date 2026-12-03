@@ -1,0 +1,1289 @@
+"""The web app: pairing a device, the server's guards, what the screens are fed, and the app's own files."""
+
+import http.client
+import io
+import json
+import os
+import re
+import tempfile
+import threading
+import time
+from contextlib import redirect_stdout
+from datetime import datetime
+from pathlib import Path
+from urllib.parse import urlencode
+
+
+def _isolated_auth(tmp: str):
+    from uninotifier.web import auth
+    keep = auth.STATE_FILE
+    auth.STATE_FILE = Path(tmp) / "web_auth.json"
+    auth._cache.update(mtime=None, state=None)
+    return auth, keep
+
+
+def test_a_pairing_link_works_once_and_only_for_a_while():
+    """The link is the key: it works once, for PAIR_SECONDS; looking at it spends nothing; a wrong or reused one
+    opens nothing; only hashes are kept on disk; a device unseen for SESSION_IDLE, signed out, or pushed out by
+    MAX_SESSIONS newer ones is out; a device in use is renewed (at most every SEEN_EVERY)."""
+    with tempfile.TemporaryDirectory() as tmp:
+        auth, keep = _isolated_auth(tmp)
+        try:
+            code = auth.new_pairing(now=1000)
+            assert auth.pairing_open(code, now=1001) and auth.pairing_open(code, now=1002), "looking spends nothing"
+            assert not auth.pairing_open("wrong", now=1001) and not auth.pairing_open("", now=1001)
+            assert not auth.pairing_open(code, now=1000 + auth.PAIR_SECONDS + 1)
+            assert auth.redeem("wrong", now=1001) is None and auth.redeem("", now=1001) is None
+            token = auth.redeem(code, "iPhone Safari", now=1002)
+            assert token and auth.check(token, now=1003) == auth.OK and auth.check("forged", now=1003) is None
+            assert auth.check(None) is None and not auth.pairing_open(code, now=1004)
+            assert auth.redeem(code, now=1004) is None, "a link works once"
+            saved = auth.STATE_FILE.read_text(encoding="utf-8")
+            assert token not in saved and code not in saved, "only hashes are kept"
+            assert auth.devices()[0]["device"] == "iPhone Safari"
+            assert auth.check(token, now=1002 + auth.SEEN_EVERY + 1) == auth.RENEW, "in use: renewed"
+            assert auth.check(token, now=1002 + auth.SEEN_EVERY + 2) == auth.OK, "renewed at most once an hour"
+
+            late = auth.new_pairing(now=2000)
+            assert auth.redeem(late, now=2000 + auth.PAIR_SECONDS + 1) is None
+            assert auth.redeem(late, now=2001) is None, "an expired link is spent too"
+
+            assert auth.check(token, now=1002 + auth.SEEN_EVERY + 1 + auth.SESSION_IDLE + 1) is None, "idle: pair again"
+            fresh = auth.redeem(auth.new_pairing(now=3000), now=3000)
+            assert auth.sign_out(fresh) and auth.check(fresh, now=3001) is None and not auth.sign_out(fresh)
+            assert not auth.sign_out(None)
+
+            tokens = [auth.redeem(auth.new_pairing(now=4000 + n), now=4000 + n) for n in range(auth.MAX_SESSIONS + 2)]
+            assert auth.check(tokens[0], now=4100) is None and auth.check(tokens[1], now=4100) is None
+            assert auth.check(tokens[-1], now=4100) and len(auth.devices()) == auth.MAX_SESSIONS
+
+            # an unreadable file is never taken as empty: nothing is decided, nothing is wiped
+            good = auth.STATE_FILE.read_text(encoding="utf-8")
+            auth.STATE_FILE.write_text("not json", encoding="utf-8")
+            assert auth.check(tokens[-1], now=4100) is None and auth.devices() == []
+            assert auth.redeem("anything") is None and not auth.sign_out(tokens[-1]) and not auth.pairing_open("x")
+            try:
+                auth.new_pairing()
+                raise AssertionError("a pairing written over an unreadable file would sign every device out")
+            except auth.Unreadable:
+                pass
+            assert auth.STATE_FILE.read_text(encoding="utf-8") == "not json"
+            auth.STATE_FILE.write_text("[1]", encoding="utf-8")
+            assert auth.check(tokens[-1], now=4100) is None
+            auth.STATE_FILE.write_text(good, encoding="utf-8")
+            assert auth.check(tokens[-1], now=4100), "readable again: every device is still there"
+
+            # odd values in the file count as long ago, never a crash
+            state = json.loads(good)
+            next(iter(state["sessions"].values()))["seen"] = "soon"
+            state["pairing"] = {"hash": "x", "expires": None}
+            auth.STATE_FILE.write_text(json.dumps(state), encoding="utf-8")
+            assert len(auth.devices()) == auth.MAX_SESSIONS and not auth.pairing_open("x")
+            auth.STATE_FILE.write_text(json.dumps({"sessions": "broken"}), encoding="utf-8")
+            assert auth.devices() == []
+        finally:
+            auth.STATE_FILE = keep
+            auth._cache.update(mtime=None, state=None)
+
+
+class _Server:
+    """The real server on a free port of this PC, for one test."""
+
+    def __init__(self):
+        from uninotifier.web import server
+        self.httpd = server.make_server(0)
+        self.port = self.httpd.server_address[1]
+        self.origin = {"Origin": f"http://127.0.0.1:{self.port}"}
+        threading.Thread(target=self.httpd.serve_forever, daemon=True).start()
+
+    def ask(self, method, path, host=None, headers=None, body=None):
+        conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=10)
+        try:
+            conn.putrequest(method, path, skip_host=True, skip_accept_encoding=True)
+            conn.putheader("Host", host or f"127.0.0.1:{self.port}")
+            for name, value in (headers or {}).items():
+                conn.putheader(name, value)
+            if body is not None and "Content-Length" not in (headers or {}):
+                conn.putheader("Content-Length", str(len(body)))
+            conn.endheaders(body)
+            resp = conn.getresponse()
+            return resp.status, {k.lower(): v for k, v in resp.getheaders()}, resp.read()
+        finally:
+            conn.close()
+
+    def pair(self, code, host=None, origin=None):
+        form = {"Content-Type": "application/x-www-form-urlencoded", **(origin or self.origin)}
+        return self.ask("POST", "/pair", host=host, headers=form, body=urlencode({"code": code}).encode())
+
+    def close(self):
+        self.httpd.shutdown()
+        self.httpd.server_close()
+
+
+def test_the_server_serves_only_paired_devices():
+    """Pages are a fixed list (no path reaches the disk); data needs a paired device; a foreign Host is refused
+    (DNS rebinding); a POST must carry exactly the app's own origin; opening the link (GET or HEAD, as a link
+    preview does) spends nothing; strict security headers on every answer; bad request sizes are refused."""
+    with tempfile.TemporaryDirectory() as tmp:
+        auth, keep = _isolated_auth(tmp)
+        srv = _Server()
+        try:
+            status, headers, body = srv.ask("GET", "/")
+            assert status == 200 and b"<title>UniNotifier</title>" in body
+            assert "script-src 'self'" in headers["content-security-policy"] and "frame-ancestors 'none'" in headers["content-security-policy"]
+            assert headers["x-frame-options"] == "DENY" and headers["x-content-type-options"] == "nosniff"
+            assert headers["referrer-policy"] == "same-origin", "no-referrer would make every POST carry Origin: null"
+            for path in ("/app.css", "/app.js", "/sw.js", "/manifest.webmanifest", "/icon.svg"):
+                assert srv.ask("GET", path)[0] == 200, path
+            assert srv.ask("HEAD", "/app.css")[2] == b""
+
+            assert srv.ask("GET", "/", host="attacker.example")[0] == 421, "DNS rebinding: a foreign Host is refused"
+            for path in ("/../.env", "/..%2f.env", "/static/app.js", "/app.js/../../.env", "/data/web_auth.json"):
+                assert srv.ask("GET", path)[0] == 404, path
+
+            status, _, body = srv.ask("GET", "/api/today")
+            assert status == 401 and json.loads(body) == {"error": "not paired"}
+            assert srv.ask("GET", "/api/today", headers={"Cookie": f"{auth.COOKIE}=forged"})[0] == 401
+            assert srv.ask("GET", "/api/today", headers={"Cookie": "\x7fbroken"})[0] == 401
+
+            # the link shows a Pair button; GET and HEAD (a link preview, a scanner) never spend the code
+            code = auth.new_pairing()
+            assert srv.ask("GET", "/pair?code=nope")[0] == 403
+            status, _, page = srv.ask("GET", "/pair?code=" + code)
+            assert status == 200 and f'value="{code}"'.encode() in page and b'action="/pair"' in page
+            assert srv.ask("HEAD", "/pair?code=" + code)[0] == 200 and auth.pairing_open(code), "nothing spent"
+            assert srv.pair(code, origin={"Origin": "https://evil.example"})[0] == 403 and auth.pairing_open(code)
+            assert srv.pair("wrong")[0] == 403
+            status, headers, _ = srv.pair(code)
+            cookie = headers["set-cookie"]
+            assert status == 303 and headers["location"] == "/" and not auth.pairing_open(code)
+            assert cookie.startswith(auth.COOKIE + "=") and "HttpOnly" in cookie and "SameSite=Strict" in cookie
+            assert "Secure" not in cookie
+            assert srv.pair(code)[0] == 403, "once"
+            jar = {"Cookie": cookie.split(";")[0]}
+            status, headers, body = srv.ask("GET", "/api/today", headers=jar)
+            today = json.loads(body)
+            assert status == 200 and headers["cache-control"] == "no-store" and "set-cookie" not in headers
+            assert {"now", "next", "today", "tasks", "task_count", "gpa"} <= set(today)
+            assert srv.ask("GET", "/api/session", headers=jar)[0] == 200 and srv.ask("GET", "/api/nothing", headers=jar)[0] == 404
+            assert "items" in json.loads(srv.ask("GET", "/api/inbox", headers=jar)[2])
+            assert "available" in json.loads(srv.ask("GET", "/api/degree", headers=jar)[2])
+            assert srv.ask("GET", "/api/inbox")[0] == 401 and srv.ask("GET", "/api/degree")[0] == 401
+
+            # a device in use gets its cookie renewed (the session is idle-based, so is the cookie)
+            state = json.loads(auth.STATE_FILE.read_text(encoding="utf-8"))
+            for session in state["sessions"].values():
+                session["seen"] -= auth.SEEN_EVERY + 5
+            auth.STATE_FILE.write_text(json.dumps(state), encoding="utf-8")
+            status, headers, _ = srv.ask("GET", "/api/session", headers=jar)
+            assert status == 200 and headers["set-cookie"].startswith(jar["Cookie"])
+
+            # POST: the exact origin (scheme, name and port), a sane body
+            post = {**jar, **srv.origin}
+            assert srv.ask("POST", "/api/sign-out", headers=jar)[0] == 403, "no Origin: refused"
+            assert srv.ask("POST", "/api/sign-out", headers={**jar, "Origin": "https://evil.example"})[0] == 403
+            assert srv.ask("POST", "/api/sign-out", headers={**jar, "Origin": "http://localhost:3000"})[0] == 403, \
+                "another program on this PC, another port: refused"
+            assert srv.ask("POST", "/api/sign-out", host="evil.example", headers=post)[0] == 421
+            assert srv.ask("POST", "/api/sign-out", headers={**post, "Content-Length": "999999"})[0] == 413
+            assert srv.ask("POST", "/api/sign-out", headers={**post, "Content-Length": "abc"})[0] == 400
+            assert srv.ask("POST", "/api/sign-out", headers={**post, "Content-Length": "-1"})[0] == 400
+            assert srv.ask("POST", "/api/other", headers=post)[0] == 404
+            status, headers, _ = srv.ask("POST", "/api/sign-out", headers={**jar, "Origin": f"http://localhost:{srv.port}"})
+            assert status == 200 and "Max-Age=0" in headers["set-cookie"]
+            assert srv.ask("GET", "/api/today", headers=jar)[0] == 401, "signed out"
+            assert srv.ask("POST", "/api/sign-out", headers=post)[0] == 401
+
+            # behind the tunnel: its name is allowed, its https origin too, and the cookie is Secure (__Host-)
+            os.environ["WEB_HOST"] = "app.example.invalid"
+            try:
+                tunnel = {"Origin": "https://app.example.invalid"}
+                code = auth.new_pairing()
+                status, headers, _ = srv.pair(code, host="app.example.invalid", origin=tunnel)
+                assert status == 303 and headers["set-cookie"].startswith(auth.SECURE_COOKIE + "=")
+                assert "Secure" in headers["set-cookie"] and "Path=/" in headers["set-cookie"]
+                secure_jar = {"Cookie": headers["set-cookie"].split(";")[0]}
+                assert srv.ask("GET", "/api/session", host="app.example.invalid", headers=secure_jar)[0] == 200
+                assert srv.ask("GET", "/api/session", headers=secure_jar)[0] == 401, "the https cookie is not this PC's"
+                status, headers, _ = srv.ask("GET", "/", host="app.example.invalid")
+                assert status == 200 and headers["strict-transport-security"] == "max-age=31536000"
+                assert "strict-transport-security" not in srv.ask("GET", "/")[1], "never on this PC's own http address"
+            finally:
+                del os.environ["WEB_HOST"]
+
+            # a failing screen is reported (failsafe) and answers 500; so is any other failure inside a request
+            from uninotifier.web import data, server
+            reported, keep_today, keep_bug, keep_dir = [], data.today, server.failsafe.bug, server.STATIC_DIR
+            jar = {"Cookie": srv.pair(auth.new_pairing())[1]["set-cookie"].split(";")[0]}
+            data.today = lambda: 1 / 0
+            server.failsafe.bug = lambda *a, **k: reported.append(a[0])
+            try:
+                assert srv.ask("GET", "/api/today", headers=jar)[0] == 500 and reported == ["bot:web-today"]
+                kept = srv.httpd.static
+                srv.httpd.static = {}                            # a request that fails inside the server
+                try:
+                    srv.ask("GET", "/app.css")
+                except (http.client.HTTPException, ConnectionError):
+                    pass                                         # the request failed; the server goes on
+                assert reported[-1] == "bot:web-request", reported
+                srv.httpd.static = kept
+                assert srv.ask("GET", "/app.css")[0] == 200
+                server.STATIC_DIR = Path(tmp) / "nowhere"        # the app's files are read once, when it starts
+                try:
+                    server.make_server(0).server_close()
+                    raise AssertionError("a server without its app must not start")
+                except OSError:
+                    pass
+                server.STATIC_DIR = keep_dir
+                srv.httpd.handle_error(None, None)                # nothing failed: no report, no crash
+            finally:
+                data.today, server.failsafe.bug, server.STATIC_DIR = keep_today, keep_bug, keep_dir
+        finally:
+            srv.close()
+            auth.STATE_FILE = keep
+            auth._cache.update(mtime=None, state=None)
+
+
+def test_the_web_app_is_off_unless_switched_on():
+    """WEB_APP=true starts it; the port comes from WEB_PORT (a bad one falls back); the pair command prints the
+    tunnel's https link when there is one, else this PC's own address and says so."""
+    from uninotifier.web import __main__ as cli, server
+    assert not server.enabled() and not server.start()
+    assert server.host_name("[::1]:80") == "::1" and server.host_name("Example.ORG:443") == "example.org"
+    assert server.host_name("[broken") == "" and server.host_name("") == ""
+    out = io.StringIO()
+    with redirect_stdout(out):
+        assert cli.main([]) == 2 and cli.main(["pair"]) == 1
+    assert "WEB_APP=true" in out.getvalue()
+    with tempfile.TemporaryDirectory() as tmp:
+        auth, keep = _isolated_auth(tmp)
+        os.environ.update(WEB_APP="true", WEB_PORT="70000")
+        try:
+            assert server.enabled() and server.port() == server.DEFAULT_PORT
+            os.environ["WEB_PORT"] = "abc"
+            assert server.port() == server.DEFAULT_PORT
+            os.environ["WEB_PORT"] = "9123"
+            out = io.StringIO()
+            with redirect_stdout(out):
+                assert cli.main(["pair"]) == 0
+            link = re.search(r"http://127\.0\.0\.1:9123/pair\?code=(\S+)", out.getvalue())
+            assert link and auth.redeem(link.group(1)), "the printed link pairs a device"
+            assert "this PC" in out.getvalue()
+            os.environ["WEB_HOST"] = "app.example.invalid"
+            out = io.StringIO()
+            with redirect_stdout(out):
+                assert cli.main(["pair"]) == 0
+            assert re.search(r"https://app\.example\.invalid/pair\?code=\S+", out.getvalue())
+            auth.STATE_FILE.write_text("not json", encoding="utf-8")
+            out = io.StringIO()
+            with redirect_stdout(out):
+                assert cli.main(["pair"]) == 1
+            assert "cannot be read" in out.getvalue() and auth.STATE_FILE.read_text(encoding="utf-8") == "not json"
+        finally:
+            for name in ("WEB_APP", "WEB_PORT", "WEB_HOST"):
+                os.environ.pop(name, None)
+            auth.STATE_FILE = keep
+            auth._cache.update(mtime=None, state=None)
+
+
+def test_the_today_screen_data():
+    """The lecture on now, else the next within a week (unreadable entries skipped); open tasks closest first; the GPA."""
+    from uninotifier.web import data
+    days = {"tue": [{"start": "18:00", "end": "19:15", "course": "Distributed Systems", "course_ar": "الأنظمة الموزعة",
+                     "mode": "Online"}, {"start": "bad", "end": "10:00", "course": "Broken"}, "not a lecture"],
+            "thu": [{"start": "09:30", "end": "11:00", "course": "Operations Research", "mode": "In-Person", "place": "Room 101"}]}
+    tuesday = datetime(2026, 12, 1, 17, 18)                   # a Tuesday
+    nxt = data.next_lecture(days, tuesday)
+    assert nxt["course"] == "Distributed Systems" and nxt["in_minutes"] == 42 and not nxt["live"]
+    assert nxt["course_ar"] == "الأنظمة الموزعة"
+    assert data.next_lecture(days, datetime(2026, 12, 1, 18, 30))["live"]
+    later = data.next_lecture(days, datetime(2026, 12, 1, 20, 0))
+    assert later["course"] == "Operations Research" and later["place"] == "Room 101"
+    assert data.next_lecture({}, tuesday) is None
+    assert [lec["course"] for lec in data.lectures_on(days, tuesday)] == ["Distributed Systems"]
+
+    with tempfile.TemporaryDirectory() as tmp:
+        keep = data.STATE_FILE
+        data.STATE_FILE = Path(tmp) / "saved_items.json"
+        try:
+            assert data._saved_state() == {}
+            data.STATE_FILE.write_text("[1]", encoding="utf-8")
+            assert data._saved_state() == {}
+            now = datetime(2026, 12, 1, 12, 0).timestamp()
+            deadlines = {f"assign-{n}": {"type": "assign", "name": f"Assignment {n}", "course": "Invented Course",
+                                         "url": f"https://elearning.example.invalid/mod/assign/view.php?id={n}",
+                                         "timestamp": now + n * 3600} for n in range(1, 11)}
+            data.STATE_FILE.write_text(json.dumps({"deadlines": deadlines}), encoding="utf-8")
+            screen = data.today(datetime(2026, 12, 1, 12, 0))
+            assert screen["task_count"] == 10 and len(screen["tasks"]) == data.TASKS_SHOWN
+            assert screen["tasks"][0]["name"] == "Assignment 1" and screen["tasks"][0]["due"] == now + 3600
+            assert set(screen["gpa"]) == {"cumulative", "projected", "semester"}
+            json.dumps(screen)                                       # all of it is JSON
+        finally:
+            data.STATE_FILE = keep
+
+
+def test_the_app_files_are_safe_and_complete():
+    """No inline script or style (the CSP forbids them); no innerHTML, eval or document.write in the app, and no style
+    set through setAttribute (the CSP would block it; the CSSOM is allowed); every page the server lists exists;
+    the manifest is valid; every English string has its Arabic twin; the pairing page escapes the code."""
+    from uninotifier.web import server
+    static = server.STATIC_DIR
+    for name, _ in server.STATIC.values():
+        assert (static / name).is_file(), name
+    for page in ((static / "index.html").read_text(encoding="utf-8"), server.PAIR_PAGE):
+        assert not re.search(r"<script(?![^>]*\bsrc=)", page) and "<style" not in page and " style=" not in page
+    assert server.PAIR_PAGE.count("{code}") == 1
+    script = (static / "app.js").read_text(encoding="utf-8")
+    for banned in ("innerHTML", "outerHTML", "eval(", "document.write", "new Function", "insertAdjacentHTML",
+                   'setAttribute("style"'):
+        assert banned not in script, banned
+    manifest = json.loads((static / "manifest.webmanifest").read_text(encoding="utf-8"))
+    assert manifest["display"] == "standalone" and manifest["start_url"] == "/"
+    blocks = re.search(r"en: \{(.*?)\n  \},\n  ar: \{(.*?)\n  \},", script, re.S)
+    english, arabic = (set(re.findall(r"\b(\w+): \"", block)) for block in blocks.groups())
+    assert english and english == arabic, english ^ arabic
+    assert "/api/" in (static / "sw.js").read_text(encoding="utf-8"), "the service worker never caches data"
+    # a tab's answer is stored under the tab that asked (switching tabs meanwhile must not mix them up)
+    assert "async function loadTab(tab)" in script and "app[tab] = extra" in script and "api(EXTRA[tab])" in script
+    assert "app.failed[app.tab]" in script, "Inbox and Degree have an error state, and a loading one"
+    # every address has a screen, the old ones (and a notification's link) still open the right place, every screen's
+    # data is one the server serves, and the font the page asks for is one of its own files
+    routes = re.search(r"const ROUTES = \{(.*?)\n\};", script, re.S).group(1)
+    names = re.findall(r"^  (\w+): \{", routes, re.M)
+    assert {"today", "week", "courses", "course", "updates", "me", "grades", "need", "plan", "reminders",
+            "attendance", "record", "settings"} == set(names)
+    for name in names:
+        assert name == "today" or f'app.tab === "{name}"' in script, name
+    assert re.search(r'ALIASES = \{ inbox: "updates", tasks: "reminders", degree: "plan"', script)
+    served = {path for path in server.SCREENS}
+    for path in re.findall(r'"(/api/\w+)"', re.search(r"const EXTRA = \{(.*?)\};", script, re.S).group(1)):
+        assert path in served, path
+    from uninotifier.web import push
+    assert '"url": "/#updates"' in Path(push.__file__).read_text(encoding="utf-8")
+    assert "/fonts/ReadexPro.ttf" in server.STATIC and (static / "fonts" / "OFL.txt").is_file()
+
+
+def feed_failsafe():
+    from uninotifier import failsafe
+    return failsafe
+
+
+def _isolated_feed(tmp: str):
+    from uninotifier import feed
+    keep = feed.FEED_FILE
+    feed.FEED_FILE = Path(tmp) / "web_feed.json"
+    return feed, keep
+
+
+def test_the_feed_keeps_what_was_told_only_while_the_app_is_on():
+    """Nothing is kept unless WEB_APP=true; then each delivered message is kept once as plain text (its leading
+    emoji dropped: the app shows its own icon), newest first, the last KEEP only; only https links; an unreadable
+    feed reads as empty and is never overwritten."""
+    with tempfile.TemporaryDirectory() as tmp:
+        feed, keep = _isolated_feed(tmp)
+        try:
+            assert not feed.add("moodle", "New file") and not feed.FEED_FILE.exists(), "off: nothing written"
+            os.environ["WEB_APP"] = "true"
+            assert not feed.add("moodle", "", "")
+            assert feed.add_message("message", "💬 *New Moodle Message*\n\n👤 *From:* Dr\\_X\n\nHello", "https://m.example.invalid/1")
+            assert feed.add("weird-kind", "🔔 Graded", "Quiz", "javascript:alert(1)", now=1)
+            newest, oldest = feed.recent()
+            assert newest["title"] == "New Moodle Message" and "From: Dr_X" in newest["text"] and newest["kind"] == "message"
+            assert newest["url"] == "https://m.example.invalid/1"
+            assert oldest["title"] == "Graded" and oldest["kind"] == "other" and oldest["url"] is None
+            for n in range(feed.KEEP + 5):
+                feed.add("moodle", f"Item {n}", now=1000 + n)
+            assert len(json.loads(feed.FEED_FILE.read_text(encoding="utf-8"))) == feed.KEEP
+            assert feed.recent(1)[0]["title"] == f"Item {feed.KEEP + 4}"
+            assert feed.add("moodle", "Token xoxb-1234567890-abcdefghij")
+            assert "xoxb-" not in feed.recent(1)[0]["title"], "redacted like every log line"
+            feed.FEED_FILE.write_text("not json", encoding="utf-8")
+            reported, keep_bug = [], feed_failsafe().bug
+            feed_failsafe().bug = lambda *a, **k: reported.append(a[0])
+            try:
+                assert feed.recent() == [] and not feed.add("moodle", "x")
+                assert reported == ["feed:unreadable"], "a feed that stopped is told, not silent"
+            finally:
+                feed_failsafe().bug = keep_bug
+            assert feed.FEED_FILE.read_text(encoding="utf-8") == "not json", "never overwritten"
+            feed.FEED_FILE.write_text('{"a": 1}', encoding="utf-8")
+            assert feed.recent() == []
+            feed.FEED_FILE.write_text('[{"at": "soon", "title": "odd"}, 5]', encoding="utf-8")
+            assert [e["title"] for e in feed.recent()] == ["odd"]
+        finally:
+            os.environ.pop("WEB_APP", None)
+            feed.FEED_FILE = keep
+
+
+def test_delivered_messages_reach_the_feed():
+    """The scheduled check's notifications (notify.deliver) and the Moodle Inbox Watch's messages are kept once
+    they went out; one that failed to go out is not (it is sent again later)."""
+    from uninotifier import inbox, notifier
+    from uninotifier.monitor import notify
+    with tempfile.TemporaryDirectory() as tmp:
+        feed, keep = _isolated_feed(tmp)
+        os.environ["WEB_APP"] = "true"
+        keep_send = notifier.send_long_message, notifier.send_message
+        outcome = [True]
+        notifier.send_long_message = lambda *a, **k: outcome[0]
+        notifier.send_message = lambda *a, **k: outcome[0]
+        try:
+            assert notify.deliver("📄 *New File*", "Week 9", "https://moodle.example.invalid/f")
+            outcome[0] = False
+            assert not notify.deliver("📄 *Not sent*", "", None)
+            assert [(e["kind"], e["title"]) for e in feed.recent()] == [("moodle", "New File")]
+            outcome[0] = True
+            assert inbox._send("💬 *New Moodle Message*\n\nHi", "https://moodle.example.invalid/m", "Open")
+            assert inbox._send("🔔 *New Moodle Notification*\n\nGraded", "https://moodle.example.invalid/n", "Open")
+            assert [e["kind"] for e in feed.recent()][:2] == ["notification", "message"]
+
+            # keeping it can never make a delivered message look failed (it would be sent again)
+            reported, keep_add, keep_bug = [], feed.add_message, feed_failsafe().bug
+            feed.add_message = lambda *a, **k: 1 / 0
+            feed_failsafe().bug = lambda *a, **k: reported.append(a[0])
+            try:
+                assert notify.deliver("📄 *New File*", "Week 10", None) and inbox._send("💬 *Hi*", "https://x.invalid/", "Open")
+                assert reported == ["feed:record", "feed:record"]
+            finally:
+                feed.add_message, feed_failsafe().bug = keep_add, keep_bug
+        finally:
+            notifier.send_long_message, notifier.send_message = keep_send
+            os.environ.pop("WEB_APP", None)
+            feed.FEED_FILE = keep
+
+
+def test_the_inbox_and_degree_screens():
+    """The Inbox is the feed; Degree is the plan from the last transcript read, the way a student plans it — what is
+    still to take after this term (a failed course first; an elective list says how many to pick), this term apart,
+    the groups this term completes, the placement exams when they added hours. No transcript yet: not available."""
+    from support import PLAN_CATEGORIES, _plan_html
+    from uninotifier import degreeplan
+    from uninotifier.web import data
+    with tempfile.TemporaryDirectory() as tmp:
+        feed, keep_feed = _isolated_feed(tmp)
+        keep = data.TRANSCRIPT_FILE
+        data.TRANSCRIPT_FILE = Path(tmp) / "transcript.json"
+        os.environ["WEB_APP"] = "true"
+        try:
+            feed.add("message", "Hello", now=5)
+            assert [e["title"] for e in data.inbox()["items"]] == ["Hello"]
+
+            assert data.degree() == {"available": False}
+            data.TRANSCRIPT_FILE.write_text("broken", encoding="utf-8")
+            assert data.degree() == {"available": False}
+            data.TRANSCRIPT_FILE.write_text(json.dumps({"at": 100, "result": {"data": {}}}), encoding="utf-8")
+            assert data.degree() == {"available": False}
+
+            pick = [list(c) for c in PLAN_CATEGORIES]
+            pick[1] = ["متطلبات تخصص (اختيارية)", 9, 3, 6, [("مجتازة", "0900201", "تصميم الواجهات", 3),
+                                                           ("قيد الدراسة", "0900202", "أمن الشبكات", 3),
+                                                           ("راسب", "0900203", "الحوسبة السحابية", 3),
+                                                           ("", "0900204", "تطوير الألعاب", 3)]]
+            pick[3] = ["مواد استدراكية (اجبارية)", 9, 3, 6, [("مجتازة", "0900001", "اللغة الانجليزية الاستدراكية", 3),
+                                                            ("قيد الدراسة", "0900002", "مهارات الحاسوب الاستدراكية", 3),
+                                                            ("", "0900003", "مادة استدراكية أخرى", 3)]]
+            plan = degreeplan.parse(_plan_html(pick))
+            data.TRANSCRIPT_FILE.write_text(json.dumps({"at": 100, "result": {"data": {"plan": plan}}}, ensure_ascii=False),
+                                            encoding="utf-8")
+            keep_state = data.STATE_FILE
+            data.STATE_FILE = Path(tmp) / "saved_items.json"          # Moodle knows one of the courses, by its code
+            data.STATE_FILE.write_text(json.dumps({"courses": {"7": {"name": "20261-Cloud Computing-AllSec-3",
+                                                                     "code": "0900203_1"}}}), encoding="utf-8")
+            try:
+                d = data.degree()
+            finally:
+                data.STATE_FILE = keep_state
+            assert d["available"] and d["read_at"] == 100
+            cloud = next(c for g in d["groups"] for c in g["courses"] if c["code"] == "0900203")
+            assert cloud["name_en"] == "Cloud Computing" and cloud["name_ar"] == "الحوسبة السحابية", "both names, by code"
+            games = next(c for g in d["groups"] for c in g["courses"] if c["code"] == "0900204")
+            assert games["name_en"] is None and games["name_ar"] == "تطوير الألعاب", "no English name is ever guessed"
+            assert {e["subject_ar"] for e in d["placement"]["exams"]} >= {"اللغة الإنجليزية", "مهارات الحاسوب"}
+            assert d["progress"]["after"] == degreeplan.progress(plan)["after"]
+            assert d["progress"]["term_counted"] == d["progress"]["remaining"] - d["progress"]["after"]
+            groups = {g["title"]: g for g in d["groups"]}
+            elective = groups["Major · Elective"]
+            assert elective["choice"] and elective["pick"] == 1 and elective["left"] == 3
+            assert [c["status"] for c in elective["courses"]] == ["failed", "open"], "the failed choice first, nothing this term"
+            compulsory = groups["Major · Compulsory"]
+            assert not compulsory["choice"] and compulsory["pick"] is None and compulsory["courses"][0]["status"] == "failed"
+            assert {c["name"] for c in d["this_term"]} == {"الكتابة الأكاديمية", "أمن الشبكات"}
+            assert d["placement"]["extra"] == 9 and [e["subject"] for e in d["placement"]["exams"]] == [
+                "English", "Computer Skills", "مادة استدراكية أخرى"]
+            json.dumps(d)
+            covered = degreeplan.parse(_plan_html())
+            data.TRANSCRIPT_FILE.write_text(json.dumps({"at": 1, "result": {"data": {"plan": covered}}}, ensure_ascii=False),
+                                            encoding="utf-8")
+            d = data.degree()
+            assert [c["title"] for c in d["completes"]] == ["Major · Elective"] and d["placement"] is None
+        finally:
+            os.environ.pop("WEB_APP", None)
+            data.TRANSCRIPT_FILE = keep
+            feed.FEED_FILE = keep_feed
+
+
+def test_the_app_changes_the_same_settings_as_slack():
+    """Settings and Check now go through Slack's own code (settings_flow.switch, exams_watch, checks.start_check):
+    only a paired device, only a JSON POST from the app's origin (no HTML form can send one), only known switches."""
+    from uninotifier import exams_watch
+    from uninotifier.bot import checks, settings_flow
+    from uninotifier.web import actions
+    with tempfile.TemporaryDirectory() as tmp:
+        auth, keep = _isolated_auth(tmp)
+        srv = _Server()
+        switched, started = [], []
+        keep_calls = (settings_flow.switch, exams_watch.set_enabled, checks.start_check, exams_watch.enabled)
+        midterm = {"on": True}
+        exams_watch.enabled = lambda state=None: midterm["on"]
+        def fake_switch(name, on):                     # like the real one: saved, with a warning when it cannot act yet
+            switched.append((name, on))
+            os.environ[name] = "true" if on else "false"
+            return "⚠️ Auto Check-In needs the portal login (`PORTAL_USERNAME`)." if name == "AUTO_CHECK_IN" and on else ""
+        settings_flow.switch = fake_switch
+        exams_watch.set_enabled = lambda on: switched.append(("MIDTERM_WATCH", on)) or midterm.update(on=on)
+        checks.start_check = lambda message_id: started.append(message_id) or len(started) == 1
+        try:
+            jar = {"Cookie": srv.pair(auth.new_pairing())[1]["set-cookie"].split(";")[0]}
+            post = {**jar, **srv.origin, "Content-Type": "application/json"}
+            state = json.loads(srv.ask("GET", "/api/settings", headers=jar)[2])
+            assert [s["name"] for s in state["switches"]] == list(actions.SWITCHES) and len(state["devices"]) == 1
+            assert state["checking"] is False
+
+            ask = lambda body, headers=post: srv.ask("POST", "/api/settings", headers=headers, body=json.dumps(body).encode())
+            status, _, body = ask({"name": "AUTO_MARK_DONE", "on": True})
+            assert status == 200 and "switches" in json.loads(body) and switched[-1] == ("AUTO_MARK_DONE", True)
+            status, _, body = ask({"name": "AUTO_CHECK_IN", "on": True})
+            answer = json.loads(body)
+            assert status == 200, "saved with a warning is saved: the app must show it On, never Off"
+            assert answer["note"].startswith("Auto Check-In needs") and "`" not in answer["note"], "Slack's own warning, plain"
+            assert {s["name"]: s["on"] for s in answer["switches"]}["AUTO_CHECK_IN"] is True
+            assert ask({"name": "AUTO_CHECK_IN", "on": False})[0] == 200
+            assert ask({"name": "MIDTERM_WATCH", "on": False})[0] == 200 and switched[-1] == ("MIDTERM_WATCH", False)
+            before = list(switched)
+            assert ask({"name": "SLACK_BOT_TOKEN", "on": True})[0] == 400, "only the app's switches, never another setting"
+            assert ask({"name": "AUTO_MARK_DONE", "on": "yes"})[0] == 400 and switched == before
+            assert ask({"name": "AUTO_MARK_DONE", "on": True}, {**jar, **srv.origin})[0] == 415, "a form post: refused"
+            assert ask({"name": "AUTO_MARK_DONE", "on": True}, {**jar, "Content-Type": "application/json"})[0] == 403
+            assert ask({"name": "AUTO_MARK_DONE", "on": True}, {**srv.origin, "Content-Type": "application/json"})[0] == 401
+            assert srv.ask("POST", "/api/settings", headers=post, body=b"not json")[0] == 400
+            assert srv.ask("POST", "/api/settings", headers=post, body=b"[1]")[0] == 400
+            assert switched == before
+
+            assert srv.ask("POST", "/api/check", headers=post, body=b"{}")[0] == 200 and started == [None]
+            assert srv.ask("POST", "/api/check", headers=post, body=b"{}")[0] == 409, "one check at a time"
+
+            reported, keep_bug = [], srv_failsafe().bug
+            srv_failsafe().bug = lambda *a, **k: reported.append(a[0])
+            checks.start_check = lambda message_id: 1 / 0
+            try:
+                assert srv.ask("POST", "/api/check", headers=post, body=b"{}")[0] == 500 and reported == ["bot:web-action"]
+            finally:
+                srv_failsafe().bug = keep_bug
+        finally:
+            settings_flow.switch, exams_watch.set_enabled, checks.start_check, exams_watch.enabled = keep_calls
+            for name in ("AUTO_CHECK_IN", "AUTO_MARK_DONE"):
+                os.environ.pop(name, None)
+            srv.close()
+            auth.STATE_FILE = keep
+            auth._cache.update(mtime=None, state=None)
+    # the real switch text, plain (no Markdown) and without its warning sign
+    assert actions.switch("NOT_A_SWITCH", True) == (False, "That setting is not known.")
+
+    # Slack and the app may switch at the same moment: one .env write at a time (no lost update)
+    from uninotifier import setup
+    inside, overlaps, keep_write = [0], [], setup.write_env
+
+    def slow_write(values):
+        inside[0] += 1
+        overlaps.append(inside[0])
+        time.sleep(0.05)
+        inside[0] -= 1
+    setup.write_env = slow_write
+    try:
+        workers = [threading.Thread(target=settings_flow.switch, args=(name, False)) for name in ("AUTO_CHECK_IN", "AUTO_MARK_DONE") * 2]
+        for w in workers:
+            w.start()
+        for w in workers:
+            w.join()
+        assert overlaps and max(overlaps) == 1, overlaps
+    finally:
+        setup.write_env = keep_write
+        for name in ("AUTO_CHECK_IN", "AUTO_MARK_DONE"):
+            os.environ.pop(name, None)
+
+
+def srv_failsafe():
+    from uninotifier.web import server
+    return server.failsafe
+
+
+def test_reminders_from_the_app_use_the_bots_own_store():
+    """Tasks & Reminders: every open task, the reminders to come, the quick times; a reminder is added, snoozed or
+    deleted through reminders.py (the same store and delivery as Slack's). Only a note and a time ahead are taken,
+    only from a paired device; two changes at the same moment (Slack and the app) are both kept."""
+    from uninotifier import reminders
+    from uninotifier.web import actions, data
+    with tempfile.TemporaryDirectory() as tmp:
+        auth, keep = _isolated_auth(tmp)
+        keep_file = reminders.STATE_FILE
+        reminders.STATE_FILE = Path(tmp) / "reminders.json"
+        srv = _Server()
+        try:
+            jar = {"Cookie": srv.pair(auth.new_pairing())[1]["set-cookie"].split(";")[0]}
+            post = {**jar, **srv.origin, "Content-Type": "application/json"}
+            screen = json.loads(srv.ask("GET", "/api/tasks", headers=jar)[2])
+            assert {"tasks", "reminders", "choices", "note_limit"} <= set(screen) and screen["reminders"] == []
+            assert srv.ask("GET", "/api/tasks")[0] == 401
+
+            ahead = time.time() + 3600
+            ask = lambda body: srv.ask("POST", "/api/reminders", headers=post, body=json.dumps(body).encode())
+            status, _, body = ask({"action": "add", "note": "Bring the lab report", "due": ahead})
+            screen = json.loads(body)
+            assert status == 200 and [r["note"] for r in screen["reminders"]] == ["Bring the lab report"]
+            rid = screen["reminders"][0]["id"]
+            assert reminders.get(rid)["due"] == ahead, "kept in the bot's own reminders.json"
+
+            for bad in ({"action": "add", "note": " ", "due": ahead}, {"action": "add", "note": "x", "due": time.time() - 5},
+                        {"action": "add", "note": "x", "due": "tomorrow"}, {"action": "add", "note": "x", "due": True},
+                        {"action": "add", "note": "x" * (reminders.NOTE_LIMIT + 1), "due": ahead},
+                        {"action": "add", "note": "x", "due": time.time() + actions.MAX_AHEAD + 60},
+                        {"action": "delete", "id": "1"}, {"action": "delete", "id": True}, {"action": "drop", "id": rid},
+                        {"action": "delete", "id": 999}):
+                status, _, body = ask(bad)
+                assert status == 400 and json.loads(body)["error"], bad
+            assert len(reminders.pending()) == 1, "nothing bad was kept"
+
+            status, _, body = ask({"action": "snooze", "id": rid})
+            assert status == 200 and abs(reminders.get(rid)["due"] - (time.time() + reminders.SNOOZE.total_seconds())) < 5
+            status, _, body = ask({"action": "delete", "id": rid})
+            assert status == 200 and json.loads(body)["reminders"] == [] and reminders.get(rid) is None
+
+            # saved, but the screen cannot be built: still "saved" (never "failed": a retry would add it twice)
+            reported, keep_screen, keep_bug = [], data.tasks_screen, srv_failsafe().bug
+            data.tasks_screen = lambda: 1 / 0
+            srv_failsafe().bug = lambda *a, **k: reported.append(a[0])
+            try:
+                status, _, body = ask({"action": "add", "note": "Once only", "due": ahead})
+                assert status == 200 and json.loads(body) == {"saved": True} and reported == ["bot:web-tasks"]
+            finally:
+                data.tasks_screen, srv_failsafe().bug = keep_screen, keep_bug
+            assert [r["note"] for r in reminders.pending()] == ["Once only"]
+            reminders.remove(reminders.pending()[0]["id"])
+
+            # Slack and the app at the same moment: both kept (one read-modify-write at a time)
+            real_load, slow = reminders.load, []
+
+            def slow_load():
+                state = real_load()
+                slow.append(1)
+                time.sleep(0.05)
+                return state
+            reminders.load = slow_load
+            try:
+                workers = [threading.Thread(target=reminders.add, args=(f"note {n}", ahead)) for n in range(4)]
+                for w in workers:
+                    w.start()
+                for w in workers:
+                    w.join()
+            finally:
+                reminders.load = real_load
+            assert sorted(r["note"] for r in reminders.pending()) == [f"note {n}" for n in range(4)]
+            assert len({r["id"] for r in reminders.pending()}) == 4, "each its own id"
+            assert data.tasks_screen()["note_limit"] == reminders.NOTE_LIMIT
+        finally:
+            srv.close()
+            reminders.STATE_FILE = keep_file
+            auth.STATE_FILE = keep
+            auth._cache.update(mtime=None, state=None)
+
+
+def test_the_week_and_absences_screen():
+    """Week: the timetable Sunday first (today marked), and each counted course's absences as 🎒 Attendance shows them;
+    one more or one fewer through attendance.adjust (only a counted course, only ±1). Two changes at once (the
+    chat and the app) are both kept."""
+    from uninotifier import attendance
+    from uninotifier.web import actions, data
+    with tempfile.TemporaryDirectory() as tmp:
+        auth, keep = _isolated_auth(tmp)
+        keep_file = attendance.FILE
+        attendance.FILE = Path(tmp) / "attendance.json"
+        srv = _Server()
+        try:
+            week = data.week(datetime(2026, 12, 1, 10, 0))               # a Tuesday, the fixture timetable
+            assert [d["day"] for d in week["days"]] == list(data.WEEK)
+            assert [d["day"] for d in week["days"] if d["today"]] == ["tue"]
+            assert any(d["lectures"] for d in week["days"]), "the fixture timetable has lectures"
+            for day in week["days"]:
+                starts = [data._minutes(lec["start"]) for lec in day["lectures"]]
+                assert starts == sorted(starts), "each day in time order"
+            counted = week["attendance"]
+            assert counted and {"course", "count", "allowed", "left", "state", "kind"} <= set(counted[0])
+            course = counted[0]["course"]
+
+            jar = {"Cookie": srv.pair(auth.new_pairing())[1]["set-cookie"].split(";")[0]}
+            post = {**jar, **srv.origin, "Content-Type": "application/json"}
+            ask = lambda body: srv.ask("POST", "/api/absences", headers=post, body=json.dumps(body).encode())
+            assert srv.ask("GET", "/api/week")[0] == 401 and srv.ask("GET", "/api/week", headers=jar)[0] == 200
+            status, _, body = ask({"course": course, "delta": 1})
+            row = next(a for a in json.loads(body)["attendance"] if a["course"] == course)
+            assert status == 200 and row["count"] == 1 and attendance.count(course) == 1
+            assert ask({"course": course, "delta": -1})[0] == 200 and attendance.count(course) == 0
+            assert ask({"course": course, "delta": -1})[0] == 200 and attendance.count(course) == 0, "never below 0"
+            for bad in ({"course": "Not A Course", "delta": 1}, {"course": course, "delta": 2}, {"course": course, "delta": True},
+                        {"course": course, "delta": "1"}, {"course": 5, "delta": 1}):
+                status, _, body = ask(bad)
+                assert status == 400 and json.loads(body)["error"], bad
+            assert attendance.count(course) == 0
+
+            real_load = attendance.load
+
+            def slow_load():
+                record = real_load()
+                time.sleep(0.05)
+                return record
+            attendance.load = slow_load
+            try:
+                workers = [threading.Thread(target=attendance.adjust, args=(course, 1)) for _ in range(4)]
+                for w in workers:
+                    w.start()
+                for w in workers:
+                    w.join()
+            finally:
+                attendance.load = real_load
+            assert attendance.count(course) == 4, "four at once, four counted"
+            assert actions.absence({"course": course, "delta": -1}) == (True, "")
+        finally:
+            srv.close()
+            attendance.FILE = keep_file
+            auth.STATE_FILE = keep
+            auth._cache.update(mtime=None, state=None)
+
+
+def test_finals_watch_and_the_registration_plan_in_the_app():
+    """Grades: Finals Watch as the bot keeps it, switched on and off like /finals on|off, and Check Grades Now through
+    finals_flow (one portal reading at a time). Degree: the Registration Plan from the last transcript — pure rules,
+    never registering anything — with each reason as a code the app words in its language."""
+    from support import _plan_html
+    from uninotifier import degreeplan, finals, portal
+    from uninotifier.bot import finals_flow, portal_flow
+    from uninotifier.web import actions, data
+    with tempfile.TemporaryDirectory() as tmp:
+        keep = (finals.STATE_FILE, data.TRANSCRIPT_FILE, portal.credentials, finals_flow.run_finals_check)
+        finals.STATE_FILE = Path(tmp) / "finals.json"
+        data.TRANSCRIPT_FILE = Path(tmp) / "transcript.json"
+        try:
+            screen = data.finals_screen()
+            assert screen["enabled"] is False and screen["courses"] == [] and screen["pass_mark"] == 50
+            portal.credentials = lambda: None
+            assert actions.switch("FINALS_WATCH", True) == (True, actions._finals_switch(True))
+            assert "portal login" in actions.switch("FINALS_WATCH", True)[1], "on, and says what it still needs"
+            assert finals.load()["enabled"] is True and finals.load()["last_check"] == 0 and data.finals_screen()["on"]
+            assert actions.switch("FINALS_WATCH", False) == (True, "") and finals.load()["enabled"] is False
+            assert actions.finals_check() == (False, "Finals Watch needs the portal login (PORTAL_USERNAME, PORTAL_PASSWORD in .env).")
+
+            portal.credentials = lambda: ("user", "pw")
+            ran = []
+            finals_flow.run_finals_check = lambda manual, message_id: ran.append((manual, message_id)) or portal_flow._portal_lock.release()
+            assert actions.finals_check() == (True, "")
+            for _ in range(50):
+                if ran:
+                    break
+                time.sleep(0.02)
+            assert ran == [(True, None)] and not portal_flow._portal_lock.locked(), "the reading released the portal lock"
+            portal_flow._portal_lock.acquire()
+            try:
+                assert actions.finals_check()[0] is False, "one portal reading at a time"
+            finally:
+                portal_flow._portal_lock.release()
+
+            state = finals.load()
+            state.update(term="First Semester", published=1, total=2,
+                         courses=[{"code": "0900101", "name": "مهارات الدراسة", "mark": 81.0},
+                                  {"code": "0900102", "name": "الكتابة الأكاديمية", "mark": None}])
+            finals.save(state)
+            screen = data.finals_screen()
+            assert [c["mark"] for c in screen["courses"]] == [81.0, None] and screen["courses"][0]["name_ar"] == "مهارات الدراسة"
+
+            # a reading keeps a switch made while it read (it used to put the old one back), and the code notice
+            started = time.time()
+            reading = finals.load()                      # what a reading loaded, before the owner's switch
+            finals.set_enabled(True, now=started + 1)
+            reading["enabled"], reading["last_check"] = False, started + 30
+            finals.save_reading(reading, started)
+            assert finals.load()["enabled"] is True and finals.load()["last_check"] == 0, "the switch survived the reading"
+            assert finals.note_code_asked(now=started) and not finals.note_code_asked(now=started + 60)
+            stale = finals.load()
+            stale["code_notice"] = 0
+            finals.save_reading(stale, time.time())
+            assert finals.load()["code_notice"] == started, "the notice is not forgotten: no repeat every 15 min"
+            finals.set_enabled(False)
+
+            # off inside the timetable's finals window: paused for that window (on before, off after)
+            sch = {"finals": {"from": "2026-01-01", "to": "2099-01-01"}}
+            assert finals.active(state=finals.load(), sch=sch), "the window switches it on by itself"
+            finals.set_enabled(False, sch=sch)
+            assert not finals.active(state=finals.load(), sch=sch) and finals.load()["paused_for"] == "2026-01-01"
+            finals.set_enabled(True, sch=sch)
+            assert finals.active(state=finals.load(), sch=sch) and finals.load()["paused_for"] is None
+            finals.set_enabled(False)
+
+            assert data.registration_plan() == {"available": False}
+            plan = degreeplan.parse(_plan_html())
+            data.TRANSCRIPT_FILE.write_text(json.dumps({"at": 1, "result": {"data": {"plan": plan, "semesters": []}}},
+                                                       ensure_ascii=False), encoding="utf-8")
+            advice = data.registration_plan()
+            assert advice["available"] and advice["left"] > 0 and advice["proposals"]
+            codes = {e["code"] for e in advice["entries"]}
+            for offer in advice["proposals"]:
+                assert set(offer["codes"]) <= codes and offer["total"] <= offer["hours"]
+            assert all(e["reason"] in (None, "prereq", "senior", "military", "status") for e in advice["entries"])
+            retake = next(e for e in advice["entries"] if e["kind"] == "retake")
+            assert retake["name_ar"] == "هياكل البيانات"
+            json.dumps(advice)
+            no_prereqs = json.loads(json.dumps(plan))
+            del no_prereqs["categories"][0]["courses"][0]["prereqs"]
+            data.TRANSCRIPT_FILE.write_text(json.dumps({"at": 1, "result": {"data": {"plan": no_prereqs}}}), encoding="utf-8")
+            assert data.registration_plan() == {"available": False}, "a plan read before prerequisites were kept"
+            odd = json.loads(json.dumps(plan))
+            odd["categories"][0]["courses"] = [{"prereqs": []}]
+            data.TRANSCRIPT_FILE.write_text(json.dumps({"at": 1, "result": {"data": {"plan": odd}}}), encoding="utf-8")
+            assert data.registration_plan() == {"available": False}, "an odd plan: none, never a crash"
+        finally:
+            finals.STATE_FILE, data.TRANSCRIPT_FILE, portal.credentials, finals_flow.run_finals_check = keep
+
+
+def test_the_app_command_sends_a_one_time_link():
+    """📱 /app (the word "app" on Slack): the web app off -> what to set; no tunnel name -> this PC's pair command;
+    else a button with a one-time https link that only shows the Pair page (a link preview spends nothing)."""
+    from uninotifier.bot import app as bot_app, web_flow
+    assert ("app", "📱 Open the App on Your Phone") in bot_app.COMMANDS
+    with tempfile.TemporaryDirectory() as tmp:
+        auth, keep = _isolated_auth(tmp)
+        try:
+            text, rows = web_flow.view()
+            assert "WEB_APP=true" in text and rows[-1] == web_flow.chat.BACK_ROW
+            os.environ["WEB_APP"] = "true"
+            text, rows = web_flow.view()
+            assert "WEB_HOST" in text and "uninotifier.web pair" in text
+            os.environ["WEB_HOST"] = "app.example.invalid"
+            text, rows = web_flow.view()
+            link = rows[0][0]["url"]
+            assert link.startswith("https://app.example.invalid/pair?code=") and "once" in text
+            code = link.split("code=", 1)[1]
+            assert auth.pairing_open(code) and auth.redeem(code) and not auth.pairing_open(code)
+            auth.STATE_FILE.write_text("not json", encoding="utf-8")
+            assert "could not be made" in web_flow.view()[0]
+        finally:
+            for name in ("WEB_APP", "WEB_HOST"):
+                os.environ.pop(name, None)
+            auth.STATE_FILE = keep
+            auth._cache.update(mtime=None, state=None)
+
+
+def test_phone_notifications_are_encrypted_signed_and_sent_only_to_push_services():
+    """Web Push: each message is encrypted for its device as RFC 8291 says (its own test vector, byte for byte), signed
+    with this PC's key (VAPID, no personal e-mail in it), sent only to the known push services, every feed entry once,
+    oldest first, never a flood of old ones; a device its service says is gone is forgotten."""
+    import requests
+    from cryptography.hazmat.primitives import hashes
+    from cryptography.hazmat.primitives.asymmetric import ec
+    from cryptography.hazmat.primitives.asymmetric.utils import encode_dss_signature
+    from uninotifier.web import push
+
+    # RFC 8291, Appendix A
+    sender = ec.derive_private_key(int.from_bytes(push.unb64("yfWPiYE-n46HLnH0KqZOF1fJJU3MYrct3AELtAQ-oRw"), "big"), ec.SECP256R1())
+    body = push.encrypt(b"When I grow up, I want to be a watermelon",
+                        "BCVxsr7N_eNgVRqvHtD0zTZsEc6-VV-JvLexhqUzORcxaOzi6-AYWXvTBHm4bjyPjs7Vd8pZGH6SRpkNtoIAiw4",
+                        "BTBZMqHH6r4Tts7J_aSIgg", sender=sender, salt=push.unb64("DGv6ra1nlYgDCS1FRnbzlw"))
+    assert push.b64(body) == ("DGv6ra1nlYgDCS1FRnbzlwAAEABBBP4z9KsN6nGRTbVYI_c7VJSPQTBtkgcy27mlmlMoZIIgDll6e3vCYLocInmYWAmS6Tl"
+                              "zAC8wEqKK6PBru3jl7A_yl95bQpu6cVPTpK4Mqgkf1CXztLVBSt2Ks3oZwbuwXPXLWyouBWLVWGNWQexSgSxsj_Q"
+                              "ulcy4a-fN")
+
+    with tempfile.TemporaryDirectory() as tmp:
+        keep = (push.KEY_FILE, push.STATE_FILE, requests.post)
+        push.KEY_FILE, push.STATE_FILE = Path(tmp) / "web_push_key.pem", Path(tmp) / "web_push.json"
+        feed_mod, keep_feed = _isolated_feed(tmp)
+        os.environ.update(WEB_APP="true", WEB_HOST="app.example.invalid")
+        try:
+            assert push.public_key() == push.public_key() and push.KEY_FILE.exists(), "made once, then kept"
+            header = push.vapid_header("https://web.push.apple.com/QGuQyavXutnMOw", now=1000)
+            token, key = header[len("vapid t="):].split(", k=")
+            head, claims, signature = token.split(".")
+            claims = json.loads(push.unb64(claims))
+            assert claims == {"aud": "https://web.push.apple.com", "exp": 1000 + 12 * 3600, "sub": "https://app.example.invalid"}
+            raw = push.unb64(signature)
+            ec.EllipticCurvePublicKey.from_encoded_point(ec.SECP256R1(), push.unb64(key)).verify(
+                encode_dss_signature(int.from_bytes(raw[:32], "big"), int.from_bytes(raw[32:], "big")),
+                f"{head}.{token.split('.')[1]}".encode(), ec.ECDSA(hashes.SHA256()))       # raises if not this PC's
+
+            phone = ec.generate_private_key(ec.SECP256R1())
+            keys = {"p256dh": push.b64(push.raw_public(phone)), "auth": push.b64(os.urandom(16))}
+            apple = "https://web.push.apple.com/abc"
+            for bad in ("http://web.push.apple.com/abc", "https://evil.example/x", "https://push.apple.com.evil.example/x",
+                        "https://127.0.0.1/x", None, "https://web.push.apple.com/" + "x" * 1001):
+                assert push.subscribe(bad, keys), bad
+            assert push.subscribe(apple, {"p256dh": "short", "auth": keys["auth"]})
+            assert push.subscribe(apple, {"p256dh": keys["p256dh"], "auth": "QQ"}) and push.subscribe(apple, "x")
+            assert push.devices() == 0
+            assert push.subscribe(apple, keys, "iPhone Safari") == "" and push.devices() == 1
+            assert push.subscribe("https://fcm.googleapis.com/fcm/send/x", keys) == "" and push.devices() == 2
+
+            sent = []
+
+            def fake_post(url, data=None, timeout=None, headers=None):
+                assert timeout == push.TIMEOUT, "every push request has a timeout"
+                sent.append((url, data, headers))
+                status = 410 if "fcm" in url else 201
+                return type("R", (), {"status_code": status})()
+            requests.post = fake_post
+            assert push.test() == 1 and push.devices() == 1, "the gone device is forgotten"
+            assert push._load()["subs"][push._id(apple)]["key"] == push.public_key(), "kept with the key it used"
+            url, data, headers = sent[-1]
+            assert headers["Content-Encoding"] == "aes128gcm" and headers["Authorization"].startswith("vapid t=")
+            push.test()
+            assert sent[-1][1][21:86] != data[21:86], "a fresh sender key for every message (bytes 21-86 of the body)"
+
+            # the feed: only what came after the first device subscribed; each new entry once, by its id, oldest first
+            sent.clear()
+            push._seen_files.clear()
+            since = push._load()["since"]
+            feed_mod.add("moodle", "From before", now=since - 10)
+            feed_mod.add("message", "Doctor's message", "Hello", now=since + 20)
+            feed_mod.add("moodle", "New file", now=since + 10)
+            assert push.tick(now=since + 30) == 2 and [s[0] for s in sent] == [apple, apple]
+            assert json.loads(sent[0][1] and push.message({"title": "x"})) and push.tick(now=since + 31) == 0, "each once"
+            feed_mod.add("moodle", "Too old", now=since + 40)
+            assert push.tick(now=since + 40 + push.MAX_AGE + 1) == 0, "older than MAX_AGE: never pushed"
+
+            # no network: the entry waits for the next look, never lost, never doubled
+            def offline(*a, **k):
+                raise requests.ConnectionError("down")
+            requests.post = offline
+            feed_mod.add("message", "While offline", now=since + 5000)
+            assert push.tick(now=since + 5001) == 0 and push._seen_files["retry"]
+            requests.post = fake_post
+            sent.clear()
+            assert push.tick(now=since + 5002) == 1 and len(sent) == 1, "sent once the network is back"
+            payload = json.loads(push.message({"title": "T", "text": "x" * 999, "id": "7"}))
+            assert payload["url"] == "/#updates" and len(payload["body"]) == push.TEXT_LIMIT
+
+            requests.post = offline
+            assert push.send_all(b"{}") == (0, 1) and push.devices() == 1, "no network: nothing forgotten"
+            assert push.unsubscribe(apple) and push.devices() == 0 and not push.unsubscribe(apple)
+            push._seen_files.clear()
+            assert push.tick(now=since + 6000) == 0, "no device: nothing to do"
+
+            # back on after a pause: nothing from the pause floods in
+            feed_mod.add("moodle", "During the pause", now=since + 7000)
+            requests.post = fake_post
+            sent.clear()
+            assert push.subscribe(apple, keys, now=since + 8000) == ""
+            push._seen_files.clear()
+            assert push.tick(now=since + 8001) == 0 and not sent
+
+            # a key the device subscribed with that this PC no longer has, or a service saying 401/403: forgotten
+            state = push._load()
+            next(iter(state["subs"].values()))["key"] = "another key"
+            push._save(state)
+            assert push.send_all(b"{}") == (0, 0) and push.devices() == 0
+            assert push.allowed("https://[") is False and push.allowed(5) is False
+        finally:
+            push.KEY_FILE, push.STATE_FILE, requests.post = keep
+            push._key_cache.clear()
+            push._seen_files.clear()
+            feed_mod.FEED_FILE = keep_feed
+            for name in ("WEB_APP", "WEB_HOST"):
+                os.environ.pop(name, None)
+
+
+
+def test_the_app_subscribes_a_device_through_the_server():
+    """Subscribe, test and unsubscribe go through the paired session, the exact Origin and JSON, like every action."""
+    from cryptography.hazmat.primitives.asymmetric import ec
+    from uninotifier.web import push
+    with tempfile.TemporaryDirectory() as tmp:
+        auth, keep = _isolated_auth(tmp)
+        keep_push = (push.KEY_FILE, push.STATE_FILE, push.send_all)
+        push.KEY_FILE, push.STATE_FILE = Path(tmp) / "key.pem", Path(tmp) / "push.json"
+        push.send_all = lambda payload, urgent=False, budget=None: (push.devices(), 0)
+        srv = _Server()
+        try:
+            jar = {"Cookie": srv.pair(auth.new_pairing())[1]["set-cookie"].split(";")[0]}
+            post = {**jar, **srv.origin, "Content-Type": "application/json"}
+            state = json.loads(srv.ask("GET", "/api/settings", headers=jar)[2])
+            assert state["push"]["public_key"] == push.public_key() and state["push"]["devices"] == 0
+            keys = {"p256dh": push.b64(push.raw_public(ec.generate_private_key(ec.SECP256R1()))), "auth": push.b64(os.urandom(16))}
+            ask = lambda path, body: srv.ask("POST", path, headers=post, body=json.dumps(body).encode())
+            assert ask("/api/push/subscribe", {"endpoint": "https://evil.example/x", "keys": keys})[0] == 400
+            status, _, body = ask("/api/push/subscribe", {"endpoint": "https://web.push.apple.com/x", "keys": keys})
+            assert status == 200 and json.loads(body)["devices"] == 1
+            assert json.loads(ask("/api/push/test", {})[2])["sent"] == 1
+            assert json.loads(ask("/api/push/unsubscribe", {"endpoint": "https://web.push.apple.com/x"})[2])["devices"] == 0
+            push.KEY_FILE.write_text("not a key", encoding="utf-8")
+            push._key_cache.clear()
+            status, _, body = srv.ask("GET", "/api/settings", headers=jar)
+            assert status == 200 and json.loads(body)["push"] is None, "an unreadable key never breaks Settings"
+            assert srv.ask("POST", "/api/push/test", headers={**srv.origin, "Content-Type": "application/json"}, body=b"{}")[0] == 401
+        finally:
+            srv.close()
+            push.KEY_FILE, push.STATE_FILE, push.send_all = keep_push
+            push._key_cache.clear()
+            auth.STATE_FILE = keep
+            auth._cache.update(mtime=None, state=None)
+
+
+def _isolated_term(tmp: str):
+    """gpa.json, attendance.json, the feed, Moodle's saved state and the portal cache, all in `tmp`."""
+    from uninotifier import attendance, feed, gpa
+    from uninotifier.web import data
+    keep = (gpa.STATE_FILE, attendance.FILE, feed.FEED_FILE, data.STATE_FILE, data.TRANSCRIPT_FILE)
+    gpa.STATE_FILE = Path(tmp) / "gpa.json"
+    attendance.FILE = Path(tmp) / "attendance.json"
+    feed.FEED_FILE = Path(tmp) / "web_feed.json"
+    data.STATE_FILE = Path(tmp) / "saved_items.json"
+    data.TRANSCRIPT_FILE = Path(tmp) / "portal_cache" / "transcript.json"
+
+    def restore():
+        gpa.STATE_FILE, attendance.FILE, feed.FEED_FILE, data.STATE_FILE, data.TRANSCRIPT_FILE = keep
+    return restore
+
+
+def _a_counted_day(now: datetime):
+    """A day of the last two weeks with lectures that count (the fixture timetable), and its courses."""
+    from datetime import timedelta
+    from uninotifier import attendance
+    for back in range(1, 14):
+        day = (now - timedelta(days=back)).date()
+        if attendance.courses_on(day):
+            return day, attendance.courses_on(day)
+    raise AssertionError("the fixture timetable has counted lectures")
+
+
+def test_courses_grades_and_the_record_in_the_app():
+    """Courses: each course of the term with its next lecture, absences, marks (gpa.json), open tasks and the updates
+    that name it. Grades: the GPA and each course's marks. Record: every term and the balance from the portal answers
+    the bot keeps — nothing is read from the portal. Each needs a paired device."""
+    from uninotifier import gpa, schedule
+    from uninotifier.web import data
+    with tempfile.TemporaryDirectory() as tmp:
+        auth, keep = _isolated_auth(tmp)
+        restore = _isolated_term(tmp)
+        srv = _Server()
+        try:
+            name = sorted({lec["course"] for day in schedule.load_schedule()["days"].values() for lec in day})[0]
+            now = datetime(2026, 12, 1, 10, 0)
+            state = gpa.load()
+            state.update(cgpa=75.0, passed_hours=90)
+            state["courses"] = {name: {**gpa.new_course(), "midterm": {"got": 20.0, "out_of": 30.0}},
+                                "Course Not On The Timetable": gpa.new_course()}
+            gpa.save(state)
+            data.STATE_FILE.write_text(json.dumps({"deadlines": {"assign-1": {
+                "type": "assign", "name": "Invented Report", "course": name,
+                "url": "https://elearning.example.invalid/mod/assign/view.php?id=1", "timestamp": now.timestamp() + 7200}}}),
+                encoding="utf-8")
+            from uninotifier import feed
+            feed.FEED_FILE.write_text(json.dumps([{"id": "1", "at": now.timestamp(), "kind": "moodle", "title": f"New file in {name}",
+                                                   "text": "", "url": None}]), encoding="utf-8")
+
+            screen = data.courses_screen(now)
+            found = {c["name"]: c for c in screen["courses"]}
+            assert name in found and "Course Not On The Timetable" in found, "the timetable's, then the rest of gpa.json"
+            course = found[name]
+            assert course["marks"]["midterm"] == {"got": 20.0, "out_of": 30.0} and course["marks"]["ceiling"] == 90.0
+            assert course["marks"]["grade"] is None and course["marks"]["official"] is False
+            assert [t["name"] for t in course["tasks"]] == ["Invented Report"]
+            assert [u["title"] for u in course["updates"]] == [f"New file in {name}"]
+            assert course["next"] and course["next"]["starts"] > now.timestamp() and course["slots"]
+            assert found["Course Not On The Timetable"]["next"] is None and not found["Course Not On The Timetable"]["tasks"]
+            assert course["marks"]["key"] == name, "the marks sheet saves under gpa.json's own name"
+            json.dumps(screen)
+            assert data._owner({"title": "New file in Physics Lab"}, ["Physics", "Physics Lab"]) == "Physics Lab"
+            assert data._owner({"title": "Physics quiz", "text": ""}, ["Physics", "Physics Lab"]) == "Physics"
+            assert data._owner({"title": "Astrophysics news"}, ["Physics"]) is None, "whole words only"
+            from uninotifier import lecturelinks
+            keep_links = lecturelinks.LINKS_FILE
+            lecturelinks.LINKS_FILE = Path(tmp) / "lecture_links.json"
+            try:
+                assert data._join_links() == {}
+                lecturelinks.LINKS_FILE.write_text(json.dumps({
+                    "Online Course": {"url": "https://teams.microsoft.com/l/meetup-join/invented"},
+                    "Plain Course": {"url": "http://zoom.us/j/1"}, "Odd": "not an entry", "None": {"url": None}}), encoding="utf-8")
+                assert data._join_links() == {"Online Course": "https://teams.microsoft.com/l/meetup-join/invented"}, "https only"
+                lecturelinks.LINKS_FILE.write_text("[1]", encoding="utf-8")
+                assert data._join_links() == {}
+            finally:
+                lecturelinks.LINKS_FILE = keep_links
+
+            grades = data.grades_screen()
+            assert grades["cumulative"] == 75.0 and grades["pass_mark"] == 50 and "finals" in grades
+            assert {c["name"] for c in grades["courses"]} == {name, "Course Not On The Timetable"}
+            assert {c["name"]: c["page"] for c in grades["courses"]}[name] == name, "a row opens its course page"
+
+            assert data.record() == {"transcript": None, "balance": None, "pass_mark": 50.0}, "nothing read yet: none"
+            data.TRANSCRIPT_FILE.parent.mkdir()
+            data.TRANSCRIPT_FILE.write_text(json.dumps({"at": 5, "result": {"figures": {"cgpa": 75.0, "passed_hours": 90},
+                "data": {"semesters": [{"term": "First semester 2026/2027", "average": 80.5, "cumulative": 75.0,
+                                        "courses": [{"code": "0900101", "name": "مادة", "hours": 3, "mark": 81,
+                                                     "passed": True, "repeated": False}, "not a course"]}, "odd",
+                                       {"term": "Second semester 2025/2026", "average": 60.0, "cumulative": 70.0,
+                                        "courses": [{"code": "0900101", "name": "مادة", "hours": 3, "mark": 40,
+                                                     "passed": False, "repeated": False}]}]}}}),
+                encoding="utf-8")
+            (data.TRANSCRIPT_FILE.parent / "balance.json").write_text(json.dumps({"at": 6, "result": {"figures": {"balance": 0.0}}}),
+                                                                       encoding="utf-8")
+            record = data.record()
+            term = record["transcript"]["terms"][0]
+            assert len(record["transcript"]["terms"]) == 2 and term["average"] == 80.5 and len(term["courses"]) == 1
+            older = record["transcript"]["terms"][1]["courses"][0]
+            assert older["passed"] is False and older["repeated"] is True, "retaken in a newer term, as Slack says"
+            assert term["courses"][0]["name_ar"] == "مادة" and term["courses"][0]["mark"] == 81
+            assert record["balance"] == {"at": 6.0, "total": 0.0}
+            (data.TRANSCRIPT_FILE.parent / "balance.json").write_text("not json", encoding="utf-8")
+            assert data.record()["balance"] is None
+
+            jar = {"Cookie": srv.pair(auth.new_pairing())[1]["set-cookie"].split(";")[0]}
+            for path in ("/api/courses", "/api/grades", "/api/record"):
+                assert srv.ask("GET", path)[0] == 401, path
+                status, _, body = srv.ask("GET", path, headers=jar)
+                assert status == 200 and json.loads(body), path
+        finally:
+            srv.close()
+            restore()
+            auth.STATE_FILE = keep
+            auth._cache.update(mtime=None, state=None)
+
+
+def test_marks_whole_days_and_gpa_targets_from_the_app():
+    """The app types your marks before the final (as the GPA screen's Coursework on Slack), records a whole day's
+    attendance at once (as the 🎒 question does: idempotent, only a recent day that had counted lectures, only its
+    own lectures) and works out a GPA target (gpa.plan: changes nothing). Bad input is refused and changes nothing;
+    a mark typed while the Midterm Watch saves waits for it (gpa.lock) instead of being lost."""
+    from datetime import timedelta
+    from uninotifier import attendance, gpa
+    from uninotifier.web import actions, data
+    with tempfile.TemporaryDirectory() as tmp:
+        auth, keep = _isolated_auth(tmp)
+        restore = _isolated_term(tmp)
+        srv = _Server()
+        try:
+            state = gpa.load()
+            state.update(cgpa=75.0, passed_hours=90)
+            state["courses"] = {"Invented Course": gpa.new_course(), "Another Course": gpa.new_course()}
+            gpa.save(state)
+            assert actions.marks({"course": "Invented Course", "got": 42, "out_of": 60}) == (True, "")
+            assert gpa.coursework(gpa.load()["courses"]["Invented Course"]) == (42.0, 60.0)
+            before = json.dumps(gpa.load(), sort_keys=True)
+            for bad in ({"course": "Not A Course", "got": 1, "out_of": 60}, {"course": "Invented Course", "got": 61, "out_of": 60},
+                        {"course": "Invented Course", "got": 1, "out_of": 100}, {"course": "Invented Course", "got": True, "out_of": 60},
+                        {"course": "Invented Course", "got": "42", "out_of": 60}, {"course": None}, {"course": "Invented Course", "got": -1, "out_of": 60}):
+                done, problem = actions.marks(bad)
+                assert not done and problem, bad
+            assert json.dumps(gpa.load(), sort_keys=True) == before, "a refused mark changes nothing"
+            assert actions.marks({"course": "Invented Course", "clear": True}) == (True, "")
+            assert gpa.coursework(gpa.load()["courses"]["Invented Course"]) is None
+
+            gpa.lock.acquire()                                # the Midterm Watch is saving
+            worker = threading.Thread(target=actions.marks, args=({"course": "Another Course", "got": 30, "out_of": 50},))
+            try:
+                worker.start()
+                time.sleep(0.1)
+                assert worker.is_alive(), "waits for the other save"
+            finally:
+                gpa.lock.release()
+            worker.join(5)
+            assert gpa.coursework(gpa.load()["courses"]["Another Course"]) == (30.0, 50.0)
+            for writer, args in ((gpa.set_base, (76.0, 93)), (gpa.record_portal_grades, ({"Invented Course": 88.0},)),
+                                 (gpa.sync_retakes, ({"Another Course": 40.0},))):      # the Finals Watch, /transcript
+                gpa.lock.acquire()
+                worker = threading.Thread(target=writer, args=args)
+                try:
+                    worker.start()
+                    time.sleep(0.05)
+                    assert worker.is_alive(), f"{writer.__name__} waits for the lock"
+                finally:
+                    gpa.lock.release()
+                worker.join(5)
+            saved = gpa.load()
+            assert saved["cgpa"] == 76.0 and saved["courses"]["Invented Course"]["portal_grade"] == 88.0
+            assert saved["courses"]["Another Course"]["old_grade"] == 40.0
+            assert gpa.coursework(saved["courses"]["Another Course"]) == (30.0, 50.0), "the typed mark survived them all"
+            state = gpa.load()
+            state["courses"]["Invented Course"]["portal_grade"] = None
+            state["courses"]["Another Course"].update(retake=False, old_grade=None, retake_source=None)
+            gpa.save(state)
+
+            answer, problem = actions.gpa_plan({"target": 80, "scope": "semester"})
+            assert not problem and answer["status"] in ("secured", "reachable", "out_of_reach") and answer["needed"] is not None
+            assert set(answer["each"]) == {"Invented Course", "Another Course"}, "both still without a grade"
+            assert answer["ceilings"] == {"Invented Course": 100.0, "Another Course": 80.0}, "30 of 50 lost 20 already"
+            for bad in ({"target": 0, "scope": "semester"}, {"target": 101, "scope": "cgpa"}, {"target": True, "scope": "cgpa"},
+                        {"target": 80, "scope": "year"}, {}):
+                assert actions.gpa_plan(bad)[0] is None, bad
+
+            now = datetime.now()
+            day, courses = _a_counted_day(now)
+            stamp = day.isoformat()
+            assert any(d["day"] == stamp for d in data.week(now)["recent"]), "a recent day can be recorded"
+            assert actions.attend_day({"day": stamp, "absent": [courses[0]]}) == (True, "")
+            assert attendance.count(courses[0]) == 1 and attendance.load()["answered"][stamp] in ("some", "none")
+            assert actions.attend_day({"day": stamp, "absent": [courses[0], courses[0]]}) == (True, "")
+            assert attendance.count(courses[0]) == 1, "the same day twice counts once"
+            assert actions.attend_day({"day": stamp, "absent": []}) == (True, "")
+            assert attendance.count(courses[0]) == 0 and attendance.load()["answered"][stamp] == "all", "answered again: replaced"
+            before_class = datetime.combine(day, datetime.min.time()).timestamp() + 60
+            done, problem = actions.attend_day({"day": stamp, "absent": []}, now=before_class)
+            assert not done and "not started" in problem, "never a day whose lectures are still to come"
+            future = (now + timedelta(days=2)).date().isoformat()
+            for bad in ({"day": future, "absent": []}, {"day": "2020-01-01", "absent": []},
+                        {"day": "not a day", "absent": []}, {"day": stamp, "absent": ["Not That Day"]},
+                        {"day": stamp, "absent": "all"}, {"day": 5, "absent": []}):
+                done, problem = actions.attend_day(bad)
+                assert not done and problem, bad
+            assert attendance.count(courses[0]) == 0
+
+            jar = {"Cookie": srv.pair(auth.new_pairing())[1]["set-cookie"].split(";")[0]}
+            post = {**jar, **srv.origin, "Content-Type": "application/json"}
+            ask = lambda path, body: srv.ask("POST", path, headers=post, body=json.dumps(body).encode())
+            status, _, body = ask("/api/marks", {"course": "Invented Course", "got": 10, "out_of": 20})
+            assert status == 200 and json.loads(body)["courses"], "answers with the Grades screen"
+            assert ask("/api/marks", {"course": "Nope", "got": 1, "out_of": 2})[0] == 400
+            status, _, body = ask("/api/gpa-plan", {"target": 70, "scope": "cgpa"})
+            assert status == 200 and json.loads(body)["scope"] == "cgpa"
+            assert ask("/api/gpa-plan", {"target": "x", "scope": "cgpa"})[0] == 400
+            status, _, body = ask("/api/attend-day", {"day": stamp, "absent": courses[:1]})
+            assert status == 200 and json.loads(body)["attendance"] and attendance.count(courses[0]) == 1
+            assert ask("/api/attend-day", {"day": "2020-01-01", "absent": []})[0] == 400
+            assert srv.ask("POST", "/api/marks", headers={**srv.origin, "Content-Type": "application/json"}, body=b"{}")[0] == 401
+        finally:
+            srv.close()
+            restore()
+            auth.STATE_FILE = keep
+            auth._cache.update(mtime=None, state=None)
+
+
+def test_today_asks_about_attendance_once_the_day_is_over():
+    """Today's "Did you attend?" comes once the day's last counted lecture is over (as Slack asks), and goes away once
+    answered; today's reminders sit on the day's rail."""
+    from datetime import timedelta
+    from uninotifier import attendance, schedule
+    from uninotifier.web import data
+    with tempfile.TemporaryDirectory() as tmp:
+        restore = _isolated_term(tmp)
+        try:
+            sched = schedule.load_schedule()
+            day, courses = _a_counted_day(datetime.now())
+            over = attendance.day_over_at(day, sched)
+            names = data.Names()
+            before = attendance.load()
+            early = data.attend_question(over - timedelta(minutes=1), sched, before, names)
+            assert early is None or early["day"] != day.isoformat(), "not before its last lecture is over"
+            asked = data.attend_question(over, sched, before, names)
+            assert asked["day"] == day.isoformat() and [c["course"] for c in asked["courses"]] == courses
+            attendance.record_day(day, [])
+            again = data.attend_question(over, sched, attendance.load(), names)
+            assert again is None or again["day"] < day.isoformat(), "answered: not asked again (an older day may be)"
+            screen = data.today(over)
+            assert "attend" in screen and isinstance(screen["reminders_today"], list) and isinstance(screen["reminders"], int)
+        finally:
+            restore()

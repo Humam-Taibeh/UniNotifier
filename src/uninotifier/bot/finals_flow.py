@@ -43,10 +43,7 @@ def send_finals(messages: list[dict]) -> None:
 def auto_ask_code(attempt: int, rejected: bool) -> str | None:
     """An unattended check never waits for an answer; it says, now and then,
     that the portal wants a code and leaves it to /finals check."""
-    state = finals.load()
-    if time.time() - state.get("code_notice", 0) > finals.FAILURE_NOTICE_SECONDS:
-        state["code_notice"] = time.time()
-        finals.save(state)
+    if finals.note_code_asked():
         chat.send_view("🔐 *Finals Watch needs a verification code*\n\nThe portal asked for one. "
                   "Send /finals check and reply with the code when asked.", [chat.BACK_ROW])
     return None
@@ -64,6 +61,7 @@ def run_finals_check(manual: bool, message_id: int | None = None) -> None:
     (this term's grades), in the message the button was pressed on."""
     portal_flow._cancelled.clear()
     try:
+        started = time.time()
         state = finals.load()
         ask = portal_flow.ask_portal_code if manual else auto_ask_code
         unavailable = None
@@ -92,7 +90,7 @@ def run_finals_check(manual: bool, message_id: int | None = None) -> None:
                 else:
                     _show(message_id, f"⚠️ *Finals Watch couldn't read the portal*\n\n{escape_md(problem)}",
                           [[{"text": "🔄 Try Again", "callback_data": "finals:check"}], chat.BACK_ROW])
-            finals.save(state)
+            finals.save_reading(state, started)          # never undoes a switch or a notice made meanwhile
             return
         portal_flow.lock_grades(state.get("seen", {}))
         if state.get("base") and state["base"][0] is not None:
@@ -142,10 +140,7 @@ def handle_finals(arg: str, message_id: int | None = None) -> None:
             chat.send_view("⏳ *A portal request is already running.*", [chat.BACK_ROW])
         return
     if arg in ("on", "off"):
-        state = finals.load()
-        state["enabled"] = arg == "on"
-        state["last_check"] = 0                              # the first check comes right away
-        finals.save(state)
+        finals.set_enabled(arg == "on")                      # the first check comes right away
         if arg == "on" and portal.credentials() is None:
             chat.send_view(portal_flow.portal_setup_text(), [chat.BACK_ROW])
             return

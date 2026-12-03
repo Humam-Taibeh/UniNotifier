@@ -313,6 +313,25 @@ make each message — and each attempt — happen once. The check-in page of eve
 kept, its session key removed, in `data/checkin_pages/`. Checking in says you are
 there: switch it off (`false`) for a lecture you will miss.
 
+### Moodle messages and notifications
+
+A doctor's private message on Moodle, a group conversation, or a notification from the bell (an
+assignment graded, a quiz opening, ...) is forwarded as **💬 New Moodle Message** (who, when, the text)
+or **🔔 New Moodle Notification** (the subject and its text), with an *Open on Moodle* button
+(`inbox.py`). The phone's Moodle app does not always ring; this does.
+
+It costs no request of its own: the two reads (`core_message_get_conversations`,
+`message_popup_get_popup_notifications`) ride on the 2-minute probe's batched request, last, so a
+refusal stops only them. Only when a conversation has a new message are its last 10 messages read (one
+more request), so several messages sent between two looks all arrive, in order. The Moodle user id the
+reads need comes from the dashboard page that already gives the session key.
+
+Not forwarded: your own replies, forum-post notifications (the scheduled check tells each post), due-date
+reminders (the bot's own reminders tell those), and a
+notification you already read on Moodle. The first look only remembers what is there, and nothing
+older than it is ever sent. A message that could not be sent is sent at the next look. Reading never
+marks anything as read on Moodle. State: `data/inbox_watch.json`.
+
 ### Mark as done
 
 | Item | Behaviour |
@@ -795,6 +814,106 @@ anyone else in the workspace is a stranger to `access.py`. The app's **Home** pa
 (message number `HOME_ID`): drawn with the main menu at start and when opened empty, redrawn by
 `views.publish` at every press there. The menu state for Slack is kept apart (`data/ui_state.slack.json`).
 
+### The web app (`web/`)
+
+A third way in, beside Telegram and Slack: the app in a browser, on the phone (added to the Home Screen) and on
+the computer, in English or Arabic (right to left), light or dark (or as the device is), in Readex Pro (SIL OFL
+1.1, `web/static/fonts/OFL.txt`). It is on with `WEB_APP=true` in `.env`; the bot then serves it on this PC,
+`http://127.0.0.1:WEB_PORT` (8765 by default), and through the tunnel below from anywhere.
+
+**Four places** on the phone's bar — Today, Courses, Updates, Me — and a sidebar on a wide screen that lists every
+screen. Each thing has one home:
+
+- **Today**: the day as a rail — the day's lectures (past ones faded), the deadlines and reminders due today, a
+  Now mark, and the next lecture as a card (when nothing is left today, the next day's first lecture), with Join
+  for an online lecture whose meeting link the bot saved (`lecturelinks.py`, https only; also on its course page).
+  A banner counts the updates that are new since you last opened Updates. **Did you attend today?** comes once the day's
+  last counted lecture is over (the day of the last three still unanswered): All, None, or Missed some (tap the
+  ones you missed) — one save for the whole day, `attendance.record_day`, as Slack's 🎒 question records it.
+  Coming up lists the tasks due later. A Today / Week switch, 🔄 Check now and + (a new reminder) sit on top.
+- **Week**: the timetable one day at a time (a day picker, today marked), each lecture with its room or online.
+- **Courses**: each course of the term (the timetable's, then any other in `gpa.json`) with its next lecture, the
+  one thing it needs from you (an absence limit close, or the nearest task) and its marks so far; the colour bar is
+  olive when fine, amber when it needs you soon. **One course** has everything about it on one page: the next
+  lecture, the absences with one more / one fewer (`attendance.adjust`), the marks (midterm from the Midterm
+  Watch, your marks before the final, the official mark) with the best it can still reach (`gpa.ceiling`) and
+  Change marks, its open tasks (each with Remind me), and the latest updates that name it.
+- **Updates**: what the bot told you lately (the feed below), grouped New / Today / Earlier, filtered by Messages,
+  Moodle, Marks or Other; each with Open and Remind me; Mark all read. What was seen is remembered on the device.
+- **Me**: the GPA and the hours done, then Grades, What do I need?, Degree plan, Reminders, Attendance,
+  Transcript & balance and Settings.
+- **Grades**: the GPA and with this term so far; this term's marks as bars (each opens its course); + Add or change
+  a mark yourself (your marks before the final and what they are out of — the final is the rest of the 100 —
+  `gpa.set_coursework`, as Slack's Coursework); 🏁 Finals Watch (on/off as `/finals on|off`, this term's grades as
+  last read, Check my grades now through `finals_flow.run_finals_check` — one portal reading at a time).
+- **What do I need?**: in one course, the final mark needed for 50…90 from your marks before the final (worked out
+  on the device as you type); for a GPA, what this term's courses without a grade need for a target — this term or
+  cumulative — through `gpa.plan` (a course that already lost marks gives all it can, the others make up for it).
+  Nothing is saved.
+- **Degree plan**: the hours left, the 🗓️ Registration Plan for the next term (a suggestion for each number of
+  hours offered; the courses not open yet with their reasons — pure rules over the saved plan, `registration.py`;
+  nothing is ever registered), Open the registration portal, and, folded away, everything still to take, this
+  term's courses and the placement exams.
+- **Reminders**: today's and later ones (snooze an hour, delete), + New reminder in a sheet with quick times (in an
+  hour, tonight, tomorrow, before it is due, the next campus day, before the next lecture, or one you pick), kept
+  in the bot's own `reminders.json` through `reminders.py`; and every open task with Remind me.
+- **Attendance**: Did you attend? when it is due; Record a whole day (any day of the last 14 with counted
+  lectures: tap the ones you missed, save once; answering a day again replaces its answer); every course's
+  absences with one more / one fewer.
+- **Transcript & balance**: the tuition balance and every term (its average and the cumulative, each course's
+  mark) from the portal answers the bot keeps (`portal_cache/`, the same saved copies Slack answers from) —
+  nothing is read from the portal here.
+- **Settings**: 🔄 Check now (an ordinary /check; a sheet follows it until it is done), phone notifications, the
+  same switches as Slack's Settings (Auto Check-In with its warning, Auto Mark as done), Midterm and Finals
+  Watch, language, theme, motion, the paired devices, and signing this device out.
+
+A change goes through the bot's own code (`settings_flow.switch`, `exams_watch.set_enabled`, `checks.start_check`,
+`attendance`, `gpa`, `reminders` — `web/actions.py`), only from a paired device and only as a JSON POST from the
+app's own origin (no HTML form can send one). `gpa.json` is changed under `gpa.lock` (the Midterm Watch, Slack's
+GPA screen and the app), `attendance.json` under `attendance.lock`.
+
+- **Phone notifications** (`web/push.py`, Web Push). Settings → Notifications switches them on for the device
+  (on an iPhone, in the app on the Home Screen). The browser subscribes at its push service (Apple, Google,
+  Mozilla, Microsoft — no other address is accepted) with this PC's public key; the bot's push thread then sends
+  every new feed entry, oldest first, each once: encrypted for that device alone (RFC 8291 aes128gcm, checked
+  against the RFC's own test vector) and signed with this PC's key (VAPID ES256, a 12-hour token whose `sub` is
+  the app's https name, never an e-mail). A device its service reports gone (404/410) is forgotten. The key is
+  `data/web_push_key.pem`, made once; the devices `data/web_push.json`. It uses the `cryptography` package
+  (PyCA). A tap opens the app on Updates.
+- **The Updates feed** (`feed.py`, `data/web_feed.json`): every notification the scheduled check delivered
+  (`monitor/notify.deliver`) and every Moodle message or notification the Inbox Watch forwarded is kept once it
+  went out — as plain text, its leading emoji dropped, the last 200 only, https links only. Kept only while
+  `WEB_APP=true`; both processes write it under a file lock; an unreadable feed reads as empty and is never
+  overwritten. It is also what the push notifications will be sent from.
+
+- **From anywhere (the tunnel).** Tailscale Funnel (free for personal use) gives this PC a fixed https name,
+  `<pc>.<tailnet>.ts.net`, and relays it to `127.0.0.1:WEB_PORT`: `tailscale funnel --bg 8765` (approved once in
+  the Tailscale admin page), then `WEB_HOST=<that name>` in `.env`. The original Host reaches the server, so the
+  Host check and the Secure cookie work as they should. Nothing is opened on the router.
+- **Pairing a phone.** `/app` (the word `app` on Slack) sends a 📱 Open the App button with a one-time link to
+  the tunnel's name; tapping it on the phone shows the Pair page.
+- **Only your devices.** `python -m uninotifier.web pair` prints a one-time link (10 minutes, once): this PC's
+  own address until the tunnel gives the app its https name (`WEB_HOST`), then that one. The link opens a page
+  with a Pair button, and only the press spends the code: a link preview or a scanner that fetches the link
+  cannot use it up or take the session. The device then holds a long random token in an HttpOnly,
+  SameSite=Strict cookie (behind https also Secure, under the `__Host-` name), renewed while it is used.
+  `data/web_auth.json` keeps only SHA-256 hashes; the bot and the pair command change it under a file lock, and
+  a file that cannot be read is never taken as empty (that would sign every device out). A device unseen for 90
+  days, signed out, or pushed out by ten newer ones must pair again.
+- **Guards.** Pages are a fixed list (`server.STATIC`): no request path reaches the disk. `/api/` answers 401
+  without a session. A Host that is not this PC (or `WEB_HOST`) is refused, so a web page elsewhere cannot reach
+  the app through DNS rebinding (the tunnel must pass the original Host on); a POST must carry exactly one of the
+  app's own origins (scheme, name and port). A body is at most 16 KB, a silent connection is dropped after 15 s,
+  and a failure inside a request is logged redacted and reported, never printed raw. Every answer has a strict
+  Content-Security-Policy (no inline script or style, nothing from other sites), no framing, no referrer. No
+  request line is logged (a pairing code travels in one).
+- **No cost to the university.** A screen reads the bot's own files (`web/data.py`: the timetable, the last
+  check's deadlines, `gpa.json`, `attendance.json`, the saved portal answers); it never signs in anywhere. The
+  app refreshes every minute while open.
+- **Built safely.** The app (`web/static/`) has no framework and no build step; every text goes in with
+  `textContent`, so nothing from Moodle can run as code. The service worker keeps the app's own files only,
+  never data.
+
 ### The bot's heartbeat, and being told when something breaks
 
 The always-on bot has two loops that must keep turning — listening to Telegram and the
@@ -926,10 +1045,11 @@ UniNotifier/
 ├── monitor.py, bot.py        launchers — the two scheduled tasks start these (they never change)
 ├── src/uninotifier/          the code
 │   ├── monitor/              the scheduled check: config · state · alerts · timed · items · notify · scan · run
+│   ├── web/                  the web app: server (127.0.0.1) · auth (paired devices) · data · static (the app)
 │   ├── bot/                  the bot (Slack or Telegram): chat · views · gpa_flow · reminder_flow · portal_flow ·
 │   │                         guest_flow · finals_flow · registration_flow · registration_watch_flow ·
 │   │                         exams_flow · balance_flow · attendance_flow · update_flow · checks · app
-│   ├── moodle.py, httpctx.py, richtext.py, media.py, activities.py, probe.py   reading Moodle, wording messages
+│   ├── moodle.py, httpctx.py, richtext.py, media.py, activities.py, probe.py, inbox.py   reading Moodle, wording messages
 │   ├── archive.py, grades.py                                           the archive and marks in files
 │   ├── lectures.py, lecturelinks.py, schedule.py, reminders.py, daily.py   time-based messages (daily.py: the once-only claims)
 │   ├── tasks.py              every open task: the Upcoming Tasks list and the noon digest
@@ -1152,8 +1272,8 @@ Good Standing) and the degree progress:
 📊 Degree Plan: 132 hrs
 ✅ Passed: 72 hrs
 ⏳ This Term: 15 hrs · 5 courses (1 retake)
-❌ Failed, Not Retaken Yet: 3 hrs · 1 course
-🔁 Repeated Courses: 3 (2 done · 1 this term)
+❌ Failed, Must Retake: Data Structures (3h)
+🔁 Repeated Courses: 3 (2 already retaken · 1 this term)
 🏁 Remaining: 60 hrs · 45 after this term
 📝 Placement Exams: all 3 exempt — nothing added to the plan
 📚 Total Attempted Hours: 81 hrs
@@ -1179,9 +1299,13 @@ Two buttons sit under it, answered from the transcript as last read (no new port
 **✅ Courses Taken** — the semester blocks: the term in progress first (⏳), then each semester with
 its average and cumulative, every course marked ✅ passed · ❌ failed · 🔁 replaced by a later retake,
 with mark and hours (`transcript.py`; an Arabic course name is Unicode-isolated so it cannot reorder
-the mark beside it) — and **📚 Remaining Courses** — what the plan still asks for, group by group:
-⏳ this term, ❌ failed, ▫️ not taken yet; a group that offers more than it requires says "choose
-from"; finished groups are named in one line. Behind it, each
+the mark beside it) — and **📚 Remaining Courses** — what the plan still asks for, in the order a
+student plans it: first 📋 what is still to take *after this term*, group by group (❌ a failed course
+first, "must retake"; ▫️ the rest); an elective group that offers more than it requires says how many to
+pick ("pick 1 course (3 hrs) from:") and lists only the choices, and only while something is still to
+pick; then ⏳ this term's courses apart, each with its group; then ✅ the groups this term completes;
+then, when they added hours, the placement exams in words ("did not pass the exam, so took the course
+and passed it"). The summary names a failed course ("❌ Failed, Must Retake: …"). Behind it, each
 reading silently re-syncs the Grade Needed base (the record before this term: every
 attempted hour, failures at 35) and this term's **retakes**: a course already attempted
 (same code or name) is flagged with its old recorded grade, so its new mark replaces the
