@@ -37,7 +37,7 @@ def send_deadline_reminders(deadlines: dict, on_sent=None) -> None:
             # due gets the final reminder, not that and a "24 hours" one in the same minute. The
             # wider windows it has already passed are settled with it.
             flag = min(due, key=lambda entry: entry[1])[0]
-            sent = alerts.send_telegram(media.build_reminder_message(d, flag), d.get("url"))
+            sent = alerts.send_telegram(media.build_reminder_message(d, flag), d.get("url"), kind="reminder")
             if sent:  # an undelivered reminder is retried on the next run
                 for settled, _ in due:
                     d[f"reminded_{settled}"] = True
@@ -57,7 +57,7 @@ def send_assignment_notices(deadlines: dict, on_sent=None) -> None:
             continue
         try:
             sent = alerts.send_telegram(media.build_assignment_notice(d, kind),
-                                        d.get("url") if kind == "closed" else None)
+                                        d.get("url") if kind == "closed" else None, kind="moodle")
         except Exception:
             log.exception("Could not tell that %s was %s", d.get("name"), kind)
             continue

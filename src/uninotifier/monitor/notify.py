@@ -261,4 +261,4 @@ def download_attachments(context, post: dict) -> None:
 
 def notify_new_course(course: dict) -> bool:
     return alerts.send_telegram(
-        f'📚 *New Course*\n\n{media.course_line(course["name"])}', course["url"])
+        f'📚 *New Course*\n\n{media.course_line(course["name"])}', course["url"], kind="moodle")

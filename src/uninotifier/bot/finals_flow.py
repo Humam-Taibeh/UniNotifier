@@ -36,8 +36,10 @@ def finals_status_view() -> tuple[str, list]:
 
 
 def send_finals(messages: list[dict]) -> None:
+    from uninotifier import feed
     for m in messages:
-        notifier.send_message(chat.BOT_TOKEN, chat.CHAT_ID, m["text"], rows=m["rows"] or None)
+        if notifier.send_message(chat.BOT_TOKEN, chat.CHAT_ID, m["text"], rows=m["rows"] or None):
+            feed.record("grade", m["text"])                  # the phone too (web app); never raises
 
 
 def auto_ask_code(attempt: int, rejected: bool) -> str | None:

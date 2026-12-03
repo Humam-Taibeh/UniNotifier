@@ -44,7 +44,7 @@ def test_deadline_flag_and_reminders():
     assert moodle.update_deadlines(saved, ev)["assign-7"]["submitted"] is True   # survives a refresh
     monitor = _package("uninotifier.monitor")
     sent = []
-    monitor.send_telegram = lambda text, url=None: sent.append(text) or True
+    monitor.send_telegram = lambda text, url=None, kind="other": sent.append(text) or True
     soon = {"assign-7": {**saved["assign-7"], "timestamp": time.time() + 1800}}
     monitor.send_deadline_reminders(soon)
     assert sent == [], "reminder sent for a submitted assignment"
@@ -64,7 +64,7 @@ def test_deadline_flag_and_reminders():
     monitor.send_deadline_reminders(later)
     assert len(sent) == 3 and "Due in 1 hour." in sent[2], sent[2]
     # a message that fails leaves both flags unset: the next check tries again
-    monitor.send_telegram = lambda text, url=None: False
+    monitor.send_telegram = lambda text, url=None, kind="other": False
     failed = {"assign-9": {**saved["assign-7"], "submitted": False, "timestamp": time.time() + 1800}}
     monitor.send_deadline_reminders(failed)
     assert not failed["assign-9"].get("reminded_24h") and not failed["assign-9"].get("reminded_1h")
@@ -387,7 +387,7 @@ def test_an_overdue_assignment_that_still_accepts_work_is_a_task():
     keep_exists = moodle.activity_exists
     told = []
     moodle.fetch_submission_state = lambda http, url: moodle.read_submission(pages[url[-1]])
-    alerts_module.send_telegram = lambda text, url=None: told.append((text, url)) or True
+    alerts_module.send_telegram = lambda text, url=None, kind="other": told.append((text, url)) or True
     try:
         assert scan.check_overdue(None, content, deadlines) == [] and deadlines["assign-5"]["notice"] == "closed"
         assert [t["name"] for t in tasks.open_tasks(state, now)] == ["Ahead"]

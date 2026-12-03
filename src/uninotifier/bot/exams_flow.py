@@ -217,10 +217,13 @@ def _notify(item: dict, state: dict, creds: tuple[str, str]) -> bool:
     rows = [[{"text": "📊 All Courses", "callback_data": STATUS}],
             [{"text": "🌐 Open Exams Site", "url": item["course_url"]}]]
     pictures = exams.screenshots(*creds, item["course_url"])
-    if pictures and notifier.send_png_file(chat.BOT_TOKEN, chat.CHAT_ID, pictures[0],
-                                           f"Exams - {media.clean_course_name(item['course'])}.png", text, rows=rows):
-        return True
-    return bool(notifier.send_message(chat.BOT_TOKEN, chat.CHAT_ID, text, rows=rows))
+    sent = bool(pictures and notifier.send_png_file(chat.BOT_TOKEN, chat.CHAT_ID, pictures[0],
+                                                    f"Exams - {media.clean_course_name(item['course'])}.png", text, rows=rows)) \
+        or bool(notifier.send_message(chat.BOT_TOKEN, chat.CHAT_ID, text, rows=rows))
+    if sent:
+        from uninotifier import feed
+        feed.record("grade", text, item.get("course_url"))          # the phone too (web app); never raises
+    return sent
 
 
 def check_once(manual: bool = False) -> int:

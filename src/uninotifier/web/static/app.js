@@ -381,6 +381,7 @@ const ICONS = {
   signout: ["M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4", "M16 17l5-5-5-5", "M21 12H9"],
   guest: ["M9 4a4 4 0 1 0 0 8 4 4 0 0 0 0-8z", "M1 21c0-4 3.6-6 8-6s8 2 8 6", "M16 4.2a4 4 0 0 1 0 7.6", "M19 15.3c2.4.8 4 2.6 4 5.7"],
   down: ["M6 9l6 6 6-6"],
+  lock: ["M6 11h12a1 1 0 0 1 1 1v8a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1v-8a1 1 0 0 1 1-1z", "M8 11V7a4 4 0 0 1 8 0v4"],
   phone: ["M7 2h10a2 2 0 0 1 2 2v16a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2z", "M11 18h2"],
   tablet: ["M5 2h14a2 2 0 0 1 2 2v16a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2z", "M11 18h2"],
   computer: ["M4 4h16a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1z", "M2 20h20"],
@@ -1492,8 +1493,8 @@ function openMarks(key) {
 
 // ------------------------------------------------------------------ Updates
 
-const FEED_ICON = { message: "chat", notification: "bell", moodle: "file", grade: "grades", reminder: "clock", other: "bell" };
-const FEED_TONE = { message: "info", notification: "amber", moodle: "olive", grade: "amber", reminder: "", other: "" };
+const FEED_ICON = { message: "chat", notification: "bell", moodle: "file", grade: "grades", reminder: "clock", signin: "lock", other: "bell" };
+const FEED_TONE = { message: "info", notification: "amber", moodle: "olive", grade: "amber", reminder: "", signin: "amber", other: "" };
 const FILTERS = [["all", () => true], ["messages", (e) => e.kind === "message"], ["moodle", (e) => e.kind === "moodle"],
                  ["marksFilter", (e) => e.kind === "grade"], ["other", (e) => !["message", "moodle", "grade"].includes(e.kind)]];
 

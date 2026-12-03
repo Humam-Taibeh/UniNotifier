@@ -265,7 +265,7 @@ COURSE_PAGE = """<html><body><ul>
 
 def _failure_policy_checks(monitor):
     sent, saved = [], {"alerts": {}, "failures": {}}
-    monitor.send_telegram = lambda text, url=None: sent.append(text) or True
+    monitor.send_telegram = lambda text, url=None, kind="other": sent.append(text) or True
     monitor.save_data = lambda data: None
     for _ in range(2):
         monitor.record_failure(saved, "network", "down")

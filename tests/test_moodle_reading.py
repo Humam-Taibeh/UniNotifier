@@ -779,7 +779,7 @@ def test_layout_watchdog():
         heartbeat.FILE.unlink(missing_ok=True)
         announced, said = [], []
         monitor.notify_new_item = lambda it, deadline, art, submitted=None: announced.append(it["name"]) or True
-        monitor.send_telegram = lambda text, url=None: said.append(text) or True
+        monitor.send_telegram = lambda text, url=None, kind="other": said.append(text) or True
         reading = {"courses": dict(courses), "content": items(2)}
 
         def fake_scan(saved, notify_new, mfa_handler=None):

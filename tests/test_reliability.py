@@ -343,7 +343,7 @@ def test_alerts_are_recorded_as_they_are_sent():
     # a reminder is saved the moment it is sent, and writing state keeps the run lock alive
     flags = []
     orig = monitor.send_telegram
-    monitor.send_telegram = lambda text, url=None: True
+    monitor.send_telegram = lambda text, url=None, kind="other": True
     try:
         due = {"assign-1": {"type": "assign", "course": course, "name": "HW", "url": "u",
                             "timestamp": time.time() + 1800}}
@@ -618,7 +618,7 @@ def test_bot_heartbeat_and_monitor_watch():
 
     sent = []
     keep = (alerts.send_telegram, mstate.DATA_FILE, mstate.LOCK_FILE, alerts.selfheal.restart_bot)
-    alerts.send_telegram = lambda text, url=None: sent.append(text) or True
+    alerts.send_telegram = lambda text, url=None, kind="other": sent.append(text) or True
     alerts.selfheal.restart_bot = lambda pid: False          # this test is about the alerts: a restart that cannot happen
     tmp = Path(tempfile.mkdtemp(prefix="uninotifier-watch-"))
     mstate.DATA_FILE, mstate.LOCK_FILE = tmp / "saved_items.json", tmp / "monitor.lock"
@@ -712,7 +712,7 @@ def test_bot_self_heal():
     # the policy in the scheduled check
     sent, restarts = [], []
     keep = (alerts.send_telegram, mstate.DATA_FILE, mstate.LOCK_FILE, alerts.selfheal.restart_bot)
-    alerts.send_telegram = lambda text, url=None: sent.append(text) or True
+    alerts.send_telegram = lambda text, url=None, kind="other": sent.append(text) or True
     alerts.selfheal.restart_bot = lambda pid: restarts.append(pid) or True
     tmp = Path(tempfile.mkdtemp(prefix="uninotifier-heal-"))
     mstate.DATA_FILE, mstate.LOCK_FILE = tmp / "saved_items.json", tmp / "monitor.lock"
@@ -788,7 +788,7 @@ def test_a_broken_file_is_told_before_it_stops_the_bot():
 
     sent, problems = [], {"now": None}
     keep = (alerts.send_telegram, mstate.DATA_FILE, mstate.LOCK_FILE, selfheal.code_problem)
-    alerts.send_telegram = lambda text, url=None: sent.append(text) or True
+    alerts.send_telegram = lambda text, url=None, kind="other": sent.append(text) or True
     selfheal.code_problem = lambda root=None: problems["now"]
     tmp = Path(tempfile.mkdtemp(prefix="uninotifier-code-"))
     mstate.DATA_FILE, mstate.LOCK_FILE = tmp / "saved_items.json", tmp / "monitor.lock"

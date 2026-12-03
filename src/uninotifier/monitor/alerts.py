@@ -20,8 +20,13 @@ from uninotifier.monitor import config, state
 log = logging.getLogger("uninotifier")
 
 
-def send_telegram(text: str, url: str | None = None) -> bool:
-    return notifier.send_message(config.BOT_TOKEN, config.CHAT_ID, text, url)
+def send_telegram(text: str, url: str | None = None, kind: str = "other") -> bool:
+    """One message to the chat; once it went out, the phone gets it too (the web app's feed, as `kind`)."""
+    sent = notifier.send_message(config.BOT_TOKEN, config.CHAT_ID, text, url)
+    if sent:
+        from uninotifier import feed
+        feed.record(kind, text, url)                    # never raises: the message is out
+    return sent
 
 
 def alert_error(saved: dict, kind: str, text: str, png: bytes | None = None) -> None:
@@ -32,8 +37,11 @@ def alert_error(saved: dict, kind: str, text: str, png: bytes | None = None) -> 
     if now - saved["alerts"].get(kind, 0) < config.ERROR_ALERT_COOLDOWN:
         log.info("Suppressing repeated '%s' alert (cooldown)", kind)
         return
-    if (png and notifier.send_png_file(config.BOT_TOKEN, config.CHAT_ID, png, maintenance.SNAPSHOT.name, text)) \
-            or send_telegram(text):
+    shown = bool(png and notifier.send_png_file(config.BOT_TOKEN, config.CHAT_ID, png, maintenance.SNAPSHOT.name, text))
+    if shown:
+        from uninotifier import feed
+        feed.record("other", text)
+    if shown or send_telegram(text):
         saved["alerts"][kind] = now
         saved["failures"]["alerted"] = True
         state.save_data(saved)

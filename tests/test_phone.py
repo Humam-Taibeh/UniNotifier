@@ -1,0 +1,458 @@
+"""The phone: Web Push (encrypted, signed, only to push services), quiet hours, subscribing through the server, your
+devices (named, signed out with their notifications), and everything the chat is told reaching the phone too."""
+
+import json
+import os
+import tempfile
+import time
+from datetime import datetime
+from pathlib import Path
+
+from test_web import _Server, _isolated_auth, _isolated_feed
+
+
+def test_phone_notifications_are_encrypted_signed_and_sent_only_to_push_services():
+    """Web Push: each message is encrypted for its device as RFC 8291 says (its own test vector, byte for byte), signed
+    with this PC's key (VAPID, no personal e-mail in it), sent only to the known push services, every feed entry once,
+    oldest first, never a flood of old ones; a device its service says is gone is forgotten."""
+    import requests
+    from cryptography.hazmat.primitives import hashes
+    from cryptography.hazmat.primitives.asymmetric import ec
+    from cryptography.hazmat.primitives.asymmetric.utils import encode_dss_signature
+    from uninotifier.web import push
+
+    # RFC 8291, Appendix A
+    sender = ec.derive_private_key(int.from_bytes(push.unb64("yfWPiYE-n46HLnH0KqZOF1fJJU3MYrct3AELtAQ-oRw"), "big"), ec.SECP256R1())
+    body = push.encrypt(b"When I grow up, I want to be a watermelon",
+                        "BCVxsr7N_eNgVRqvHtD0zTZsEc6-VV-JvLexhqUzORcxaOzi6-AYWXvTBHm4bjyPjs7Vd8pZGH6SRpkNtoIAiw4",
+                        "BTBZMqHH6r4Tts7J_aSIgg", sender=sender, salt=push.unb64("DGv6ra1nlYgDCS1FRnbzlw"))
+    assert push.b64(body) == ("DGv6ra1nlYgDCS1FRnbzlwAAEABBBP4z9KsN6nGRTbVYI_c7VJSPQTBtkgcy27mlmlMoZIIgDll6e3vCYLocInmYWAmS6Tl"
+                              "zAC8wEqKK6PBru3jl7A_yl95bQpu6cVPTpK4Mqgkf1CXztLVBSt2Ks3oZwbuwXPXLWyouBWLVWGNWQexSgSxsj_Q"
+                              "ulcy4a-fN")
+
+    with tempfile.TemporaryDirectory() as tmp:
+        keep = (push.KEY_FILE, push.STATE_FILE, requests.post)
+        push.KEY_FILE, push.STATE_FILE = Path(tmp) / "web_push_key.pem", Path(tmp) / "web_push.json"
+        feed_mod, keep_feed = _isolated_feed(tmp)
+        os.environ.update(WEB_APP="true", WEB_HOST="app.example.invalid")
+        try:
+            assert push.public_key() == push.public_key() and push.KEY_FILE.exists(), "made once, then kept"
+            header = push.vapid_header("https://web.push.apple.com/QGuQyavXutnMOw", now=1000)
+            token, key = header[len("vapid t="):].split(", k=")
+            head, claims, signature = token.split(".")
+            claims = json.loads(push.unb64(claims))
+            assert claims == {"aud": "https://web.push.apple.com", "exp": 1000 + 12 * 3600, "sub": "https://app.example.invalid"}
+            raw = push.unb64(signature)
+            ec.EllipticCurvePublicKey.from_encoded_point(ec.SECP256R1(), push.unb64(key)).verify(
+                encode_dss_signature(int.from_bytes(raw[:32], "big"), int.from_bytes(raw[32:], "big")),
+                f"{head}.{token.split('.')[1]}".encode(), ec.ECDSA(hashes.SHA256()))       # raises if not this PC's
+
+            phone = ec.generate_private_key(ec.SECP256R1())
+            keys = {"p256dh": push.b64(push.raw_public(phone)), "auth": push.b64(os.urandom(16))}
+            apple = "https://web.push.apple.com/abc"
+            for bad in ("http://web.push.apple.com/abc", "https://evil.example/x", "https://push.apple.com.evil.example/x",
+                        "https://127.0.0.1/x", None, "https://web.push.apple.com/" + "x" * 1001):
+                assert push.subscribe(bad, keys), bad
+            assert push.subscribe(apple, {"p256dh": "short", "auth": keys["auth"]})
+            assert push.subscribe(apple, {"p256dh": keys["p256dh"], "auth": "QQ"}) and push.subscribe(apple, "x")
+            assert push.devices() == 0
+            assert push.subscribe(apple, keys, "iPhone Safari") == "" and push.devices() == 1
+            assert push.subscribe("https://fcm.googleapis.com/fcm/send/x", keys) == "" and push.devices() == 2
+
+            sent = []
+
+            def fake_post(url, data=None, timeout=None, headers=None):
+                assert timeout == push.TIMEOUT, "every push request has a timeout"
+                sent.append((url, data, headers))
+                status = 410 if "fcm" in url else 201
+                return type("R", (), {"status_code": status})()
+            requests.post = fake_post
+            assert push.test() == 1 and push.devices() == 1, "the gone device is forgotten"
+            assert push._load()["subs"][push._id(apple)]["key"] == push.public_key(), "kept with the key it used"
+            url, data, headers = sent[-1]
+            assert headers["Content-Encoding"] == "aes128gcm" and headers["Authorization"].startswith("vapid t=")
+            push.test()
+            assert sent[-1][1][21:86] != data[21:86], "a fresh sender key for every message (bytes 21-86 of the body)"
+
+            # the feed: only what came after the first device subscribed; each new entry once, by its id, oldest first
+            sent.clear()
+            push._seen_files.clear()
+            since = push._load()["since"]
+            feed_mod.add("moodle", "From before", now=since - 10)
+            feed_mod.add("message", "Doctor's message", "Hello", now=since + 20)
+            feed_mod.add("moodle", "New file", now=since + 10)
+            assert push.tick(now=since + 30) == 2 and [s[0] for s in sent] == [apple, apple]
+            assert json.loads(sent[0][1] and push.message({"title": "x"})) and push.tick(now=since + 31) == 0, "each once"
+            feed_mod.add("moodle", "Too old", now=since + 40)
+            assert push.tick(now=since + 40 + push.MAX_AGE + 1) == 0, "older than MAX_AGE: never pushed"
+
+            # no network: the entry waits for the next look, never lost, never doubled
+            def offline(*a, **k):
+                raise requests.ConnectionError("down")
+            requests.post = offline
+            feed_mod.add("message", "While offline", now=since + 5000)
+            assert push.tick(now=since + 5001) == 0 and push._seen_files["retry"]
+            requests.post = fake_post
+            sent.clear()
+            assert push.tick(now=since + 5002) == 1 and len(sent) == 1, "sent once the network is back"
+            payload = json.loads(push.message({"title": "T", "text": "x" * 999, "id": "7"}))
+            assert payload["url"] == "/#updates" and len(payload["body"]) == push.TEXT_LIMIT
+
+            requests.post = offline
+            assert push.send_all(b"{}") == (0, 1) and push.devices() == 1, "no network: nothing forgotten"
+            assert push.unsubscribe(apple) and push.devices() == 0 and not push.unsubscribe(apple)
+            push._seen_files.clear()
+            assert push.tick(now=since + 6000) == 0, "no device: nothing to do"
+
+            # back on after a pause: nothing from the pause floods in
+            feed_mod.add("moodle", "During the pause", now=since + 7000)
+            requests.post = fake_post
+            sent.clear()
+            assert push.subscribe(apple, keys, now=since + 8000) == ""
+            push._seen_files.clear()
+            assert push.tick(now=since + 8001) == 0 and not sent
+
+            # a key the device subscribed with that this PC no longer has, or a service saying 401/403: forgotten
+            state = push._load()
+            next(iter(state["subs"].values()))["key"] = "another key"
+            push._save(state)
+            assert push.send_all(b"{}") == (0, 0) and push.devices() == 0
+            assert push.allowed("https://[") is False and push.allowed(5) is False
+        finally:
+            push.KEY_FILE, push.STATE_FILE, requests.post = keep
+            push._key_cache.clear()
+            push._seen_files.clear()
+            feed_mod.FEED_FILE = keep_feed
+            for name in ("WEB_APP", "WEB_HOST"):
+                os.environ.pop(name, None)
+
+
+
+def test_quiet_hours_hold_the_phone_notifications():
+    """Quiet hours (off until switched on): inside them only a reminder is pushed; the rest waits and comes as ONE
+    notification when they end (a single one as itself, even after an hour); the window crosses midnight; bad times
+    are refused; the setting is changed only through a paired device."""
+    import requests
+    from cryptography.hazmat.primitives.asymmetric import ec
+    from uninotifier.web import push
+    with tempfile.TemporaryDirectory() as tmp:
+        keep = (push.KEY_FILE, push.STATE_FILE, requests.post)
+        push.KEY_FILE, push.STATE_FILE = Path(tmp) / "web_push_key.pem", Path(tmp) / "web_push.json"
+        feed_mod, keep_feed = _isolated_feed(tmp)
+        os.environ.update(WEB_APP="true")
+        sent = []
+        requests.post = lambda url, data=None, timeout=None, headers=None: sent.append(data) or type("R", (), {"status_code": 201})()
+        auth, keep_auth = _isolated_auth(tmp)
+        srv = None
+        try:
+            assert push.quiet() == {"on": False, "from": "23:00", "to": "07:00"}, "off until you switch it on"
+            for bad in ((True, "23:00", "23:00"), (True, "24:00", "07:00"), (True, "7:00", "07:00"), ("yes", "23:00", "07:00"),
+                        (True, None, "07:00"), (True, "23:00", "07:60")):
+                assert push.set_quiet(*bad), bad
+            assert push.set_quiet(True, "23:00", "07:00") == "" and push.quiet()["on"] is True
+
+            at = lambda day, hhmm: datetime(2026, 12, day, *map(int, hhmm.split(":"))).timestamp()
+            q = push.quiet()
+            assert push.last_window(q, at(1, "23:30")) == (at(1, "23:00"), at(2, "07:00"), True)
+            assert push.last_window(q, at(2, "06:59")) == (at(1, "23:00"), at(2, "07:00"), True), "across midnight"
+            assert push.last_window(q, at(2, "08:00")) == (at(1, "23:00"), at(2, "07:00"), False)
+            assert push.last_window(q, at(2, "22:00"))[2] is False
+            assert push.last_window({"on": True, "from": "13:00", "to": "15:00"}, at(2, "14:00")) == (at(2, "13:00"), at(2, "15:00"), True)
+
+            phone = ec.generate_private_key(ec.SECP256R1())
+            keys = {"p256dh": push.b64(push.raw_public(phone)), "auth": push.b64(os.urandom(16))}
+            assert push.subscribe("https://web.push.apple.com/q", keys, now=at(1, "22:00")) == ""
+            push._seen_files.clear()
+            feed_mod.add("moodle", "New file", now=at(1, "23:10"))
+            feed_mod.add("message", "A doctor's message", "Hello", now=at(2, "01:00"))
+            feed_mod.add("reminder", "Your reminder", now=at(2, "02:00"))
+            assert push.tick(now=at(2, "02:00") + 30) == 1 and len(sent) == 1, "inside: only the reminder"
+            assert push.tick(now=at(2, "03:00")) == 0 and push._seen_files["retry"], "the rest waits, looked at again"
+            sent.clear()
+            assert push.tick(now=at(2, "07:00") + 10) == 2 and len(sent) == 1, "the end: what waited comes as one"
+            assert push.tick(now=at(2, "07:01")) == 0 and len(sent) == 1, "once"
+            summary = json.loads(push.summary([{"title": "A"}, {"title": "B"}]))
+            assert summary["title"] == "2 updates while it was quiet" and summary["body"] == "A · B" and summary["url"] == "/#updates"
+
+            sent.clear()
+            feed_mod.add("moodle", "Alone in the night", now=at(2, "23:30"))
+            assert push.tick(now=at(3, "06:00")) == 0
+            assert push.tick(now=at(3, "07:05")) == 1 and len(sent) == 1, "a single one that waited goes as itself"
+
+            sent.clear()
+            assert push.set_quiet(False, "23:00", "07:00") == ""
+            feed_mod.add("moodle", "Off again", now=at(4, "01:00"))
+            assert push.tick(now=at(4, "01:00") + 5) == 1, "quiet hours off: at any hour"
+
+            # only through a paired device, as JSON from the app's own origin; Settings shows them
+            srv = _Server()
+            body = json.dumps({"on": True, "from": "22:30", "to": "06:30"}).encode()
+            assert srv.ask("POST", "/api/push/quiet", headers={**srv.origin, "Content-Type": "application/json"}, body=body)[0] == 401
+            jar = {"Cookie": srv.pair(auth.new_pairing())[1]["set-cookie"].split(";")[0]}
+            status, _, answer = srv.ask("POST", "/api/push/quiet", headers={**jar, **srv.origin, "Content-Type": "application/json"}, body=body)
+            assert status == 200 and json.loads(answer)["push"]["quiet"] == {"on": True, "from": "22:30", "to": "06:30"}
+            status, _, answer = srv.ask("POST", "/api/push/quiet", headers={**jar, **srv.origin, "Content-Type": "application/json"},
+                                        body=b'{"on": true, "from": "x", "to": "06:30"}')
+            assert status == 400 and json.loads(answer)["error"] and push.quiet()["from"] == "22:30"
+        finally:
+            if srv:
+                srv.close()
+            push.KEY_FILE, push.STATE_FILE, requests.post = keep
+            push._key_cache.clear()
+            push._seen_files.clear()
+            feed_mod.FEED_FILE = keep_feed
+            os.environ.pop("WEB_APP", None)
+            auth.STATE_FILE = keep_auth
+            auth._cache.update(mtime=None, state=None)
+
+
+def test_the_app_subscribes_a_device_through_the_server():
+    """Subscribe, test and unsubscribe go through the paired session, the exact Origin and JSON, like every action."""
+    from cryptography.hazmat.primitives.asymmetric import ec
+    from uninotifier.web import push
+    with tempfile.TemporaryDirectory() as tmp:
+        auth, keep = _isolated_auth(tmp)
+        keep_push = (push.KEY_FILE, push.STATE_FILE, push.send_all)
+        push.KEY_FILE, push.STATE_FILE = Path(tmp) / "key.pem", Path(tmp) / "push.json"
+        push.send_all = lambda payload, urgent=False, budget=None: (push.devices(), 0)
+        srv = _Server()
+        try:
+            jar = {"Cookie": srv.pair(auth.new_pairing())[1]["set-cookie"].split(";")[0]}
+            post = {**jar, **srv.origin, "Content-Type": "application/json"}
+            state = json.loads(srv.ask("GET", "/api/settings", headers=jar)[2])
+            assert state["push"]["public_key"] == push.public_key() and state["push"]["devices"] == 0
+            keys = {"p256dh": push.b64(push.raw_public(ec.generate_private_key(ec.SECP256R1()))), "auth": push.b64(os.urandom(16))}
+            ask = lambda path, body: srv.ask("POST", path, headers=post, body=json.dumps(body).encode())
+            assert ask("/api/push/subscribe", {"endpoint": "https://evil.example/x", "keys": keys})[0] == 400
+            status, _, body = ask("/api/push/subscribe", {"endpoint": "https://web.push.apple.com/x", "keys": keys})
+            assert status == 200 and json.loads(body)["devices"] == 1
+            assert json.loads(ask("/api/push/test", {})[2])["sent"] == 1
+            assert json.loads(ask("/api/push/unsubscribe", {"endpoint": "https://web.push.apple.com/x"})[2])["devices"] == 0
+            push.KEY_FILE.write_text("not a key", encoding="utf-8")
+            push._key_cache.clear()
+            status, _, body = srv.ask("GET", "/api/settings", headers=jar)
+            assert status == 200 and json.loads(body)["push"] is None, "an unreadable key never breaks Settings"
+            assert srv.ask("POST", "/api/push/test", headers={**srv.origin, "Content-Type": "application/json"}, body=b"{}")[0] == 401
+        finally:
+            srv.close()
+            push.KEY_FILE, push.STATE_FILE, push.send_all = keep_push
+            push._key_cache.clear()
+            auth.STATE_FILE = keep
+            auth._cache.update(mtime=None, state=None)
+
+
+def test_another_device_can_be_named_and_signed_out_for_good():
+    """Settings lists each device by a public id that opens nothing and marks the one asking. A device can be given
+    your own name (printable, short) and another one signed out: its session is gone (it must pair again) and so are
+    its phone notifications — also the ones subscribed before devices were named. This device is never signed out
+    this way, an unknown id changes nothing, and the request is the app's own JSON from a paired device."""
+    from cryptography.hazmat.primitives.asymmetric import ec
+    from uninotifier.web import push
+    with tempfile.TemporaryDirectory() as tmp:
+        auth, keep = _isolated_auth(tmp)
+        keep_push = (push.KEY_FILE, push.STATE_FILE, push.send)
+        push.KEY_FILE, push.STATE_FILE = Path(tmp) / "key.pem", Path(tmp) / "push.json"
+        sent = []
+        push.send = lambda sub, payload, urgent=False: sent.append(sub["endpoint"]) or 201
+        srv = _Server()
+        try:
+            phone = {"Cookie": srv.pair(auth.new_pairing())[1]["set-cookie"].split(";")[0]}
+            laptop = {"Cookie": srv.pair(auth.new_pairing())[1]["set-cookie"].split(";")[0]}
+            phone_token, laptop_token = phone["Cookie"].split("=", 1)[1], laptop["Cookie"].split("=", 1)[1]
+            settings = json.loads(srv.ask("GET", "/api/settings", headers=phone)[2])
+            ids = {d["id"] for d in settings["devices"]}
+            assert settings["this_device"] == auth.session_id(phone_token) and settings["this_device"] in ids
+            assert len(ids) == 2 and all(len(i) == auth.ID_LENGTH for i in ids)
+            saved = auth.STATE_FILE.read_text(encoding="utf-8")
+            assert phone_token not in saved and laptop_token not in saved, "only hashes are kept"
+
+            keys = lambda: {"p256dh": push.b64(push.raw_public(ec.generate_private_key(ec.SECP256R1()))), "auth": push.b64(os.urandom(16))}
+            ask = lambda jar, path, body: srv.ask("POST", path, headers={**jar, **srv.origin, "Content-Type": "application/json"},
+                                                  body=json.dumps(body).encode())
+            assert ask(phone, "/api/push/subscribe", {"endpoint": "https://web.push.apple.com/phone", "keys": keys()})[0] == 200
+            assert ask(laptop, "/api/push/subscribe", {"endpoint": "https://wns2.notify.windows.com/laptop", "keys": keys()})[0] == 200
+            assert push.subscribe("https://fcm.googleapis.com/old", keys()) == "", "subscribed before devices were named"
+            assert sorted(push.sessions()) == sorted(ids)
+
+            # a name of your own: printable text, cut to NAME_LIMIT; "" clears it; never anything else
+            laptop_id = auth.session_id(laptop_token)
+            status, _, body = ask(phone, "/api/devices", {"action": "rename", "id": laptop_id, "name": "  My‮ laptop\x00 " + "x" * 40})
+            named = {d["id"]: d["name"] for d in json.loads(body)["devices"]}
+            assert status == 200 and named[laptop_id].startswith("My laptop") and len(named[laptop_id]) == auth.NAME_LIMIT
+            assert json.loads(body)["this_device"] == auth.session_id(phone_token)
+            assert ask(phone, "/api/devices", {"action": "rename", "id": laptop_id, "name": 5})[0] == 400
+            assert ask(phone, "/api/devices", {"action": "rename", "id": "0" * auth.ID_LENGTH, "name": "x"})[0] == 400
+            status, _, body = ask(phone, "/api/devices", {"action": "rename", "id": laptop_id, "name": ""})
+            assert status == 200 and {d["id"]: d["name"] for d in json.loads(body)["devices"]}[laptop_id] == ""
+
+            # the request: paired, the app's own origin, JSON; odd ids and actions change nothing
+            assert srv.ask("POST", "/api/devices", headers={**srv.origin, "Content-Type": "application/json"},
+                           body=json.dumps({"action": "forget", "id": laptop_id}).encode())[0] == 401
+            assert srv.ask("POST", "/api/devices", headers={**phone, "Origin": "https://evil.example", "Content-Type": "application/json"},
+                           body=json.dumps({"action": "forget", "id": laptop_id}).encode())[0] == 403
+            assert srv.ask("POST", "/api/devices", headers={**phone, **srv.origin, "Content-Type": "text/plain"},
+                           body=b'{"action": "forget"}')[0] == 415
+            assert srv.ask("POST", "/api/devices", headers={**phone, **srv.origin, "Content-Type": "application/json"}, body=b"[1]")[0] == 400
+            for odd in (laptop_id[:8], laptop_id.upper(), None, ["x"], "", "../" + laptop_id):
+                assert ask(phone, "/api/devices", {"action": "forget", "id": odd})[0] == 400, odd
+            assert ask(phone, "/api/devices", {"action": "explode", "id": laptop_id})[0] == 400
+            assert ask(phone, "/api/devices", {"action": "forget", "id": auth.session_id(phone_token)})[0] == 400, \
+                "this device signs out with its own button"
+            assert srv.ask("GET", "/api/session", headers=laptop)[0] == 200, "nothing changed yet"
+
+            # signed out for good: no session, no notifications; the phone untouched, and a subscription made before
+            # devices were named left alone (it may be the phone you use: it names itself when the app next opens)
+            status, _, body = ask(phone, "/api/devices", {"action": "forget", "id": laptop_id})
+            assert status == 200 and [d["id"] for d in json.loads(body)["devices"]] == [auth.session_id(phone_token)]
+            assert srv.ask("GET", "/api/session", headers=laptop)[0] == 401 and srv.ask("GET", "/api/today", headers=laptop)[0] == 401
+            assert ask(laptop, "/api/push/subscribe", {"endpoint": "https://wns2.notify.windows.com/laptop", "keys": keys()})[0] == 401
+            endpoints = sorted(sub["endpoint"] for sub in push._load()["subs"].values())
+            assert endpoints == ["https://fcm.googleapis.com/old", "https://web.push.apple.com/phone"], endpoints
+            assert ask(phone, "/api/devices", {"action": "forget", "id": laptop_id})[0] == 400, "already gone"
+            assert srv.ask("GET", "/api/session", headers=phone)[0] == 200
+            assert push.unsubscribe("https://fcm.googleapis.com/old")
+
+            # a device that went without its notifications being dropped (signed out idle, or a crash) gets none
+            state = push._load()
+            state["subs"]["stale"] = {**next(iter(state["subs"].values())), "endpoint": "https://web.push.apple.com/stale",
+                                      "session": "f" * auth.ID_LENGTH}
+            push._save(state)
+            assert push.send_all(b"{}") == (1, 0) and sent == ["https://web.push.apple.com/phone"]
+            assert "stale" not in push._load()["subs"]
+            auth.STATE_FILE.write_text("not json", encoding="utf-8")
+            assert auth.live_ids() is None and push.send_all(b"{}") == (1, 0), "an unreadable devices file cuts nobody off"
+            assert auth.forget(laptop_id, None) and auth.rename(laptop_id, "x"), "nothing is decided from it"
+            auth.STATE_FILE.write_text("{}", encoding="utf-8")
+
+            # this device's own sign-out drops its notifications too
+            phone = {"Cookie": srv.pair(auth.new_pairing())[1]["set-cookie"].split(";")[0]}
+            assert ask(phone, "/api/push/subscribe", {"endpoint": "https://web.push.apple.com/phone", "keys": keys()})[0] == 200
+            assert ask(phone, "/api/sign-out", {})[0] == 200 and push.devices() == 0
+            assert push.forget_session("") == 0
+        finally:
+            srv.close()
+            push.KEY_FILE, push.STATE_FILE, push.send = keep_push
+            push._key_cache.clear()
+            auth.STATE_FILE = keep
+            auth._cache.update(mtime=None, state=None)
+
+
+def test_what_the_chat_is_told_reaches_the_phone_too():
+    """Not only Moodle: a reminder, a lecture alert, a deadline from the check, a midterm or final mark, the attendance
+    question, a check-in, the open-tasks summary, an alert that something broke and a Microsoft sign-in that waits
+    all go to the app's feed (so to the phone) once they went out — never one that did not go out, never a silent
+    one, never the sign-in's number; an alert about the feed itself is not fed back into it (no loop). A sign-in and a
+    reminder come through quiet hours."""
+    from datetime import date
+    from uninotifier import attendance, checkin, failsafe, feed, mfa, notifier, reminders
+    from uninotifier.bot import attendance_flow, exams_flow, finals_flow
+    from uninotifier.monitor import alerts
+    from uninotifier.web import push
+    from uninotifier import lectures, lecturelinks, exams
+    with tempfile.TemporaryDirectory() as tmp:
+        keep = {"feed": feed.FEED_FILE, "r": (reminders.STATE_FILE, reminders.SOURCES_FILE, reminders.CLAIM_DIR),
+                "send": notifier.send_message, "png": notifier.send_png_file, "fs": (failsafe.send, failsafe._credentials),
+                "att": (attendance.due, attendance.mark_asked, attendance.load, attendance_flow.chat.send_view),
+                "shots": exams.screenshots, "entry": lecturelinks.entry, "bug": lectures.failsafe.bug,
+                "mfa": (mfa.read_number, mfa.TelegramMFA._send_screen, mfa.TelegramMFA._check_remember)}
+        feed.FEED_FILE = Path(tmp) / "web_feed.json"
+        reminders.STATE_FILE, reminders.SOURCES_FILE = Path(tmp) / "r.json", Path(tmp) / "s.json"
+        reminders.CLAIM_DIR = Path(tmp) / "sent"
+        os.environ["WEB_APP"] = "true"
+        out = {"ok": True}
+        notifier.send_message = lambda *a, **k: out["ok"]
+        notifier.send_png_file = lambda *a, **k: out["ok"]
+        kinds = lambda: [(e["kind"], e["title"]) for e in sorted(feed.recent(100), key=lambda e: e["at"])]
+        try:
+            reminders.add("Buy the textbook", time.time() - 5, "Big Data", "https://x/post")
+            assert reminders.send_due("t", "c") == 1 and kinds()[-1] == ("reminder", "Reminder")
+            assert "Buy the textbook" in feed.recent(1)[0]["text"]
+
+            lecturelinks.entry = lambda course: {"url": "https://meet.example/abc"}
+            lectures._to_app("🎥 *Lecture starts now*\n\nAlpha", "Alpha")
+            assert feed.recent(1)[0]["url"] == "https://meet.example/abc" and feed.recent(1)[0]["kind"] == "reminder"
+            reported = []
+            lectures.failsafe.bug = lambda *a, **k: reported.append(a[0])
+            lecturelinks.entry = lambda course: 1 / 0
+            lectures._to_app("🎥 *Lecture starts now*\n\nBeta", "Beta")
+            assert feed.recent(1)[0]["url"] is None and reported == ["lectures:app-link"], "the alert still reaches the app"
+
+            import importlib.util                               # other tests leave a stub on the monitor's sender
+            spec = importlib.util.spec_from_file_location("fresh_alerts", alerts.__file__)
+            alerts = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(alerts)
+            assert alerts.send_telegram("⏰ *Due in 1 hour*\n\nHW", "https://x/hw", kind="reminder")
+            assert feed.recent(1)[0]["kind"] == "reminder" and feed.recent(1)[0]["url"] == "https://x/hw"
+
+            exams.screenshots = lambda *a: []
+            item = {"course": "Alpha Course", "exam": "Midterm exam", "was": None, "now": "24.00", "mark": "24 / 30 (80%)",
+                    "got": 24.0, "out_of": 30.0, "url": "https://exams.example/q", "course_url": "https://exams.example/c"}
+            assert exams_flow._notify(item, {"courses": {}}, ("209900001", "pw"))
+            assert feed.recent(1)[0]["kind"] == "grade" and feed.recent(1)[0]["url"] == "https://exams.example/c"
+            finals_flow.send_finals([{"text": "🏁 *Final mark: Alpha*\n\n90", "rows": []}])
+            assert kinds()[-1] == ("grade", "Final mark: Alpha")
+
+            day = date(2030, 3, 4)
+            attendance.due = lambda now=None: day
+            attendance.mark_asked = lambda d, now=None: None
+            attendance.load = lambda: {"asked": {day.isoformat(): {"times": 1}}, "courses": {}}
+            attendance_flow.chat.send_view = lambda *a, **k: None
+            assert attendance_flow.tick() and kinds()[-1][0] == "other" and "Attendance" in kinds()[-1][1]
+
+            before = len(feed.recent(100))
+            assert checkin._send("t", "c", "✍️ *Checked in*\n\nAlpha", [], None, {"course": "Alpha"})
+            assert checkin._send("t", "c", "✍️ *Ready*", [], None, {"course": "Alpha"}, silent=True)
+            assert len(feed.recent(100)) == before + 1 and kinds()[-1] == ("other", "Checked in"), "a silent one stays silent"
+            assert checkin._send("t", "c", "⚠️ *Check In by hand*", [[{"text": "Open", "url": "https://moodle.example/att"}]],
+                                 b"\x89PNG", {"course": "Alpha"})
+            assert feed.recent(1)[0]["url"] == "https://moodle.example/att", "the push opens where to check in"
+            before += 1
+
+            out["ok"] = False                                     # not sent: not in the app either
+            assert not alerts.send_telegram("⚠️ *Lost*") and not exams_flow._notify(item, {"courses": {}}, ("209900001", "pw"))
+            assert len(feed.recent(100)) == before + 1
+            out["ok"] = True
+
+            failsafe.send = lambda token, chat, text: True
+            failsafe._credentials = lambda: ("t", "c")
+            assert failsafe.report("test:app-feed", "Something broke") and "UniNotifier needs attention" in kinds()[-1][1]
+            count = len(feed.recent(100))
+            assert failsafe.report("feed:unreadable:x", "The Inbox stopped") and len(feed.recent(100)) == count, "no loop"
+            assert failsafe.report("bot:push:x", "Phone notifications are failing") and len(feed.recent(100)) == count
+
+            from uninotifier import tasks
+            keep_tasks = (tasks.digest, tasks.open_tasks)
+            tasks.digest = lambda found, now: ("📋 *Open tasks*\n\nHW", [])
+            tasks.open_tasks = lambda state, now=None: []
+            try:
+                assert tasks.send_digest("t", "c", {}, datetime(2031, 1, 6, 12, 0))
+            finally:
+                tasks.digest, tasks.open_tasks = keep_tasks
+            assert kinds()[-1] == ("other", "Open tasks"), "a summary: quiet hours hold it"
+
+            mfa.read_number = lambda page: "47"
+            mfa.TelegramMFA._send_screen = lambda self, page, caption, rows: None
+            mfa.TelegramMFA._check_remember = lambda self, page: None
+            keep_files = (mfa.MFA_REQUEST, mfa.MFA_RESPONSE)
+            mfa.MFA_REQUEST, mfa.MFA_RESPONSE = Path(tmp) / "req.json", Path(tmp) / "resp.json"
+            sign_in = mfa.TelegramMFA("t", "c")
+            try:
+                sign_in.deadline = time.monotonic() + 300
+                sign_in._report_push(None, "number")
+            finally:
+                sign_in.close()
+                mfa.MFA_REQUEST, mfa.MFA_RESPONSE = keep_files
+            entry = feed.recent(1)[0]
+            assert entry["kind"] == "signin" and "Microsoft" in entry["title"]
+            words = " ".join(e["title"] + " " + e["text"] for e in feed.recent(100) if e["kind"] == "signin")
+            assert "47" not in words and "4️⃣" not in words, "the number is said in the chat only, never written down"
+            assert {"reminder", "signin"} <= set(push.QUIET_BYPASS) and {"reminder", "signin", "grade"} <= set(push.URGENT)
+        finally:
+            del os.environ["WEB_APP"]
+            feed.FEED_FILE = keep["feed"]
+            reminders.STATE_FILE, reminders.SOURCES_FILE, reminders.CLAIM_DIR = keep["r"]
+            notifier.send_message, notifier.send_png_file = keep["send"], keep["png"]
+            failsafe.send, failsafe._credentials = keep["fs"][0], keep["fs"][1]
+            attendance.due, attendance.mark_asked, attendance.load, attendance_flow.chat.send_view = keep["att"]
+            exams.screenshots, lecturelinks.entry, lectures.failsafe.bug = keep["shots"], keep["entry"], keep["bug"]
+            mfa.read_number, mfa.TelegramMFA._send_screen, mfa.TelegramMFA._check_remember = keep["mfa"]
