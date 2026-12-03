@@ -979,7 +979,10 @@ GPA screen and the app), `attendance.json` under `attendance.lock`.
   (PyCA). A tap opens the app on Updates. **Quiet hours** (Settings → Notifications, off until switched on,
   23:00–07:00 until changed, kept in `web_push.json`): inside them only a reminder or a Microsoft sign-in is pushed; everything else waits
   and comes as one notification ("N updates while it was quiet") when they end — a single one as itself; the window
-  may cross midnight. The chat (Slack, Telegram) is not affected.
+  may cross midnight. The chat (Slack, Telegram) is not affected. **Missed while the bot was off**: the scheduled
+  check keeps sending (and writing the feed) while the bot, which pushes, is stopped; when the bot is back, what it
+  never pushed comes too — an entry up to `MAX_AGE` (an hour) old by itself, older ones up to `MISSED_AGE` (a day)
+  together as one notification ("N updates you missed", a single one as itself). Older than that: Updates only.
 - **The Updates feed** (`feed.py`, `data/web_feed.json`): every notification the scheduled check delivered
   (`monitor/notify.deliver`, and its own messages through `alerts.send_telegram`: deadline reminders, closed
   assignments, a new course, health alerts), every Moodle message or notification the Inbox Watch forwarded, your
