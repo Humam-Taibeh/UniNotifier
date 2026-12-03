@@ -408,7 +408,15 @@ def today(now: datetime | None = None) -> dict:
             "reminders": len(waiting),
             "reminders_today": [{"id": r["id"], "note": r.get("note", ""), "due": r.get("due")} for r in waiting
                                 if r.get("due") and r["due"] < end_of_day],
+            "code": portal_code()["waiting"],
             "generated": time.time()}
+
+
+def portal_code() -> dict:
+    """Your own portal sign-in waiting for its verification code ({since, until, rejected}) or None: the app asks for
+    it (portal_flow.code_waiting; a guest's code never shows here)."""
+    from uninotifier.bot import portal_flow
+    return {"waiting": portal_flow.code_waiting()}
 
 
 # ---------------------------------------------------------------- courses, grades, the record

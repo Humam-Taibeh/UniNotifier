@@ -902,6 +902,12 @@ browser has them; never with Reduce motion). Each thing has one home:
   from the page. Signing out while it waits for the code stops the sign-in; signing out while it reads lets that one
   reading finish (the portal stays busy until then) and keeps nothing of it. Nothing of it goes to the chat, the
   feed, a notification or your own files.
+- **Your portal code**: when your own portal sign-in (a check, Check my grades now, …) waits for the verification
+  code the portal sent you, the phone gets a notification ("The portal needs your code") and the app opens a code
+  sheet by itself (Today's data carries the wait: `portal_flow.code_waiting`). The code typed there goes to the
+  waiting sign-in through `portal_flow.submit_code`, as a reply in the chat does; it is accepted only while a sign-in
+  waits, only from a paired device, and it is never kept, logged or repeated in the chat. The sheet closes by itself
+  when the code was answered in the chat or the wait ran out. A guest's sign-in never shows here.
 - **Settings**: 🔄 Check now (an ordinary /check; a sheet follows it until it is done), phone notifications, the
   same switches as Slack's Settings (Auto Check-In with its warning, Auto Mark as done), Midterm and Finals
   Watch, language, theme, motion, the paired devices, and signing this device out.

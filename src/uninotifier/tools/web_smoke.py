@@ -64,6 +64,38 @@ def _guest_portal() -> None:
     portal.fetch_many = fetch_many
 
 
+def _walk_code(page, where: str, problems: list, shots: Path | None, name: str) -> None:
+    """Your sign-in waits for its code: the sheet opens by itself, the code typed there reaches the sign-in. The chat
+    is silenced here (nothing is sent anywhere)."""
+    from uninotifier.bot import portal_flow
+    keep = portal_flow.chat.send_view
+    portal_flow.chat.send_view = lambda *a, **k: None
+    got = []
+    asker = threading.Thread(target=lambda: got.append(portal_flow.ask_portal_code(1, False)), daemon=True)
+    try:
+        asker.start()
+        page.evaluate("location.hash = '#today'")
+        page.reload()
+        try:
+            page.wait_for_selector("#sheet .code-field", timeout=6000)
+        except Exception:
+            problems.append(f"{where}: the code sheet did not open while the portal waited")
+            portal_flow.submit_code("000000")
+            return
+        if shots:
+            page.screenshot(path=str(shots / f"{name}-sheet-code.png"))
+        page.fill("#sheet .code-field", "123 456")
+        page.click("#sheet .btn.primary")
+        asker.join(6)
+        if got != ["123456"]:
+            problems.append(f"{where}: the code typed in the app did not reach the sign-in ({got})")
+        page.wait_for_timeout(400)
+        if page.locator("#sheet .code-field").count():
+            problems.append(f"{where}: the code sheet stayed open after the code was sent")
+    finally:
+        portal_flow.chat.send_view = keep
+
+
 def _walk_quiet(page, where: str, problems: list) -> None:
     """Settings → Quiet hours: switched on, its times show; switched off again for the next round."""
     page.evaluate("location.hash = '#settings'")
@@ -277,6 +309,7 @@ def main(argv: list[str] | None = None) -> int:
                     page.keyboard.press("Escape")
                 if shots:
                     shots.mkdir(parents=True, exist_ok=True)
+                _walk_code(page, where, problems, shots, f"{width}-{lang}-{theme}")
                 _walk_quiet(page, where, problems)
                 _walk_edit_reminder(page, where, problems)
                 _walk_picture(page, where, problems, shots, f"{width}-{lang}-{theme}")

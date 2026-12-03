@@ -13,6 +13,9 @@ does not have yet when it tells its owner that a new version is ready (newest fi
   reach, and what is due.
 - 🎯 **What do I need?** works out the final mark you need in a course, or what a target GPA needs this term.
 - 🔔 **Phone notifications** even when the app is closed, and new Moodle messages from your doctors.
+- 🔐 **The portal's code in the app**: when the portal sends you a verification code, the app asks for it — no
+  need to open Slack.
+- 🗓️ **Plan your terms**: split the hours you have left over the coming terms and see when you graduate.
 - 🌙 **Quiet hours** for phone notifications: your reminders still come; everything else waits and comes as one
   notification in the morning. Also new: change a reminder, and save your timetable as a picture or PDF.
 - 🎓 **Expected to graduate**: your Degree plan now says in which term you can finish, and how much sooner with

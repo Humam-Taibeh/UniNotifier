@@ -61,23 +61,58 @@ def portal_setup_text() -> str:
         "Finals Watch, and automatic check-in's look at your timetable."])
 
 
+_code_wait: dict = {}                          # while YOUR sign-in waits: since, until, rejected (the web app shows it)
+
+
+def submit_code(text) -> bool:
+    """A verification code for the sign-in waiting for one, from the chat or the web app: a short text with a digit
+    ("481516", "481 516"). False when nothing waits or it is no code. It is handed over, never kept or logged."""
+    if not isinstance(text, str) or len(text) > 14:
+        return False
+    code = re.sub(r"[\s-]", "", text)
+    waiting = _portal_code
+    if waiting is None or not CODE_TEXT_RE.fullmatch(code):
+        return False
+    waiting.put(code)
+    return True
+
+
 def handle_portal_code(text: str) -> bool:
     """While a portal sign-in waits for its verification code, a short reply
     containing a digit ("481516", "481 516") is that code."""
-    code = re.sub(r"[\s-]", "", text)
-    waiting = _portal_code
-    if waiting is None or len(text) > 14 or not CODE_TEXT_RE.fullmatch(code):
+    if not submit_code(text):
         return False
-    waiting.put(code)
     chat.send_view("🔑 *Code received* — signing in to the portal…", [])
     return True
 
 
+def code_waiting() -> dict | None:
+    """Your own sign-in waiting for its code ({since, until, rejected}), for the web app; a guest's never shows."""
+    snapshot = dict(_code_wait)                       # copied first: the wait may end between two looks
+    return snapshot if snapshot and _portal_code is not None else None
+
+
+def _tell_the_app() -> None:
+    """A phone notification: the portal needs your code (only with the web app on; never fails the sign-in)."""
+    try:
+        from uninotifier.web import push, server
+        if server.enabled() and push.devices():
+            threading.Thread(target=push.send_all, args=(json.dumps({
+                "title": "🔐 The portal needs your code", "body": "Open the app and type the code it sent you.",
+                "url": "/#code", "tag": "portal-code"}).encode("utf-8"), True), name="push-code", daemon=True).start()
+    except Exception as e:
+        failsafe.bug("bot:push-code", "The phone could not be told about the portal code", e, "Slack still asks for it.")
+
+
 def ask_portal_code(attempt: int, rejected: bool, for_guest: bool = False) -> str | None:
-    """Called from the portal worker thread: ask in chat, wait for the reply."""
+    """Called from the portal worker thread: ask in chat (and, for your own sign-in, in the web app), wait for the
+    reply from either."""
     global _portal_code
     answers: queue.Queue = queue.Queue()
     _portal_code = answers
+    if not for_guest:
+        _code_wait.update(since=time.time(), until=time.time() + PORTAL_WAIT_FOR_CODE, rejected=rejected)
+        _tell_the_app()
     whom = ("the student a verification code. Ask them for it and reply here with it." if for_guest
             else "you a verification code. Reply here with it.")
     try:
@@ -90,6 +125,7 @@ def ask_portal_code(attempt: int, rejected: bool, for_guest: bool = False) -> st
         return None
     finally:
         _portal_code = None
+        _code_wait.clear()
 
 
 def stamp(at: float | None = None, note: str = "") -> str:

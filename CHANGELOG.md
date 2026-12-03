@@ -7,6 +7,9 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Added
+- Web app: **your portal verification code** can be typed in the app — a notification tells the phone, a sheet
+  opens by itself, the code goes to the waiting sign-in (`/api/portal-code`, `portal_flow.submit_code`); accepted only
+  while your sign-in waits, never kept or logged.
 - **Plan your terms** on the Degree plan (yours and a friend's): split the hours left over the terms ahead, by the
   university's rules (a regular term 12–18, the graduation term up to 21; a summer 6 or 9, 12 only when it is the
   last); No summer and Fastest to start from. It replaces "Expected to graduate at this term's pace", which was wrong

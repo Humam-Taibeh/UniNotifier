@@ -51,9 +51,10 @@ CSP = ("default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' 
 SCREENS = {"/api/today": "today", "/api/inbox": "inbox", "/api/degree": "degree",       # the path -> data.<function>
            "/api/settings": "settings", "/api/tasks": "tasks_screen", "/api/week": "week",
            "/api/plan": "registration_plan", "/api/finals": "finals_screen", "/api/courses": "courses_screen",
-           "/api/grades": "grades_screen", "/api/record": "record", "/api/guest": "guest"}
+           "/api/grades": "grades_screen", "/api/record": "record", "/api/guest": "guest",
+           "/api/portal-code": "portal_code"}
 ACTIONS = ("/api/settings", "/api/check", "/api/reminders", "/api/absences", "/api/finals-check",
-           "/api/attend-day", "/api/marks", "/api/gpa-plan", "/api/guest",
+           "/api/attend-day", "/api/marks", "/api/gpa-plan", "/api/guest", "/api/portal-code",
            "/api/push/subscribe", "/api/push/unsubscribe", "/api/push/test", "/api/push/quiet")   # POST: web/actions.py
 FILES = {"/api/timetable.png": ("png", "image/png"),                # the weekly timetable (data.timetable_file)
          "/api/timetable.pdf": ("pdf", "application/pdf")}
@@ -297,6 +298,13 @@ class Handler(BaseHTTPRequestHandler):
                 if not done:
                     return self._json(400, {"error": problem})
                 return self._after_change("grades_screen", "The mark itself was saved.")
+            if path == "/api/portal-code":              # YOUR sign-in's verification code: handed over, never kept
+                from uninotifier.bot import portal_flow
+                if portal_flow.code_waiting() is None:
+                    return self._json(409, {"error": "The portal is not waiting for a code now."})
+                if not portal_flow.submit_code(request.get("code")):
+                    return self._json(400, {"error": "Type the code the portal sent you."})
+                return self._json(200, {"sent": True})
             if path == "/api/guest":                    # another student's record, once (web/guest.py)
                 from uninotifier.web import guest
                 answer, problem = guest.act(request)
