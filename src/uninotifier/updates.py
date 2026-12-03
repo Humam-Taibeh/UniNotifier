@@ -64,6 +64,12 @@ def _out(*args: str, root: Path | None = None) -> str | None:
     return res.stdout.strip() if res.returncode == 0 else None
 
 
+def head(root: Path | None = None) -> str | None:
+    """The version on disk (its commit), or None when this copy is not a clone."""
+    sha = _out("rev-parse", "HEAD", root=root or paths.ROOT)
+    return sha if sha and re.fullmatch(r"[0-9a-f]{40}", sha) else None
+
+
 def is_clone(root: Path | None = None) -> bool:
     """A git clone with a branch that follows a remote one."""
     root = root or paths.ROOT

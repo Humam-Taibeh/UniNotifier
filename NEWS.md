@@ -31,6 +31,7 @@ does not have yet when it tells its owner that a new version is ready (newest fi
 - 🔐 **Microsoft sign-in in the app**: the notification shows the number to type in Authenticator, and you can ask
   for a text message and type its code in the app — no need to open Slack.
 - 📂 **Lecture files in the app**: open a file the bot saved straight from Updates, and tick *Mark as done* there.
+- 🆕 **Update from the app**: Settings → New version shows what is new and installs it with one tap.
 - 🪟 **A glass tab bar** on the phone, like the phone's own apps, that gets out of the way while you read.
 
 ## 2026-11-21 — A faster timetable, midterm marks, absences — and more privacy

@@ -7,6 +7,8 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Added
+- Web app: **New version** in Settings — look for a new version and install it, as /update and Update Now in the
+  chat (`/api/update`, `actions.update`); the app reloads itself once the bot is back on it.
 - Web app: **lecture files and Mark as done in Updates**. A file the check saved opens from its card
   (`/api/file/<entry id>`: found by the feed entry, inside the archive only; a PDF or picture in place, the rest
   downloads), and Mark as done goes to Moodle as the chat's button does (`/api/done`, `feed.set_done`).
