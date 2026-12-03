@@ -83,18 +83,30 @@ def test_phone_notifications_are_encrypted_signed_and_sent_only_to_push_services
             feed_mod.add("moodle", "New file", now=since + 10)
             assert push.tick(now=since + 30) == 2 and [s[0] for s in sent] == [apple, apple]
             assert json.loads(sent[0][1] and push.message({"title": "x"})) and push.tick(now=since + 31) == 0, "each once"
-            feed_mod.add("moodle", "Too old", now=since + 40)
-            assert push.tick(now=since + 40 + push.MAX_AGE + 1) == 0, "older than MAX_AGE: never pushed"
+            # the bot was off while the check sent: what it missed comes when it is back — one by itself, more as one
+            sent.clear()
+            feed_mod.add("moodle", "Missed one", now=since + 40)
+            assert push.tick(now=since + 40 + push.MAX_AGE + 1) == 1 and len(sent) == 1
+            later = since + 40 + push.MAX_AGE + 100
+            sent.clear()
+            for n in range(3):
+                feed_mod.add("moodle", f"Missed {n}", now=later + n)
+            assert push.tick(now=later + push.MAX_AGE + 10) == 3 and len(sent) == 1, "three missed: one notification"
+            assert push.tick(now=later + push.MAX_AGE + 11) == 0, "and never again"
+            assert b"3 updates you missed" in push.summary([{}, {}, {}], "{n} updates you missed")
+            feed_mod.add("moodle", "Too old", now=later + 50)
+            assert push.tick(now=later + 50 + push.MISSED_AGE + 1) == 0, "older than a day: Updates only"
+            base = later + 50 + push.MISSED_AGE              # the clock goes on from here
 
             # no network: the entry waits for the next look, never lost, never doubled
             def offline(*a, **k):
                 raise requests.ConnectionError("down")
             requests.post = offline
-            feed_mod.add("message", "While offline", now=since + 5000)
-            assert push.tick(now=since + 5001) == 0 and push._seen_files["retry"]
+            feed_mod.add("message", "While offline", now=base + 5000)
+            assert push.tick(now=base + 5001) == 0 and push._seen_files["retry"]
             requests.post = fake_post
             sent.clear()
-            assert push.tick(now=since + 5002) == 1 and len(sent) == 1, "sent once the network is back"
+            assert push.tick(now=base + 5002) == 1 and len(sent) == 1, "sent once the network is back"
             payload = json.loads(push.message({"title": "T", "text": "x" * 999, "id": "7"}))
             assert payload["url"] == "/#updates" and len(payload["body"]) == push.TEXT_LIMIT
 
@@ -102,15 +114,15 @@ def test_phone_notifications_are_encrypted_signed_and_sent_only_to_push_services
             assert push.send_all(b"{}") == (0, 1) and push.devices() == 1, "no network: nothing forgotten"
             assert push.unsubscribe(apple) and push.devices() == 0 and not push.unsubscribe(apple)
             push._seen_files.clear()
-            assert push.tick(now=since + 6000) == 0, "no device: nothing to do"
+            assert push.tick(now=base + 6000) == 0, "no device: nothing to do"
 
             # back on after a pause: nothing from the pause floods in
-            feed_mod.add("moodle", "During the pause", now=since + 7000)
+            feed_mod.add("moodle", "During the pause", now=base + 7000)
             requests.post = fake_post
             sent.clear()
-            assert push.subscribe(apple, keys, now=since + 8000) == ""
+            assert push.subscribe(apple, keys, now=base + 8000) == ""
             push._seen_files.clear()
-            assert push.tick(now=since + 8001) == 0 and not sent
+            assert push.tick(now=base + 8001) == 0 and not sent
 
             # a key the device subscribed with that this PC no longer has, or a service saying 401/403: forgotten
             state = push._load()

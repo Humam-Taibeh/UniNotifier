@@ -218,6 +218,8 @@ All notable changes to this project are documented here. The format follows
 - `SECURITY.md` says what is kept, where, and who can see it.
 
 ### Fixed
+- Phone notifications the bot missed while it was off (up to a day) now arrive when it is back, together as one
+  notification, instead of only showing in Updates (`push.MISSED_AGE`).
 - The last messages that reached only the chat now reach the phone too: Cambridge One assignments and
   reminders, a tuition balance that changed, a timetable the portal changed, and the news of a new version.
 - A log line never carries text from a request: a switch's name and a failed web action are logged by the program's

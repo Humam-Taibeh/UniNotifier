@@ -44,7 +44,8 @@ STATE_FILE = paths.DATA / "web_push.json"
 PUSH_HOSTS = ("push.apple.com", "fcm.googleapis.com", "push.services.mozilla.com", "notify.windows.com")
 TIMEOUT = (5, 10)                  # seconds to reach a push service, then to get its answer
 TICK_BUDGET = 30                   # seconds one look may spend sending (an unreachable service is skipped after that)
-MAX_AGE = 3600                     # a feed entry older than this is not pushed (after the bot was off, or a pause)
+MAX_AGE = 3600                     # a feed entry older than this is not pushed by itself (after the bot was off) ...
+MISSED_AGE = 24 * 3600             # ... but as one "you missed" notification, up to a day old (older: Updates only)
 KEEP_PUSHED = 400                  # ids of pushed entries remembered (each entry is pushed once)
 TTL = 24 * 3600                    # a push the phone does not take within a day is dropped by the service
 TICK = 5                           # seconds between looks at the feed
@@ -281,10 +282,10 @@ def last_window(q: dict, now: float) -> tuple[float, float, bool]:
     return 0.0, 0.0, False
 
 
-def summary(entries: list[dict]) -> bytes:
-    """One notification for what waited through quiet hours."""
+def summary(entries: list[dict], title: str = "{n} updates while it was quiet") -> bytes:
+    """One notification for what waited through quiet hours (or was missed while the bot was off)."""
     titles = [str(e.get("title") or "") for e in entries if e.get("title")]
-    return json.dumps({"title": f"{len(entries)} updates while it was quiet",
+    return json.dumps({"title": title.format(n=len(entries)),
                        "body": " · ".join(titles[:3])[:TEXT_LIMIT], "url": "/#updates", "tag": "quiet"},
                       ensure_ascii=False).encode("utf-8")
 
@@ -374,8 +375,9 @@ def _changed() -> bool:
 
 
 def tick(now: float | None = None) -> int:
-    """Push the feed entries not pushed yet (oldest first, none older than MAX_AGE), each once by its id. An entry no
-    device could be reached for is tried again next look. Returns how many entries were pushed."""
+    """Push the feed entries not pushed yet (oldest first), each once by its id: one up to MAX_AGE old by itself; older
+    ones (the bot was off while the check sent them), up to MISSED_AGE, together as one "you missed" notification. An
+    entry no device could be reached for is tried again next look. Returns how many entries were pushed."""
     now = time.time() if now is None else now
     if not _changed():
         return 0
@@ -405,6 +407,17 @@ def tick(now: float | None = None) -> int:
             _remember([e.get("id") for e in held])
             return len(held)
         floor = max(since, min(floor, start))           # a single one that waited goes as itself
+    if not inside:                                      # the bot was off a while: what it never pushed comes now, as one
+        missed = [e for e in feed.recent(feed.KEEP) if e.get("id") not in pushed
+                  and max(since, now - MISSED_AGE) <= feed._when(e) < floor]
+        if missed:
+            took, unreachable = send_all(summary(missed, "{n} updates you missed") if len(missed) > 1
+                                         else message(missed[0]))
+            if not took and unreachable:
+                _seen_files["retry"] = True
+                return 0
+            _remember([e.get("id") for e in missed])
+            return len(missed)
     fresh = sorted((e for e in feed.recent(feed.KEEP) if e.get("id") not in pushed and feed._when(e) >= floor),
                    key=feed._when)
     if inside:                                          # quiet: only a reminder goes now, the rest waits
