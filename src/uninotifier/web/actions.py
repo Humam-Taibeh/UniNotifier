@@ -7,6 +7,7 @@ code (never a second copy of the rules):
   FINALS_WATCH                    finals.json "enabled", as /finals on|off does (the timetable's window still applies)
   finals check                    finals_flow.run_finals_check: one reading of the grades; the result goes to the chat
   check                           checks.start_check: an ordinary /check; its result arrives in the chat as usual
+  Mark as done                    moodle.http_set_completion for an Updates item, as the chat's ✅ button
 
 Only a paired device reaches these (server.py), and only by a POST from the app's own origin.
 """
@@ -197,6 +198,28 @@ def finals_check() -> tuple[bool, str]:
         portal_flow._portal_lock.release()          # never left held: every portal feature would wait for it
         raise
     return True, ""        # run_finals_check releases the portal lock
+
+
+def mark_done(request: dict) -> tuple[dict, int]:
+    """Mark as done on Moodle for an item the app shows, as the chat's ✅ button does (a press of yours, never by
+    itself): the feed entry names the activity, never the request. (answer, HTTP status)."""
+    import requests
+    from uninotifier import feed, moodle
+    from uninotifier.bot import app as bot_app
+    entry = feed.find(request.get("id"))
+    done = request.get("done")
+    if not entry or not entry.get("cmid") or not isinstance(done, bool):
+        return {"error": "This item has no Mark as done."}, 400
+    try:
+        ok = moodle.http_set_completion(entry["cmid"], done)
+    except moodle.SessionExpiredError:
+        return {"error": "Moodle's session has expired. It renews on the next check; try again after it."}, 409
+    except requests.RequestException:
+        return {"error": "Moodle cannot be reached right now. Try again later."}, 502
+    if not ok:
+        return {"error": "Moodle did not accept the change. Try again later."}, 502
+    bot_app.set_item_done(entry["cmid"], done)        # the chat's lists and the app's Updates say so at once
+    return {"done": done}, 200
 
 
 def check_now() -> bool:

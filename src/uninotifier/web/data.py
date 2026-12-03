@@ -187,8 +187,17 @@ def settings() -> dict:
 
 
 def inbox(limit: int = 60) -> dict:
-    """What the bot told you lately (feed.py), newest first."""
-    return {"items": feed.recent(limit), "generated": time.time()}
+    """What the bot told you lately (feed.py), newest first. A saved file shows by its name only (the app opens it by
+    the entry's id) and Mark as done as whether it can be pressed."""
+    items = []
+    for entry in feed.recent(limit):
+        shown = {k: v for k, v in entry.items() if k not in ("file", "cmid", "done")}
+        if entry.get("file"):
+            shown["file_name"] = str(entry["file"]).rsplit("/", 1)[-1]
+        if entry.get("cmid"):
+            shown["done"] = bool(entry.get("done"))
+        items.append(shown)
+    return {"items": items, "generated": time.time()}
 
 
 def _transcript_plan() -> tuple[dict | None, float | None]:

@@ -7,6 +7,9 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Added
+- Web app: **lecture files and Mark as done in Updates**. A file the check saved opens from its card
+  (`/api/file/<entry id>`: found by the feed entry, inside the archive only; a PDF or picture in place, the rest
+  downloads), and Mark as done goes to Moodle as the chat's button does (`/api/done`, `feed.set_done`).
 - Web app: **answer a Microsoft sign-in in the app**. The phone is told at once with the number to type (an encrypted
   push, never kept), and a sheet lets you ask for a text message and type the code (`/api/signin`, `mfa.waiting`,
   `mfa.submit_code`, `mfa.ask_for_sms`). The sign-in is no longer kept in the feed.

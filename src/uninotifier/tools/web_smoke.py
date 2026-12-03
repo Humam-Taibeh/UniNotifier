@@ -152,6 +152,46 @@ def _walk_signin(page, where: str, problems: list, shots: Path | None, name: str
         mfa.MFA_REQUEST, mfa.MFA_RESPONSE = keep
 
 
+def _walk_saved_file(page, where: str, problems: list, shots: Path | None, name: str) -> None:
+    """Updates: a lecture file the check saved opens from its card, and Mark as done goes to Moodle (made up here: the
+    file is invented, Moodle's answer too)."""
+    from uninotifier import archive, feed, moodle
+    from uninotifier.bot import app as bot_app
+    keep = (archive.ARCHIVE_ROOT, archive._ARCHIVE_ROOT_RESOLVED, moodle.http_set_completion, bot_app.set_item_done)
+    root = Path(tempfile.mkdtemp(prefix="uninotifier-smoke-archive-"))
+    (root / COURSE).mkdir()
+    (root / COURSE / "Week 1 slides.pdf").write_bytes(b"%PDF-1.4 invented")
+    archive.ARCHIVE_ROOT, archive._ARCHIVE_ROOT_RESOLVED = root, root.resolve()
+    told = []
+    moodle.http_set_completion = lambda cmid, done: told.append((cmid, done)) or True
+    bot_app.set_item_done = lambda cmid, done: feed.set_done(cmid, done)       # never the real saved_items.json
+    try:
+        feed.record("moodle", "📁 *New File: Week 1 slides*\n\nInvented Course", "https://moodle.example.invalid/9",
+                    {"file": f"{COURSE}/Week 1 slides.pdf", "cmid": "9", "done": False})
+        page.evaluate("location.hash = '#updates'")
+        page.reload()
+        try:
+            page.wait_for_selector(".feed-actions .feed-file", timeout=6000)
+        except Exception:
+            problems.append(f"{where}: a saved lecture file shows no Open file button in Updates")
+            return
+        if shots:
+            page.screenshot(path=str(shots / f"{name}-updates-file.png"))
+        try:
+            with page.expect_download(timeout=6000) as download:
+                page.locator(".feed-actions .feed-file").first.click()
+            if download.value.suggested_filename != "Week 1 slides.pdf":
+                problems.append(f"{where}: the lecture file opened under another name ({download.value.suggested_filename})")
+        except Exception:
+            problems.append(f"{where}: Open file did not hand the lecture file over")
+        page.locator(".feed-actions .feed-done").first.click()
+        page.wait_for_timeout(800)
+        if told != [("9", True)] or not page.locator(".feed-actions .feed-done.on").count():
+            problems.append(f"{where}: Mark as done did not reach Moodle or the card did not say so ({told})")
+    finally:
+        archive.ARCHIVE_ROOT, archive._ARCHIVE_ROOT_RESOLVED, moodle.http_set_completion, bot_app.set_item_done = keep
+
+
 def _walk_quiet(page, where: str, problems: list) -> None:
     """Settings → Quiet hours: switched on, its times show; switched off again for the next round."""
     page.evaluate("location.hash = '#settings'")
@@ -417,6 +457,7 @@ def main(argv: list[str] | None = None) -> int:
                     shots.mkdir(parents=True, exist_ok=True)
                 _walk_code(page, where, problems, shots, f"{width}-{lang}-{theme}")
                 _walk_signin(page, where, problems, shots, f"{width}-{lang}-{theme}")
+                _walk_saved_file(page, where, problems, shots, f"{width}-{lang}-{theme}")
                 _walk_quiet(page, where, problems)
                 _walk_devices(page, where, problems, shots, f"{width}-{lang}-{theme}", width < 960)
                 _walk_edit_reminder(page, where, problems)
