@@ -197,6 +197,8 @@ All notable changes to this project are documented here. The format follows
 - `SECURITY.md` says what is kept, where, and who can see it.
 
 ### Fixed
+- A log line never carries text from a request: a switch's name and a failed web action are logged by the program's
+  own names (three CodeQL log-injection alerts).
 - Two tests no longer fail by chance: Record today read the clock twice (it failed between 23:59 and 00:02; the
   screen now reads it once, `attendance_flow.view_today(now)`), and the Mark as done test gave the monitor's save
   too little time under load and hid why it failed.
