@@ -1010,7 +1010,11 @@ GPA screen and the app), `attendance.json` under `attendance.lock`.
   (`feed.clip`, which also keeps Updates' text, up to `feed.TEXT_LIMIT`, and a forwarded Moodle message). The
   phone shows a few lines at first; holding the notification shows all of it. Each is encrypted for that device alone (RFC 8291 aes128gcm, checked
   against the RFC's own test vector) and signed with this PC's key (VAPID ES256, a 12-hour token whose `sub` is
-  the app's https name, never an e-mail). A device its service reports gone (404/410) is forgotten. The key is
+  the app's https name, never an e-mail). A device its service reports gone (404/410) is forgotten. Every
+  notification leaves one line in `bot.log` — `Push: "<title>" delivered to N device(s)` (or that it waits for the
+  network) — so one that never arrived can be traced. One that no device took (none subscribed any more, or the
+  service refused it) is a warning and is told once through `failsafe` (`bot:push-nobody`), and the next that
+  arrives says it is fixed. The key is
   `data/web_push_key.pem`, made once; the devices `data/web_push.json`. It uses the `cryptography` package
   (PyCA). A tap opens the app on Updates. **Quiet hours** (Settings → Notifications, off until switched on,
   23:00–07:00 until changed, kept in `web_push.json`): inside them only a reminder or a Microsoft sign-in is pushed; everything else waits

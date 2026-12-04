@@ -7,6 +7,8 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Added
+- Phone notifications leave a record: one `bot.log` line each (`Push: "<title>" delivered to N device(s)`), and
+  one that no device took is a warning told to the owner once, with how to pair again (`push._record`).
 - **The app alone** (`NOTIFY_VIA=app`): no Slack or Telegram to make. Every message the bot and the check send is
   kept for the app and pushed to the phone (`notifier._for_app`; never the sign-in's number), the bot polls no chat, alerts
   and the settings check need no chat (`envcheck.app_only`, `bot_token`, `chat_id`), and the doctor checks the
