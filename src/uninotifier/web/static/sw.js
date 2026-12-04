@@ -1,10 +1,16 @@
-// The app's service worker: keeps the app's own files so it opens at once (and offline, with the last view).
-// Data (/api/...) is never cached here: it always comes fresh from your PC.
-const CACHE = "uninotifier-shell-v3";
-const SHELL = ["/", "/app.css", "/app.js", "/icon.svg", "/icon-192.png", "/manifest.webmanifest", "/fonts/ReadexPro.ttf"];
+// The app's service worker: keeps the app's own files on the phone so it opens at once, whatever the network does
+// (and offline, with the last view). Data (/api/...) is never cached here: it always comes fresh from your PC.
+// The cache is named after this version's files (the server puts their hash in place of __BUILD__): a new version
+// changes this file, so the phone installs a new worker, which fetches the new files and takes over (app.js reloads).
+const CACHE = "uninotifier-shell-__BUILD__";
+const SHELL = ["/", "/app.css", "/app.js", "/icon.svg", "/icon-180.png", "/icon-192.png", "/manifest.webmanifest",
+  "/fonts/ReadexPro.ttf"];
 
 self.addEventListener("install", (event) => {
-  event.waitUntil(caches.open(CACHE).then((cache) => cache.addAll(SHELL)).then(() => self.skipWaiting()));
+  // { cache: "reload" }: straight from the PC, never an older copy from the browser's own HTTP cache
+  event.waitUntil(caches.open(CACHE)
+    .then((cache) => cache.addAll(SHELL.map((path) => new Request(path, { cache: "reload" }))))
+    .then(() => self.skipWaiting()));
 });
 
 self.addEventListener("activate", (event) => {
@@ -19,13 +25,14 @@ self.addEventListener("fetch", (event) => {
       || url.pathname === "/pair") {
     return;
   }
-  event.respondWith(fetch(event.request)
-    .then((response) => {
-      const copy = response.clone();
-      if (response.ok) caches.open(CACHE).then((cache) => cache.put(event.request, copy));
+  // The phone's copy first, at once: waiting on the network (a slow tunnel, a weak signal) was what made the app slow
+  // to open. Only a file this version does not have yet goes to the PC, and is kept for next time.
+  const key = event.request.mode === "navigate" ? "/" : event.request;
+  event.respondWith(caches.open(CACHE).then((cache) => cache.match(key, { ignoreSearch: true }).then((hit) => hit
+    || fetch(event.request).then((response) => {
+      if (response.ok && response.type === "basic") cache.put(key, response.clone()).catch(() => null);
       return response;
-    })
-    .catch(() => caches.match(event.request)));
+    }))));
 });
 
 // A push from your PC (web/push.py): shown even when the app is closed. Its content was encrypted for this device.

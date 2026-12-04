@@ -702,16 +702,24 @@ function deviceName(agent) {
   return [system, browser].filter(Boolean).join(" · ") || ua.slice(0, 40) || "?";
 }
 
-async function post(path, payload) {
-  const response = await fetch(path, { method: "POST", credentials: "same-origin",
-    headers: { "Content-Type": "application/json", Accept: "application/json" }, body: JSON.stringify(payload || {}) });
-  if (response.status === 401) { app.paired = false; dropSaved(); render(); return { ok: false, status: 401, body: {} }; }
-  let body = {};
-  try { body = await response.json(); } catch (e) { body = {}; }
-  return { ok: response.ok, status: response.status, body };
-}
-
 const API_TIMEOUT = 15000;           // ms: a request that hangs (a phone waking, a network changing) never holds the app
+
+const POST_TIMEOUT = 90000;          // ms: an action may wait on Moodle or GitHub (with retries); still never forever
+
+async function post(path, payload) {
+  const stop = new AbortController();
+  const timer = setTimeout(() => stop.abort(), POST_TIMEOUT);
+  try {
+    const response = await fetch(path, { method: "POST", credentials: "same-origin", signal: stop.signal,
+      headers: { "Content-Type": "application/json", Accept: "application/json" }, body: JSON.stringify(payload || {}) });
+    if (response.status === 401) { app.paired = false; dropSaved(); render(); return { ok: false, status: 401, body: {} }; }
+    let body = {};
+    try { body = await response.json(); } catch (e) { body = {}; }
+    return { ok: response.ok, status: response.status, body };
+  } finally {
+    clearTimeout(timer);
+  }
+}
 
 async function api(path, options) {
   const stop = new AbortController();
@@ -2761,6 +2769,12 @@ function versionRows() {
   return rows;
 }
 
+let reloading = false;
+function reloadOnce() {
+  /* A new version: the app reloads once, however many signs of it arrive (its worker taking over, a time limit). */
+  if (!reloading) { reloading = true; location.reload(); }
+}
+
 function waitForNewVersion(started, before) {
   /* The bot installs, then restarts on the new version: reload once it answers running another version than before.
      Not updating any more and still the old version: it was not updated (the chat says why). While it restarts it
@@ -2771,7 +2785,15 @@ function waitForNewVersion(started, before) {
       const answer = await post("/api/update", { action: "status" });
       now = answer.ok ? answer.body : null;
     } catch (e) { /* restarting */ }
-    if (now && now.running && now.running !== before) { location.reload(); return; }
+    if (now && now.running && now.running !== before) {
+      // the new version's worker brings its files and, once it takes over, the app reloads once (controllerchange);
+      // a phone without one, or a worker that never comes, reloads from the network after 20 s
+      if ("serviceWorker" in navigator && navigator.serviceWorker.controller) {
+        navigator.serviceWorker.getRegistration().then((r) => r && r.update()).catch(() => null);
+        setTimeout(reloadOnce, 20000);
+      } else reloadOnce();
+      return;
+    }
     if (now && !now.updating) { app.version = { state: "failed" }; render(); return; }
     if (Date.now() - started > 5 * 60000) { app.version = { state: "late" }; render(); return; }
     waitForNewVersion(started, before);
@@ -3195,7 +3217,18 @@ document.addEventListener("keydown", (e) => { if (e.key === "Escape" && app.shee
 matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => { if (prefs.theme === "auto") applyPrefs(); });
 document.addEventListener("visibilitychange", () => { if (!document.hidden && Date.now() - app.loadedAt > REFRESH_MS / 2) refresh(); });
 setInterval(() => { if (!document.hidden && !app.sheet) refresh(); }, REFRESH_MS);
-if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").catch(() => {});
+if ("serviceWorker" in navigator) {
+  /* The app opens from the files the phone keeps (sw.js). A new version brings a new worker; once it takes over, the
+     app reloads once to show it: at once if nothing is being typed or shown in a sheet, else when you leave the app.
+     The first worker ever taking over is no new version: nothing to reload. */
+  let hadWorker = Boolean(navigator.serviceWorker.controller);
+  navigator.serviceWorker.addEventListener("controllerchange", () => {
+    if (!hadWorker) { hadWorker = true; return; }
+    if (document.hidden || (!typing() && !app.sheet)) reloadOnce();
+    else document.addEventListener("visibilitychange", () => { if (document.hidden) reloadOnce(); });
+  });
+  navigator.serviceWorker.register("/sw.js").catch(() => {});
+}
 ({ name: app.tab, arg: app.arg } = parseHash());
 app.lastArg = app.arg;
 if (app.tab === "updates") { app.updatesSince = app.seenAt; markRead(); }

@@ -11,10 +11,14 @@ listening on this PC only (127.0.0.1:WEB_PORT). It is on when WEB_APP=true in .e
             exactly one of the app's own origins; every answer has a strict Content-Security-Policy, no framing,
             no referrer; a request body is at most MAX_BODY; a silent connection is dropped after TIMEOUT.
   cookies   HttpOnly, SameSite=Strict; behind WEB_HOST also Secure under the __Host- name. Renewed while in use.
+  speed     the pages go gzipped to a browser that takes it, each with an ETag (a copy it has: 304, no body); sw.js
+            names its cache after a hash of the other pages (BUILD_MARK), so a new version is a new service worker.
   logs      no request line is logged (a pairing code travels in one); a failure inside a request is logged
             redacted and reported through failsafe, never printed raw.
 """
 
+import gzip
+import hashlib
 import html
 import json
 import logging
@@ -46,6 +50,8 @@ STATIC = {                                     # the request path -> (the file i
     "/icon-512.png": ("icon-512.png", "image/png"),
     "/fonts/ReadexPro.ttf": ("fonts/ReadexPro.ttf", "font/ttf"),    # Readex Pro (SIL OFL 1.1, fonts/OFL.txt)
 }
+PACKED = {"index.html", "app.css", "app.js", "sw.js", "manifest.webmanifest", "icon.svg", "fonts/ReadexPro.ttf"}  # gzipped
+BUILD_MARK = "__BUILD__"            # in sw.js: replaced by a hash of the other pages (a new version: a new worker)
 CSP = ("default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; "
        "manifest-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'; "
        "object-src 'none'")
@@ -122,7 +128,8 @@ class Handler(BaseHTTPRequestHandler):
               extra: list | None = None, cache: str = "no-store") -> None:
         self.send_response(status)
         self.send_header("Content-Type", kind)
-        self.send_header("Content-Length", str(len(body)))
+        if status != 304:                             # a 304's length would be taken as the file's (RFC 9110 8.6)
+            self.send_header("Content-Length", str(len(body)))
         self.send_header("Cache-Control", cache)
         self.send_header("Content-Security-Policy", CSP)
         self.send_header("X-Content-Type-Options", "nosniff")
@@ -233,7 +240,15 @@ class Handler(BaseHTTPRequestHandler):
         if url.path in STATIC:
             name, kind = STATIC[url.path]
             cache = "no-cache" if name in ("index.html", "sw.js") else "max-age=300"
-            return self._send(200, self.server.static[name], kind, cache=cache)
+            tag = self.server.etags[name]
+            extra = [("ETag", tag), ("Vary", "Accept-Encoding")]
+            if tag in [t.strip() for t in self.headers.get("If-None-Match", "").split(",")]:
+                return self._send(304, b"", kind, extra=extra, cache=cache)      # the browser's own copy is this one
+            body = self.server.static[name]
+            if name in self.server.packed and "gzip" in self.headers.get("Accept-Encoding", "").lower():
+                body = self.server.packed[name]
+                extra.append(("Content-Encoding", "gzip"))
+            return self._send(200, body, kind, extra=extra, cache=cache)
         return self._send(404, b"Not found")
 
     def do_POST(self):
@@ -472,6 +487,13 @@ class Server(ThreadingHTTPServer):
         # the app's files, read once (before the port is taken): the pages a browser gets always match this server's
         # code — an app.js from a newer copy on disk would ask for screens this running server does not have yet
         self.static = {name: (STATIC_DIR / name).read_bytes() for name, _ in STATIC.values()}
+        pages = hashlib.sha256()
+        for name in sorted(n for n in self.static if n != "sw.js"):
+            pages.update(name.encode() + b"\0" + self.static[name] + b"\0")
+        self.build = pages.hexdigest()[:12]
+        self.static["sw.js"] = self.static["sw.js"].replace(BUILD_MARK.encode(), self.build.encode())
+        self.etags = {name: f'"{hashlib.sha256(body).hexdigest()[:16]}"' for name, body in self.static.items()}
+        self.packed = {name: gzip.compress(self.static[name], 9, mtime=0) for name in PACKED}
         super().__init__(*args, **kwargs)
 
     def handle_error(self, request, client_address):
