@@ -4,6 +4,7 @@ Open it on the device you want to use and press Pair. Until the app has its http
 tunnel) the link is this PC's own address, so only a browser on this PC can use it.
 """
 
+import io
 import sys
 
 from uninotifier.web import auth, server
@@ -26,11 +27,36 @@ def main(argv: list[str]) -> int:
     except (auth.Unreadable, TimeoutError) as e:
         print(f"Could not make a link: data/web_auth.json cannot be read or written now ({type(e).__name__}). Try again.")
         return 1
-    print(f"Open this link on the device, then press Pair (valid {auth.PAIR_SECONDS // 60} minutes, once):")
-    print(f"  {link(code)}")
+    address = link(code)
+    picture = qr(address) if server.public_host() else ""
+    if picture:
+        print("Point your phone's camera at this square, tap the link that appears, then press Pair")
+        print(f"(valid {auth.PAIR_SECONDS // 60} minutes, once):")
+        print(picture)
+        print("Or open this link on the device:")
+    else:
+        print(f"Open this link on the device, then press Pair (valid {auth.PAIR_SECONDS // 60} minutes, once):")
+    print(f"  {address}")
     if not server.public_host():
-        print("This is your PC's own address: open it in a browser on this PC. Phones need the tunnel (coming next).")
+        print("This is your PC's own address: open it in a browser on this PC. For your phone, first run:")
+        print("  .venv\\Scripts\\python -m uninotifier.setup --app")
+    elif not picture:
+        print("To get it to your phone, send it to yourself (for example in WhatsApp) and open it there.")
     return 0
+
+
+def qr(text: str) -> str:
+    """`text` as a QR code drawn in the console (dark on light, as phone cameras read it); "" without segno."""
+    try:
+        import segno
+    except ImportError:
+        return ""
+    out = io.StringIO()
+    try:
+        segno.make(text, error="m").terminal(out=out, compact=True)
+    except (TypeError, ValueError):           # another segno than the one pinned: the link alone still pairs
+        return ""
+    return out.getvalue().rstrip("\n")
 
 
 if __name__ == "__main__":

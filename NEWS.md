@@ -4,6 +4,13 @@ What is new, in plain words, for the people who use UniNotifier. The bot shows t
 does not have yet when it tells its owner that a new version is ready (newest first; one entry is
 `## YYYY-MM-DD — Title`, then the text). The full list of changes is in [CHANGELOG.md](CHANGELOG.md).
 
+## 2026-12-04 — The app is all you need
+- 📱 **No Slack or Telegram needed any more**: a new install chooses the UniNotifier app by default, and every
+  message reaches your phone as a notification.
+- 🪄 **The setup does the hard part**: it installs Tailscale, signs it in and opens the app to your phone by
+  itself, then shows a code to scan with your phone's camera. Already on Slack or Telegram? Add the app with
+  `.venv\Scripts\python -m uninotifier.setup --app`.
+
 ## 2026-12-02 — UniNotifier as an app on your phone
 - 📱 **An app of its own**, beside Slack: on your phone's Home Screen and on the computer, in English or Arabic,
   light or dark. Turn it on with `WEB_APP=true` in `.env`, then send `app` to the bot for a one-time link.
