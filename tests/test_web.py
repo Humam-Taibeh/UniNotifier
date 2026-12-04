@@ -1601,6 +1601,11 @@ def test_the_app_opens_from_the_phone_without_waiting():
     early = boot[:boot.index('store.read("seenUpdates")')]
     assert 'store.set("seenUpdates"' not in early, "a slow store never marks everything since your last look as read"
     assert "app.seenMarked" in boot
+    # the screens are kept as soon as Today's answer arrives (an app closed a moment later still opens at once next
+    # time), and never before the start has merged the ones kept earlier (that would drop the other screens)
+    today = script[script.index('const today = api("/api/today")'):][:700]
+    assert "if (data && booted && app.paired) saveScreens();" in today
+    assert "if (app.data && app.paired) saveScreens();" in boot[boot.index("loadSaved(saved);"):][:300]
     poster = script[script.index("async function post("):][:400]
     assert "signal" in poster and "POST_TIMEOUT" in poster, "a POST that hangs never holds the app either"
     with tempfile.TemporaryDirectory() as tmp:

@@ -864,6 +864,8 @@ async function refresh() {
   const today = api("/api/today").then((data) => {
     if (data) { app.data = data; app.error = false; app.loadedAt = Date.now(); offerCode(data.code, app.wantCode); offerSignin(data.signin, app.wantSignin); app.wantCode = app.wantSignin = false; }
     if (data && !opening.fresh) opening.fresh = performance.now();
+    // kept at once, not after every other answer: an app closed a moment later still opens at once next time
+    if (data && booted && app.paired) saveScreens();
   }).catch(() => { app.error = true; if (!opening.fresh) opening.fresh = -1; });
   const screen = Promise.all(needsOf(route).map(loadTab));
   today.then(paint).then(() => { if (opening.fresh) reportOpening(opening.fresh); });   // after it is on the screen
@@ -3328,6 +3330,7 @@ Promise.all([store.get("prefs", STORE_WAIT), store.get("seenUpdates", STORE_WAIT
     });
     if (app.tab === "updates") { app.updatesSince = app.seenAt; markRead(); }
     loadSaved(saved);                                 // the last screens seen: on the screen at once ...
+    if (app.data && app.paired) saveScreens();        // fresh data came first: kept now, merged with the rest
     booted = true;
     render();                                         // ... and the fresh data replaces them as it arrives
     if (opening.fresh) reportOpening(opening.fresh);  // the fresh data came first: told now
