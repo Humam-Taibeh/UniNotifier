@@ -1056,6 +1056,11 @@ GPA screen and the app), `attendance.json` under `attendance.lock`.
   a new version is a new worker: it fetches the new files fresh (`cache: "reload"`), takes over, and the app
   reloads once (at once, or when you leave the app if you are typing or a sheet is open). Over the network the
   files go gzipped (about 530 KB down to 220 KB) with an ETag, and a file the browser already has is a 304.
+- **How long it took to open.** Once per opening, the device tells the PC how long its parts took
+  (`POST /api/timing`: the page, `app.js`, the first screen, the fresh data; a service worker or not; the page
+  from the network or not), and `bot.log` says so: `Web app: opened on a device in page 0.1 s, app.js 0.2 s,
+  first screen 0.3 s, fresh data 4.3 s (worker yes, page from the phone)`. Only a paired device; only numbers
+  and yes/no are logged, never a text from the request.
 
 ### The bot's heartbeat, and being told when something breaks
 
