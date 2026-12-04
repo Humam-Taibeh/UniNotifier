@@ -959,7 +959,8 @@ browser has them; never with Reduce motion). Each thing has one home:
 - **Instant**: the app keeps the screens it saw last on the device (`localStorage`, at most 3 days old; a friend's
   record never; wiped when this device signs out or is found unpaired) and opens and moves between screens with
   them at once, the fresh data replacing them a moment later. Each answer is shown as soon as it arrives, never all
-  of them awaited, and every request has a 15-second limit, so one that hangs (a phone waking, a network changing)
+  of them awaited, and every request has a time limit (15 seconds to read, 90 for an action that may wait on
+  Moodle or GitHub: `POST_TIMEOUT`), so one that hangs (a phone waking, a network changing)
   never holds the app. A screen whose data takes the PC more than a second is logged by its own name
   (`server.SLOW_SCREEN`). On a wide screen each run of cards is laid into two balanced columns whose first cards
   stand level (`flowColumns`); a page of one thing (a form, an empty state) stays one centred column.
@@ -1049,6 +1050,12 @@ GPA screen and the app), `attendance.json` under `attendance.lock`.
 - **Built safely.** The app (`web/static/`) has no framework and no build step; every text goes in with
   `textContent`, so nothing from Moodle can run as code. The service worker keeps the app's own files only,
   never data.
+- **Opens without the network.** The service worker answers the app's own files from the phone first, never
+  waiting on the PC (a slow tunnel or a weak signal used to hold every opening); only a file it lacks goes to the
+  PC. Its cache is named after a hash of the files the running server serves (`server.BUILD_MARK` in `sw.js`), so
+  a new version is a new worker: it fetches the new files fresh (`cache: "reload"`), takes over, and the app
+  reloads once (at once, or when you leave the app if you are typing or a sheet is open). Over the network the
+  files go gzipped (about 530 KB down to 220 KB) with an ETag, and a file the browser already has is a 304.
 
 ### The bot's heartbeat, and being told when something breaks
 

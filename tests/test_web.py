@@ -1567,3 +1567,52 @@ def test_a_friends_record_once_in_the_app():
             srv.close()
             auth.STATE_FILE = keep_auth
             auth._cache.update(mtime=None, state=None)
+
+
+def test_the_app_opens_from_the_phone_without_waiting():
+    """The app's own files never wait on the network: the service worker answers them from the phone at once
+    (cache first, filled fresh, never from the browser's own HTTP cache); a new version is a new worker (its cache name
+    is a hash of the files this server serves), which takes over and reloads the app once, never while typing. Over
+    the network the files go compressed, and a file the phone already has is answered 304 with no body."""
+    import gzip
+    from uninotifier.web import server
+    static = server.STATIC_DIR
+    worker = (static / "sw.js").read_text(encoding="utf-8")
+    assert 'cache: "reload"' in worker, "the install fetches fresh files, not the browser's cached ones"
+    handler = worker[worker.index('addEventListener("fetch"'):worker.index('addEventListener("push"')]
+    assert handler.index("match(") < handler.index("fetch("), "the phone's copy answers first; the network only on a miss"
+    assert server.BUILD_MARK in worker
+    script = (static / "app.js").read_text(encoding="utf-8")
+    taking = 'addEventListener("controllerchange"'
+    assert taking in script and "typing()" in script[script.index(taking):][:300], "never reloaded under your typing"
+    waiting = script[script.index("function waitForNewVersion"):][:1500]
+    assert "location.reload()" not in waiting.split("now.running !== before")[1][:300], \
+        "a new version reloads once, when its worker takes over, never first on the old worker's files"
+    poster = script[script.index("async function post("):][:400]
+    assert "signal" in poster and "POST_TIMEOUT" in poster, "a POST that hangs never holds the app either"
+    with tempfile.TemporaryDirectory() as tmp:
+        auth, keep = _isolated_auth(tmp)
+        srv = _Server()
+        try:
+            status, headers, served = srv.ask("GET", "/sw.js")
+            assert status == 200 and server.BUILD_MARK.encode() not in served
+            build = srv.httpd.build
+            assert build and build.encode() in served, "the worker's cache is named after this server's files"
+            for path in ("/", "/app.js", "/app.css", "/fonts/ReadexPro.ttf"):
+                status, plain_headers, plain = srv.ask("GET", path)
+                status_gz, headers, packed = srv.ask("GET", path, headers={"Accept-Encoding": "gzip, deflate, br"})
+                assert status == status_gz == 200 and "content-encoding" not in plain_headers
+                assert headers["content-encoding"] == "gzip" and gzip.decompress(packed) == plain, path
+                assert len(packed) < len(plain) and "accept-encoding" in headers["vary"].lower(), path
+                tag = headers["etag"]
+                assert tag == plain_headers["etag"] and tag.startswith('"')
+                status, headers, body = srv.ask("GET", path, headers={"If-None-Match": tag})
+                assert status == 304 and body == b"" and headers["etag"] == tag, path
+                assert "content-length" not in headers, "a 304's length would be taken as the file's (RFC 9110)"
+                assert srv.ask("GET", path, headers={"If-None-Match": '"old"'})[0] == 200
+            assert "content-encoding" not in srv.ask("GET", "/icon-192.png", headers={"Accept-Encoding": "gzip"})[1]
+            assert srv.ask("GET", "/api/today", headers={"Accept-Encoding": "gzip"})[0] == 401
+        finally:
+            srv.close()
+            auth.STATE_FILE = keep
+            auth._cache.update(mtime=None, state=None)

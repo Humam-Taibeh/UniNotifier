@@ -226,6 +226,11 @@ All notable changes to this project are documented here. The format follows
 - Web app: it could stay on its spinner at first open until a tap, as it waited for every answer with no time
   limit; now each answer shows as it arrives, requests have a 15-second limit, and the last screens seen open at
   once. On wide screens the two columns' first cards stand level and a one-form page is centred.
+- Web app: slow to open on the phone, as the service worker fetched every file of the app from the PC (through the
+  tunnel) before showing anything, and used its own copy only when the network failed outright. It now answers
+  from the phone's copy first; a new version is a new worker (its cache is named after the files' hash) that
+  takes over and reloads the app once (also after Settings → New version). The files go gzipped with an ETag (304
+  for a copy the browser has). An action (a POST) has a time limit too, 90 seconds, so none can hang the app.
 - Phone notifications the bot missed while it was off (up to a day) now arrive when it is back, together as one
   notification, instead of only showing in Updates (`push.MISSED_AGE`).
 - The last messages that reached only the chat now reach the phone too: Cambridge One assignments and
