@@ -1723,7 +1723,7 @@ function viewCourse(cs, name) {
     parts.push(enter(h("section", { class: "stack" }, sectionTitle(t("latest")),
       card({ class: "card list" }, c.updates.map((e) => row({ href: safeUrl(e.url) },
         h("span", { class: "tile " + (FEED_TONE[e.kind] || "") }, icon(FEED_ICON[e.kind] || "bell", 18)),
-        rowText(e.title, fmtSpan(e.at - Date.now() / 1000)))))), i++));
+        rowText(feedTitle(e), fmtSpan(e.at - Date.now() / 1000)))))), i++));
   }
   return h("div", { class: "page narrow" }, parts);
 }
@@ -1750,7 +1750,7 @@ function feedCard(e, now, fresh) {
   return h("article", { class: "card feed" + (fresh ? " fresh" : "") },
     h("span", { class: "tile " + (FEED_TONE[e.kind] || "") }, icon(FEED_ICON[e.kind] || "bell", 18)),
     h("div", { class: "feed-body" },
-      h("div", { class: "feed-top" }, h("strong", { dir: "auto", text: e.title }), h("span", { class: "time", text: fmtSpan(e.at - now) })),
+      h("div", { class: "feed-top" }, h("strong", { dir: "auto", text: feedTitle(e) }), h("span", { class: "time", text: fmtSpan(e.at - now) })),
       e.text ? h("p", { class: "feed-text", dir: "auto", text: e.text }) : null,
       h("div", { class: "feed-actions" },
         e.file_name ? h("button", { type: "button", class: "text-btn feed-file", title: e.file_name,
@@ -1758,7 +1758,7 @@ function feedCard(e, now, fresh) {
         url ? h("a", { class: "text-btn", href: url, target: "_blank", rel: "noopener noreferrer" }, icon("out", 15), t(e.file_name ? "onMoodle" : "open")) : null,
         "done" in e ? doneButton(e) : null,
         h("button", { type: "button", class: "icon-btn small feed-remind", "aria-label": t("remindMe"), title: t("remindMe"),
-          onClick: () => remindSheet(e.title) }, icon("reminders", 18)))));
+          onClick: () => remindSheet(feedTitle(e)) }, icon("reminders", 18)))));
 }
 
 async function openSaved(e) {
@@ -2106,6 +2106,35 @@ function gradPlanner(gr, key) {
     h("p", { class: "muted small", text: t("plannerHint") }));
 }
 
+/* The bot's own fixed headings, as an entry in Updates is titled on the Arabic app. The bot writes them in English
+   (they go to the chat too); what follows a colon (a course, a mark) is kept as it is. A heading not listed here
+   shows as the bot wrote it. */
+const TITLES_AR = {
+  "New Assignment": "واجب جديد", "New File": "ملف جديد", "New Quiz / Exam": "اختبار جديد",
+  "New Announcement": "إعلان جديد", "New Page": "صفحة جديدة", "New Course Info": "معلومة جديدة عن المادة",
+  "New Section Description": "وصف قسم جديد", "New Online Lecture": "محاضرة أونلاين جديدة",
+  "Attendance Check-in": "تسجيل الحضور", "New Content": "محتوى جديد", "Content Updated": "تعدّل المحتوى",
+  "Grade Posted": "نزلت علامة", "Marks Detected": "نزلت علامات", "New Forum Reply": "رد جديد بالمنتدى",
+  "New Forum Topic": "موضوع جديد بالمنتدى", "New Moodle Message": "رسالة جديدة على Moodle",
+  "New Moodle Notification": "إشعار جديد على Moodle", "Reminder": "تذكير", "Reminder — 1 hour to go": "تذكير — باقي ساعة",
+  "Checked In — Attendance Recorded": "انسجل حضورك", "Class Ended — Cambridge One": "خلصت الحصة — Cambridge One",
+  "Overdue — still accepted": "متأخر — لسا بيقبل", "Midterm Watch": "مراقبة الميد", "Registration": "التسجيل",
+  "Microsoft Sign-in Approval": "موافقة دخول Microsoft", "Portal Verification": "كود تحقق البوابة",
+  "Finals Watch needs a verification code": "مراقبة الفاينل بدها كود تحقق", "The bot is back": "البوت رجع",
+  "The bot isn't responding": "البوت مش عم يرد", "Back to normal": "رجع كل اشي طبيعي",
+  "Courses Taken": "المواد اللي أخذتها", "Updates": "تحديثات",
+};
+
+function feedTitle(e) {
+  /* An entry's title in the app's language: the bot's fixed heading in Arabic, what follows its colon as it is. */
+  const title = String((e && e.title) || "");
+  if (prefs.lang !== "ar") return title;
+  if (TITLES_AR[title]) return TITLES_AR[title];
+  const cut = title.indexOf(":");
+  const head = cut > 0 ? title.slice(0, cut).trim() : "";
+  return head && TITLES_AR[head] ? `${TITLES_AR[head]}: ${title.slice(cut + 1).trim()}` : title;
+}
+
 function termName(term) {
   /* "Second semester 2027/2028" in the app's language. */
   if (prefs.lang !== "ar") return term;
@@ -2277,7 +2306,7 @@ function viewRecord(r) {
 function termsSection(terms) {
   /* Every term of a transcript, newest open: each course with its mark (a fail in red). Yours and a guest's. */
   const rows = terms.map((term, n) => h("details", { class: "term", open: n === 0 || null },
-    h("summary", {}, h("span", { class: "grow", dir: "auto", text: term.term }),
+    h("summary", {}, h("span", { class: "grow", dir: "auto", text: termName(term.term) }),
       term.in_progress ? h("span", { class: "muted small", text: t("inProgress") })
         : [h("b", { class: "num", text: fmtNumber(term.average, 1) }), h("span", { class: "muted num", text: fmtNumber(term.cumulative, 2) })],
       icon("down", 14)),
