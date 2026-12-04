@@ -402,7 +402,7 @@ def _rows(page_url: str) -> list[list[dict]]:
 
 
 def _credentials() -> tuple[str, str]:
-    return os.getenv("TELEGRAM_BOT_TOKEN") or "", str(os.getenv("TELEGRAM_CHAT_ID") or "")
+    return failsafe.where()          # Telegram's bot and chat, or the stand-ins of Slack alone or the app alone
 
 
 def send(header: str, body: str, page_url: str, shot: bytes | None = None) -> bool:

@@ -206,6 +206,45 @@ def check_slack(r: Report, send: bool) -> None:
                "check the internet connection")
 
 
+def check_app(r: Report, send: bool) -> None:
+    """The app, when it is chosen (NOTIFY_VIA=app) or switched on (WEB_APP=true): its https name (to open it
+    anywhere), the devices paired, and which of them get notifications. Nothing here is a FAIL but the app being off
+    when it is the only way in: a device is paired after the bot runs, so the setup's own doctor run cannot have one."""
+    from uninotifier.web import auth, push, server
+    alone = envcheck.app_only()
+    if not (alone or server.enabled()):
+        return
+    if not server.enabled():
+        r.line(FAIL, "NOTIFY_VIA=app, but the app is off", "run .venv\\Scripts\\python -m uninotifier.setup")
+        return
+    host = server.public_host()
+    if host:
+        r.line(OK, f"The app: https://{host}" + (" - your messages go to the app" if alone else ""))
+    else:
+        r.line(WARN, "The app opens on this PC only (no tunnel yet: WEB_HOST is empty)",
+               "run .venv\\Scripts\\python -m uninotifier.setup --app to open it from your phone anywhere")
+    try:
+        paired, notified = len(auth.devices()), push.devices()
+    except Exception as e:                            # unreadable files are the app's own to report; say so here too
+        r.line(WARN, f"The app's devices could not be read ({e.__class__.__name__})", "run this again in a minute")
+        return
+    if paired:
+        r.line(OK, f"{paired} device(s) paired with the app")
+    else:
+        r.line(WARN if alone else INFO, "No device is paired with the app yet",
+               "run .venv\\Scripts\\python -m uninotifier.web pair and scan the code with your phone's camera")
+    if notified:
+        r.line(OK, f"{notified} device(s) get phone notifications")
+    elif paired:
+        r.line(WARN if alone else INFO, "No device gets phone notifications yet",
+               "in the app: Settings -> Notifications -> on (on an iPhone, open the app from the Home Screen first)")
+    if send and alone:
+        from uninotifier import feed
+        ok = feed.add("other", "UniNotifier is set up on this PC", "This is a test message from the doctor.")
+        r.line(OK if ok else FAIL, "Test message sent to the app" if ok else "The test message could not be kept",
+               "" if ok else "run this again in a minute: the app's file was busy")
+
+
 NEUTRAL_SITE = "https://elearning.zuj.edu.jo/"      # what the bot reads anyway: no other address is contacted
 
 
@@ -308,8 +347,10 @@ def main(argv: list[str]) -> int:
     check_archive(r)
     check_browser(r)
     if not offline:
-        check_telegram(r, send)
-        check_slack(r, send)
+        if not envcheck.app_only():                  # the app alone: no chat to check
+            check_telegram(r, send)
+            check_slack(r, send)
+    check_app(r, send)
     check_state(r)
     check_cambridge(r)
     check_tasks(r)

@@ -55,6 +55,7 @@ def _poll_timeout() -> int:
 POLL_TIMEOUT = _poll_timeout()
 POLL_SLACK = 10          # extra read time before the call is given up on
 OUTAGE_AFTER = 4         # failed polls in a row before it counts as an outage (one blip is routine)
+APP_BEAT = 20            # seconds between "alive" beats with the app alone (no chat to poll)
 MAX_POLL_WAIT = 120      # the longest "retry after" the loop waits out (well inside heartbeat.STALE_SECONDS)
 
 
@@ -466,7 +467,8 @@ def main() -> None:
     notifier.setup_logging(paths.LOGS / "bot.log")
     failsafe.install_excepthooks("bot")
     envcheck.require("bot")
-    if access.problems(chat.CHAT_ID):
+    app_only = envcheck.app_only()                  # no chat at all: the app (paired devices only) is the way in
+    if not app_only and access.problems(chat.CHAT_ID):
         found = "; ".join(access.problems(chat.CHAT_ID))
         log.error("The bot cannot start: %s", found)
         failsafe.report("config:bot-owner", "The bot cannot start: it does not know who you are",
@@ -475,7 +477,8 @@ def main() -> None:
     if access.from_chat_id:
         log.warning("ADMIN_USER_ID is not set in .env - using TELEGRAM_CHAT_ID as the owner's id")
     schedule.load_schedule()          # a broken schedule.json is reported now, not at the first lecture
-    threading.Thread(target=register_commands, name="register", daemon=True).start()
+    if not app_only:
+        threading.Thread(target=register_commands, name="register", daemon=True).start()
     chat.start_answer_workers()
     heartbeat.beat("poll")
     threading.Thread(target=lecture_loop, name="lectures", daemon=True).start()
@@ -496,6 +499,11 @@ def main() -> None:
         threading.Thread(target=cambridge.loop, name="cambridge", daemon=True).start()
     web_server.start()                  # the web app on this PC, with WEB_APP=true in .env
     web_push.start()                    # ... and its phone notifications
+    if app_only:
+        log.info("Bot started: the app alone (no chat), on this PC and through its tunnel")
+        while True:                     # every job runs in its own thread; this one only says the bot is alive
+            heartbeat.beat("poll")
+            time.sleep(APP_BEAT)
     log.info("Bot polling started")
     offset = load_offset()
     outage = OutageTracker()
