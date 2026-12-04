@@ -231,6 +231,8 @@ All notable changes to this project are documented here. The format follows
   in IndexedDB, read alongside the PC's answer and never waited on more than half a second. Preferences set
   before are not carried over (reading them is what stopped the page): language and theme are chosen once again.
   The old localStorage copy is wiped once, only while the app is left (hidden), and again after signing out.
+- Web app: the screens are kept as soon as Today's answer arrives, not after every other answer, so an app closed
+  a moment after opening still opens at once the next time.
 - Web app: it could stay on its spinner at first open until a tap, as it waited for every answer with no time
   limit; now each answer shows as it arrives, requests have a 15-second limit, and the last screens seen open at
   once. On wide screens the two columns' first cards stand level and a one-form page is centred.
