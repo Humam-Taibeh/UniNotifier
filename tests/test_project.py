@@ -942,7 +942,7 @@ def test_the_app_is_the_default_and_the_setup_opens_it_to_the_phone():
             "no example text is left (a real one already kept stays, for going back to Telegram)"
         assert not any(w in l for l in console.said for w in ("BotFather", "xoxb", "Slack workspace")), console.said
         assert any("1/4" in l for l in console.said) and any("4/4" in l for l in console.said), "four steps, numbered so"
-        assert any("https://my-pc.tail1234.ts.net" in l for l in console.said)
+        assert "   [ OK ] Your app's address: https://my-pc.tail1234.ts.net" in console.said
         assert _with_env(dict(saved), envcheck.problems) == [], "the app alone is a complete setup"
         # already installed and signed in: nothing is installed again, nothing extra is asked
         fresh(exe="C:/ts.exe", on=True)
