@@ -715,7 +715,7 @@ const app = { tab: "today", arg: "", data: null, failed: {}, filter: "all", pair
               tasks: null, week: null, courses: null, grades: null, plan: null, record: null, planHours: null,
               weekDay: null, attendPick: null, recordPick: null, sheet: null, need: null, updatesSince: 0, guest: null,
               guestTarget: null, guestTimer: null, guestTab: "overview", guestPlanHours: null,
-              seenAt: 0 };          // read at the start (boot)
+              seenAt: 0, seenMarked: false };          // seenAt: read at the start (boot)
 let booted = false;                   // nothing is drawn before what this device keeps is read (STORE_WAIT at most)
 
 function deviceKind(agent) {
@@ -795,9 +795,21 @@ function loadSaved(text) {
 
 function dropSaved() {
   store.del(SAVED_KEY);
-  // the copy the app kept in localStorage before (its own reads stopped the iPhone's page): wiped too, a moment
-  // later, so a slow answer never holds the screen this device is shown now
-  setTimeout(() => { try { localStorage.removeItem(SAVED_KEY); } catch (e) { /* nothing kept */ } }, 3000);
+  store.del(LEGACY_DONE);                            // the old copy, if still there, goes the next time the app is left
+  if (legacyWiped === true) legacyWiped = false;
+}
+
+/* What the app kept in localStorage before (the screens, preferences, when Updates were read) is wiped once, and
+   only when the app is left (hidden): touching localStorage can stop the iPhone's page, and a page nobody looks at
+   loses nothing by it. Done once per device (LEGACY_DONE), again after signing out or being unpaired. */
+const LEGACY_DONE = "legacy-wiped";
+let legacyWiped = null;              // read at the start; true once done
+
+function wipeLegacy() {
+  if (legacyWiped !== false || !document.hidden) return;
+  legacyWiped = true;
+  try { for (const key of [SAVED_KEY, "prefs", "seenUpdates"]) localStorage.removeItem(key); } catch (e) { /* none */ }
+  store.set(LEGACY_DONE, true);
 }
 
 async function loadTab(tab) {
@@ -902,6 +914,7 @@ function markRead() {
   const items = (app.inbox && app.inbox.items) || [];
   const newest = items.reduce((top, e) => Math.max(top, e.at || 0), 0);
   app.seenAt = Math.max(app.seenAt, newest, Date.now() / 1000);
+  app.seenMarked = true;
   store.set("seenUpdates", app.seenAt);
 }
 
@@ -3299,7 +3312,20 @@ Promise.all([store.get("prefs", STORE_WAIT), store.get("seenUpdates", STORE_WAIT
       if (late && !prefsChanged) { prefs = loadPrefs(late); applyPrefs(); render(); }
     });
     app.seenAt = Number(seen) || 0;
-    if (!app.seenAt) { app.seenAt = Date.now() / 1000; store.set("seenUpdates", app.seenAt); }
+    if (!app.seenAt) {
+      // none in time: "now" for this visit only; written only once the store has truly answered it has none (a slow
+      // answer must never mark everything since your last look as read)
+      app.seenAt = Date.now() / 1000;
+      store.read("seenUpdates").then((late) => {
+        if (app.seenMarked) return;                  // marked read meanwhile: that is the newer answer, already kept
+        if (Number(late)) { app.seenAt = Number(late); render(); }
+        else if (late === undefined) store.set("seenUpdates", app.seenAt);
+      });
+    }
+    store.read(LEGACY_DONE).then((done) => {
+      legacyWiped = done === true;
+      document.addEventListener("visibilitychange", wipeLegacy);
+    });
     if (app.tab === "updates") { app.updatesSince = app.seenAt; markRead(); }
     loadSaved(saved);                                 // the last screens seen: on the screen at once ...
     booted = true;

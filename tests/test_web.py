@@ -1594,6 +1594,13 @@ def test_the_app_opens_from_the_phone_without_waiting():
         "nothing reads or writes localStorage"
     assert "indexedDB.open(" in script and "STORE_WAIT" in script[script.index("refresh();", script.index("parseHash());")):]
     assert "if (!booted) return;" in script[script.index("function render()"):][:200]
+    wipe = script[script.index("function wipeLegacy()"):][:400]
+    assert "localStorage.removeItem" in wipe and "!document.hidden" in wipe, "the old copy goes only while the app is left"
+    assert script.count("localStorage.removeItem") == 1, "nowhere else, never on the screen in use"
+    boot = script[script.index("Promise.all([store.get(\"prefs\""):][:2000]
+    early = boot[:boot.index('store.read("seenUpdates")')]
+    assert 'store.set("seenUpdates"' not in early, "a slow store never marks everything since your last look as read"
+    assert "app.seenMarked" in boot
     poster = script[script.index("async function post("):][:400]
     assert "signal" in poster and "POST_TIMEOUT" in poster, "a POST that hangs never holds the app either"
     with tempfile.TemporaryDirectory() as tmp:
