@@ -7,6 +7,8 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Added
+- Web app: on the Arabic app, Updates entries are titled in Arabic when the bot's heading is one of its fixed ones
+  (`TITLES_AR`; what follows a colon stays as it is), and the transcript's term names read in Arabic too.
 - Web app: each opening tells the PC how long its parts took (page, app.js, first screen, fresh data), and
   `bot.log` says so, numbers only (`POST /api/timing`): a slow opening on the phone is read, not guessed.
 - Web app: it behaves like an app, not a web page — no pinch or double-tap zoom (the iPhone's gesture events are

@@ -1681,3 +1681,22 @@ def test_how_long_the_app_took_to_open_is_logged_as_numbers_only():
             srv.close()
             auth.STATE_FILE = keep
             auth._cache.update(mtime=None, state=None)
+
+
+def test_the_arabic_app_says_updates_and_terms_in_arabic():
+    """On the Arabic app, an entry in Updates is titled in Arabic when the bot's heading is one of its own fixed ones
+    (the words after a colon, a course or a mark, stay as they are), and every term name reads in Arabic, the
+    transcript's too. Every fixed heading that reaches Updates has its Arabic title."""
+    from uninotifier import media
+    from uninotifier.web import server
+    script = (server.STATIC_DIR / "app.js").read_text(encoding="utf-8")
+    table = re.search(r"const TITLES_AR = \{(.*?)\n\};", script, re.S).group(1)
+    arabic = dict(re.findall(r'"([^"]+)": "([^"]+)"', table))
+    headings = {re.sub(r"^[^\w]+", "", h).strip("*") for h in media.NEW_ITEM_HEADINGS.values()}
+    headings |= {"New Content", "Content Updated", "Grade Posted", "Marks Detected", "New Forum Reply",
+                 "New Forum Topic", "New Moodle Message", "New Moodle Notification", "Reminder"}
+    assert headings <= set(arabic), headings - set(arabic)
+    assert all(re.search("[\u0600-\u06ff]", v) for v in arabic.values()), "each title is Arabic"
+    assert "function feedTitle(" in script and "rowText(e.title" not in script and "remindSheet(e.title)" not in script
+    assert 'class: "feed-top" }, h("strong", { dir: "auto", text: feedTitle(e) })' in script, "Updates' own list"
+    assert 'class: "grow", dir: "auto", text: termName(term.term)' in script, "the transcript's terms too"
