@@ -498,8 +498,14 @@ def _opening(request: dict) -> str:
         return "-"
     worker = "yes" if request.get("worker") is True else "no"
     source = "the network" if request.get("fetched") is True else "the phone"
-    return (f"page {took('page')}, app.js {took('script')}, first screen {took('screen')}, "
-            f"fresh data {took('fresh')} (worker {worker}, page from {source})")
+    origin = request.get("origin")                    # the device's clock when it began: how long ago, by ours
+    ago = "-"
+    if isinstance(origin, (int, float)) and not isinstance(origin, bool):
+        since = time.time() * 1000 - origin
+        ago = f"{since / 1000:.1f} s" if -600_000 < since < 3_600_000 else "-"
+    return (f"page {took('page')}, app.js {took('script')}, app.css {took('css')}, font {took('font')}, "
+            f"parsed {took('ready')}, script ran {took('boot')}, first screen {took('screen')}, "
+            f"fresh data {took('fresh')} (worker {worker}, page from {source}; began {ago} ago by this PC's clock)")
 
 
 class Server(ThreadingHTTPServer):

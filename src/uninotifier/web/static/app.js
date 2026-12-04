@@ -5,6 +5,8 @@
 // course is on its own page; grades, the degree plan, reminders, attendance and settings are reached from Me.
 "use strict";
 
+const BOOT = performance.now();       // when this script began to run (ms since the device began to open the app)
+
 const STRINGS = {
   en: {
     today: "Today", week: "Week", courses: "Courses", updates: "Updates", me: "Me", grades: "Grades",
@@ -796,8 +798,13 @@ function reportOpening(fresh) {
   if (opening.sent || !app.paired) return;
   opening.sent = true;
   const nav = (performance.getEntriesByType && performance.getEntriesByType("navigation")[0]) || {};
-  const script = (performance.getEntriesByName && performance.getEntriesByName(location.origin + "/app.js")[0]) || {};
-  post("/api/timing", { page: Math.round(nav.responseEnd || 0), script: Math.round(script.responseEnd || 0),
+  const ended = (path) => {
+    const entry = performance.getEntriesByName && performance.getEntriesByName(location.origin + path)[0];
+    return Math.round((entry && entry.responseEnd) || 0);
+  };
+  post("/api/timing", { page: Math.round(nav.responseEnd || 0), script: ended("/app.js"), css: ended("/app.css"),
+    font: ended("/fonts/ReadexPro.ttf"), ready: Math.round(nav.domInteractive || 0), boot: Math.round(BOOT),
+    origin: Math.round(performance.timeOrigin || 0),
     screen: Math.round(opening.screen), fresh: fresh < 0 ? -1 : Math.round(fresh),
     worker: Boolean(navigator.serviceWorker && navigator.serviceWorker.controller),
     fetched: (nav.transferSize || 0) > 0 }).catch(() => null);
