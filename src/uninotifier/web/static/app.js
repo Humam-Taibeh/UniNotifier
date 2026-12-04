@@ -455,18 +455,52 @@ const REFRESH_MS = 60 * 1000;
 
 // ------------------------------------------------------------------ preferences (this device only)
 
-function loadPrefs() {
-  let saved = {};
-  try { saved = JSON.parse(localStorage.getItem("prefs") || "{}") || {}; } catch (e) { saved = {}; }
+/* What this device keeps (preferences, the last screens seen, when Updates were last read), in IndexedDB. Never in
+   localStorage: on the iPhone a read of it stops the whole page until the phone answers, and at the Home Screen
+   app's start it answered after exactly 60 seconds, every time. IndexedDB answers later instead, never stopping
+   the page, and the app never waits on it more than STORE_WAIT: storage that is slow or blocked only means it
+   opens as on a first visit. */
+const STORE_WAIT = 500;          // ms: the most an opening waits for what this device keeps
+
+const store = (() => {
+  const opened = new Promise((resolve) => {
+    try {
+      const request = indexedDB.open("uninotifier", 1);
+      request.onupgradeneeded = () => request.result.createObjectStore("kv");
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = request.onblocked = () => resolve(null);
+    } catch (e) { resolve(null); }                   // no IndexedDB (a private window): nothing kept, as before
+  });
+  const run = (mode, act) => opened.then((db) => new Promise((resolve) => {
+    if (!db) { resolve(undefined); return; }
+    try {
+      const request = act(db.transaction("kv", mode).objectStore("kv"));
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => resolve(undefined);
+    } catch (e) { resolve(undefined); }
+  }));
+  return {
+    read: (key) => run("readonly", (kv) => kv.get(key)),
+    get: (key, wait) => Promise.race([run("readonly", (kv) => kv.get(key)),
+      new Promise((resolve) => setTimeout(() => resolve(undefined), wait))]),
+    set: (key, value) => { run("readwrite", (kv) => kv.put(value, key)); },
+    del: (key) => { run("readwrite", (kv) => kv.delete(key)); },
+  };
+})();
+
+function loadPrefs(saved) {
+  saved = saved && typeof saved === "object" ? saved : {};
   const lang = saved.lang || ((navigator.language || "").startsWith("ar") ? "ar" : "en");
   const theme = saved.theme === "midnight" ? "dark" : saved.theme;            // the first version's name for it
   return { lang: lang === "ar" ? "ar" : "en", theme: ["dark", "light", "auto"].includes(theme) ? theme : "auto",
            motion: saved.motion === "reduce" ? "reduce" : "full" };
 }
-let prefs = loadPrefs();
+let prefs = loadPrefs({});          // the device's own are read at the start (boot), without stopping the page
+let prefsChanged = false;
 
 function savePrefs() {
-  try { localStorage.setItem("prefs", JSON.stringify(prefs)); } catch (e) { /* private mode: kept for this visit */ }
+  prefsChanged = true;
+  store.set("prefs", Object.assign({}, prefs));
   applyPrefs();
   render();
 }
@@ -681,11 +715,8 @@ const app = { tab: "today", arg: "", data: null, failed: {}, filter: "all", pair
               tasks: null, week: null, courses: null, grades: null, plan: null, record: null, planHours: null,
               weekDay: null, attendPick: null, recordPick: null, sheet: null, need: null, updatesSince: 0, guest: null,
               guestTarget: null, guestTimer: null, guestTab: "overview", guestPlanHours: null,
-              seenAt: readSeen() };
-
-function readSeen() {
-  try { return Number(localStorage.getItem("seenUpdates") || 0) || 0; } catch (e) { return 0; }   // storage blocked: no memory
-}
+              seenAt: 0, seenMarked: false };          // seenAt: read at the start (boot)
+let booted = false;                   // nothing is drawn before what this device keeps is read (STORE_WAIT at most)
 
 function deviceKind(agent) {
   const ua = String(agent || "");
@@ -749,20 +780,36 @@ function saveScreens() {
   try {
     const keep = { data: app.data };
     for (const key of Object.keys(EXTRA)) if (!NOT_SAVED.includes(key) && app[key]) keep[key] = app[key];
-    localStorage.setItem(SAVED_KEY, JSON.stringify({ at: Date.now(), keep }));
-  } catch (e) { /* full or private: the app simply loads as before */ }
+    store.set(SAVED_KEY, JSON.stringify({ at: Date.now(), keep }));
+  } catch (e) { /* the app simply loads as before */ }
 }
 
-function loadSaved() {
+function loadSaved(text) {
+  /* The screens kept, as read at the start: they fill only what fresh data has not filled already. */
   try {
-    const saved = JSON.parse(localStorage.getItem(SAVED_KEY) || "null");
+    const saved = JSON.parse(typeof text === "string" ? text : "null");
     if (!saved || !saved.keep || Date.now() - saved.at > SAVED_DAYS * 86400000) return;
-    for (const [key, value] of Object.entries(saved.keep)) if (value && !NOT_SAVED.includes(key)) app[key] = value;
+    for (const [key, value] of Object.entries(saved.keep)) if (value && !NOT_SAVED.includes(key) && !app[key]) app[key] = value;
   } catch (e) { dropSaved(); }
 }
 
 function dropSaved() {
-  try { localStorage.removeItem(SAVED_KEY); } catch (e) { /* nothing kept */ }
+  store.del(SAVED_KEY);
+  store.del(LEGACY_DONE);                            // the old copy, if still there, goes the next time the app is left
+  if (legacyWiped === true) legacyWiped = false;
+}
+
+/* What the app kept in localStorage before (the screens, preferences, when Updates were read) is wiped once, and
+   only when the app is left (hidden): touching localStorage can stop the iPhone's page, and a page nobody looks at
+   loses nothing by it. Done once per device (LEGACY_DONE), again after signing out or being unpaired. */
+const LEGACY_DONE = "legacy-wiped";
+let legacyWiped = null;              // read at the start; true once done
+
+function wipeLegacy() {
+  if (legacyWiped !== false || !document.hidden) return;
+  legacyWiped = true;
+  try { for (const key of [SAVED_KEY, "prefs", "seenUpdates"]) localStorage.removeItem(key); } catch (e) { /* none */ }
+  store.set(LEGACY_DONE, true);
 }
 
 async function loadTab(tab) {
@@ -790,12 +837,12 @@ function paint() {
   else render();
 }
 
-const opening = { screen: 0, fresh: 0, sent: false };   // this opening's times, ms since the device began to open it
+const opening = { screen: 0, fresh: 0, stored: 0, sent: false };   // this opening's times, ms since it began
 
 function reportOpening(fresh) {
   /* Once per opening, the PC is told how long its parts took (numbers only; the PC logs them): what makes the app
      slow to open on the phone is then read in the log, not guessed. */
-  if (opening.sent || !app.paired) return;
+  if (opening.sent || !app.paired || !booted) return;      // told once the first screen is drawn (boot calls again)
   opening.sent = true;
   const nav = (performance.getEntriesByType && performance.getEntriesByType("navigation")[0]) || {};
   const ended = (path) => {
@@ -805,7 +852,7 @@ function reportOpening(fresh) {
   post("/api/timing", { page: Math.round(nav.responseEnd || 0), script: ended("/app.js"), css: ended("/app.css"),
     font: ended("/fonts/ReadexPro.ttf"), ready: Math.round(nav.domInteractive || 0), boot: Math.round(BOOT),
     origin: Math.round(performance.timeOrigin || 0),
-    screen: Math.round(opening.screen), fresh: fresh < 0 ? -1 : Math.round(fresh),
+    stored: Math.round(opening.stored), screen: Math.round(opening.screen), fresh: fresh < 0 ? -1 : Math.round(fresh),
     worker: Boolean(navigator.serviceWorker && navigator.serviceWorker.controller),
     fetched: (nav.transferSize || 0) > 0 }).catch(() => null);
 }
@@ -867,7 +914,8 @@ function markRead() {
   const items = (app.inbox && app.inbox.items) || [];
   const newest = items.reduce((top, e) => Math.max(top, e.at || 0), 0);
   app.seenAt = Math.max(app.seenAt, newest, Date.now() / 1000);
-  try { localStorage.setItem("seenUpdates", String(app.seenAt)); } catch (e) { /* kept for this visit */ }
+  app.seenMarked = true;
+  store.set("seenUpdates", app.seenAt);
 }
 
 // ------------------------------------------------------------------ actions
@@ -3131,6 +3179,7 @@ function flowColumns() {
 WIDE.addEventListener("change", () => { if (!typing()) render(); });     // into or out of two columns
 
 function render() {
+  if (!booted) return;                               // the start draws once what this device keeps is read
   const main = document.getElementById("main");
   const r = ROUTES[app.tab] || ROUTES.today;
   const missing = r.needs.filter((key) => !app[key]);
@@ -3202,7 +3251,6 @@ function route() {
 }
 
 applyPrefs();
-if (!app.seenAt) { app.seenAt = Date.now() / 1000; try { localStorage.setItem("seenUpdates", String(app.seenAt)); } catch (e) { /* this visit */ } }
 window.addEventListener("hashchange", route);
 document.getElementById("main").addEventListener("focusout", () => setTimeout(() => {
   if (app.stale && !typing()) { app.stale = false; render(); }
@@ -3255,7 +3303,32 @@ if ("serviceWorker" in navigator) {
 }
 ({ name: app.tab, arg: app.arg } = parseHash());
 app.lastArg = app.arg;
-if (app.tab === "updates") { app.updatesSince = app.seenAt; markRead(); }
-loadSaved();                                          // the last screens seen: on the screen at once ...
-if (app.data) render();
-refresh();                                            // ... and fresh a moment later
+refresh();                                            // the PC at once; what this device keeps, read alongside
+Promise.all([store.get("prefs", STORE_WAIT), store.get("seenUpdates", STORE_WAIT), store.get(SAVED_KEY, STORE_WAIT)])
+  .then(([savedPrefs, seen, saved]) => {
+    opening.stored = performance.now();
+    if (savedPrefs) { prefs = loadPrefs(savedPrefs); applyPrefs(); }
+    else store.read("prefs").then((late) => {        // slower than STORE_WAIT: still taken, unless changed meanwhile
+      if (late && !prefsChanged) { prefs = loadPrefs(late); applyPrefs(); render(); }
+    });
+    app.seenAt = Number(seen) || 0;
+    if (!app.seenAt) {
+      // none in time: "now" for this visit only; written only once the store has truly answered it has none (a slow
+      // answer must never mark everything since your last look as read)
+      app.seenAt = Date.now() / 1000;
+      store.read("seenUpdates").then((late) => {
+        if (app.seenMarked) return;                  // marked read meanwhile: that is the newer answer, already kept
+        if (Number(late)) { app.seenAt = Number(late); render(); }
+        else if (late === undefined) store.set("seenUpdates", app.seenAt);
+      });
+    }
+    store.read(LEGACY_DONE).then((done) => {
+      legacyWiped = done === true;
+      document.addEventListener("visibilitychange", wipeLegacy);
+    });
+    if (app.tab === "updates") { app.updatesSince = app.seenAt; markRead(); }
+    loadSaved(saved);                                 // the last screens seen: on the screen at once ...
+    booted = true;
+    render();                                         // ... and the fresh data replaces them as it arrives
+    if (opening.fresh) reportOpening(opening.fresh);  // the fresh data came first: told now
+  });

@@ -22,6 +22,15 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from urllib.parse import quote
 
+SET_PREFS = """(prefs) => new Promise((done) => {      // as Settings keeps them: in the app's IndexedDB, never localStorage
+  const request = indexedDB.open("uninotifier", 1);
+  request.onupgradeneeded = () => request.result.createObjectStore("kv");
+  request.onsuccess = () => {
+    const tx = request.result.transaction("kv", "readwrite");
+    tx.objectStore("kv").put(prefs, "prefs");
+    tx.oncomplete = () => { request.result.close(); done(); };
+  };
+})"""
 COURSE = "Invented Course"
 ROUTES = ("today", "week", "courses", "course/" + quote(COURSE), "updates", "me", "grades", "need", "plan",
           "reminders", "attendance", "record", "guest", "settings", "inbox", "tasks", "degree")
@@ -541,7 +550,11 @@ def main(argv: list[str] | None = None) -> int:
                         if m.type == "error" and "ERR_TIMED_OUT" not in m.text else None)   # _walk_instant's own
                 page.goto(f"http://127.0.0.1:{port}/pair?code={auth.new_pairing()}")
                 page.click("button[type=submit]")
-                page.evaluate(f"localStorage.setItem('prefs', JSON.stringify({{lang: '{lang}', theme: '{theme}', motion: '{motion}'}}))")
+                for _ in range(100):                   # booted: its store is open (the page's CSP forbids wait_for_function)
+                    if page.evaluate("() => typeof booted !== 'undefined' && booted"):
+                        break
+                    page.wait_for_timeout(100)
+                page.evaluate(SET_PREFS, {"lang": lang, "theme": theme, "motion": motion})
                 page.reload()
                 page.wait_for_timeout(1200)
                 for route in ROUTES:

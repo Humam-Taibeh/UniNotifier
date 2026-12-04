@@ -1588,6 +1588,19 @@ def test_the_app_opens_from_the_phone_without_waiting():
     waiting = script[script.index("function waitForNewVersion"):][:1500]
     assert "location.reload()" not in waiting.split("now.running !== before")[1][:300], \
         "a new version reloads once, when its worker takes over, never first on the old worker's files"
+    # on the iPhone a localStorage read stopped the whole page for exactly 60 s at the Home Screen app's start: what
+    # the device keeps is in IndexedDB, read with a time limit, and localStorage is only ever wiped (its old copy)
+    assert not re.search(r"localStorage\.(getItem|setItem|key|length|clear)|localStorage\[", script), \
+        "nothing reads or writes localStorage"
+    assert "indexedDB.open(" in script and "STORE_WAIT" in script[script.index("refresh();", script.index("parseHash());")):]
+    assert "if (!booted) return;" in script[script.index("function render()"):][:200]
+    wipe = script[script.index("function wipeLegacy()"):][:400]
+    assert "localStorage.removeItem" in wipe and "!document.hidden" in wipe, "the old copy goes only while the app is left"
+    assert script.count("localStorage.removeItem") == 1, "nowhere else, never on the screen in use"
+    boot = script[script.index("Promise.all([store.get(\"prefs\""):][:2000]
+    early = boot[:boot.index('store.read("seenUpdates")')]
+    assert 'store.set("seenUpdates"' not in early, "a slow store never marks everything since your last look as read"
+    assert "app.seenMarked" in boot
     poster = script[script.index("async function post("):][:400]
     assert "signal" in poster and "POST_TIMEOUT" in poster, "a POST that hangs never holds the app either"
     with tempfile.TemporaryDirectory() as tmp:
@@ -1635,7 +1648,8 @@ def test_how_long_the_app_took_to_open_is_logged_as_numbers_only():
         srv = _Server()
         try:
             timing = {"page": 140.5, "script": 210, "screen": 260, "fresh": 4321, "worker": True, "fetched": False,
-                      "css": 1200, "font": 2600, "ready": 5100, "boot": 6200, "origin": time.time() * 1000 - 9000}
+                      "css": 1200, "font": 2600, "ready": 5100, "boot": 6200, "origin": time.time() * 1000 - 9000,
+                      "stored": 7300}
             plain = {**srv.origin, "Content-Type": "application/json"}
             assert srv.ask("POST", "/api/timing", headers=plain, body=json.dumps(timing).encode())[0] == 401
             assert not logged, "a stranger's numbers are never logged"
@@ -1646,7 +1660,7 @@ def test_how_long_the_app_took_to_open_is_logged_as_numbers_only():
             assert "0.1 s" in line and "0.2 s" in line and "0.3 s" in line and "4.3 s" in line, line
             assert "worker yes" in line and "page from the phone" in line, line
             assert "app.css 1.2 s" in line and "font 2.6 s" in line and "parsed 5.1 s" in line, line
-            assert "script ran 6.2 s" in line and re.search(r"began (8\.9|9\.\d) s ago", line), line
+            assert "storage read 7.3 s" in line and "script ran 6.2 s" in line and re.search(r"began (8\.9|9\.\d) s ago", line), line
             evil = {"page": "<script>", "screen": -5, "fresh": -1, "script": 10 ** 12, "worker": "yes", "fetched": "x\nFAKE",
                     "origin": "FAKE2", "boot": True}
             assert srv.ask("POST", "/api/timing", headers=post, body=json.dumps(evil).encode())[0] == 200

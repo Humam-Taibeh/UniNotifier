@@ -956,9 +956,12 @@ browser has them; never with Reduce motion). Each thing has one home:
   sent to. A subscription made before devices were named is left alone — it may be the phone in use; each device
   names its own the next time the app opens there, and the push service drops the rest. This device
   signs out with its own button. `POST /api/devices {action: forget | rename, id, name}`.
-- **Instant**: the app keeps the screens it saw last on the device (`localStorage`, at most 3 days old; a friend's
+- **Instant**: the app keeps the screens it saw last on the device (IndexedDB, at most 3 days old; a friend's
   record never; wiped when this device signs out or is found unpaired) and opens and moves between screens with
-  them at once, the fresh data replacing them a moment later. Each answer is shown as soon as it arrives, never all
+  them at once, the fresh data replacing them a moment later. Never `localStorage`: on the iPhone a read of it
+  stops the whole page until the phone answers, and at the Home Screen app's start that took exactly 60 seconds.
+  The app asks the PC first and reads what the device keeps alongside, waiting on it `STORE_WAIT` (0.5 s) at most;
+  its preferences and when Updates were last read are kept there too. Each answer is shown as soon as it arrives, never all
   of them awaited, and every request has a time limit (15 seconds to read, 90 for an action that may wait on
   Moodle or GitHub: `POST_TIMEOUT`), so one that hangs (a phone waking, a network changing)
   never holds the app. A screen whose data takes the PC more than a second is logged by its own name

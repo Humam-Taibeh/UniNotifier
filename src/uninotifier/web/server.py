@@ -504,7 +504,8 @@ def _opening(request: dict) -> str:
         since = time.time() * 1000 - origin
         ago = f"{since / 1000:.1f} s" if -600_000 < since < 3_600_000 else "-"
     return (f"page {took('page')}, app.js {took('script')}, app.css {took('css')}, font {took('font')}, "
-            f"parsed {took('ready')}, script ran {took('boot')}, first screen {took('screen')}, "
+            f"parsed {took('ready')}, script ran {took('boot')}, storage read {took('stored')}, "
+            f"first screen {took('screen')}, "
             f"fresh data {took('fresh')} (worker {worker}, page from {source}; began {ago} ago by this PC's clock)")
 
 
