@@ -1634,7 +1634,8 @@ def test_how_long_the_app_took_to_open_is_logged_as_numbers_only():
         logging.disable(logging.NOTSET)                 # the suite keeps INFO out of the logs (support.py); this reads it
         srv = _Server()
         try:
-            timing ={"page": 140.5, "script": 210, "screen": 260, "fresh": 4321, "worker": True, "fetched": False}
+            timing = {"page": 140.5, "script": 210, "screen": 260, "fresh": 4321, "worker": True, "fetched": False,
+                      "css": 1200, "font": 2600, "ready": 5100, "boot": 6200, "origin": time.time() * 1000 - 9000}
             plain = {**srv.origin, "Content-Type": "application/json"}
             assert srv.ask("POST", "/api/timing", headers=plain, body=json.dumps(timing).encode())[0] == 401
             assert not logged, "a stranger's numbers are never logged"
@@ -1644,10 +1645,13 @@ def test_how_long_the_app_took_to_open_is_logged_as_numbers_only():
             line = [m for m in logged if "opened" in m][-1]
             assert "0.1 s" in line and "0.2 s" in line and "0.3 s" in line and "4.3 s" in line, line
             assert "worker yes" in line and "page from the phone" in line, line
-            evil = {"page": "<script>", "screen": -5, "fresh": -1, "script": 10 ** 12, "worker": "yes", "fetched": "x\nFAKE"}
+            assert "app.css 1.2 s" in line and "font 2.6 s" in line and "parsed 5.1 s" in line, line
+            assert "script ran 6.2 s" in line and re.search(r"began (8\.9|9\.\d) s ago", line), line
+            evil = {"page": "<script>", "screen": -5, "fresh": -1, "script": 10 ** 12, "worker": "yes", "fetched": "x\nFAKE",
+                    "origin": "FAKE2", "boot": True}
             assert srv.ask("POST", "/api/timing", headers=post, body=json.dumps(evil).encode())[0] == 200
             line = [m for m in logged if "opened" in m][-1]
-            assert "<script>" not in line and "FAKE" not in line and "\n" not in line and "fresh data failed" in line, line
+            assert "<script>" not in line and "FAKE" not in line and "began - ago" in line and "script ran -" in line and "\n" not in line and "fresh data failed" in line, line
             assert "worker no" in line, "only a real true is a yes"
             from uninotifier.web import server
             assert 'post("/api/timing"' in (server.STATIC_DIR / "app.js").read_text(encoding="utf-8")
