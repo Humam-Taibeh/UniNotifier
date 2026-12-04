@@ -153,8 +153,9 @@ def _when(ts: int) -> str:
 
 
 def _cut(text: str) -> str:
-    text = text.strip()
-    return text if len(text) <= TEXT_LIMIT else text[:TEXT_LIMIT].rstrip() + " …"
+    """Whole up to TEXT_LIMIT; a longer message is cut where a word ends, with "…" (its link reads the rest)."""
+    from uninotifier.feed import clip
+    return clip(text, TEXT_LIMIT)
 
 
 def _plain(html: str) -> str:

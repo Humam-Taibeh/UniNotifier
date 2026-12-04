@@ -990,7 +990,10 @@ GPA screen and the app), `attendance.json` under `attendance.lock`.
   (on an iPhone, in the app on the Home Screen). The browser subscribes at its push service (Apple, Google,
   Mozilla, Microsoft — no other address is accepted) with this PC's public key; the bot's push thread then sends
   every new feed entry, oldest first, each once (it looks every second, and at once when the bot itself keeps an
-  entry, `push.wake`): encrypted for that device alone (RFC 8291 aes128gcm, checked
+  entry, `push.wake`). A notification carries the whole message, as far as one push may (`PAYLOAD_MAX`, 3800
+  bytes, under the 4096 a push service takes once encrypted); a longer one is cut where a word ends, with "…"
+  (`feed.clip`, which also keeps Updates' text, up to `feed.TEXT_LIMIT`, and a forwarded Moodle message). The
+  phone shows a few lines at first; holding the notification shows all of it. Each is encrypted for that device alone (RFC 8291 aes128gcm, checked
   against the RFC's own test vector) and signed with this PC's key (VAPID ES256, a 12-hour token whose `sub` is
   the app's https name, never an e-mail). A device its service reports gone (404/410) is forgotten. The key is
   `data/web_push_key.pem`, made once; the devices `data/web_push.json`. It uses the `cryptography` package

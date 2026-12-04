@@ -108,7 +108,7 @@ def test_phone_notifications_are_encrypted_signed_and_sent_only_to_push_services
             sent.clear()
             assert push.tick(now=base + 5002) == 1 and len(sent) == 1, "sent once the network is back"
             payload = json.loads(push.message({"title": "T", "text": "x" * 999, "id": "7"}))
-            assert payload["url"] == "/#updates" and len(payload["body"]) == push.TEXT_LIMIT
+            assert payload["url"] == "/#updates" and payload["body"] == "x" * 999, "whole: it fits one push"
 
             requests.post = offline
             assert push.send_all(b"{}") == (0, 1) and push.devices() == 1, "no network: nothing forgotten"
@@ -897,3 +897,33 @@ def test_the_app_behaves_like_an_app_not_a_web_page():
     assert '"gesturestart"' in js and '"contextmenu"' in js
     field = re.search(r"\.field \{[^}]*font-size: (\d+)px", css)
     assert field and int(field.group(1)) >= 16, "the iPhone zooms into a text field under 16px"
+
+
+def test_a_notification_is_whole_or_cut_cleanly_at_a_word():
+    """A phone notification carries the whole message the chat got, as far as a push may carry (PAYLOAD_MAX bytes,
+    under the 4096 a push service takes once encrypted); a longer one is cut at a word, ending in "…", never in the
+    middle of a word. Updates keep a message whole up to feed.TEXT_LIMIT, cut the same clean way."""
+    import json
+    from uninotifier import feed
+    from uninotifier.web import push
+    words = "Lab 3 moves to Thursday, bring your laptop and the printed sheet. "        # 66 characters a time
+    medium = (words * 9).strip()                                                      # ~600: was cut at 300
+    body = json.loads(push.message({"title": "New Moodle Message", "text": medium, "id": "1"}))["body"]
+    assert body == medium, "a message of a few lines comes whole"
+    arabic = ("المحاضرة القادمة يوم الخميس الساعة العاشرة في المختبر الثالث، احضروا اللابتوب. " * 40).strip()
+    payload = push.message({"title": "رسالة جديدة " * 30, "text": arabic, "id": "2"})
+    assert len(payload) <= push.PAYLOAD_MAX < 4096 - 103, "always fits a push once encrypted"
+    note = json.loads(payload)
+    assert note["body"].endswith("…") and note["title"].endswith("…")
+    kept = note["body"][:-1]
+    assert arabic.startswith(kept) and arabic[len(kept)] in " \n", "cut where a word ends"
+    assert len(note["body"]) > 500, "as much as fits, not a few words"
+    assert feed.clip("short text", 50) == "short text" and feed.clip("", 5) == ""
+    long = "word " * 1000
+    clipped = feed.clip(long, feed.TEXT_LIMIT)
+    assert len(clipped) <= feed.TEXT_LIMIT and clipped.endswith("word…"), clipped[-12:]
+    assert feed.clip("x" * 50, 10) == "x" * 9 + "…", "no space at all: cut at the limit, still marked"
+    assert feed.TEXT_LIMIT >= 2000, "a long Moodle message is kept whole in Updates"
+    from uninotifier import inbox
+    cut = inbox._cut("hello " * 400)
+    assert len(cut) <= inbox.TEXT_LIMIT and cut.endswith("hello…"), "a Moodle message is cut at a word too"

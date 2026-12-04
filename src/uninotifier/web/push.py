@@ -51,7 +51,9 @@ TTL = 24 * 3600                    # a push the phone does not take within a day
 TICK = 1                           # seconds between looks at the feed (a look only reads two files' times)
 SLOW_TICK = 5                      # ... while no push service answers, or quiet hours hold something
 PER_TICK = 5                       # at most this many feed entries are pushed in one look (the rest the next)
-TEXT_LIMIT = 300                   # characters of a notification's body
+PAYLOAD_MAX = 3800                 # bytes of a notification's content: a push service takes 4096 once encrypted (the
+                                   # content + 103), so the whole message goes, cut at a word only when it cannot
+TITLE_LIMIT = 120                  # characters of a notification's title
 MAX_DEVICES = 10
 
 _lock = threading.Lock()
@@ -316,18 +318,28 @@ def last_window(q: dict, now: float) -> tuple[float, float, bool]:
 def summary(entries: list[dict], title: str = "{n} updates while it was quiet") -> bytes:
     """One notification for what waited through quiet hours (or was missed while the bot was off)."""
     titles = [str(e.get("title") or "") for e in entries if e.get("title")]
-    return json.dumps({"title": title.format(n=len(entries)),
-                       "body": " · ".join(titles[:3])[:TEXT_LIMIT], "url": "/#updates", "tag": "quiet"},
-                      ensure_ascii=False).encode("utf-8")
+    return _fitted(title.format(n=len(entries)), " · ".join(titles[:3]), "quiet")
 
 
 # ------------------------------------------------------------------ sending
 
+def _fitted(title: str, body: str, tag: str) -> bytes:
+    """A notification's content as JSON, within PAYLOAD_MAX bytes: the body whole when it fits, else cut at a word
+    with "…" (as much as fits); the title the same way, within TITLE_LIMIT."""
+    from uninotifier.feed import clip
+    title = clip(title, TITLE_LIMIT)
+    limit = len(body)
+    while True:
+        payload = json.dumps({"title": title, "body": clip(body, limit), "url": "/#updates", "tag": tag},
+                             ensure_ascii=False).encode("utf-8")
+        if len(payload) <= PAYLOAD_MAX or limit <= 1:
+            return payload
+        limit = max(1, min(limit - 1, int(limit * PAYLOAD_MAX / len(payload))))     # bytes per character vary
+
+
 def message(entry: dict) -> bytes:
     """The notification's content (the service worker shows it): title, body, where a tap goes."""
-    return json.dumps({"title": str(entry.get("title") or "UniNotifier")[:120],
-                       "body": str(entry.get("text") or "")[:TEXT_LIMIT],
-                       "url": "/#updates", "tag": str(entry.get("id") or "")}, ensure_ascii=False).encode("utf-8")
+    return _fitted(str(entry.get("title") or "UniNotifier"), str(entry.get("text") or ""), str(entry.get("id") or ""))
 
 
 def send(sub: dict, payload: bytes, urgent: bool = False) -> int:
