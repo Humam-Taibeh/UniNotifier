@@ -53,8 +53,8 @@ VARIABLES = (
         r"(?i)true|false", "true or false"),
     Var("AUTO_MARK_DONE", (), "true = a lecture file the bot saved is ticked \"Mark as done\" on Moodle for you",
         r"(?i)true|false", "true or false"),
-    Var("NOTIFY_VIA", (), "where your messages go: slack (what the setup chooses by default) or telegram (also when empty)",
-        r"(?i)telegram|slack", "telegram or slack"),
+    Var("NOTIFY_VIA", (), "where your messages go: app (the UniNotifier app on your phone, what the setup chooses by "
+        "default), slack, or telegram (also when empty)", r"(?i)app|telegram|slack", "app, telegram or slack"),
     Var("SLACK_BOT_TOKEN", (), "your Slack app's Bot User OAuth Token (OAuth & Permissions)",
         r"xoxb-[\w-]+", "a token that starts with xoxb-"),
     Var("SLACK_CHANNEL", (), "your private conversation with the Slack app (the setup finds it)",
@@ -63,6 +63,10 @@ VARIABLES = (
         r"xapp-[\w-]+", "a token that starts with xapp-"),
     Var("SLACK_USER", (), "you, in the Slack workspace (the setup finds it)",
         r"[UW][A-Z0-9]{6,}", "a Slack member Id, e.g. U0123ABCD"),
+    Var("WEB_APP", (), "true = the UniNotifier app (on your phone and this PC); the setup switches it on",
+        r"(?i)true|false", "true or false"),
+    Var("WEB_HOST", (), "this PC's Tailscale name, to open the app from anywhere (the setup finds it)",
+        r"(?i)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,}", "a name such as my-pc.tail1234.ts.net"),
     Var("HEALTHCHECK_URL", (), "a ping URL from healthchecks.io", r"https?://\S+", "a web address"),
     Var("BOT_HEALTHCHECK_URL", (), "a second ping URL from healthchecks.io", r"https?://\S+", "a web address"),
     Var("BOT_POLL_TIMEOUT", (), "seconds of each Telegram long poll (5-50)", r"\d+", "a number"),
@@ -79,11 +83,34 @@ _PLACEHOLDER = re.compile(r"^(your[_-]|\.\.\.$|changeme$)|<[\w-]+>|your[_-](bot[
 
 
 TELEGRAM_ONLY = ("TELEGRAM_BOT_TOKEN", "TELEGRAM_CHAT_ID")
+APP_ONLY = ("WEB_APP", "WEB_HOST")     # a wrong shape stops a run only with the app alone; beside a chat, a warning
 
 
 def slack_only() -> bool:
     """True when the messages go to Slack and Slack is set up: then no Telegram bot is needed at all."""
     return value("NOTIFY_VIA").lower() == "slack" and bool(value("SLACK_BOT_TOKEN") and value("SLACK_CHANNEL"))
+
+
+def app_only() -> bool:
+    """True when the messages go to the UniNotifier app alone (NOTIFY_VIA=app): no Slack or Telegram at all. Every
+    message is kept for the app and pushed to the phone; the app answers everything a chat would."""
+    return value("NOTIFY_VIA").lower() == "app"
+
+
+def bot_token() -> str | None:
+    """The token the code hands to the notifier: Telegram's; on Slack alone or the app alone a stand-in that is never
+    contacted (notifier sends to Slack, or keeps it for the app, before any token is used). None: nowhere to send."""
+    if app_only():
+        return "0:app"
+    return value("TELEGRAM_BOT_TOKEN") or ("0:slack" if value("SLACK_BOT_TOKEN") else None)
+
+
+def chat_id() -> str:
+    """Where the notifier sends, as the senders pass it: Telegram's chat; on Slack the owner; with the app alone a
+    stand-in (the app is the owner's own)."""
+    if app_only():
+        return "app"
+    return value("TELEGRAM_CHAT_ID") or value("SLACK_USER") or value("SLACK_CHANNEL")
 
 
 def value(name: str) -> str:
@@ -107,15 +134,15 @@ def problems(role: str | None = None) -> list[str]:
     """What stops `role` ("monitor" / "bot"; None = both) from running. Empty = fine."""
     found = []
     roles = (role,) if role else ("monitor", "bot")
-    on_slack = slack_only()
+    on_slack, on_app = slack_only(), app_only()
     for var in VARIABLES:
         val = value(var.name)
         if not val:
-            if on_slack and var.name in TELEGRAM_ONLY:
-                continue                                  # the messages go to Slack: no Telegram bot is needed
+            if (on_slack or on_app) and var.name in TELEGRAM_ONLY:
+                continue                                  # the messages go to Slack or the app: no Telegram bot
             if set(var.needed_by) & set(roles):
                 found.append(f"{var.name} is not set - {var.hint}.")
-        elif var.pattern and not re.fullmatch(var.pattern, val):
+        elif var.pattern and not re.fullmatch(var.pattern, val) and (on_app or var.name not in APP_ONLY):
             found.append(f"{var.name} doesn't look right - expected {var.shape}.")
     admin, chat = value("ADMIN_USER_ID"), value("TELEGRAM_CHAT_ID")
     if admin and chat and admin != chat and re.fullmatch(r"-?\d+", chat):
@@ -123,12 +150,19 @@ def problems(role: str | None = None) -> list[str]:
     if value("NOTIFY_VIA").lower() == "slack" and not (value("SLACK_BOT_TOKEN") and value("SLACK_CHANNEL")):
         found.append("NOTIFY_VIA=slack needs SLACK_BOT_TOKEN and SLACK_CHANNEL - "
                      "run `.venv\\Scripts\\python -m uninotifier.setup --slack`.")
+    if on_app and value("WEB_APP").lower() != "true":
+        found.append("NOTIFY_VIA=app needs the app: WEB_APP=true - run `.venv\\Scripts\\python -m uninotifier.setup`.")
     return found
 
 
 def warnings() -> list[str]:
     """Settings that are allowed but probably not what you meant."""
     found = []
+    if not app_only():
+        for var in VARIABLES:
+            val = value(var.name)
+            if var.name in APP_ONLY and val and not re.fullmatch(var.pattern, val):
+                found.append(f"{var.name} doesn't look right - expected {var.shape}; the app may not open.")
     if bool(value("PORTAL_USERNAME")) != bool(value("PORTAL_PASSWORD")):
         found.append("Only one of PORTAL_USERNAME / PORTAL_PASSWORD is set - /transcript, /balance and Finals Watch need both.")
     if bool(value("CAMBRIDGE_ASSIGNMENTS_URL")) != bool(value("CAMBRIDGE_UNTIL")):

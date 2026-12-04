@@ -927,3 +927,72 @@ def test_a_notification_is_whole_or_cut_cleanly_at_a_word():
     from uninotifier import inbox
     cut = inbox._cut("hello " * 400)
     assert len(cut) <= inbox.TEXT_LIMIT and cut.endswith("hello…"), "a Moodle message is cut at a word too"
+
+
+def test_the_app_alone_needs_no_chat_and_keeps_every_message():
+    """NOTIFY_VIA=app: no Slack or Telegram is needed (only the app, WEB_APP=true); every message, a reply or an alert
+    too, is kept for the app and never goes to the network; an edit or a button's answer simply does nothing. An alert
+    finds its way on Slack alone and on the app alone (it needed a Telegram token before, and was lost without one)."""
+    import os
+    from pathlib import Path
+    from uninotifier import envcheck, failsafe, feed, notifier, telegram
+    names = ("NOTIFY_VIA", "WEB_APP", "WEB_HOST", "TELEGRAM_BOT_TOKEN", "TELEGRAM_CHAT_ID", "SLACK_BOT_TOKEN", "SLACK_CHANNEL",
+             "SLACK_USER", "ZUJ_USERNAME", "ZUJ_PASSWORD")
+    keep_env = {n: os.environ.get(n) for n in names}
+    keep_feed, keep_request = feed.FEED_FILE, telegram.request
+    with tempfile.TemporaryDirectory() as tmp:
+        try:
+            for n in names:
+                os.environ[n] = ""
+            os.environ.update(NOTIFY_VIA="app", ZUJ_USERNAME="student@example.invalid", ZUJ_PASSWORD="invented")
+            assert any("WEB_APP=true" in p for p in envcheck.problems()), "the app alone needs the app"
+            os.environ["WEB_APP"] = "true"
+            assert envcheck.app_only() and envcheck.problems() == [], envcheck.problems()
+            assert (envcheck.bot_token(), envcheck.chat_id()) == ("0:app", "app") == failsafe.where()
+
+            feed.FEED_FILE = Path(tmp) / "web_feed.json"
+            called = []
+            telegram.request = lambda *a, **k: called.append(a) or (_ for _ in ()).throw(AssertionError("network"))
+            assert notifier.send_message("0:app", "app", "📢 *New Announcement*\n\nLab moves to Thursday.")
+            with notifier.always():                       # an alert or a reply: kept too, there is no chat
+                assert notifier.send_message("0:app", "app", "⚠️ *The bot isn't responding*\n\nDetails.")
+            assert notifier.call_api("0:app", "editMessageText", {"text": "x"}) == {}
+            assert notifier.call_api("0:app", "answerCallbackQuery", {}) == {}
+            titles = [e["title"] for e in feed.recent(10)]
+            assert "New Announcement" in titles and "The bot isn't responding" in titles and not called
+            # the Microsoft sign-in's number is never kept in the feed (the app has its own push for it)
+            from uninotifier import mfa
+            with notifier.private():
+                assert notifier.upload("0:app", "sendPhoto", {"caption": mfa.approval_text("47", "1 min")}, "photo",
+                                       "sign-in.png", b"png") == {}
+                assert notifier.send_message("0:app", "app", "🔐 *Microsoft Sign-in* enter this number: 47")
+            assert not any("Sign-in" in f"{e.get('title')} {e.get('text')}" for e in feed.recent(20)), "the sign-in reached the feed"
+            # a message the feed cannot keep is NOT delivered: its sender tries again (and still no network)
+            keep_add = feed.add_message
+            feed.add_message = lambda *a, **k: False
+            try:
+                assert notifier.send_message("0:app", "app", "📄 *New File*\n\nLecture 3") is False
+                assert notifier.call_api("0:app", "sendMessage", {"text": "📄 *New File*\n\nLecture 4"}) is None
+                assert notifier.call_api("0:app", "editMessageText", {"text": "x"}) == {}, "an edit has nothing to keep"
+            finally:
+                feed.add_message = keep_add
+            assert not called
+
+            # a WEB_APP / WEB_HOST of the wrong shape stops only the app alone; beside a chat it is a warning
+            os.environ.update(WEB_APP="yes")
+            assert any(p.startswith("WEB_APP") for p in envcheck.problems())
+            os.environ.update(NOTIFY_VIA="slack", SLACK_BOT_TOKEN="xoxb-invented", SLACK_CHANNEL="D0INVENTED",
+                              SLACK_USER="U0INVENTED", WEB_HOST="https://pc.tail1234.ts.net")
+            assert not any(p.startswith(("WEB_APP", "WEB_HOST")) for p in envcheck.problems()), envcheck.problems()
+            assert sum(w.startswith(("WEB_APP", "WEB_HOST")) for w in envcheck.warnings()) == 2, envcheck.warnings()
+            os.environ.update(WEB_APP="", WEB_HOST="")
+            assert failsafe.where() == ("0:slack", "U0INVENTED"), "Slack alone: alerts are not lost"
+            from uninotifier import cambridge
+            assert cambridge._credentials() == failsafe.where(), "Cambridge One's notices too"
+        finally:
+            feed.FEED_FILE, telegram.request = keep_feed, keep_request
+            for n, v in keep_env.items():
+                if v is None:
+                    os.environ.pop(n, None)
+                else:
+                    os.environ[n] = v

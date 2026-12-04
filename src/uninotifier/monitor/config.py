@@ -25,10 +25,10 @@ USERNAME = os.getenv("ZUJ_USERNAME")
 PASSWORD = os.getenv("ZUJ_PASSWORD")
 
 
-BOT_TOKEN = envcheck.value("TELEGRAM_BOT_TOKEN") or ("0:slack" if envcheck.value("SLACK_BOT_TOKEN") else None)   # Slack alone: a stand-in, never contacted
+BOT_TOKEN = envcheck.bot_token()    # Slack alone or the app alone: a stand-in, never contacted
 
 
-CHAT_ID = envcheck.value("TELEGRAM_CHAT_ID") or envcheck.value("SLACK_USER") or None
+CHAT_ID = envcheck.chat_id() or None
 
 
 STUDENT_ID = os.getenv("STUDENT_ID") or os.getenv("PORTAL_USERNAME") or ""   # for finding your marks in files

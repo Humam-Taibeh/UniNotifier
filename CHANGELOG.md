@@ -7,6 +7,15 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Added
+- **The app alone** (`NOTIFY_VIA=app`): no Slack or Telegram to make. Every message the bot and the check send is
+  kept for the app and pushed to the phone (`notifier._for_app`; never the sign-in's number), the bot polls no chat, alerts
+  and the settings check need no chat (`envcheck.app_only`, `bot_token`, `chat_id`), and the doctor checks the
+  app instead (its https name, paired devices, notifications).
+- The setup's first question has three answers: **1 = the app** (the default), 2 = Slack, 3 = Telegram. The app's
+  way asks four things and sets up Tailscale itself: installed with winget, signed in, its Funnel opened, and the
+  PC's https name written to `WEB_HOST` (`web/tunnel.py`). `setup --app` adds the app beside Slack or Telegram.
+- `python -m uninotifier.web pair` draws the pairing link as a QR code for the phone's camera (new dependency:
+  `segno`, pure Python, none of its own), and the installer pairs the phone at its end when the app is on.
 - Web app: on the Arabic app, Updates entries are titled in Arabic when the bot's heading is one of its fixed ones
   (`TITLES_AR`; what follows a colon stays as it is), and the transcript's term names read in Arabic too.
 - Web app: each opening tells the PC how long its parts took (page, app.js, first screen, fresh data), and
@@ -227,6 +236,8 @@ All notable changes to this project are documented here. The format follows
 - `SECURITY.md` says what is kept, where, and who can see it.
 
 ### Fixed
+- Alerts and Cambridge One notices on a Slack-only install: they needed a Telegram token, so they were only
+  written to the log.
 - Phone notifications were cut at 300 characters in the middle of a word, with no sign of it; Updates at 800 and a
   forwarded Moodle message at 1,500 the same way. A notification now carries the whole message as far as one push
   may (3,800 bytes), Updates keep 2,500 characters, and anything longer is cut where a word ends, with "…".

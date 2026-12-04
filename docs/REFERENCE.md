@@ -799,6 +799,21 @@ counts as not delivered and is tried again on the next check, as with Telegram. 
 picture goes to Slack too. The doctor checks the app and, while messages go to Slack, a Telegram it
 cannot reach is only a warning.
 
+### The app alone (`NOTIFY_VIA=app`)
+
+No chat at all: what the setup chooses by default. `notifier._for_app` stops every Telegram call before any network
+use; a message (its text or a file's caption) is kept in the feed instead (`feed.add_message`), and the feed pushes
+it to the phone. A picture alone and the later parts of a long message are not kept twice. A message the feed cannot
+keep (busy or unreadable) counts as not delivered, so its sender tries again, as with a chat that cannot be reached.
+The Microsoft sign-in's own messages are sent inside `notifier.private()` and never kept: the app gets the number by
+its encrypted push only. A wrong-shaped `WEB_APP` or `WEB_HOST` stops a run only here; beside a chat it is a warning. The bot
+runs all its jobs as usual (reminders, the watches, check-in, the timetable, the app and its pushes), but polls no
+chat: its main thread only beats the heartbeat. It registers no chat commands and has no chat owner to check (only
+paired devices open the app). `envcheck` needs no Telegram or Slack setting, only
+`WEB_APP=true`; `bot_token()` and `chat_id()` give the stand-ins `0:app` and `app` that the senders pass along
+(also on Slack alone: `0:slack` and the Slack user, so alerts reach Slack there too). The doctor checks the app
+instead of a chat: its https name, paired devices, and devices with notifications (`--send` keeps a test entry).
+
 **How a message looks** (`slack.blocks`, then the first look Slack takes, in `_layouts`). The text
 is read into Block Kit: the first line `emoji *Title*` a header (`emoji *Title* • more`: the rest as
 a subtitle), `*Label:* value` lines in two columns, italic lines small. Then:
@@ -1031,12 +1046,14 @@ GPA screen and the app), `attendance.json` under `attendance.lock`.
 
 - **From anywhere (the tunnel).** Tailscale Funnel (free for personal use) gives this PC a fixed https name,
   `<pc>.<tailnet>.ts.net`, and relays it to `127.0.0.1:WEB_PORT`: `tailscale funnel --bg 8765` (approved once in
-  the Tailscale admin page), then `WEB_HOST=<that name>` in `.env`. The original Host reaches the server, so the
+  the Tailscale admin page), then `WEB_HOST=<that name>` in `.env` — `setup --app` does all of it (see *The
+  setup*). The original Host reaches the server, so the
   Host check and the Secure cookie work as they should. Nothing is opened on the router.
 - **Pairing a phone.** `/app` (the word `app` on Slack) sends a 📱 Open the App button with a one-time link to
   the tunnel's name; tapping it on the phone shows the Pair page.
 - **Only your devices.** `python -m uninotifier.web pair` prints a one-time link (10 minutes, once): this PC's
-  own address until the tunnel gives the app its https name (`WEB_HOST`), then that one. The link opens a page
+  own address until the tunnel gives the app its https name (`WEB_HOST`), then that one, drawn above it as a QR
+  code for the phone's camera (`segno`). `install.ps1` runs it at its end when the app is on. The link opens a page
   with a Pair button, and only the press spends the code: a link preview or a scanner that fetches the link
   cannot use it up or take the session. The device then holds a long random token in an HttpOnly,
   SameSite=Strict cookie (behind https also Secure, under the `__Host-` name), renewed while it is used.
@@ -1267,9 +1284,17 @@ Telegram settings themselves are fine, sent to you (once per 6 hours, through `f
 reads the timetable itself (see *Class schedule*).
 
 **The setup** (`setup.py`, `python -m uninotifier.setup`; `install.bat` runs it for a new student) fills
-`.env` in as a conversation, so nobody edits a file. It first asks where the messages go — **Slack** (Enter,
-the default: the e-mail and password, then the Slack app made from the manifest with you, its two tokens
-checked, you found in the workspace, the optional portal login and check-in) or **Telegram**: the university
+`.env` in as a conversation, so nobody edits a file. It first asks where the messages go — **the app** (Enter,
+the default: the e-mail and password, then the phone link, then the optional portal login and check-in; it writes
+`NOTIFY_VIA=app`, `WEB_APP=true` and `WEB_HOST`), **Slack** (the e-mail and password, then the Slack app made from
+the manifest with you, its two tokens checked, you found in the workspace, the optional portal login and
+check-in) or **Telegram**. The phone link (`converse_tunnel`, also alone as `setup --app`, beside Slack or
+Telegram) does Tailscale's steps itself through `web/tunnel.py`: finds `tailscale.exe` or installs it with
+`winget` (Windows asks to allow it), runs `tailscale up` when it is not signed in (a browser page; any Google,
+Microsoft or GitHub account), `tailscale funnel --bg WEB_PORT` (the first time Tailscale prints a link to enable
+HTTPS and Funnel, and waits), then reads the PC's name from `tailscale status --json` — only a `*.ts.net` name is
+taken. Every call is an argument list with fixed programs and a numeric port. A step that cannot be done leaves
+`WEB_APP=true` (the app on this PC) and says to run `setup --app` again. In Telegram's way: the university
 e-mail and its password, the bot's token — checked with Telegram at once, the bot's name shown — then *who you are on Telegram*, found by
 itself from the Start you press in your bot (`getUpdates`; typed by hand only when Telegram cannot be
 reached or the bot already runs), the optional portal login, and whether to check you in to online

@@ -161,9 +161,22 @@ if ($healthy -and -not $NoEditor) {
         Step 'Switching it on (two Windows scheduled tasks - no administrator rights needed)'
         & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'setup_tasks.ps1') -SkipCheck
         if ($LASTEXITCODE -ne 0) { Fail 'The scheduled tasks could not be registered' 'run it by hand: powershell -ExecutionPolicy Bypass -File scripts\setup_tasks.ps1' }
+        $mode = & $VenvPython -c "from uninotifier import envcheck; print('app' if envcheck.app_only() else 'web' if envcheck.value('WEB_APP').lower() == 'true' else 'chat')"
+        if ($mode -ne 'chat') {
+            Step 'Pairing your phone with the app (only devices you pair yourself can open it)'
+            & $VenvPython -m uninotifier.web pair
+            Write-Host ''
+            Write-Host 'On the phone, once the app is open: Share -> Add to Home Screen (iPhone, in Safari),'
+            Write-Host 'or the menu -> Install app (Android, in Chrome). Open it from the Home Screen and allow notifications.'
+            Write-Host 'A new link at any time: .venv\Scripts\python -m uninotifier.web pair'
+        }
         Write-Host ''
         Write-Host '===================================================================================' -ForegroundColor Green
-        Write-Host 'UniNotifier is running. Open the UniNotifier app in Slack (or your bot in Telegram) and type menu.' -ForegroundColor Green
+        if ($mode -eq 'app') {
+            Write-Host 'UniNotifier is running. Everything it finds reaches the app on your phone.' -ForegroundColor Green
+        } else {
+            Write-Host 'UniNotifier is running. Open the UniNotifier app in Slack (or your bot in Telegram) and type menu.' -ForegroundColor Green
+        }
         Write-Host 'Your timetable arrives by itself a few minutes from now, read from the portal.' -ForegroundColor Green
         Write-Host '===================================================================================' -ForegroundColor Green
         exit 0

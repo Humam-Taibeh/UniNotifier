@@ -5,18 +5,21 @@ The first-time setup as a short conversation in the console — no file to edit.
   python -m uninotifier.setup --offline        ask and write; check nothing over the network
   python -m uninotifier.setup --answers FILE   take the answers from a JSON file {"NAME": "value"}
                                                (automated installs; nothing is asked)
+  python -m uninotifier.setup --app            the app on your phone from anywhere: Tailscale installed, signed
+                                               in and opened to the app, step by step (also beside Slack/Telegram)
   python -m uninotifier.setup --slack          your messages on Slack instead of Telegram (a network that
                                                blocks Telegram): the app, its token, you — found by itself
   python -m uninotifier.setup --demo           try it with made-up answers: the same questions, Telegram
                                                played by the setup itself, nothing contacted, nothing
                                                written — at the end it shows what WOULD be in .env
 
-install.bat runs it for a new student. It first asks where the messages go — 1 = Slack (Enter, the
-default: it works on every network) or 2 = Telegram — then:
+install.bat runs it for a new student. It first asks where the messages go — 1 = the UniNotifier app
+(Enter, the default: nothing else to make, and it works on every network), 2 = Slack or 3 = Telegram — then:
 
   1. the university e-mail            (the Moodle sign-in)
   2. its password                     (typed without being shown)
-  3. Slack: the app (its settings copied for you to paste), its two tokens (checked with Slack at once),
+  3. the app: Tailscale, so the phone opens it from anywhere (installed, signed in and opened here) —
+     Slack: the app (its settings copied for you to paste), its two tokens (checked with Slack at once),
      and you, found in the workspace — or, on Telegram, the bot's token (checked, its name shown)
   4. on Telegram only: who you are   (found by itself: you press Start in your bot — no Id to
                                        look up; typed by hand only when that cannot be done)
@@ -249,15 +252,15 @@ def find_chat(console: Console, token: str, bot: str, current: str = "") -> str:
     return _ask(console, "TELEGRAM_CHAT_ID", "Your Telegram Id", current)
 
 
-def _ask_university(console: Console, values: dict[str, str], saved) -> None:
-    console.say("1/5  Your university e-mail - the one you open Moodle (e-learning) with")
+def _ask_university(console: Console, values: dict[str, str], saved, of: int = 5) -> None:
+    console.say(f"1/{of}  Your university e-mail - the one you open Moodle (e-learning) with")
     values["ZUJ_USERNAME"] = _ask(console, "ZUJ_USERNAME", "E-mail", saved("ZUJ_USERNAME"))
-    console.say("2/5  The password of that e-mail")
+    console.say(f"2/{of}  The password of that e-mail")
     values["ZUJ_PASSWORD"] = _ask(console, "ZUJ_PASSWORD", "Password", saved("ZUJ_PASSWORD"), secret=True)
 
 
-def _ask_portal(console: Console, values: dict[str, str], saved) -> None:
-    console.say("5/5  The registration portal (portal.zuj.edu.jo) - optional. With it the bot reads your")
+def _ask_portal(console: Console, values: dict[str, str], saved, step: str = "5/5") -> None:
+    console.say(f"{step}  The registration portal (portal.zuj.edu.jo) - optional. With it the bot reads your")
     console.say("     timetable by itself and draws it, and shows your transcript and balance when you ask.")
     values["PORTAL_USERNAME"] = _ask(console, "PORTAL_USERNAME", "Portal user name (usually your university number)",
                                      saved("PORTAL_USERNAME"), optional=True)
@@ -273,20 +276,84 @@ def _ask_portal(console: Console, values: dict[str, str], saved) -> None:
         console.say("   Skipped: you can run this setup again later to add it.")
 
 
-def converse_choice(console: Console, saved=envcheck.value) -> dict[str, str]:
-    """The setup a student runs: it asks where the messages should go (Slack is the default: it works on
-    every network), then the same questions with that way of reaching you."""
+def converse_tunnel(console: Console, saved=envcheck.value, tunnel=None) -> dict[str, str]:
+    """The app on your phone from anywhere: Tailscale found or installed, signed in and its Funnel opened, each step
+    done here. Returns WEB_APP=true, and WEB_HOST once this PC's https name is known; when a step cannot be done the
+    app still opens on this PC, and the setup says how to finish (`--app` runs this part again)."""
+    from uninotifier.web import server
+    if tunnel is None:
+        from uninotifier.web import tunnel
+    values = {"WEB_APP": "true"}
+
+    def later(why: str) -> dict[str, str]:
+        console.say(f"   [WARN] {why}")
+        console.say("          The app still opens on this PC. To reach it from your phone, run this part again later:")
+        console.say("          .venv\\Scripts\\python -m uninotifier.setup --app")
+        return values
+
+    console.say("     Tailscale (free) gives your PC its own private https address, so your phone opens the app")
+    console.say("     anywhere - at home, at university, on mobile data. Only the app is shared, nothing else.")
+    exe = tunnel.find()
+    if not exe:
+        if not _yes(console, "Tailscale is not on this PC yet. Install it now?", True):
+            return later("Tailscale was not installed.")
+        console.say("     Installing Tailscale - if Windows asks whether to allow it, press Yes.")
+        tunnel.install()
+        exe = tunnel.find()
+        if not exe:
+            return later("Tailscale could not be installed here - get it from tailscale.com/download.")
+        console.say("   [ OK ] Tailscale is installed.")
+    now = tunnel.state(exe)
+    if not now.get("on"):
+        console.say("     Sign in to Tailscale: a page opens in your browser (if not, open the link shown below).")
+        console.say("     Use any account you already have - Google, Microsoft or GitHub - then come back here.")
+        tunnel.sign_in(exe)
+        now = tunnel.state(exe)
+        if not now.get("on"):
+            return later("Tailscale is not signed in yet.")
+    console.say("   [ OK ] Tailscale is signed in.")
+    console.say("     Opening the app to your phone. The first time only, Tailscale shows a link below: open it,")
+    console.say("     press Enable (HTTPS and Funnel), and come back - this window goes on by itself.")
+    if not tunnel.open_funnel(exe, server.port()):
+        return later("Tailscale Funnel could not be switched on.")
+    name = now.get("name") or tunnel.state(exe).get("name")
+    if not name:
+        return later("This PC's Tailscale name could not be read.")
+    values["WEB_HOST"] = name
+    console.say(f"   [ OK ] Your app's address: https://{name}")
+    return values
+
+
+def converse_app(console: Console, saved=envcheck.value, tunnel=None) -> dict[str, str]:
+    """The app alone (NOTIFY_VIA=app): the university, the phone link, the portal - no Slack or Telegram to make."""
+    values: dict[str, str] = {}
+    _ask_university(console, values, saved, of=4)
+    console.say("3/4  Your phone - so the app opens there, wherever you are")
+    values.update(converse_tunnel(console, saved, tunnel))
+    values["NOTIFY_VIA"] = "app"
+    for name in ("TELEGRAM_BOT_TOKEN", "TELEGRAM_CHAT_ID", "ADMIN_USER_ID"):    # one kept for later stays; no example text
+        values[name] = saved(name)
+    _ask_portal(console, values, saved, step="4/4")
+    return values
+
+
+def converse_choice(console: Console, saved=envcheck.value, tunnel=None) -> dict[str, str]:
+    """The setup a student runs: it asks where the messages should go (the app is the default: nothing else to make,
+    and it works on every network), then the questions for that way of reaching you."""
     console.say("UniNotifier setup - a few short questions. Passwords are not shown while you type.")
     console.say("")
     console.say("Where do you want your messages?")
-    console.say("   1. Slack (recommended - it works on every network, with menus and buttons)")
-    console.say("   2. Telegram (some networks in Jordan block it)")
+    console.say("   1. The UniNotifier app on your phone (recommended - the easiest, nothing else to set up)")
+    console.say("   2. Slack (a free chat app, with menus and buttons)")
+    console.say("   3. Telegram (some networks in Jordan block it)")
     while True:
-        pick = console.ask("   Type 1 or 2 [1]: ") or "1"
-        if pick in ("1", "2"):
+        pick = console.ask("   Type 1, 2 or 3 [1]: ") or "1"
+        if pick in ("1", "2", "3"):
             break
     console.say("")
-    if pick == "2":
+    if pick == "1":
+        return converse_app(console, saved, tunnel)
+    if pick == "3":
         return converse(console, saved=saved)
     values: dict[str, str] = {}
     _ask_university(console, values, saved)
@@ -498,6 +565,8 @@ def main(argv: list[str], console: Console | None = None) -> int:
     try:
         if "--slack" in argv:
             values = converse_slack(console)
+        elif "--app" in argv:
+            values = converse_tunnel(console)
         elif "--answers" in argv:
             source = argv[argv.index("--answers") + 1:][:1]
             if not source:
@@ -521,6 +590,9 @@ def main(argv: list[str], console: Console | None = None) -> int:
     console.say("")
     console.say(f"[ OK ] Saved to {paths.ENV_FILE.name}"
                 + (" - only your Windows account can open it, and" if private else " -") + " it never leaves this PC.")
+    if "--app" in argv:
+        console.say("       Restart the bot to use it: powershell -ExecutionPolicy Bypass -File scripts\\setup_tasks.ps1 -SkipCheck")
+        console.say("       Then pair your phone: .venv\\Scripts\\python -m uninotifier.web pair")
     if "--slack" in argv:
         console.say("       The 15-minute check uses it from its next run. For the bot's own reminders, start it")
         console.say("       again: powershell -ExecutionPolicy Bypass -File scripts\\setup_tasks.ps1 -SkipCheck")

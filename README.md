@@ -46,16 +46,18 @@ marks are made up. In Slack they are cards with tappable buttons; in Telegram th
 ## Overview
 
 UniNotifier watches Al-Zaytoonah University of Jordan's Moodle (`elearning.zuj.edu.jo`) from your
-own Windows PC and sends everything that matters to a private Slack app of your own, or to a Telegram bot: new files,
+own Windows PC and sends everything that matters to the UniNotifier app on your phone (or, if you prefer, to a
+private Slack app of your own or a Telegram bot): new files,
 assignments, quizzes, announcements and forum posts, deadline reminders, online-lecture alerts with a
 **Join** button, your transcript and balance on demand, and a GPA planner. Every course file is saved
 into a tidy folder per course.
 
 It runs quietly in the background through two Windows scheduled tasks, needs no server and no
-subscription, and nothing about you ever leaves your PC except the messages it sends to *your* Slack.
+subscription, and nothing about you ever leaves your PC except the messages it sends to *your* phone.
 
-> **Slack or Telegram — it works with both, the same way.** Slack is the recommended one because Telegram is
-> currently blocked on many networks in Jordan; the installer asks which you want.
+> **The app, Slack or Telegram — all three work, with the same alerts.** The app is the recommended one: the
+> installer sets it up by itself, and it works on every network. Slack and Telegram are there if you prefer a
+> chat; the installer asks which you want.
 
 Every behaviour is described in depth in **[docs/REFERENCE.md](docs/REFERENCE.md)**.
 
@@ -64,7 +66,7 @@ Every behaviour is described in depth in **[docs/REFERENCE.md](docs/REFERENCE.md
 | | |
 |---|---|
 | 📚 **Everything on Moodle, as it happens** | Files, folders, links, pages, labels, quizzes, assignments, forum posts and announcements, Teams lectures and attendance — each as a sharp screenshot of the item itself, or the file itself (up to 45 MB), in a short message. An edit says what changed (*Was* / *Now*); re-uploaded files are reported too. |
-| 📱 **An app of its own** | Beside Slack: UniNotifier in the browser, on your phone's Home Screen and on the computer, in English or Arabic, light or dark. Four places — Today (your day as a timeline, and *Did you attend?* in one tap), Courses (everything about one course on one page: absences, marks, what is due), Updates, and Me (grades, *What do I need?*, the degree plan, reminders, attendance, transcript and balance, settings). Only devices you pair yourself get in. Turn it on with `WEB_APP=true`; with Tailscale Funnel it opens from anywhere, and it sends phone notifications even when it is closed. |
+| 📱 **An app of its own** | UniNotifier on your phone's Home Screen and on the computer, in English or Arabic, light or dark — on its own, or beside Slack or Telegram. Four places — Today (your day as a timeline, and *Did you attend?* in one tap), Courses (everything about one course on one page: absences, marks, what is due), Updates, and Me (grades, *What do I need?*, the degree plan, reminders, attendance, transcript and balance, settings). Only devices you pair yourself get in. The installer sets it up, Tailscale included, so it opens from anywhere and sends phone notifications even when it is closed. |
 | 💬 **Moodle messages, never missed** | A doctor's message on Moodle, or a notification from the bell (an assignment graded, a quiz opening), reaches your chat within 2 minutes, with the text and an *Open on Moodle* button — even when the phone's Moodle app stays silent. It reads nothing extra: it rides on the 2-minute look. |
 | 🗂️ **A tidy archive** | Every file lands in `<Course>\01_Lectures`, `02_Assignments` or `03_Exams`, never twice; an instructor's new version takes its place and the old one moves to `_Old_Versions`. |
 | 📅 **Your timetable, read and drawn for you** | With the portal login in `.env`, the bot reads your weekly timetable from the registration portal by itself — every day, time, section, room and mode — builds its lecture alerts from it, and draws it as a picture and a PDF for the 📅 Weekly Timetable button. No file to write; a `schedule.json` or a timetable picture of your own still wins. |
@@ -84,45 +86,59 @@ Every behaviour is described in depth in **[docs/REFERENCE.md](docs/REFERENCE.md
 |---|---|
 | Language | Python 3.11+ |
 | Portal sign-in and browser automation | Playwright (Chromium) |
-| Messaging | Slack (slack_sdk) or the Telegram Bot API |
+| Messaging | its own web app (Web Push, Tailscale Funnel), Slack (slack_sdk) or the Telegram Bot API |
 | Reading course files and marks | openpyxl, xlrd, python-docx, pypdf, lxml |
 | Scheduling | Windows Task Scheduler |
 | Quality | Offline test suite and pyflakes in GitHub Actions on Windows, CodeQL, dependency review |
 
 ## Getting started
 
-About 15 minutes, and no file to edit.
+UniNotifier lives on **your own Windows PC** and reaches you in one of three ways. All three work and give you
+the same alerts; pick one:
 
-### 1. Install Python and Git (once)
+| Way | What you get | What you set up | Best for |
+|---|---|---|---|
+| **1. The UniNotifier app** ⭐ recommended | an app on your phone's Home Screen, with notifications, in English or Arabic | nothing else: the installer does it all | everyone — the easiest |
+| **2. Slack** | a private Slack chat with menus and buttons | a free Slack workspace and a small Slack app (about 5 minutes) | if you already like Slack |
+| **3. Telegram** | a private Telegram bot | a Telegram bot (about 2 minutes) | if Telegram works on your networks (some in Jordan block it) |
 
-| You need | How to get it | Check |
-|---|---|---|
-| Windows 10 or 11 | a PC that is on and online for most of the day: UniNotifier runs on it, so while it is off or asleep nothing is checked (it catches up when it wakes) | — |
-| **Python 3.11 or newer** | [python.org/downloads](https://www.python.org/downloads/) — its default **Python install manager** downloads Python by itself the first time you run `py --version`; with the classic installer instead, tick **"Add python.exe to PATH"** | `py --version` |
-| **Git** | [git-scm.com/download/win](https://git-scm.com/download/win) (all defaults are fine) | `git --version` |
-| Slack | the free app on your phone and PC — you make your own workspace in step 2 | — |
-| Your ZUJ Microsoft account | the one you sign in to Moodle with, and the Authenticator app if you use it | — |
+You can change your mind later: run the setup again (*[Switching later](#switching-later)*). Whichever you
+choose, start with **Before you start** below — then follow only your way's steps.
 
-### 2. Make your Slack (about 5 minutes, free)
+> **While you type a password or paste a token in the installer, nothing appears on the screen.** That is
+> normal: it is hidden so nobody can read it over your shoulder. Type or paste it, then press **Enter**.
+> To paste in the installer's window, press **Ctrl+V** (or right-click).
 
-Slack works on every network, and gives you the whole assistant — menus, buttons, cards. You make a small
-private Slack of your own; nobody else is in it.
+### Before you start (all three ways, about 10 minutes, once)
 
-1. Go to **[slack.com/get-started](https://slack.com/get-started)** and create a free workspace (any name).
-2. Go to **[api.slack.com/apps](https://api.slack.com/apps)** → **Create New App** → **From a manifest** →
-   pick your workspace → **JSON**. The installer copies the app's settings for you: just paste them
-   (**Ctrl+V**) and press **Next → Create**.
-3. **Install to Workspace → Allow**, then copy the **Bot User OAuth Token** (it starts with `xoxb-`).
-4. **Basic Information → App-Level Tokens → Generate Token and Scopes**: name it `socket`, add the scope
-   `connections:write`, and copy the token (it starts with `xapp-`).
+**What you need**
 
-You do these while the installer waits for you — it tells you each step again on the screen, checks every
-token you paste, and finds you in your Slack by itself. *(Prefer Telegram? The installer asks which one
-you want; see [Telegram instead](#optional-extras).)*
+- A **Windows 10 or 11** PC that is on and online for most of the day. UniNotifier runs on it: while the PC is
+  off or asleep nothing is checked (it catches up when it wakes).
+- Your **university Microsoft account** — the e-mail and password you open Moodle with — and your phone, if
+  Microsoft asks you to approve sign-ins.
+- Your phone (iPhone or Android).
 
-### 3. Get UniNotifier and run the installer
+**Step 1 — Install Python** (the language UniNotifier is written in)
 
-Open **PowerShell** (Start menu → type "PowerShell") and type these four lines:
+1. Open **[python.org/downloads](https://www.python.org/downloads/)** in your browser.
+2. Press the big yellow **Download** button and open the file when it has downloaded.
+3. Follow the installer with its default choices. If you see a box **"Add python.exe to PATH"**, tick it.
+4. To check it: press the **Start** button, type `PowerShell`, and open **Windows PowerShell** (a blue or black
+   window where you type commands). Type `py --version` and press **Enter**. A line such as `Python 3.13.1`
+   means it worked (the first time it may download Python by itself — let it finish).
+
+**Step 2 — Install Git** (it downloads UniNotifier, and later its updates)
+
+1. Open **[git-scm.com/download/win](https://git-scm.com/download/win)** and download **Git for Windows**.
+2. Open the file and press **Next** on every screen (the default choices are fine), then **Install** and
+   **Finish**.
+3. Close PowerShell and open it again (Start → `PowerShell`), then type `git --version` and press **Enter**.
+   A line such as `git version 2.47.0` means it worked.
+
+**Step 3 — Download UniNotifier and start the installer**
+
+In PowerShell, type these four lines, pressing **Enter** after each one:
 
 ```powershell
 cd $HOME
@@ -131,23 +147,161 @@ cd UniNotifier
 .\install.bat
 ```
 
-The installer does everything else, and tells you what it is doing at each step:
+The installer first prepares UniNotifier on your PC: it downloads what it needs, which takes a few minutes the
+first time. Wait until it asks **"Where do you want your messages?"** — then continue with your way below.
 
-1. it prepares UniNotifier on your PC (a few minutes the first time);
-2. it asks you **a few short questions** — where you want your messages (press **Enter** for Slack), your
-   university e-mail and password, then your Slack tokens from step 2, then the registration portal
-   login (optional, but it is what reads your timetable) and whether to check you in to online lectures;
-3. it checks everything, opens a browser window to sign in to Moodle (approve Microsoft on your phone if
-   it asks), makes the first, quiet check, and switches UniNotifier on.
+> **Use `git clone`, not Download ZIP:** only a cloned copy is told about new versions and fixes and can install
+> them with one tap (see [Updating](#updating-pausing-uninstalling)). Keep the project in your user folder as
+> shown, not inside OneDrive: syncing breaks it.
 
-Open the **UniNotifier** app in your Slack (under *Apps*) and type **menu**. That's it — from now on it
-runs by itself, and your timetable arrives a few minutes later, read from the portal and drawn for you.
+### Way 1: The UniNotifier app (recommended)
 
-> **Use `git clone`, not Download ZIP:** only a cloned copy is told about new versions and fixes in the
-> chat and can install them with one tap (see [Updating](#updating-pausing-uninstalling)).
-> Keep the project in your user folder as shown, not inside OneDrive: syncing breaks it.
-> The first check never floods you: everything already on Moodle becomes the baseline. Only what
-> appears afterwards is announced.
+The app opens on your phone from anywhere — at home, at university, on mobile data. For that, the installer
+sets up **Tailscale** for you: a free, well-known service that gives your PC its own private web address.
+Only the UniNotifier app is shared through it, nothing else on your PC, and only phones you pair yourself can
+open it.
+
+**Step 1 — Choose the app.** At *"Where do you want your messages?"*, press **Enter** (that chooses **1**, the
+app).
+
+**Step 2 — Your university account.**
+- *1/4 Your university e-mail*: type it (for example `202312345@std-zuj.edu.jo`) and press **Enter**.
+- *2/4 The password of that e-mail*: type it (nothing shows on the screen) and press **Enter**.
+
+**Step 3 — Your phone (Tailscale).** The installer says *3/4 Your phone* and does these one after another:
+1. *"Tailscale is not on this PC yet. Install it now?"* — press **Enter** (yes). If Windows asks
+   **"Do you want to allow this app to make changes?"**, press **Yes**. Wait until it says
+   `[ OK ] Tailscale is installed.`
+2. **A page opens in your browser to sign in to Tailscale.** Choose **Google**, **Microsoft** or **GitHub** and
+   sign in with an account you already have (a personal one is simplest). If Tailscale asks
+   to **Connect** this device, press it. Then go back to the installer's window — it goes on by itself.
+   (No page opened? The window shows a link starting with `https://login.tailscale.com/` — hold **Ctrl** and
+   click it.)
+3. **The first time only**, Tailscale writes a link in the window to switch on its sharing (*Funnel*, and
+   *HTTPS*). Hold **Ctrl** and click the link, press **Enable** on the page that opens (once or twice), and go
+   back to the window. It goes on by itself.
+4. It ends with `[ OK ] Your app's address: https://…ts.net` — your app's own address.
+
+**Step 4 — The registration portal (optional, but recommended).**
+- *4/4 The registration portal*: type your portal user name (usually your university number) and press
+  **Enter**, then its password. With it, UniNotifier reads your timetable by itself, and shows your transcript,
+  balance and marks. (Press **Enter** without typing to skip it — you can add it later.)
+- *"Check you in to your ONLINE lectures automatically?"* — press **Enter** for no, or type `y` for yes. Read
+  the note on the screen first: a check-in by the bot does not replace being in the lecture.
+
+**Step 5 — Sign in to Moodle and switch it on.** The installer checks your answers, then asks *"Sign in to
+Moodle and switch UniNotifier on now?"* — press **Enter**.
+1. A browser window opens on the Microsoft sign-in. If Microsoft asks, approve it on your phone (the
+   Authenticator app or the code by SMS). The window closes by itself.
+2. *The first check* records what is on Moodle now, quietly (a minute or two). Nothing is announced: only what
+   appears from now on is.
+3. *Switching it on* starts UniNotifier in the background, now and every time you sign in to Windows.
+
+**Step 6 — Pair your phone.** The installer shows a **square code** (a QR code) and a link under it.
+1. Open your phone's **Camera** and point it at the square. Tap the link that appears.
+   (The camera does not react? Send the link to yourself — for example in WhatsApp Web — and tap it on the
+   phone.) The link works for 10 minutes, once.
+2. The page says **Pair this device**. Press **Pair this device**. The app opens.
+
+**Step 7 — Put it on your Home Screen and turn on notifications.**
+- **iPhone** (in **Safari**): press the **Share** button (the square with an arrow) → **Add to Home Screen** →
+  **Add**. Close Safari and open **UniNotifier** from your Home Screen — notifications only work from there.
+- **Android** (in **Chrome**): press the menu **⋮** → **Install app** (or **Add to Home screen**) → **Install**,
+  then open **UniNotifier** from your Home Screen.
+- In the app, open **Me → Settings**, and under **Notifications** turn on **Phone notifications**. When the
+  phone asks, press **Allow**.
+
+**That's it.** Everything UniNotifier finds now reaches the app, with a notification — and your timetable
+arrives by itself a few minutes from now. To pair another device (a second phone, a tablet, a laptop), type
+this in PowerShell in the project folder and open the new link on it:
+
+```powershell
+.venv\Scripts\python -m uninotifier.web pair
+```
+
+### Way 2: Slack
+
+**Before the installer: get Slack and make your workspace** (free, about 3 minutes).
+1. Install **Slack** on your phone (App Store or Google Play) and, if you like, on your PC
+   ([slack.com/downloads](https://slack.com/downloads)).
+2. Open **[slack.com/get-started](https://slack.com/get-started)**, press **Create a new workspace**, sign in with
+   your e-mail, and give the workspace any name (for example *My Uni*). It is your own private Slack: nobody
+   else is in it. Skip inviting people.
+
+**Step 1 — Choose Slack.** At *"Where do you want your messages?"*, type `2` and press **Enter**.
+
+**Step 2 — Your university account.** Type your university e-mail (*1/5*) and its password (*2/5*), each
+followed by **Enter**.
+
+**Step 3 — Make your UniNotifier app in Slack.** The installer shows these steps on the screen too; do them in
+your browser while it waits:
+1. Open **[api.slack.com/apps](https://api.slack.com/apps)** and press **Create New App** → **From a manifest** →
+   choose your workspace → **Next**.
+2. Choose the **JSON** tab, delete everything in the box, and press **Ctrl+V**: the installer has already copied
+   the app's settings for you. Press **Next** → **Create**.
+3. Press **Install to Workspace** → **Allow**.
+4. In the menu on the left, open **OAuth & Permissions**. Copy the **Bot User OAuth Token** (it starts with
+   `xoxb-`), go back to the installer's window, paste it (**Ctrl+V** — nothing shows) and press **Enter**. It
+   says `[ OK ] Your app in the workspace "…"`.
+5. *"I see <your name>. Is that you?"* — press **Enter**. Slack now shows a first message from UniNotifier.
+6. In the menu on the left, open **Basic Information** → **App-Level Tokens** → **Generate Token and Scopes**.
+   Name it `socket`, press **Add Scope** → `connections:write`, then **Generate**. Copy the token (it starts with
+   `xapp-`), paste it in the installer's window and press **Enter**. It says `Buttons and menus: on`.
+
+**Step 4 — The registration portal (optional).** As in Way 1, step 4 (it is *5/5* here).
+
+**Step 5 — Sign in to Moodle and switch it on.** As in Way 1, step 5: press **Enter**, approve Microsoft if it
+asks, and wait for it to finish.
+
+**That's it.** In Slack, open **UniNotifier** under **Apps** and type **menu**. Your timetable arrives a few
+minutes from now. *(Optional: give the app its picture — Basic Information → App icon → upload
+`docs\images\uninotifier-icon.png`.)*
+
+### Way 3: Telegram
+
+> Some networks in Jordan block Telegram. If Telegram does not open on your home network, choose the app
+> (Way 1) instead.
+
+**Before the installer: make your bot** (about 2 minutes).
+1. Install **Telegram** on your phone and sign in.
+2. Search for **@BotFather** (with the blue tick) and press **Start**.
+3. Send `/newbot`. Send a name for it (for example *My Uni*), then a username that ends in `bot` (for example
+   `my_uni_2026_bot`).
+4. BotFather answers with a **token** — a long code such as `123456789:AAH…`. Keep this chat open: you copy it
+   in step 3. Anyone with this token controls your bot, so never share it.
+
+**Step 1 — Choose Telegram.** At *"Where do you want your messages?"*, type `3` and press **Enter**.
+
+**Step 2 — Your university account.** Type your university e-mail (*1/5*) and its password (*2/5*), each
+followed by **Enter**.
+
+**Step 3 — Your bot.** *3/5 Your Telegram bot*: copy the token from BotFather (on the PC, open
+[web.telegram.org](https://web.telegram.org) to copy it), paste it in the installer's window (**Ctrl+V** —
+nothing shows) and press **Enter**. It says `[ OK ] Your bot: @…`.
+
+**Step 4 — Who you are.** *4/5*: open your new bot in Telegram (the installer shows its link, `t.me/…`) and
+press **START**. Back in the installer, press **Enter**. *"I see <your name>. Is that you?"* — press **Enter**.
+Your bot writes to you.
+
+**Step 5 — The registration portal (optional).** As in Way 1, step 4.
+
+**Step 6 — Sign in to Moodle and switch it on.** As in Way 1, step 5.
+
+**That's it.** Open your bot in Telegram and send `/start`. Your timetable arrives a few minutes from now.
+
+### Switching later
+
+- **Add the app beside Slack or Telegram** (your chat stays as it is):
+  `.venv\Scripts\python -m uninotifier.setup --app`, then restart UniNotifier with
+  `powershell -ExecutionPolicy Bypass -File scripts\setup_tasks.ps1 -SkipCheck` and pair your phone with
+  `.venv\Scripts\python -m uninotifier.web pair` (Way 1, steps 6 and 7).
+- **Change the way** (app, Slack or Telegram): run `.venv\Scripts\python -m uninotifier.setup` and choose again —
+  **Enter** keeps every answer you gave before — then restart UniNotifier as above.
+
+Type these in PowerShell in the project folder (`cd $HOME\UniNotifier` first).
+
+> The first check never floods you: everything already on Moodle becomes the baseline. Only what appears
+> afterwards is announced.
 
 <details>
 <summary><b>Installing by hand, step by step</b> — if you prefer it, or the installer stopped</summary>
@@ -230,11 +384,14 @@ Every `[FAIL]` line comes with an arrow telling you exactly what to do.
 # 2. the first check: records what is on Moodle now, quietly, and says "monitoring activated"
 .venv\Scripts\python monitor.py
 
-# 3. a test message, to see your messages arrive (Slack or Telegram)
+# 3. a test message, to see your messages arrive (the app, Slack or Telegram)
 .venv\Scripts\python -m uninotifier.doctor --send
 
 # 4. switch it on: the 15-minute check and the always-on bot, as Windows scheduled tasks
 powershell -ExecutionPolicy Bypass -File scripts\setup_tasks.ps1
+
+# 5. the app only: pair your phone (a one-time link, 10 minutes)
+.venv\Scripts\python -m uninotifier.web pair
 ```
 
 `setup_tasks.ps1` finds the project and its `.venv` by itself, runs the doctor once more, and
@@ -249,7 +406,11 @@ registers both tasks for your Windows account — no administrator rights needed
 
 ## Everyday use
 
-Everything is buttons. In Slack, open the app's **Home** page or type **menu** in its chat; commands are
+**In the app**, everything is on its four tabs: **Today** (your day, and *Did you attend?*), **Courses**,
+**Updates** (every message, newest first) and **Me** (grades, *What do I need?*, reminders, attendance,
+transcript and balance, **Settings**). **Check now** (in Settings) looks at everything at once.
+
+**In a chat**, everything is buttons. In Slack, open the app's **Home** page or type **menu** in its chat; commands are
 typed without the "/" (Slack keeps a leading "/" for itself): `tasks`, `check`, `need 85`. In Telegram,
 send `/start`. A few commands are worth knowing:
 
@@ -302,10 +463,7 @@ lecture file or opened a link for you, it ticks *Mark as done* on Moodle. Your i
 report then shows it as done, so it is your choice. Without it, every such message still has a
 ✅ Mark as done button you can press yourself. Assignments, quizzes and forums are never ticked.
 
-**Telegram instead of Slack** — the installer asks where you want your messages; answer **2** for
-Telegram (make a bot with [@BotFather](https://t.me/BotFather), `/newbot`, and paste its token; the installer
-finds you when you press Start). Some networks in Jordan block Telegram, which is why Slack is the default.
-To move a working install to Slack later: `.venv\Scripts\python -m uninotifier.setup --slack`. It walks you through a free Slack workspace and
+**Moving a Telegram install to Slack** — `.venv\Scripts\python -m uninotifier.setup --slack`. It walks you through a free Slack workspace and
 app (the app's settings are copied for you to paste), finds you there, and from then on every
 message goes to Slack — files, reminders, lecture alerts and alerts included, each as a card with
 its buttons. The whole bot comes with it: its menus on the app's **Home** page, redrawn in place at
@@ -401,7 +559,7 @@ powershell -ExecutionPolicy Bypass -File scripts\remove_tasks.ps1
 **Downloaded the ZIP instead of cloning?** `git pull` only works in a clone. Download and extract the
 new ZIP, copy `.env`, `schedule.json`, `assets\` and `data\` from your old folder into the new one,
 double-click `install.bat` there, then run `scripts\setup_tasks.ps1` from the new folder so the tasks
-point at it, and delete the old folder. Or switch to a clone once (step 3): every later update is then
+point at it, and delete the old folder. Or switch to a clone once (*Before you start*, step 3): every later update is then
 the four lines above.
 
 To uninstall completely, remove the tasks, then delete the project folder (and your archive
@@ -415,6 +573,9 @@ Then look at `data\logs\monitor.log` and `data\logs\bot.log`.
 | Symptom | Fix |
 |---|---|
 | *"UniNotifier can't start - some settings in .env need your attention"* | the list under it names each setting; fix `.env` and run the doctor |
+| The app does not open on the phone | is the PC on, and UniNotifier running (`Get-ScheduledTask UniNotifier*`)? Is Tailscale running (its icon by the clock)? Run `.venv\Scripts\python -m uninotifier.setup --app` again: it repeats only the steps still missing |
+| The app says it is not paired, or the link says it expired | make a new link: `.venv\Scripts\python -m uninotifier.web pair` (10 minutes, once) |
+| No notifications from the app | iPhone: open the app from the Home Screen, not Safari. Then **Me → Settings → Phone notifications**; if the phone refused, allow UniNotifier in the phone's Settings → Notifications |
 | The doctor says *"The bot can't reach your chat yet"* (Telegram) | open your bot in Telegram and press **Start** |
 | The doctor says *"this network blocks Telegram"* (nothing arrives, the internet works) | some providers and routers block Telegram's address. Try a phone hotspot to be sure; to fix it for good, turn on a VPN such as [Cloudflare WARP](https://one.one.one.one/) on the PC, or get your messages on Slack (*Optional extras*). Nothing is lost meanwhile: what could not be sent goes out once Telegram is reachable |
 | Slack shows messages but the buttons do nothing | the App-Level Token (`xapp-`, scope `connections:write`) is missing or wrong: run `.venv\Scripts\python -m uninotifier.setup --slack` and paste it again |
@@ -422,7 +583,7 @@ Then look at `data\logs\monitor.log` and `data\logs\bot.log`.
 | *"running scripts is disabled on this system"* | start the script as shown: `powershell -ExecutionPolicy Bypass -File scripts\setup_tasks.ps1` |
 | `No module named uninotifier` | run `.venv\Scripts\pip install --no-deps -e .` **from the project folder** (or double-click `install.bat` again) |
 | `Executable doesn't exist … chromium` | `.venv\Scripts\python -m playwright install chromium` |
-| Microsoft asks for verification | the bot relays it to Slack (or Telegram) — approve it on your phone (or reply with the SMS code). Last resort: `.venv\Scripts\python -m uninotifier.tools.login_refresh` |
+| Microsoft asks for verification | the bot relays it to the app (or Slack, or Telegram) — approve it on your phone (or reply with the SMS code). Last resort: `.venv\Scripts\python -m uninotifier.tools.login_refresh` |
 | The doctor says *"schedule.json still holds the example classes"* | replace them with your own week (*Installing by hand*, c.) — left as they are, the bot would announce lectures you don't have |
 | *"schedule.json needs fixing"* in your chat | the message lists each mistake; reminders keep using the last good copy until it is fixed |
 | Nothing happens after a restart | sign in to Windows — the tasks run while you are signed in; checks catch up by themselves |

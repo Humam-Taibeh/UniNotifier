@@ -18,7 +18,6 @@ restarts.
 
 import contextlib
 import logging
-import os
 import sys
 import threading
 import time
@@ -44,8 +43,15 @@ _lock = threading.Lock()
 _inflight: set[str] = set()       # kinds being delivered right now
 
 
+def where() -> tuple[str, str]:
+    """Where an alert goes: Telegram's bot and chat; on Slack alone or the app alone their stand-ins (the notifier
+    sends to Slack, or keeps it for the app). Empty: nowhere to send."""
+    from uninotifier import envcheck
+    return envcheck.bot_token() or "", str(envcheck.chat_id() or "")
+
+
 def _credentials() -> tuple[str, str]:
-    return os.getenv("TELEGRAM_BOT_TOKEN") or "", str(os.getenv("TELEGRAM_CHAT_ID") or "")
+    return where()                   # the tests replace this one, so no alert of theirs is ever sent
 
 
 def _load() -> dict:

@@ -816,9 +816,9 @@ def test_a_student_on_slack_needs_no_telegram_at_all():
     assert any("TELEGRAM_BOT_TOKEN is not set" in p for p in _with_env(telegram, envcheck.problems))
 
 
-def test_the_setup_begins_by_asking_where_the_messages_go_and_slack_is_the_default():
-    """The student's setup: 1 = Slack (the default, one conversation — e-mail, password, the Slack app, the
-    portal), 2 = Telegram. In Slack's way no Telegram question is asked, the buttons' token is required, and
+def test_the_setup_begins_by_asking_where_the_messages_go_and_slack_is_choice_two():
+    """The student's setup: 1 = the app (the default, its own test), 2 = Slack (one conversation — e-mail, password,
+    the Slack app, the portal), 3 = Telegram. In Slack's way no Telegram question is asked, the buttons' token is required, and
     the file written has NOTIFY_VIA=slack with the Slack settings and no Telegram ones."""
     from dotenv import dotenv_values
     from uninotifier import setup, slack
@@ -848,7 +848,7 @@ def test_the_setup_begins_by_asking_where_the_messages_go_and_slack_is_the_defau
     setup.copy_to_clipboard = lambda text: True
     slack.call = lambda token, method, data=None, timeout=None: {"ok": True}
     try:
-        console = Script(["",                                              # where: Enter = Slack
+        console = Script(["2",                                             # where: 2 = Slack
                           "209900001@std-zuj.edu.jo", "pass-word-1",         # the university
                           "xoxb-good-token-1111", "y",                       # the Slack app; "I see Sam. Is that you?"
                           "xapp-good-token-2222",                            # the buttons' token — required here
@@ -861,18 +861,193 @@ def test_the_setup_begins_by_asking_where_the_messages_go_and_slack_is_the_defau
         assert all(secret for prompt, secret in console.asked if "Token" in prompt or "Password" in prompt or "password" in prompt)
         # the buttons' token cannot be skipped in this way (without it the bot has no menus)
         paths.ENV_FILE = tmp / "second.env"
-        console = Script(["1", "209900001@std-zuj.edu.jo", "pass-word-1", "xoxb-good-token-1111", "y", "", "xapp-good-token-2222",
+        console = Script(["2", "209900001@std-zuj.edu.jo", "pass-word-1", "xoxb-good-token-1111", "y", "", "xapp-good-token-2222",
                           "", ])
         assert setup.main([], console) == 0
         assert sum("App-Level Token" in prompt for prompt, _ in console.asked) == 2, "an empty answer asks again"
-        # 2 = Telegram: the old conversation, unchanged
+        # 3 = Telegram: the old conversation, unchanged
         paths.ENV_FILE = tmp / "third.env"
-        telegram = Script(["2", "209900001@std-zuj.edu.jo", "pass-word-1"])      # then the window closes at the bot token
+        telegram = Script(["3", "209900001@std-zuj.edu.jo", "pass-word-1"])      # then the window closes at the bot token
         assert setup.main([], telegram) == 1 and any("Telegram bot" in l for l in telegram.said), telegram.said
     finally:
         (setup.restrict, paths.ENV_FILE, slack.who, slack.people, slack.conversation, slack.post,
          setup.copy_to_clipboard, slack.call) = keep
         shutil.rmtree(tmp, ignore_errors=True)
+
+
+def test_the_app_is_the_default_and_the_setup_opens_it_to_the_phone():
+    """Enter = the app: e-mail, password, Tailscale (installed, signed in and its Funnel opened, each step done by the
+    setup), the portal. The file holds NOTIFY_VIA=app, WEB_APP=true and the PC's https name, no Telegram example
+    text, and nothing about Slack or Telegram is asked. A step that cannot be done still leaves a working app on this
+    PC and says how to finish (`--app`). The Tailscale calls are argument lists with fixed programs."""
+    import subprocess
+    import types
+    from dotenv import dotenv_values
+    from uninotifier import envcheck, setup
+    from uninotifier.web import server, tunnel
+
+    class Script(setup.Console):
+        def __init__(self, answers):
+            self.answers, self.said, self.asked = list(answers), [], []
+
+        def say(self, text=""):
+            self.said.append(text)
+
+        def ask(self, prompt, secret=False):
+            self.asked.append((prompt, secret))
+            if not self.answers:
+                raise EOFError
+            return self.answers.pop(0)
+
+    calls = []
+    box = {}
+
+    def install():
+        calls.append("install")
+        box["exe"] = "C:/Program Files/Tailscale/tailscale.exe"
+        return True
+
+    def sign_in(exe):
+        calls.append("up")
+        box["on"] = box["can_sign_in"]
+        return box["on"]
+
+    def open_funnel(exe, port):
+        calls.append(("funnel", port))
+        return box["funnel"]
+
+    def fresh(**kw):
+        box.clear()
+        box.update({"exe": None, "on": False, "can_sign_in": True, "funnel": True, "name": "my-pc.tail1234.ts.net", **kw})
+        calls.clear()
+
+    keep = (tunnel.find, tunnel.install, tunnel.state, tunnel.sign_in, tunnel.open_funnel, setup.restrict, paths.ENV_FILE)
+    tunnel.find, tunnel.install, tunnel.sign_in, tunnel.open_funnel = lambda: box["exe"], install, sign_in, open_funnel
+    tunnel.state = lambda exe: {"on": box["on"], "name": box["name"] if box["on"] else ""}
+    setup.restrict = lambda path: True
+    tmp = Path(tempfile.mkdtemp(prefix="uninotifier-app-"))
+    try:
+        # a new PC: Tailscale is installed, signed in and opened, all from the setup
+        fresh()
+        paths.ENV_FILE = tmp / ".env"
+        console = Script(["",                                              # where: Enter = the app
+                          "209900001@std-zuj.edu.jo", "pass-word-1",         # the university
+                          "",                                                # "Install Tailscale now?" Enter = yes
+                          "209900001", "portal-pass", "n"])                  # the portal; no automatic check-in
+        assert setup.main([], console) == 0, console.said
+        assert calls == ["install", "up", ("funnel", server.port())], calls
+        saved = dotenv_values(paths.ENV_FILE)
+        assert (saved["NOTIFY_VIA"], saved["WEB_APP"], saved["WEB_HOST"]) == ("app", "true", "my-pc.tail1234.ts.net")
+        assert not any(envcheck._PLACEHOLDER.search(saved.get(n) or "") for n in ("TELEGRAM_BOT_TOKEN", "TELEGRAM_CHAT_ID")), \
+            "no example text is left (a real one already kept stays, for going back to Telegram)"
+        assert not any(w in l for l in console.said for w in ("BotFather", "xoxb", "Slack workspace")), console.said
+        assert any("1/4" in l for l in console.said) and any("4/4" in l for l in console.said), "four steps, numbered so"
+        assert "   [ OK ] Your app's address: https://my-pc.tail1234.ts.net" in console.said
+        assert _with_env(dict(saved), envcheck.problems) == [], "the app alone is a complete setup"
+        # already installed and signed in: nothing is installed again, nothing extra is asked
+        fresh(exe="C:/ts.exe", on=True)
+        values = setup.converse_tunnel(Script([]), saved=lambda n: "")
+        assert calls == [("funnel", server.port())] and values["WEB_HOST"] == "my-pc.tail1234.ts.net"
+        # each step that cannot be done: the app stays on (this PC), no name is written, the way to finish is told
+        for case, answers in ((dict(), ["n"]),                         # the student says no to installing it
+                              (dict(exe="C:/ts.exe", can_sign_in=False), []),    # the sign-in is not finished
+                              (dict(exe="C:/ts.exe", on=True, funnel=False), [])):   # Funnel is not approved
+            fresh(**case)
+            console = Script(answers)
+            values = setup.converse_tunnel(console, saved=lambda n: "")
+            assert values == {"WEB_APP": "true"}, (case, values)
+            assert any("setup --app" in l for l in console.said), (case, console.said)
+        # --app alone (Slack or Telegram kept): only the tunnel, and where the messages go is not changed
+        fresh(exe="C:/ts.exe", on=True)
+        paths.ENV_FILE = tmp / "slack.env"
+        paths.ENV_FILE.write_text("NOTIFY_VIA=slack\nWEB_HOST=\n", encoding="utf-8")
+        console = Script([])
+        assert setup.main(["--app"], console) == 0, console.said
+        saved = dotenv_values(paths.ENV_FILE)
+        assert (saved["NOTIFY_VIA"], saved["WEB_APP"], saved["WEB_HOST"]) == ("slack", "true", "my-pc.tail1234.ts.net")
+        assert any("uninotifier.web pair" in l for l in console.said)
+    finally:
+        (tunnel.find, tunnel.install, tunnel.state, tunnel.sign_in, tunnel.open_funnel, setup.restrict, paths.ENV_FILE) = keep
+        shutil.rmtree(tmp, ignore_errors=True)
+
+    # the real calls: argument lists, fixed programs, the port a number; a name that is not Tailscale's is refused
+    ran = []
+
+    def run(args, **kw):
+        ran.append((args, kw))
+        return types.SimpleNamespace(returncode=0, stdout=box_out[0])
+
+    box_out = ['{"BackendState": "Running", "Self": {"DNSName": "My-PC.tail1234.ts.net."}}']
+    assert tunnel.state("C:/ts.exe", run) == {"on": True, "name": "my-pc.tail1234.ts.net"}
+    assert ran[-1][1].get("encoding") == "utf-8", "read as UTF-8 whatever the PC's language (an Arabic name)"
+    raw = '{"BackendState": "Running", "User": {"1": {"DisplayName": "فاطمة"}}, "Self": {"DNSName": "pc.tail1.ts.net."}}'
+    real = lambda args, **kw: subprocess.run([sys.executable, "-c", "import sys; sys.stdout.buffer.write(sys.stdin.buffer.read())"],
+                                             input=raw, **{k: v for k, v in kw.items() if k != "text"},
+                                             text=True)                            # noqa: E731
+    assert tunnel.state("C:/ts.exe", real)["name"] == "pc.tail1.ts.net"
+    for odd in ('{"BackendState": "Running", "Self": {"DNSName": "evil.example.com."}}',
+                '{"BackendState": "Running", "Self": {"DNSName": "x.ts.net/../y"}}', "not json", "[]"):
+        box_out[0] = odd
+        assert not tunnel.state("C:/ts.exe", run).get("name"), odd
+    assert tunnel.open_funnel("C:/ts.exe", 8765, run) and tunnel.sign_in("C:/ts.exe", run) and tunnel.install(run)
+    assert all(isinstance(args, list) and "shell" not in kw for args, kw in ran)
+    assert [args for args, _ in ran][-3:] == [["C:/ts.exe", "funnel", "--bg", "8765"], ["C:/ts.exe", "up"], tunnel.WINGET]
+
+    def broken(args, **kw):
+        raise subprocess.TimeoutExpired(args, 1)
+    assert tunnel.open_funnel("C:/ts.exe", 8765, broken) is False and tunnel.state("C:/ts.exe", broken) == {}
+    # --answers knows the app's settings, and checks their shape
+    assert setup.from_answers({"NOTIFY_VIA": "app", "WEB_APP": "true", "WEB_HOST": "my-pc.tail1234.ts.net"})
+    try:
+        setup.from_answers({"WEB_HOST": "my pc/../x"})
+        raise AssertionError("a WEB_HOST that is not a name was taken")
+    except setup.SetupError as e:
+        assert "WEB_HOST" in str(e)
+
+
+def test_the_pairing_link_comes_as_a_square_for_the_phone_camera():
+    """`python -m uninotifier.web pair`: with the https name, a QR code the phone's camera opens (and the link under
+    it); without the QR library the link alone, with a way to get it to the phone; on this PC only, the way to reach
+    the phone (`setup --app`)."""
+    import contextlib
+    import io
+    import types
+    from uninotifier.web import __main__ as pair, auth, server
+
+    class Code:
+        def __init__(self, text, error):
+            self.text, self.error = text, error
+
+        def terminal(self, out, compact):
+            out.write(f"[QR {self.error} compact={compact}: {self.text}]\n")
+
+    keep = (server.enabled, server.public_host, auth.new_pairing, sys.modules.get("segno"))
+    server.enabled, auth.new_pairing = (lambda: True), (lambda: "made-up-code")
+    try:
+        sys.modules["segno"] = types.SimpleNamespace(make=Code)
+        server.public_host = lambda: "my-pc.tail1234.ts.net"
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            assert pair.main(["pair"]) == 0
+        text = out.getvalue()
+        assert "[QR m compact=True: https://my-pc.tail1234.ts.net/pair?code=made-up-code]" in text and "camera" in text
+        assert "https://my-pc.tail1234.ts.net/pair?code=made-up-code" in text.split("]", 1)[1], "the link too, under it"
+        sys.modules["segno"] = None                                           # not installed: import fails
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            assert pair.main(["pair"]) == 0
+        assert "[QR" not in out.getvalue() and "WhatsApp" in out.getvalue()
+        server.public_host = lambda: ""
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            assert pair.main(["pair"]) == 0
+        assert "http://127.0.0.1:" in out.getvalue() and "setup --app" in out.getvalue()
+    finally:
+        server.enabled, server.public_host, auth.new_pairing, segno = keep
+        if segno is None:
+            sys.modules.pop("segno", None)
+        else:
+            sys.modules["segno"] = segno
 
 
 def test_a_slack_only_install_gives_the_programs_plain_values_not_telegram_examples():

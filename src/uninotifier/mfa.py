@@ -244,8 +244,9 @@ class TelegramMFA:
     def _send_screen(self, page, caption: str, rows: list) -> None:
         """A screenshot of the sign-in box with the instructions as caption;
         plain text when the screenshot fails. Always to the chat, even paused for the phone: it may carry the number,
-        which must never be kept in the app's feed (the phone has its own push, _tell_app)."""
-        with notifier.always():
+        which must never be kept in the app's feed (the phone has its own push, _tell_app; with the app alone it goes
+        nowhere else)."""
+        with notifier.private():
             self._send_screen_now(page, caption, rows)
 
     def _send_screen_now(self, page, caption: str, rows: list) -> None:
@@ -275,7 +276,7 @@ class TelegramMFA:
         self.message_id = result.get("message_id") if isinstance(result, dict) else None
 
     def _say(self, text: str, rows: list | None = None) -> None:
-        with notifier.always():              # the sign-in's own conversation stays in the chat (see _send_screen)
+        with notifier.private():             # the sign-in's own conversation stays in the chat (see _send_screen)
             notifier.send_message(self.token, self.chat_id, text, rows=rows)
 
     def _clear_buttons(self) -> None:

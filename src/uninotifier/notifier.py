@@ -260,6 +260,19 @@ def always():
         _here.always = before
 
 
+@contextlib.contextmanager
+def private():
+    """always(), and never kept in the app's feed either: the Microsoft sign-in's number and its code request (the
+    app is told by its own encrypted push, never kept). With the app alone, such a message goes nowhere."""
+    before = getattr(_here, "private", False)
+    _here.private = True
+    try:
+        with always():
+            yield
+    finally:
+        _here.private = before
+
+
 def routine() -> bool:
     """Whether what is being sent now is one of the bot's own notifications (not a reply to you)."""
     if getattr(_here, "always", False):
@@ -270,7 +283,8 @@ def routine() -> bool:
 def held(method: str, data: dict | None = None) -> bool:
     """A notification while the chat is paused for the phone: not sent, and counted as delivered. Its words are kept
     in the app's feed here, so none is lost even when its sender keeps nothing; a sender that keeps it too is merged
-    into the same entry (feed.add). The second and later parts of a long message are part of the first."""
+    into the same entry (feed.add). The second and later parts of a long message are part of the first.
+    (NOTIFY_VIA=app is _for_app, before this.)"""
     if method not in SEND_METHODS or not routine():
         return False
     try:
@@ -297,6 +311,31 @@ def held(method: str, data: dict | None = None) -> bool:
     return False                       # not kept for the app (the feed busy or unreadable): to the chat after all
 
 
+def _for_app(method: str, data: dict | None) -> bool | None:
+    """NOTIFY_VIA=app, where there is no chat at all: None in every other mode (the call goes on as before). Else
+    nothing leaves the PC: a message's words are kept for the app (its senders that keep one too are merged with it)
+    and True says so; False when they could not be kept (the feed busy or unreadable), so the sender counts it as
+    not delivered and tries again, as with a chat that cannot be reached. A picture alone, the later parts of a long
+    message, an edit, an answer to a button press or a "typing…" add nothing (True). What is sent inside private()
+    (the Microsoft sign-in's number) is never kept: the app is told about it by its own push. Never raises; a
+    failure is logged only (a report would be one more message, kept here again)."""
+    from uninotifier import envcheck
+    if not envcheck.app_only():
+        return None
+    words = str((data or {}).get("text") or (data or {}).get("caption") or "")
+    if (method not in SEND_METHODS or getattr(_here, "private", False) or not words or _LATER_PART.search(words)
+            or words.startswith(FOLLOW_UPS)):
+        return True
+    try:
+        from uninotifier import feed
+        if feed.add_message("other", _LATER_PART_ANY.sub("", words), held=True):
+            return True
+        log.warning("A message for the app could not be kept (the feed is busy or the app is off); tried again later")
+    except Exception:
+        log.warning("A message for the app could not be kept; tried again later", exc_info=True)
+    return False
+
+
 def _request(token: str, method: str, data: dict, file_field: str | None = None,
              file_path: Path | None = None, file_bytes: bytes | None = None,
              file_name: str = "file", attachments: dict[str, tuple[str, bytes]] | None = None,
@@ -304,6 +343,11 @@ def _request(token: str, method: str, data: dict, file_field: str | None = None,
     """`outcome`, when given, is filled in: {"body": Telegram's JSON reply} on success, or
     {"status": 4xx, "description": ...} when Telegram refused the request for good.
     With NOTIFY_VIA=slack the same call is delivered to Slack instead (slack.deliver)."""
+    kept = _for_app(method, data)
+    if kept is not None:
+        if kept and outcome is not None:
+            outcome["body"] = None
+        return kept
     if held(method, data):
         if outcome is not None:
             outcome["body"] = None
@@ -429,6 +473,9 @@ def call_api(token: str, method: str, data: dict | None = None, timeout: int = 2
     field, or None on any failure. No retry loop: the polling loop retries.
     `outcome`, when given, receives {"retry_after": seconds} when Telegram asked to slow down.
     With the bot living in Slack (slackbot.interactive) the same call is answered there."""
+    kept = _for_app(method, data)
+    if kept is not None:
+        return {} if kept else None
     if held(method, data):
         return {}
     if slackbot.interactive():
@@ -554,6 +601,9 @@ def send_png_files(token: str, chat_id: str, pngs: list[bytes], filename: str) -
 def upload(token: str, method: str, data: dict, field: str, file_name: str, payload: bytes) -> dict | None:
     """Single-shot upload that returns Telegram's result (e.g. the message id,
     needed to edit the message later). None on any failure."""
+    kept = _for_app(method, data)
+    if kept is not None:
+        return {} if kept else None
     if held(method, data):
         return {}
     if slackbot.interactive():
