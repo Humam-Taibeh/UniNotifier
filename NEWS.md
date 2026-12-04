@@ -34,7 +34,8 @@ does not have yet when it tells its owner that a new version is ready (newest fi
 - 📂 **Lecture files in the app**: open a file the bot saved straight from Updates, and tick *Mark as done* there.
 - ⚡ **Opens at once**: the app shows your screens straight away and updates them a moment later; moving between
   screens is instant. On a computer, the columns line up. It no longer waits for the internet to open: the app
-  itself is kept on your phone, and a new version arrives by itself.
+  itself is kept on your phone, and a new version arrives by itself. On the iPhone it no longer stands still for
+  a minute when you open it. After this update, pick your language and theme once more in Settings.
 - 📱 **Feels like a real app**: no more zooming by mistake, no page bouncing sideways, no text getting selected
   when you hold a button.
 - 🔕 **Pause Slack notifications** from the app's Settings: everything comes to the app, faster, and the bot
