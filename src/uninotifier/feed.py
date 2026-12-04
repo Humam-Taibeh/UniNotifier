@@ -24,7 +24,8 @@ log = logging.getLogger("uninotifier")
 
 FEED_FILE = paths.DATA / "web_feed.json"
 KEEP = 200                     # entries kept (the oldest go first)
-TEXT_LIMIT = 800               # characters of a message's text kept
+TEXT_LIMIT = 2500              # characters of a message's text kept (a longer one is cut at a word, with "…")
+TITLE_LIMIT = 200
 LOCK_WAIT = 2                  # seconds to wait for the file: an entry lost beats a notification run held up
 KINDS = ("moodle", "message", "notification", "grade", "reminder", "signin", "other")      # signin: entries kept before sign-ins were pushed straight (mfa._tell_app)
 LEADING_SYMBOLS = re.compile(r"^[^\w؀-ۿ]+")     # "💬 New Moodle Message" -> "New Moodle Message"
@@ -42,6 +43,19 @@ def _load() -> list:
     except (OSError, ValueError):
         raise
     return [e for e in entries if isinstance(e, dict)] if isinstance(entries, list) else []
+
+
+def clip(text: str, limit: int) -> str:
+    """`text` whole when it fits in `limit` characters; else cut where a word ends (not past the limit, "…" counted),
+    ending in "…" — never in the middle of a word, unless one word alone is longer than most of the limit."""
+    text = str(text or "").strip()
+    if len(text) <= limit:
+        return text
+    cut = text[:limit - 1]
+    end = max(cut.rfind(" "), cut.rfind("\n"))
+    if end >= limit * 0.6 and not text[limit - 1].isspace():
+        cut = cut[:end]
+    return cut.rstrip(" \n\t·,;:-—") + "…"
 
 
 def split(markdown: str) -> tuple[str, str]:
@@ -83,8 +97,8 @@ def add(kind: str, title: str, text: str = "", url: str | None = None, now: floa
         return False
     from uninotifier.notifier import redact
     entry = {"id": secrets.token_hex(8), "at": time.time() if now is None else now,
-             "kind": kind if kind in KINDS else "other", "title": redact(LEADING_SYMBOLS.sub("", str(title)))[:200],
-             "text": redact(str(text or ""))[:TEXT_LIMIT],
+             "kind": kind if kind in KINDS else "other", "title": clip(redact(LEADING_SYMBOLS.sub("", str(title))), TITLE_LIMIT),
+             "text": clip(redact(str(text or "")), TEXT_LIMIT),
              "url": url if isinstance(url, str) and url.startswith("https://") else None, **_extra(extra)}
     if held:
         entry["held"] = True

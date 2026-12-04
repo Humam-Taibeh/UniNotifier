@@ -227,6 +227,9 @@ All notable changes to this project are documented here. The format follows
 - `SECURITY.md` says what is kept, where, and who can see it.
 
 ### Fixed
+- Phone notifications were cut at 300 characters in the middle of a word, with no sign of it; Updates at 800 and a
+  forwarded Moodle message at 1,500 the same way. A notification now carries the whole message as far as one push
+  may (3,800 bytes), Updates keep 2,500 characters, and anything longer is cut where a word ends, with "…".
 - Web app: on the iPhone it stood still for exactly a minute at every start. The device's own timings showed the
   script running at once and the first screen at 60.0 s: its synchronous `localStorage` reads stopped the page
   until the phone answered. What the device keeps (preferences, the last screens, when Updates were read) is now
