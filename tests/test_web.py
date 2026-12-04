@@ -1616,3 +1616,45 @@ def test_the_app_opens_from_the_phone_without_waiting():
             srv.close()
             auth.STATE_FILE = keep
             auth._cache.update(mtime=None, state=None)
+
+
+def test_how_long_the_app_took_to_open_is_logged_as_numbers_only():
+    """Each opening, the device tells the PC how long its parts took (the page, app.js, the first screen, the fresh
+    data; a worker or not; the page from the network or not), so a slow opening on the phone is found in the log.
+    Only a paired device; only numbers and yes/no reach the log, never a text from the request."""
+    import logging
+    with tempfile.TemporaryDirectory() as tmp:
+        auth, keep = _isolated_auth(tmp)
+        logged = []
+        catcher = type("Catch", (logging.Handler,), {"emit": lambda self, record: logged.append(record.getMessage())})()
+        logger = logging.getLogger("uninotifier")
+        level = logger.level
+        logger.setLevel(logging.INFO)
+        logger.addHandler(catcher)
+        logging.disable(logging.NOTSET)                 # the suite keeps INFO out of the logs (support.py); this reads it
+        srv = _Server()
+        try:
+            timing ={"page": 140.5, "script": 210, "screen": 260, "fresh": 4321, "worker": True, "fetched": False}
+            plain = {**srv.origin, "Content-Type": "application/json"}
+            assert srv.ask("POST", "/api/timing", headers=plain, body=json.dumps(timing).encode())[0] == 401
+            assert not logged, "a stranger's numbers are never logged"
+            jar = {"Cookie": srv.pair(auth.new_pairing())[1]["set-cookie"].split(";")[0]}
+            post = {**jar, **plain}
+            assert srv.ask("POST", "/api/timing", headers=post, body=json.dumps(timing).encode())[0] == 200
+            line = [m for m in logged if "opened" in m][-1]
+            assert "0.1 s" in line and "0.2 s" in line and "0.3 s" in line and "4.3 s" in line, line
+            assert "worker yes" in line and "page from the phone" in line, line
+            evil = {"page": "<script>", "screen": -5, "fresh": -1, "script": 10 ** 12, "worker": "yes", "fetched": "x\nFAKE"}
+            assert srv.ask("POST", "/api/timing", headers=post, body=json.dumps(evil).encode())[0] == 200
+            line = [m for m in logged if "opened" in m][-1]
+            assert "<script>" not in line and "FAKE" not in line and "\n" not in line and "fresh data failed" in line, line
+            assert "worker no" in line, "only a real true is a yes"
+            from uninotifier.web import server
+            assert 'post("/api/timing"' in (server.STATIC_DIR / "app.js").read_text(encoding="utf-8")
+        finally:
+            logging.disable(logging.INFO)
+            logger.removeHandler(catcher)
+            logger.setLevel(level)
+            srv.close()
+            auth.STATE_FILE = keep
+            auth._cache.update(mtime=None, state=None)

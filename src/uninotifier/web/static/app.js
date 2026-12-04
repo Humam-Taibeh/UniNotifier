@@ -788,15 +788,31 @@ function paint() {
   else render();
 }
 
+const opening = { screen: 0, fresh: 0, sent: false };   // this opening's times, ms since the device began to open it
+
+function reportOpening(fresh) {
+  /* Once per opening, the PC is told how long its parts took (numbers only; the PC logs them): what makes the app
+     slow to open on the phone is then read in the log, not guessed. */
+  if (opening.sent || !app.paired) return;
+  opening.sent = true;
+  const nav = (performance.getEntriesByType && performance.getEntriesByType("navigation")[0]) || {};
+  const script = (performance.getEntriesByName && performance.getEntriesByName(location.origin + "/app.js")[0]) || {};
+  post("/api/timing", { page: Math.round(nav.responseEnd || 0), script: Math.round(script.responseEnd || 0),
+    screen: Math.round(opening.screen), fresh: fresh < 0 ? -1 : Math.round(fresh),
+    worker: Boolean(navigator.serviceWorker && navigator.serviceWorker.controller),
+    fetched: (nav.transferSize || 0) > 0 }).catch(() => null);
+}
+
 async function refresh() {
   /* Each answer is shown as soon as it arrives, never all of them waited for: the screen asked for first, the rest
      after it. Every request has its time limit (api), so the app never waits on one that hangs. */
   const route = app.tab;                              // the screen asked for, even if another is open when it answers
   const today = api("/api/today").then((data) => {
     if (data) { app.data = data; app.error = false; app.loadedAt = Date.now(); offerCode(data.code, app.wantCode); offerSignin(data.signin, app.wantSignin); app.wantCode = app.wantSignin = false; }
-  }).catch(() => { app.error = true; });
+    if (data && !opening.fresh) opening.fresh = performance.now();
+  }).catch(() => { app.error = true; if (!opening.fresh) opening.fresh = -1; });
   const screen = Promise.all(needsOf(route).map(loadTab));
-  today.then(paint);                                  // whichever comes first is on the screen first
+  today.then(paint).then(() => { if (opening.fresh) reportOpening(opening.fresh); });   // after it is on the screen
   screen.then(paint);
   await Promise.all([today, screen]);
   await loadTab("inbox");
@@ -3136,6 +3152,7 @@ function render() {
   else if (app.tab === "settings") view = viewSettings(app.settings);
   else view = viewToday(app.data);
   main.replaceChildren(view);
+  if (shown && !opening.screen) opening.screen = performance.now();     // the first real screen of this opening
   flowColumns();
   showToast();
   guestWatch();

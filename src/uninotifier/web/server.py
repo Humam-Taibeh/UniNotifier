@@ -279,6 +279,12 @@ class Handler(BaseHTTPRequestHandler):
             if request is None:
                 return None
             return self._devices(request, token)
+        if path == "/api/timing":                      # how long this opening took on the device: numbers, logged
+            request = self._json_request(body)
+            if request is None:
+                return None
+            log.info("Web app: opened on a device in %s", _opening(request))
+            return self._json(200, {"saved": True})
         if path in ACTIONS:
             request = self._json_request(body)
             if request is None:
@@ -478,6 +484,22 @@ class Handler(BaseHTTPRequestHandler):
             log.exception("Web app: the %s screen failed after a change", screen)
             failsafe.bug(f"bot:web-{screen}", f"The web app's {screen} screen is failing", e, saved)
             return self._json(200, {"saved": True})
+
+
+def _opening(request: dict) -> str:
+    """An opening's times as the device measured them (ms since it began to open), told in our own words: only
+    numbers in range and a real true reach the log, never a text from the request. -1: that part failed."""
+    def took(name: str) -> str:
+        value = request.get(name)
+        if value == -1 and not isinstance(value, bool):
+            return "failed"
+        if isinstance(value, (int, float)) and not isinstance(value, bool) and 0 <= value < 600_000:
+            return f"{value / 1000:.1f} s"
+        return "-"
+    worker = "yes" if request.get("worker") is True else "no"
+    source = "the network" if request.get("fetched") is True else "the phone"
+    return (f"page {took('page')}, app.js {took('script')}, first screen {took('screen')}, "
+            f"fresh data {took('fresh')} (worker {worker}, page from {source})")
 
 
 class Server(ThreadingHTTPServer):
