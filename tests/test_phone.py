@@ -929,6 +929,69 @@ def test_a_notification_is_whole_or_cut_cleanly_at_a_word():
     assert len(cut) <= inbox.TEXT_LIMIT and cut.endswith("hello…"), "a Moodle message is cut at a word too"
 
 
+def test_every_phone_notification_leaves_a_line_in_the_log_and_one_that_reaches_nobody_is_told():
+    """bot.log records each notification and how many devices took it, so one that never arrived can be traced. One
+    no device took (none subscribed any more, or the service refused it) is a warning and is told to the owner once;
+    the next that arrives says it is fixed. No network: it waits (not a problem to report). A title is one line."""
+    import logging
+    from uninotifier import failsafe
+    from uninotifier.web import push
+
+    lines, told, fixed = [], [], []
+
+    class Catch(logging.Handler):
+        def emit(self, record):
+            lines.append((record.levelname, record.getMessage()))
+
+    catch = Catch()
+    logger = logging.getLogger("uninotifier")
+    keep = (failsafe.report, failsafe.resolve, push.send_all, push.STATE_FILE)
+    failsafe.report = lambda kind, headline, **kw: told.append((kind, headline, kw.get("detail", ""))) or True
+    failsafe.resolve = lambda kind, text, wait=True: fixed.append(kind) or True
+    keep_level = logger.level
+    logger.addHandler(catch)
+    logger.setLevel(logging.INFO)
+    logging.disable(logging.NOTSET)
+    try:
+        push._record("New File", 3, 0)
+        assert lines[-1] == ("INFO", 'Push: "New File" delivered to 3 device(s)') and fixed == ["bot:push-nobody"]
+        push._record("New File", 2, 1)
+        assert lines[-1][1].endswith("delivered to 2 device(s), 1 not reached")
+        push._record("Lab moved", 0, 2)
+        assert lines[-1][0] == "INFO" and "waits" in lines[-1][1] and not told, "no internet: tried again, not a fault"
+        push._record("Forged\n2026-01-01 [INFO] all fine", 0, 0)
+        level, text = lines[-1]
+        assert level == "WARNING" and "reached no device" in text and "\n" not in text
+        assert told and told[0][0] == "bot:push-nobody" and "uninotifier.web pair" in told[0][2]
+
+        # wired into the push loop: an entry no device took is still remembered (never retried forever) and told
+        with tempfile.TemporaryDirectory() as tmp:
+            push.STATE_FILE = Path(tmp) / "web_push.json"
+            feed_mod, keep_feed = _isolated_feed(tmp)
+            keep_app = os.environ.get("WEB_APP")
+            os.environ["WEB_APP"] = "true"                       # the feed keeps entries only with the app on
+            try:
+                push._save({"subs": {"a": {"endpoint": "https://web.push.apple.com/x"}}, "since": 100.0, "pushed": []})
+                feed_mod.add("moodle", "New Quiz", now=200)
+                push.send_all = lambda payload, urgent=False, budget=None: (0, 0)
+                push._seen_files.clear()
+                told.clear()
+                assert push.tick(now=210) == 1 and told and push._load()["pushed"]
+                assert any('"New Quiz" reached no device' in t for _, t in lines)
+            finally:
+                feed_mod.FEED_FILE = keep_feed
+                if keep_app is None:
+                    os.environ.pop("WEB_APP", None)
+                else:
+                    os.environ["WEB_APP"] = keep_app
+    finally:
+        logger.removeHandler(catch)
+        logger.setLevel(keep_level)
+        logging.disable(logging.INFO)
+        failsafe.report, failsafe.resolve, push.send_all, push.STATE_FILE = keep
+        push._seen_files.clear()
+
+
 def test_the_app_alone_needs_no_chat_and_keeps_every_message():
     """NOTIFY_VIA=app: no Slack or Telegram is needed (only the app, WEB_APP=true); every message, a reply or an alert
     too, is kept for the app and never goes to the network; an edit or a button's answer simply does nothing. An alert

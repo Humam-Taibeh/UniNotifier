@@ -392,7 +392,28 @@ def send_all(payload: bytes, urgent: bool = False, budget: float = TICK_BUDGET) 
                 state["subs"].pop(key, None)
             _save(state)
         log.info("Push: %d device(s) no longer subscribed — forgotten", len(gone))
+        if not _load()["subs"]:
+            log.warning("Push: no device is subscribed any more - nothing reaches a phone until one is paired again")
     return sent, unreachable
+
+
+def _record(what: str, took: int, unreachable: int) -> None:
+    """One line in bot.log for every notification: what it was and how many devices took it, so a notification that
+    never arrived can be traced afterwards. One that no device took (the service refused it, or none is subscribed)
+    is a warning and is told to the owner once (failsafe); the next one that arrives says it is fixed."""
+    what = " ".join(str(what).split())[:80]          # one line: a title can never start a forged log line
+    late = f", {unreachable} not reached" if unreachable else ""
+    if took:
+        log.info('Push: "%s" delivered to %d device(s)%s', what, took, late)
+        failsafe.resolve("bot:push-nobody", "✅ Phone notifications reach your phone again.", wait=False)
+    elif unreachable:
+        log.info('Push: "%s" waits - no device reached (no internet?); tried again shortly', what)
+    else:
+        log.warning('Push: "%s" reached no device - none subscribed, or the push service refused it', what)
+        failsafe.report("bot:push-nobody", "Phone notifications reach no device",
+                        detail="Open UniNotifier on your phone: Me - Settings - Phone notifications. If it asks to be "
+                               "paired, make a new link on the PC: .venv\\Scripts\\python -m uninotifier.web pair",
+                        wait=False)
 
 
 def test() -> int:
@@ -444,6 +465,7 @@ def tick(now: float | None = None) -> int:
                 and max(since, start) <= feed._when(e) < end]
         if len(held) > 1:
             took, unreachable = send_all(summary(held))
+            _record(f"{len(held)} updates while it was quiet", took, unreachable)
             if not took and unreachable:
                 _seen_files["retry"] = _seen_files["slow"] = True
                 return 0
@@ -456,6 +478,7 @@ def tick(now: float | None = None) -> int:
         if missed:
             took, unreachable = send_all(summary(missed, "{n} updates you missed") if len(missed) > 1
                                          else message(missed[0]))
+            _record(f"{len(missed)} update(s) you missed", took, unreachable)
             if not took and unreachable:
                 _seen_files["retry"] = _seen_files["slow"] = True
                 return 0
@@ -472,6 +495,7 @@ def tick(now: float | None = None) -> int:
     done = 0
     for entry in fresh:
         took, unreachable = send_all(message(entry), urgent=entry.get("kind") in URGENT)
+        _record(str(entry.get("title") or "UniNotifier")[:80], took, unreachable)
         if not took and unreachable:                    # nobody reached (no network): the next look tries again
             _seen_files["retry"] = _seen_files["slow"] = True
             break
