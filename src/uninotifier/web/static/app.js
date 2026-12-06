@@ -160,6 +160,7 @@ const STRINGS = {
     regWorking: "Working on your schedule",
     regAsks: "I need your yes",
     regYes: "Yes, register it", regNo: "No, stop", regDone: "Done",
+    regBannerTitle: "Registration is open", regBannerSub: "See what you can add",
     regOff: "Switched off", regTurnOff: "Turn off",
     regRuleAuto: "I choose your courses, up to {n} hours.", regRuleMine: "Up to {n} hours from: {x}.", regRulePrefer: "You like to come on {x}.",
     regRuleAvoid: "You would rather skip {x}.", regRuleMax: "At most {n} days on campus.", regRuleFirst: "No lecture before {x}.",
@@ -431,6 +432,7 @@ const STRINGS = {
     regWorking: "عم بشتغل على جدولك",
     regAsks: "بدي موافقتك",
     regYes: "أيوا، سجّله", regNo: "لا، وقّف", regDone: "خلص",
+    regBannerTitle: "التسجيل مفتوح", regBannerSub: "شوف شو بتقدر تضيف",
     regOff: "مطفي", regTurnOff: "طفّيه",
     regRuleAuto: "أنا بختار موادك، لحد {n} ساعات.", regRuleMine: "لحد {n} ساعات من: {x}.", regRulePrefer: "بتحب تداوم {x}.",
     regRuleAvoid: "بتفضل ما تداوم {x}.", regRuleMax: "على الأكثر {n} أيام دوام.", regRuleFirst: "ولا محاضرة قبل {x}.",
@@ -1812,6 +1814,9 @@ function viewToday(d) {
   const coming = [...later.map((task) => ({ at: task.due || Infinity, task })), ...(d.reminders_later || []).map((r) => ({ at: r.due || Infinity, r }))]
     .sort((x, y) => x.at - y.at).slice(0, 8);
   const main = h("div", { class: "col" },
+    d.registration_open ? enter(h("a", { href: "#register", class: "banner reg-banner" },
+      h("span", { class: "grow" }, h("strong", { text: t("regBannerTitle") }), h("span", { class: "muted small", text: t("regBannerSub") })),
+      icon("chevron", 16)), i++) : null,
     unread ? enter(h("a", { href: "#updates", class: "banner" }, h("span", { class: "dot", "aria-hidden": "true" }),
       h("span", { class: "grow", text: unread === 1 ? t("newUpdate") : t("newUpdates", { n: unread }) }), icon("chevron", 16)), i++) : null,
     enter(dayRail(d), i++));

@@ -7,6 +7,7 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Added
+- **Registration banner on Today**, only while registration is open (the watch looked within ten minutes and saw it open); it leads to Register for me and disappears when registration closes.
 - **Register for me: the portal's courses, with every section.** After a check, a list shows each course the portal
   lists for you; open one to see its sections: instructor, days and times, room and seats left (*Open*, *Full*,
   *Closed*, or *You have it*). *Read every course* opens each course you may take once (a few minutes, paced, read
