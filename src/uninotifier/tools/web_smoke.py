@@ -466,6 +466,24 @@ def _walk_edit_reminder(page, where: str, problems: list) -> None:
         body: JSON.stringify({action: 'delete', id: x.id})}))))""")                # leave none for the next round
 
 
+def _walk_registration_banner(page, where: str, problems: list, shots: Path | None, name: str) -> None:
+    """Today shows one banner while registration is open (the watch just saw it open) and nothing once it closed."""
+    from uninotifier import registration_watch
+    registration_watch.observe(True)
+    page.evaluate("location.hash = '#today'")
+    page.reload()
+    page.wait_for_timeout(1200)
+    if page.locator("#main .reg-banner").count() != 1:
+        problems.append(f"{where}: Today shows no registration banner while registration is open")
+    elif shots:
+        page.screenshot(path=str(shots / f"{name}-today-registration-open.png"), full_page=True)
+    registration_watch.observe(False)
+    page.reload()
+    page.wait_for_timeout(1200)
+    if page.locator("#main .reg-banner").count():
+        problems.append(f"{where}: the registration banner stays after registration closed")
+
+
 def _walk_unreachable(page, where: str, problems: list, shots: Path | None, name: str) -> None:
     """The PC cannot be reached (a phone waking up): the data kept on the device stays, so does the bottom bar, and a
     bar above says it is trying again. Once the PC answers, both go."""
@@ -730,6 +748,7 @@ def main(argv: list[str] | None = None) -> int:
                 _walk_signin(page, where, problems, shots, f"{width}-{lang}-{theme}")
                 _walk_saved_file(page, where, problems, shots, f"{width}-{lang}-{theme}")
                 _walk_version(page, where, problems, shots, f"{width}-{lang}-{theme}")
+                _walk_registration_banner(page, where, problems, shots, f"{width}-{lang}-{theme}")
                 _walk_instant(page, where, problems, width >= 1280)
                 if width < 960:
                     _walk_glass_bar(page, where, problems, shots, f"{width}-{lang}-{theme}")

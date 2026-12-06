@@ -1752,3 +1752,25 @@ def test_time_left_is_exact_days_hours_minutes():
     import json
     assert json.loads(done.stdout) == [w for _, w in cases] + [w for _, w in arabic], done.stdout
     assert "fmtLeft(r.due - now)" in script and "remaining(r.due - Date.now() / 1000)" in script, "reminders show it too"
+
+
+def test_today_says_registration_is_open_only_while_the_watch_has_just_seen_it_open():
+    """The Today banner follows registration_watch: shown while the last look (under ten minutes old) saw it open, gone
+    when it closes or when the watch has gone quiet."""
+    import tempfile
+    from pathlib import Path
+    from uninotifier import registration_watch
+    from uninotifier.web import data
+    keep = registration_watch.STATE_FILE
+    with tempfile.TemporaryDirectory() as tmp:
+        registration_watch.STATE_FILE = Path(tmp) / "registration_watch.json"
+        try:
+            now = 1_800_000_000.0
+            assert data.registration_is_open(now) is False, "no look yet"
+            registration_watch.observe(True, now=now - 30)
+            assert data.registration_is_open(now) is True
+            assert data.registration_is_open(now + data.REGISTRATION_STALE + 60) is False, "an old yes is not shown"
+            registration_watch.observe(False, now=now)
+            assert data.registration_is_open(now) is False, "closed"
+        finally:
+            registration_watch.STATE_FILE = keep

@@ -16,7 +16,7 @@ import re
 import time
 from datetime import datetime, timedelta
 
-from uninotifier import attendance, autoschedule, degreeplan, feed, finals, gpa, paths, registration, reminders, schedule, tasks
+from uninotifier import attendance, autoschedule, degreeplan, feed, finals, gpa, paths, registration, registration_watch, reminders, schedule, tasks
 
 STATE_FILE = paths.DATA / "saved_items.json"      # what the scheduled check last read from Moodle
 TRANSCRIPT_FILE = paths.DATA / "portal_cache" / "transcript.json"   # the last transcript read (portal_flow keeps it)
@@ -428,7 +428,18 @@ def today(now: datetime | None = None) -> dict:
                                 if not r.get("due") or r["due"] >= end_of_day][:REMINDERS_SHOWN],
             "code": portal_code()["waiting"],
             "signin": microsoft_signin()["waiting"],
+            "registration_open": registration_is_open(now.timestamp()),
             "generated": time.time()}
+
+
+REGISTRATION_STALE = 10 * 60     # seconds: a "registration is open" older than this is not shown (the watch looks every minute)
+
+
+def registration_is_open(now: float) -> bool:
+    """True only while the registration watch has just seen the portal's registration open; a watch that has gone quiet
+    (the PC was off) shows nothing rather than an old yes."""
+    seen = registration_watch.load()
+    return seen.get("open") is True and now - float(seen.get("checked") or 0) <= REGISTRATION_STALE
 
 
 def portal_code() -> dict:
