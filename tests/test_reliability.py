@@ -1004,7 +1004,7 @@ def test_monitor_pruning_and_background_pings():
     # --- each file's turn
     ids = [f"{course}-{n}" for course in (101, 102, 103, 104) for n in range(8)]
     runs = round(mconfig.FILE_PROBE_SECONDS / mconfig.SCAN_SLOT_SECONDS)
-    assert runs == 8
+    assert runs == 15
     base = 1_800_000_000 // mconfig.SCAN_SLOT_SECONDS * mconfig.SCAN_SLOT_SECONDS
     per_slot = []
     for slot in range(runs):
@@ -1570,3 +1570,28 @@ def test_a_failed_check_ends_with_the_right_alert_and_exit_code():
         finally:
             (scan.scan_with_retries, alerts.record_failure, alerts.check_bot, alerts.check_code, alerts.mfa_allowed,
              timed.send_schedule_messages, state.DATA_FILE) = keep
+
+
+def test_every_watch_looks_each_minute_and_slows_after_a_failed_look():
+    """The registration, balance and marks watches look every minute. A look that could not be made (portal down, a code
+    asked) is followed by a pause of five minutes, then the minute rhythm again; the Moodle check does the same."""
+    import time
+    from uninotifier import balance_watch, exams_watch, registration_watch
+    for watch in (registration_watch, balance_watch, exams_watch):
+        assert watch.INTERVAL_SECONDS == 60 and watch.RETRY_SECONDS == 5 * 60, watch.__name__
+    from uninotifier.monitor import config as mconfig
+    assert mconfig.SCAN_SLOT_SECONDS == 60 and mconfig.GRADE_CHECK_SECONDS < mconfig.SCAN_SLOT_SECONDS
+    assert mconfig.FAILURE_BACKOFF_SECONDS == 5 * 60
+    now = time.time()
+    with tempfile.TemporaryDirectory() as tmp:
+        for watch in (registration_watch, balance_watch, exams_watch):
+            keep = watch.STATE_FILE
+            watch.STATE_FILE = Path(tmp) / f"{watch.__name__}.json"
+            try:
+                if watch is exams_watch:
+                    watch.save({"courses": {}})
+                watch.skipped(now=now)
+                assert not watch.due(now=now + 4 * 60), f"{watch.__name__}: still pausing"
+                assert watch.due(now=now + 5 * 60 + 1), f"{watch.__name__}: back to the minute"
+            finally:
+                watch.STATE_FILE = keep

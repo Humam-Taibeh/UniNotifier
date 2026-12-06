@@ -42,7 +42,7 @@ DATA_FILE = paths.DATA / "saved_items.json"
 LAST_RUN_FILE = paths.DATA / "last_run.json"
 
 
-MONITOR_STALE_SECONDS = 45 * 60   # three missed 15-minute checks: the PC is off or asleep
+MONITOR_STALE_SECONDS = 10 * 60   # ten missed one-minute checks: the PC is off or asleep
 
 
 # ---------------------------------------------------------------- helpers
@@ -92,7 +92,7 @@ def monitor_status() -> str:
     if not finished:
         return "⚪ *Monitor not started yet*"
     if run.get("maintenance"):
-        return "🛠️ *Portal under maintenance* — checking every 15 min"
+        return "🛠️ *Portal under maintenance* — checking every few minutes"
     if run.get("error") or not run.get("ok"):
         return f"🟠 *Last check failed* ({age_text(finished)} ago) — retrying automatically"
     if time.time() - finished > MONITOR_STALE_SECONDS:

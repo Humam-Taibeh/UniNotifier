@@ -1,5 +1,5 @@
 """
-The registration watch in the bot (registration_watch.py has the rules): every 15 minutes the portal's registration page is read;
+The registration watch in the bot (registration_watch.py has the rules): every minute the portal's registration page is read;
 the moment it stops saying registration is closed you are told, once, with the screenshot.
 """
 
@@ -43,4 +43,4 @@ def watch_loop() -> None:
             log.exception("The registration watch failed")
             failsafe.bug("bot:registration-watch", "The registration watch is failing", e,
                          "You may not be told when registration opens until it is fixed.")
-        time.sleep(60)
+        time.sleep(15)

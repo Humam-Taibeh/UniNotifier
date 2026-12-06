@@ -39,6 +39,10 @@ def run(announce: bool = False) -> None:
         sys.exit(1)
 
     saved = state.load_saved_data()
+    wait = float(saved["failures"].get("retry_at") or 0) - time.time()
+    if wait > 0 and not config.MANUAL_RUN:
+        log.info("The last run failed: the next one is in %d s", wait)
+        return
     is_first_run = not saved["courses"] and not saved["content"] and not announce
 
     try:

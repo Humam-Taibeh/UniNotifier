@@ -21,7 +21,7 @@ from uninotifier.notifier import escape_md
 
 log = logging.getLogger("uninotifier")
 
-TICK = 60                                   # seconds between looks at whether a look is due
+TICK = 15                                   # seconds between looks at whether a look is due
 HUB = {"text": "🔙 GPA & Grade Hub", "callback_data": "academic"}
 MAIN = {"text": "🏠 Main Menu", "callback_data": "menu"}
 STATUS = "mid:status"

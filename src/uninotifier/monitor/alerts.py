@@ -58,6 +58,7 @@ def record_failure(saved: dict, kind: str, text: str, notify: bool = True,
     failures["count"] = failures.get("count", 0) + 1
     failures.setdefault("since", time.time())
     failures["kind"] = kind
+    failures["retry_at"] = time.time() + config.FAILURE_BACKOFF_SECONDS   # the next runs wait: no hammering a portal that is down
     needed = config.ALERT_AFTER_FAILURES.get(kind, 1)
     if not notify:
         state.save_data(saved)

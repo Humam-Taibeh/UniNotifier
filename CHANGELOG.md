@@ -17,6 +17,12 @@ All notable changes to this project are documented here. The format follows
 - A week drawn as a table keeps whole words in its cells and scrolls sideways instead of breaking them.
 
 ### Changed
+- **Everything is checked every minute.** The Moodle check (assignments, files, marks, new courses), the exams site,
+  the tuition balance and the registration page are each looked at once a minute, all year, with no switch to press.
+  After a look that fails (portal down, a code asked) the next ones wait five minutes, then the minute rhythm
+  resumes; alerts for a problem that lasts still come after about the same wait as before. Run
+  `scripts\setup_tasks.ps1` once to make the scheduled check run every minute. Files already saved are asked about
+  again every 15 minutes instead of every 2 hours. Finals Watch keeps its own 15 minutes.
 - **Time left on every task and reminder.** Exact: days and hours from a day on (2 d 5 h), hours and minutes under a day
   (5 h 20 min), minutes under an hour. Reminders show it too, with their day and time beside the note.
 - The English "Registration is open now" tag on Register for me is gone.

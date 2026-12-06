@@ -191,5 +191,5 @@ def loop() -> None:
         except Exception as e:
             log.exception("Moodle probe failed")
             failsafe.bug("bot:probe", "The 2-minute Moodle probe is failing", e,
-                         "New posts and files still arrive with the scheduled check (every 15 min).")
+                         "New posts and files still arrive with the scheduled check (every minute).")
         time.sleep(20)

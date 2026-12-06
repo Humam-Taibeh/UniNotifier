@@ -6,7 +6,7 @@
   Finds this repository and its .venv by itself (nothing to edit), checks the setup with
   "python -m uninotifier.doctor", then registers - or replaces - two tasks:
 
-    UniNotifier               the check: monitor.py every 15 minutes, forever. A run missed
+    UniNotifier               the check: monitor.py every minute, forever. A run missed
                               while the PC was off or asleep runs right after it wakes; it
                               waits for a network connection; one run at a time; a run is
                               stopped after 15 minutes.
@@ -18,7 +18,7 @@
   with the current code. Remove them with scripts\remove_tasks.ps1.
 
 .PARAMETER IntervalMinutes
-  Minutes between checks (default 15; 5 to 60).
+  Minutes between checks (default 1; 1 to 60).
 
 .PARAMETER SkipCheck
   Register even when the doctor finds a problem.
@@ -31,7 +31,7 @@
 #>
 [CmdletBinding()]
 param(
-    [ValidateRange(5, 60)][int]$IntervalMinutes = 15,
+    [ValidateRange(1, 60)][int]$IntervalMinutes = 1,
     [switch]$SkipCheck,
     [switch]$NoStart,
     # advanced: other task names (the bot's self-heal restarts the default bot task name)
@@ -102,7 +102,7 @@ if (Get-ScheduledTask -TaskName $BotTaskName -ErrorAction SilentlyContinue) {
 
 Register-ScheduledTask -TaskName $MonitorTaskName -Action $monitorAction -Trigger $monitorTrigger `
     -Settings $monitorSettings -Principal $Principal -Force `
-    -Description "UniNotifier: checks Moodle every $IntervalMinutes minutes and sends alerts to Slack or Telegram ($Root)" | Out-Null
+    -Description "UniNotifier: checks Moodle every $IntervalMinutes minute(s) and sends alerts to Slack or Telegram ($Root)" | Out-Null
 Register-ScheduledTask -TaskName $BotTaskName -Action $botAction -Trigger $botTrigger `
     -Settings $botSettings -Principal $Principal -Force `
     -Description "UniNotifier: the always-on bot (Slack or Telegram) ($Root)" | Out-Null
