@@ -267,11 +267,13 @@ def _failure_policy_checks(monitor):
     sent, saved = [], {"alerts": {}, "failures": {}}
     monitor.send_telegram = lambda text, url=None, kind="other": sent.append(text) or True
     monitor.save_data = lambda data: None
-    for _ in range(2):
+    needed = _package("uninotifier.monitor").ALERT_AFTER_FAILURES["network"]
+    for _ in range(needed - 1):
         monitor.record_failure(saved, "network", "down")
     assert sent == [], "a transient network error must not alert"
     monitor.record_failure(saved, "network", "down")
-    assert len(sent) == 1 and "3 consecutive checks" in sent[0]
+    assert len(sent) == 1 and f"{needed} consecutive checks" in sent[0]
+    assert saved["failures"]["retry_at"] > time.time(), "after a failed run the next ones wait"
     monitor.record_failure(saved, "network", "down")
     assert len(sent) == 1, "cooldown"
     monitor.clear_failures(saved)

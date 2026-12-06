@@ -13,7 +13,8 @@ import time
 from uninotifier import fileio, paths
 
 STATE_FILE = paths.DATA / "registration_watch.json"
-INTERVAL_SECONDS = 15 * 60
+INTERVAL_SECONDS = 60                    # one page, one pooled session: cheap enough to look every minute, all year
+RETRY_SECONDS = 5 * 60                 # after a look that could not be made (portal down, a code asked): slower, then back to every minute
 
 
 def load() -> dict:
@@ -38,7 +39,7 @@ def observe(is_open: bool, now: float | None = None) -> bool:
 
 
 def skipped(now: float | None = None) -> None:
-    """A look that could not read the page: the next one is in INTERVAL_SECONDS, not at once."""
+    """A look that could not read the page: the next one is in RETRY_SECONDS, not at once."""
     state = load()
-    state["checked"] = time.time() if now is None else now
+    state["checked"] = (time.time() if now is None else now) + RETRY_SECONDS - INTERVAL_SECONDS
     fileio.write_json_atomic(STATE_FILE, state)

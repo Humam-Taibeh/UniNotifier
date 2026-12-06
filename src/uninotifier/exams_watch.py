@@ -20,7 +20,8 @@ from uninotifier.notifier import escape_md
 STATE_FILE = paths.DATA / "exams_watch.json"
 FOUND_FILE = paths.DATA / "midterm_found.json"      # marks the monitor found on Moodle (written only by the monitor)
 MIDTERM_WORDS = ("midterm", "mid-term", "mid term", "first exam", "1st exam", "ميد", "منتصف", "نصفي", "الامتحان الاول", "الامتحان الأول", "امتحان اول", "امتحان أول")
-INTERVAL_SECONDS = 2 * 60      # a look is one sign-in and one page; a course's own page is read only when its grade changed
+RETRY_SECONDS = 5 * 60         # after a look that could not be made
+INTERVAL_SECONDS = 60          # a look is one sign-in and one page; a course's own page is read only when its grade changed
 
 
 def load() -> dict:
@@ -56,9 +57,9 @@ def due(now: float | None = None, state: dict | None = None) -> bool:
 
 
 def skipped(now: float | None = None) -> None:
-    """A look that could not be made: remembered as tried, so it is not repeated every minute."""
+    """A look that could not be made: remembered as tried, so the next one waits RETRY_SECONDS."""
     state = load()
-    state["checked"] = time.time() if now is None else now
+    state["checked"] = (time.time() if now is None else now) + RETRY_SECONDS - INTERVAL_SECONDS
     save(state)
 
 

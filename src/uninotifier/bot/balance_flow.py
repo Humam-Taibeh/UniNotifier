@@ -12,7 +12,7 @@ from uninotifier.bot import chat, portal_flow
 
 log = logging.getLogger("uninotifier")
 
-TICK = 60                                   # seconds between looks at whether a look is due
+TICK = 15                                   # seconds between looks at whether a look is due
 
 
 def check_once() -> bool:

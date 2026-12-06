@@ -1040,10 +1040,15 @@ def test_maintenance_and_finals_pause():
                 return run_scan
 
             def exit_code():
+                from uninotifier.monitor import config as mconfig
+                kept = mconfig.FAILURE_BACKOFF_SECONDS
+                mconfig.FAILURE_BACKOFF_SECONDS = 0          # these runs follow one another at once; the wait has its own test
                 try:
                     monitor.run()
                 except SystemExit as ex:
                     return ex.code
+                finally:
+                    mconfig.FAILURE_BACKOFF_SECONDS = kept
                 return 0
             try:
                 monitor.run_scan = failing(maintenance.PortalUnavailable(
@@ -1058,6 +1063,14 @@ def test_maintenance_and_finals_pause():
                 monitor.run_scan = failing(maintenance.PortalUnavailable(
                     "e-learning portal", "the form never appeared", None, b"PNG"))
                 assert exit_code() == 1 and "the form never appeared (not a wrong password)" in pngs[-1][1]
+                waiting = json.loads(monitor.DATA_FILE.read_text(encoding="utf-8"))          # a failed run: the next ones wait
+                waiting["failures"]["retry_at"] = time.time() + 600
+                monitor.DATA_FILE.write_text(json.dumps(waiting), encoding="utf-8")
+                tried = len(scans)
+                monitor.run()
+                assert len(scans) == tried, "within the pause no scan is made"
+                waiting["failures"]["retry_at"] = 0
+                monitor.DATA_FILE.write_text(json.dumps(waiting), encoding="utf-8")
 
                 monitor.run_scan = failing(zuj_auth.InvalidCredentialsError("Your password is incorrect"))
                 assert exit_code() == 1 and "Portal login failed" in texts[-1] and len(pngs) == 2, "no screenshot for a wrong password"
@@ -1775,7 +1788,7 @@ def test_the_balance_watch_tells_you_only_when_the_balance_changed():
         assert balance_watch.due(now=1e9) and balance_watch.load() == {}
         reads(1700.0)
         assert balance_flow.check_once() is False and sent == [] and balance_watch.load()["total"] == 1700.0     # remembered
-        assert not balance_watch.due(now=balance_watch.load()["checked"] + 60) and balance_watch.due(now=balance_watch.load()["checked"] + 3601)
+        assert not balance_watch.due(now=balance_watch.load()["checked"] + 30) and balance_watch.due(now=balance_watch.load()["checked"] + 61)
         assert balance_flow.check_once() is False and sent == []                                             # unchanged: silence
         reads(1500.0)
         assert balance_flow.check_once() is True and len(sent) == 1
@@ -1863,14 +1876,14 @@ def test_the_registration_page_is_read_said_and_watched():
         notifier.send_message = lambda token, chat_id, text, rows=None, **k: sent.append(("text", text, rows)) or True
         portal_flow.send_registration_answer(closed)
         kind, text, rows = sent[-1]
-        assert kind == "png" and "not open right now" in text and "غير مسموح التسجيل بهذه الفترة" in text and "every 15 minutes" in text
+        assert kind == "png" and "not open right now" in text and "غير مسموح التسجيل بهذه الفترة" in text and "every minute" in text
         assert [b.get("callback_data") for r in rows for b in r][-2:] == ["reg:home", "menu"]
         portal_flow.send_registration_answer(opened, alert=True)
         assert sent[-1][1].startswith("🚨 *Registration is open!*")
         sent.clear()
         portal.fetch_many = lambda sections, ask: {"registration": closed}
         assert registration_watch_flow.watch_once() is False and sent == [] and registration_watch.load()["open"] is False   # closed: silent
-        assert registration_watch.due(now=registration_watch.load()["checked"] + 1801) and not registration_watch.due(now=registration_watch.load()["checked"] + 60)
+        assert registration_watch.due(now=registration_watch.load()["checked"] + 61) and not registration_watch.due(now=registration_watch.load()["checked"] + 30)
         portal.fetch_many = lambda sections, ask: {"registration": opened}
         assert registration_watch_flow.watch_once() is True and len(sent) == 1 and "Registration is open" in sent[0][1]     # opened: told
         assert registration_watch_flow.watch_once() is False and len(sent) == 1                                          # ... once

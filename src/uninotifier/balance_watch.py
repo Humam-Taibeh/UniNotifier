@@ -16,7 +16,8 @@ import time
 from uninotifier import fileio, paths
 
 STATE_FILE = paths.DATA / "balance_watch.json"
-INTERVAL_SECONDS = 60 * 60            # how often the portal is looked at
+INTERVAL_SECONDS = 60                 # how often the portal is looked at
+RETRY_SECONDS = 5 * 60                 # after a look that could not be made (portal down, a code asked): slower, then back to every minute
 TOLERANCE = 0.005                     # amounts are money: a change is anything of half a fils or more
 
 
@@ -70,7 +71,7 @@ def message(before: float, now: float) -> str:
 
 
 def skipped(now: float | None = None) -> None:
-    """A look that could not read the balance (portal down, a code asked): the next one is in INTERVAL_SECONDS, not at once."""
+    """A look that could not read the balance (portal down, a code asked): the next one is in RETRY_SECONDS, not at once."""
     state = load()
-    state["checked"] = time.time() if now is None else now
+    state["checked"] = (time.time() if now is None else now) + RETRY_SECONDS - INTERVAL_SECONDS
     fileio.write_json_atomic(STATE_FILE, state)

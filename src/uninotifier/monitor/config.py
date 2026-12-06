@@ -49,21 +49,23 @@ ERROR_ALERT_COOLDOWN = 6 * 3600  # seconds between repeats of the same error ale
 SCAN_RETRY_SECONDS = (20, 60)
 
 
-# Consecutive failed runs (15 min apart) before an error is reported. A
-# single network blip or portal hiccup heals itself on the next run.
-ALERT_AFTER_FAILURES = {"network": 3, "unexpected": 2, "mfa": 1, "login": 1, "maintenance": 1, "signin": 1,
-                        "layout": 2}
+# Consecutive failed runs before an error is reported. A run is a minute apart, but after a failed run the next
+# ones wait FAILURE_BACKOFF_SECONDS, so a count of N means about N * 5 minutes of failing: the same wait as before
+# (a network problem for 45 minutes, a bug or a layout change for 30). A single blip heals itself.
+FAILURE_BACKOFF_SECONDS = 5 * 60
+ALERT_AFTER_FAILURES = {"network": 9, "unexpected": 6, "mfa": 1, "login": 1, "maintenance": 1, "signin": 1,
+                        "layout": 6}
 
 
 # A notification that could not be sent is tried again on the next run. One that still fails
 # after this many runs in a row (Telegram refusing it, not a blip) is reported.
-UNDELIVERED_ALERT_RUNS = 3
+UNDELIVERED_ALERT_RUNS = 45
 
 
 SITE_NAME = "e-learning portal"
 
 
-MAINTENANCE_FOLLOW_UP = "Checks carry on every 15 minutes — I'll tell you when it's back."
+MAINTENANCE_FOLLOW_UP = "Checks carry on every few minutes — I'll tell you when it's back."
 
 
 NETWORK_ERROR_RE = re.compile(
@@ -75,7 +77,7 @@ REMINDER_WINDOWS = (("24h", 24 * 3600), ("1h", 1 * 3600))
 
 
 # Marks of assignments and quizzes, read from their own pages (scan.check_grades)
-GRADE_CHECK_SECONDS = 10 * 60            # while there is no mark yet (under the 15-minute run slot, so every run looks)
+GRADE_CHECK_SECONDS = 50                 # while there is no mark yet (under the one-minute run slot, so every run looks)
 GRADE_RECHECK_SECONDS = 24 * 3600        # once there is one: has it been corrected?
 GRADE_WATCH_SECONDS = 45 * 24 * 3600     # how long after the due / closing time a mark is waited for
 
@@ -101,8 +103,8 @@ TEACHERS_RETRY_SECONDS = 6 * 3600            # after a refresh that could not re
 # file (one HEAD request each: ~10 s of a 29 s run). Now each file is asked about once per
 # FILE_PROBE_SECONDS, its turn spread over the runs (scan.probe_due) so no run is the heavy one.
 # A manual /check asks about all of them.
-SCAN_SLOT_SECONDS = 15 * 60          # the scheduler's period: a "run slot"
-FILE_PROBE_SECONDS = 2 * 3600
+SCAN_SLOT_SECONDS = 60               # the scheduler's period: a "run slot"
+FILE_PROBE_SECONDS = 15 * 60
 
 
 # Speed: a check reads the portal over plain HTTP, a few requests at a time,
