@@ -1776,6 +1776,17 @@ def test_every_average_has_its_out_of_four_line():
         assert place in script, place
 
 
+def test_no_manual_check_buttons_everything_is_looked_at_every_minute():
+    """Moodle and the portal are looked at every minute by themselves: Settings has no Check now button or sheet, and the
+    Register page has one portal button that always reads every course (no separate Read every course)."""
+    from uninotifier.web import server
+    script = (server.STATIC_DIR / "app.js").read_text(encoding="utf-8")
+    for gone in ("checkNow", "pollCheck", "sheetCheck", "regReadAll", 'kind: "check"'):
+        assert gone not in script, gone
+    assert 'action: "look", goal: g, deep: true' in script, "the one portal button reads every course"
+    assert "every minute" in script, "Settings says how often it looks"
+
+
 def test_today_says_registration_is_open_only_while_the_watch_has_just_seen_it_open():
     """The Today banner follows registration_watch: shown while the last look (under ten minutes old) saw it open, gone
     when it closes or when the watch has gone quiet."""

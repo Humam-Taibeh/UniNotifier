@@ -12,11 +12,11 @@ const STRINGS = {
     today: "Today", week: "Week", courses: "Courses", updates: "Updates", me: "Me", grades: "Grades",
     need: "What do I need?", plan: "Degree plan", reminders: "Reminders", attendance: "Attendance",
     record: "Transcript & balance", settings: "Settings", back: "Back",
-    checkNow: "Check now", checking: "Checking now…", allRunning: "Everything is running",
-    checkSub: "Looks at Moodle and the portal now. Anything new arrives in Updates and as a notification.", statusSub: "Watching Moodle and the portal for you.",
-    checkTitle: "Checking Moodle", checkStep1: "Started", checkStep2: "Reading Moodle and the portal",
-    checkStep3: "New things arrive in Updates", checkDone: "Done. Anything new is in Updates.",
-    checkBusy: "A check is already running.", close: "Close",
+    checking: "Checking now…", allRunning: "Everything is running",
+    statusSub: "Looking at Moodle and the portal every minute.",
+    
+    
+    close: "Close",
     offline: "Can't reach your PC right now. Showing nothing rather than old data.", retry: "Try again",
     staleBar: "Can't reach your PC. Showing the last data and trying again…",
     actionFailed: "That did not work. Try again, or use Slack.", saved: "Saved.",
@@ -126,7 +126,7 @@ const STRINGS = {
     gFees: "Fees", gFeesDue: "{n} JD due", gFeesCredit: "{n} JD in credit", gFeesClear: "Nothing due",
     barred: "Barred", tapToOpen: "Tap to open", typedMark: "typed by you", reminderWord: "Reminder",
     regBrowse: "Courses on the portal", regBrowseInfo: "Every course the portal lists for you, with its sections: who teaches it, when it meets, the room and the seats left. Choose a section to see it as an option above. A full or closed section can be watched: if a seat opens, the app swaps to it. Nothing changes on the portal until you register an option.",
-    regReadAll: "Read every course", regYours: "You have it", regChoose: "Choose", regWatchIt: "Watch", regSeats: "{n} seats", regOpenWord: "Open", regFull: "Full", regClosedSec: "Closed",
+    regYours: "You have it", regChoose: "Choose", regWatchIt: "Watch", regSeats: "{n} seats", regOpenWord: "Open", regFull: "Full", regClosedSec: "Closed",
     regNoSections: "No sections yet", regOpenCount: "{n} open", regCantTake: "Can't take ({n})", regSection: "Section {s}", regYourChoice: "Your choice: {x}",
     regWaitsNote: "It is full now. The app watches it and swaps when a seat opens.", regWatchSwap: "Watch and swap",
     save: "Save",
@@ -284,11 +284,11 @@ const STRINGS = {
     today: "اليوم", week: "الأسبوع", courses: "المواد", updates: "التحديثات", me: "أنا", grades: "العلامات",
     need: "شو بدي أجيب؟", plan: "خطة التخرج", reminders: "التذكيرات", attendance: "الحضور",
     record: "الكشف والرصيد", settings: "الإعدادات", back: "رجوع",
-    checkNow: "افحص هسا", checking: "عم يفحص هسا…", allRunning: "كل إشي شغّال",
-    checkSub: "بيفحص Moodle والبوابة هسا. أي إشي جديد بيطلع بالتحديثات وبإشعار.", statusSub: "بيراقبلك Moodle والبوابة.",
-    checkTitle: "عم نفحص Moodle", checkStep1: "بلّش", checkStep2: "عم يقرأ Moodle والبوابة",
-    checkStep3: "الجديد بيوصل عالتحديثات", checkDone: "خلص. أي إشي جديد موجود بالتحديثات.",
-    checkBusy: "في فحص شغّال أصلاً.", close: "سكّر",
+    checking: "عم يفحص هسا…", allRunning: "كل إشي شغّال",
+    statusSub: "بشوف Moodle والبوابة كل دقيقة.",
+    
+    
+    close: "سكّر",
     offline: "مش قادر أوصل لكمبيوترك هسا. ما رح أعرض بيانات قديمة.", retry: "جرّب كمان مرة",
     staleBar: "مش قادر أوصل لكمبيوترك. بعرض آخر بيانات وبحاول من جديد…",
     actionFailed: "ما زبطت. جرّب كمان مرة، أو استخدم Slack.", saved: "انحفظ.",
@@ -398,7 +398,7 @@ const STRINGS = {
     gFees: "الرسوم", gFeesDue: "عليه {n} دينار", gFeesCredit: "له {n} دينار", gFeesClear: "ما عليه اشي",
     barred: "محروم", tapToOpen: "اكبس لتفتح", typedMark: "كتبتها انت", reminderWord: "تذكير",
     regBrowse: "مواد البوابة", regBrowseInfo: "كل مادة بتعرضها البوابة إلك مع شعبها: مين بيدرّسها ومتى وين وكم مقعد ضايل. اختار شعبة وبتظهرلك كخيار فوق. الشعبة الممتلئة أو المسكّرة بتقدر تراقبها: لو انفتح مقعد التطبيق بيبدّل لإلها. ما بيتغيّر شي على البوابة إلا لما تسجّل خيار.",
-    regReadAll: "اقرأ كل المواد", regYours: "عندك إياها", regChoose: "اختار", regWatchIt: "راقب", regSeats: "{n} مقعد", regOpenWord: "مفتوحة", regFull: "ممتلئة", regClosedSec: "مسكّرة",
+    regYours: "عندك إياها", regChoose: "اختار", regWatchIt: "راقب", regSeats: "{n} مقعد", regOpenWord: "مفتوحة", regFull: "ممتلئة", regClosedSec: "مسكّرة",
     regNoSections: "ما في شعب لسا", regOpenCount: "{n} مفتوحة", regCantTake: "ما بتقدر تسجّلها ({n})", regSection: "شعبة {s}", regYourChoice: "اختيارك: {x}",
     regWaitsNote: "هي ممتلئة هلأ. التطبيق بيراقبها وبيبدّل لما ينفتح مقعد.", regWatchSwap: "راقب وبدّل",
     save: "احفظ",
@@ -1118,34 +1118,6 @@ function markRead() {
 
 // ------------------------------------------------------------------ actions
 
-async function checkNow() {
-  try {
-    const answer = await post("/api/check");
-    if (answer.ok || answer.status === 409) {
-      openSheet({ kind: "check", done: false, busy: answer.status === 409 });
-      pollCheck();
-    } else if (answer.status !== 401) notify(t("actionFailed"));
-  } catch (e) {
-    notify(t("offline"));
-  }
-}
-
-function pollCheck() {
-  setTimeout(async () => {
-    if (!app.sheet || app.sheet.kind !== "check") return;
-    try {
-      const s = await api("/api/settings");
-      if (s) app.settings = s;
-      if (s && s.checking) { pollCheck(); return; }
-      app.sheet.done = true;
-      renderSheet();
-      refresh();
-    } catch (e) {
-      pollCheck();
-    }
-  }, 3000);
-}
-
 async function flip(name, on) {
   if (app.busy[name]) return;                            // one change at a time per switch
   app.busy[name] = true;
@@ -1263,7 +1235,7 @@ function renderSheet() {
   document.body.classList.toggle("sheet-open", !!app.sheet);
   if (!app.sheet) { holder.replaceChildren(); return; }
   const s = app.sheet;
-  const body = s.kind === "check" ? sheetCheck(s) : s.kind === "marks" ? sheetMarks(s) : s.kind === "picture" ? sheetPicture(s)
+  const body = s.kind === "marks" ? sheetMarks(s) : s.kind === "picture" ? sheetPicture(s)
     : s.kind === "code" ? sheetCode(s) : s.kind === "signin" ? sheetSignin(s) : s.kind === "device" ? sheetDevice(s) : s.kind === "info" ? sheetInfo(s) : s.kind === "limit" ? sheetLimit(s) : sheetReminder(s);
   holder.replaceChildren(
     h("div", { class: "scrim", onClick: closeSheet }),
@@ -1332,17 +1304,6 @@ function timeChips(s) {
 function localInput(ts) {
   const d = new Date(ts * 1000), pad = (n) => String(n).padStart(2, "0");
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
-}
-
-function sheetCheck(s) {
-  const steps = [[t("checkStep1"), "done"], [t("checkStep2"), s.done ? "done" : "now"], [t("checkStep3"), s.done ? "done" : "wait"]];
-  return { label: t("checkTitle"), el: h("div", { class: "sheet-body" },
-    h("h2", { text: t("checkTitle") }),
-    s.busy ? h("p", { class: "muted", text: t("checkBusy") }) : null,
-    h("ol", { class: "steps" }, steps.map(([text, state]) => h("li", { class: "step " + state },
-      h("span", { class: "step-dot", "aria-hidden": "true" }, state === "done" ? icon("check", 14) : null), text))),
-    h("p", { class: "muted", text: s.done ? t("checkDone") : t("checkSub") }),
-    h("button", { type: "button", class: "btn", onClick: closeSheet, text: t("close") })) };
 }
 
 function offerCode(waiting, force) {
@@ -3136,8 +3097,7 @@ function viewSettings(s) {
     pageHead(t("settings")),
     enter(card({ class: "card status-card" },
       h("span", { class: "status-dot" + (s && s.checking ? " pulse" : ""), "aria-hidden": "true" }),
-      h("div", { class: "grow" }, h("strong", { text: s && s.checking ? t("checking") : t("allRunning") }), h("span", { class: "muted small", text: t("statusSub") })),
-      h("button", { type: "button", class: "mini-btn strong", onClick: checkNow, text: t("checkNow") })), 1),
+      h("div", { class: "grow" }, h("strong", { text: s && s.checking ? t("checking") : t("allRunning") }), h("span", { class: "muted small", text: t("statusSub") }))), 1),
     group(t("pushTitle"), pushRows(s), 2),
     help.length ? group(t("helpTitle"), help.map(switchRow), 3) : null,
     watches.length ? group(t("watchesTitle"), watches.map(switchRow), 4) : null,
@@ -3565,9 +3525,7 @@ function regBrowse(d, look) {
         : [h("p", { class: "muted small", dir: "auto", text: c.reason || t("regNoSections") })]) : null);
   };
   return h("section", { class: "stack reg-browse" },
-    h("div", { class: "reg-head" }, h("h2", { class: "group-title", text: t("regBrowse") }), infoButton("regBrowse")),
-    look.deep ? null : h("button", { type: "button", class: "btn soft", disabled: d.busy || d.looking || !!reg.busy || null,
-      onClick: async () => { regTake(await regAct({ action: "look", goal: regDraft(d), deep: true }, "look")); render(); }, text: t("regReadAll") }),
+    h("div", { class: "reg-head" }, h("h2", { class: "group-title", text: t("regBrowse") }), infoButton("regBrowse")),
     card({ class: "card list" }, allowed.map(course)),
     blocked.length ? h("button", { type: "button", class: "text-btn reg-blocked-toggle", "aria-expanded": String(reg.showBlocked),
       onClick: () => { reg.showBlocked = !reg.showBlocked; render(); }, text: t("regCantTake", { n: blocked.length }) }) : null,
@@ -3598,7 +3556,7 @@ function regCheckRow(d, g) {
   const look = d.look;
   return h("div", { class: "reg-check" },
     h("button", { type: "button", class: "btn " + (look ? "soft" : "primary"), disabled: d.busy || d.looking || !!reg.busy || !d.login || null,
-      onClick: async () => { reg.sure = -1; regTake(await regAct({ action: "look", goal: g }, "look")); render(); },
+      onClick: async () => { reg.sure = -1; regTake(await regAct({ action: "look", goal: g, deep: true }, "look")); render(); },
       text: d.looking ? t("regChecking") : t("regCheck") }),
     !d.login ? h("p", { class: "foot", text: t("regLogin") })
       : look && look.at && !d.looking ? h("span", { class: "muted small", text: t("regCheckedAt", { x: fmtSpan(look.at - Date.now() / 1000) }) }) : null);
