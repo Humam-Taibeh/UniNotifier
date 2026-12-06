@@ -1774,3 +1774,21 @@ def test_today_says_registration_is_open_only_while_the_watch_has_just_seen_it_o
             assert data.registration_is_open(now) is False, "closed"
         finally:
             registration_watch.STATE_FILE = keep
+
+
+def test_courses_marks_and_absences_are_one_place_and_me_has_no_duplicates():
+    """Courses, Marks and Absences are three views of one tab (a switch at the top of each); Reminders belongs to Today;
+    Me holds the person (GPA, hours), Academic, Tools and Settings, with no second Settings button and no second way in
+    to marks, absences or reminders."""
+    from uninotifier.web import server
+    script = (server.STATIC_DIR / "app.js").read_text(encoding="utf-8")
+    routes = dict(re.findall(r'^  (\w+): \{ place: "(\w+)"', script, re.M))
+    assert routes["courses"] == routes["grades"] == routes["attendance"] == routes["need"] == "courses", routes
+    assert routes["reminders"] == "today" and routes["register"] == routes["settings"] == routes["plan"] == "me", routes
+    for view in ("viewCourses", "viewGrades", "viewAttendance"):
+        body = script[script.index(f"function {view}("):]
+        assert "coursesSwitch()" in body[:body.index("\n}\n")], view
+    me = script[script.index("function viewMe("):]
+    me = me[:me.index("\n}\n")]
+    assert '"grades"' not in me and '"attendance"' not in me and '"reminders"' not in me and 'icon("settings"' not in me
+    assert me.count('"settings"') == 1, "one way to Settings"

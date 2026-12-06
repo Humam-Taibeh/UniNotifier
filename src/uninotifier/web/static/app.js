@@ -60,7 +60,7 @@ const STRINGS = {
     groupNew: "New", groupToday: "Today", groupEarlier: "Earlier",
     inboxEmpty: "Nothing here yet. New files, posts and doctors' messages appear here as they arrive.",
    
-    meSub: "Your degree, grades and settings", gpaNow: "GPA", hoursDone: "hours done · {n} left",
+    meSub: "Your degree, tools and settings", marksTab: "Marks", meAcademic: "Academic", meTools: "Tools", gpaNow: "GPA", hoursDone: "hours done · {n} left",
     gradesSub: "Midterms, finals, GPA", needSub: "Plan a mark or a GPA", planSub: "{n} hours left · next term",
     remindersSub: "{n} coming up", attendanceSub: "Every course at once", recordSub: "Every term, fees and payments",
     settingsSub: "Notifications, automatic help, look",
@@ -332,7 +332,7 @@ const STRINGS = {
     groupNew: "جديد", groupToday: "اليوم", groupEarlier: "قبل",
     inboxEmpty: "لسا ما في إشي. الملفات والمنشورات ورسائل الدكاترة بتطلع هون أول ما توصل.",
    
-    meSub: "خطتك وعلاماتك وإعداداتك", gpaNow: "المعدل", hoursDone: "ساعة خلصت · باقي {n}",
+    meSub: "خطتك وأدواتك وإعداداتك", marksTab: "العلامات", meAcademic: "الأكاديمي", meTools: "أدوات", gpaNow: "المعدل", hoursDone: "ساعة خلصت · باقي {n}",
     gradesSub: "الميد والفاينل والمعدل", needSub: "خطط لعلامة أو معدل", planSub: "باقي {n} ساعة · الفصل الجاي",
     remindersSub: "{n} جايين", attendanceSub: "كل المواد مع بعض", recordSub: "كل فصل، والرسوم والدفعات",
     settingsSub: "الإشعارات، المساعدة التلقائية، الشكل",
@@ -598,15 +598,15 @@ const ICONS = {
 const ROUTES = {
   today: { place: "today", needs: [] },
   week: { place: "today", needs: ["week"] },
-  courses: { place: "courses", needs: ["courses"] },
+  courses: { place: "courses", needs: ["courses"], optional: ["grades", "week"] },
   course: { place: "courses", needs: ["courses"], back: "courses" },
   updates: { place: "updates", needs: ["inbox"] },
-  me: { place: "me", needs: [], optional: ["degree", "grades", "tasks"] },
-  grades: { place: "me", needs: ["grades"], back: "me" },
-  need: { place: "me", needs: ["grades"], back: "grades" },
+  me: { place: "me", needs: [], optional: ["degree"] },
+  grades: { place: "courses", needs: ["grades"] },
+  need: { place: "courses", needs: ["grades"], back: "grades" },
   plan: { place: "me", needs: ["degree"], optional: ["plan"], back: "me" },
-  reminders: { place: "me", needs: ["tasks"], back: "me" },
-  attendance: { place: "me", needs: ["week"], back: "me" },
+  reminders: { place: "today", needs: ["tasks"], back: "today" },
+  attendance: { place: "courses", needs: ["week"] },
   record: { place: "me", needs: ["record"], back: "me" },
   guest: { place: "me", needs: ["guest"], back: "me" },
   settings: { place: "me", needs: ["settings"], back: "me" },
@@ -1882,10 +1882,18 @@ function courseHref(name) {
   return "#course/" + encodeURIComponent(name);
 }
 
+function coursesSwitch() {
+  /* Courses, their marks and their absences are one place with three views. */
+  const here = app.tab === "grades" ? "grades" : app.tab === "attendance" ? "attendance" : "courses";
+  return enter(h("div", { class: "seg wide", role: "tablist", "aria-label": t("courses") },
+    [["courses", t("courses")], ["grades", t("marksTab")], ["attendance", t("absences")]].map(([name, label]) =>
+      h("a", { href: "#" + name, role: "tab", "aria-selected": String(here === name), text: label }))), 1);
+}
+
 function viewCourses(cs) {
   const now = cs.now;
   const head = pageHead(t("yourCourses"), t("termLine", { n: cs.courses.length }));
-  if (!cs.courses.length) return h("div", { class: "page" }, head, enter(emptyCard(t("noCourses")), 1));
+  if (!cs.courses.length) return h("div", { class: "page" }, head, coursesSwitch(), enter(emptyCard(t("noCourses")), 2));
   const rows = cs.courses.map((c) => {
     const [note, noteTone] = courseNote(c, now);
     const [mark, markLabel] = marksSummary(c.marks);
@@ -1898,7 +1906,7 @@ function viewCourses(cs) {
         h("span", { class: "cnote " + noteTone, dir: "auto", text: note })),
       h("span", { class: "mark" }, h("b", { text: mark }), h("span", { text: markLabel })));
   });
-  return h("div", { class: "page" }, head, enter(card({ class: "card list courses-list" }, rows), 1));
+  return h("div", { class: "page" }, head, coursesSwitch(), enter(card({ class: "card list courses-list" }, rows), 2));
 }
 
 function viewCourse(cs, name) {
@@ -2117,24 +2125,24 @@ function viewMe(d) {
   const g = d.gpa || {};
   const deg = app.degree && app.degree.available ? app.degree.progress : null;
   const left = deg ? Math.max(deg.term > 0 ? deg.after : deg.remaining, 0) : null;
-  const waiting = d.reminders || 0;
-  const head = pageHead(t("me"), t("meSub"), [h("a", { href: "#settings", class: "icon-btn", "aria-label": t("settings"), title: t("settings") }, icon("settings", 20))]);
+  const head = pageHead(t("me"), t("meSub"));
   const stats = enter(card({ class: "card stats" },
     h("div", { class: "stat" }, h("b", { class: "num", text: fmtNumber(g.cumulative, 2) }), h("span", { text: t("gpaNow") })),
     h("div", { class: "stat" }, h("b", { class: "num" }, deg ? String(deg.passed) : "—", deg ? h("small", { text: ` / ${deg.degree}` }) : null),
       h("span", { text: deg ? t("hoursDone", { n: left }) : t("notYet") }))), 1);
-  const tiles = [["grades", t("gradesSub")], ["need", t("needSub")], ["plan", left !== null ? t("planSub", { n: left }) : t("notYet")],
-    ["reminders", t("remindersSub", { n: waiting })]].map(([name, sub]) => h("a", { href: "#" + name, class: "tile-card" },
-    h("span", { class: "tile olive" }, icon(name, 18)), h("span", { class: "tile-text" }, h("strong", { text: t(name) }), h("span", { text: sub }))));
-  const rows = [["attendance", t("attendanceSub")], ["register", t("registerSub")], ["record", t("recordSub")], ["guest", t("guestSub")], ["settings", t("settingsSub")]].map(([name, sub]) =>
-    row({ href: "#" + name }, h("span", { class: "tile" }, icon(name, 18)), rowText(t(name), sub), chevron()));
-  return h("div", { class: "page narrow" }, head, stats, enter(h("div", { class: "tiles" }, tiles), 2),
-    enter(card({ class: "card list" }, rows), 3));
+  const list = (items) => card({ class: "card list" }, items.map(([name, sub]) =>
+    row({ href: "#" + name }, h("span", { class: "tile" }, icon(name, 18)), rowText(t(name), sub), chevron())));
+  return h("div", { class: "page narrow" }, head, stats,
+    enter(h("section", { class: "stack" }, h("h2", { class: "group-title", text: t("meAcademic") }),
+      list([["plan", left !== null ? t("planSub", { n: left }) : t("notYet")], ["record", t("recordSub")]])), 2),
+    enter(h("section", { class: "stack" }, h("h2", { class: "group-title", text: t("meTools") }),
+      list([["register", t("registerSub")], ["guest", t("guestSub")]])), 3),
+    enter(list([["settings", t("settingsSub")]]), 4));
 }
 
 function viewGrades(gr) {
   const f = gr.finals;
-  const parts = [pageHead(t("grades"), t("gradesSub"))];
+  const parts = [pageHead(t("grades"), t("gradesSub")), coursesSwitch()];
   parts.push(enter(card({ class: "card summary" },
     h("div", { class: "grow" }, h("span", { class: "label", text: t("gpaNow") }), h("b", { class: "big num", text: fmtNumber(gr.cumulative, 2) }),
       h("span", { class: "muted", text: t("gpaWith", { x: fmtNumber(gr.projected, 2) }) })),
@@ -2526,7 +2534,7 @@ function viewReminders(d) {
 function viewAttendance(w) {
   const total = w.attendance.reduce((sum, a) => sum + a.count, 0);
   const close = w.attendance.some((a) => a.state !== "ok");
-  const parts = [pageHead(t("attendance"), close ? t("attendanceClose", { n: total }) : total === 1 ? t("attendanceSum1") : t("attendanceSum", { n: total }))];
+  const parts = [pageHead(t("attendance"), close ? t("attendanceClose", { n: total }) : total === 1 ? t("attendanceSum1") : t("attendanceSum", { n: total })), coursesSwitch()];
   let i = 1;
   if (w.question) parts.push(enter(attendCard(w.question, w.now), i++));
   const recent = w.recent || [];

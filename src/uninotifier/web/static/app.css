@@ -285,6 +285,8 @@ h1, h2, p { margin: 0; }
 }
 .seg > [aria-checked="true"], .seg > [aria-selected="true"] { background: var(--surface); color: var(--ink); font-weight: 600; box-shadow: 0 1px 2px rgba(0, 0, 0, .08); }
 .page > .seg { align-self: stretch; }
+.seg.wide { display: flex; }
+.seg.wide > * { flex: 1; text-align: center; }
 
 .card { border-radius: 18px; background: var(--surface); box-shadow: var(--shadow); }
 .card.padded, .card.attend, .card.summary, .card.status-card, .card.next-class, .card.absence-card, .card.marks-card, .card.form {
