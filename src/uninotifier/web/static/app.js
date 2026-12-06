@@ -119,7 +119,7 @@ const STRINGS = {
     regSt_asks: "Nothing fits all your choices. Below is the closest schedule and what it gives up. I register nothing until you say yes.",
     regSt_done: "I finished. Your schedule is the closest one I could make to your choices. Change your choices to look again.",
     regSt_off: "Nothing is running. I do nothing until you press Check and start.",
-    onlineTag: "online", regOpenNow: "Registration is open now",
+    onlineTag: "online",
     regStyle: "How to arrange my week", regStyleFew: "Fewest days", regStyleLight: "Lighter days",
     regRuleFew: "Fewest days on campus, even if the days are long.", regRuleLight: "Lighter days, even if there are more of them.",
     regStyleInfo: "Let the app choose: I pick what suits your other answers, usually the fewest days. Fewest days: all your lectures on as few days as possible. Lighter days: lectures spread over more days, so no day is a long one. This is a wish, not a rule: your courses and the times you set come first.",
@@ -390,7 +390,7 @@ const STRINGS = {
     regSt_asks: "ما في جدول بناسب كل اختياراتك. تحت أقرب جدول وشو بيتنازل عنه. ما بسجّل اشي لحد ما تقول أيوا.",
     regSt_done: "خلصت. جدولك هو أقرب واحد قدرت أعمله لاختياراتك. غيّر اختياراتك إذا بدك أشوف من جديد.",
     regSt_off: "ما في اشي شغّال. ما بعمل اشي لحد ما تكبس افحص وابدأ.",
-    onlineTag: "أونلاين", regOpenNow: "التسجيل مفتوح هسا",
+    onlineTag: "أونلاين",
     regStyle: "كيف أرتب أسبوعي", regStyleFew: "أقل أيام", regStyleLight: "أيام أخف",
     regRuleFew: "أقل أيام دوام، حتى لو كانت الأيام طويلة.", regRuleLight: "أيام أخف، حتى لو صارت أكثر.",
     regStyleInfo: "خلي التطبيق يختار: بختار يلي بناسب باقي أجوبتك، وغالباً أقل أيام. أقل أيام: كل محاضراتك بأقل عدد أيام ممكن. أيام أخف: المحاضرات موزعة على أيام أكثر فما يكون في يوم طويل. هاي رغبة مش شرط: موادك والأوقات يلي حددتها بتيجي أول.",
@@ -807,10 +807,18 @@ function fmtSpan(seconds) {
   return rtf.format(Math.round(seconds / 86400), "day");
 }
 
+function remaining(seconds) {
+  /* Time left, exact: "2 d 5 h" from a day on, "5 h 20 min" under a day, "12 min" under an hour. */
+  const total = Math.max(Math.floor(seconds / 60), 0);                 // whole minutes; never negative
+  const d = Math.floor(total / 1440), h = Math.floor((total % 1440) / 60), m = total % 60;
+  const ar = prefs.lang === "ar";
+  if (d > 0) return ar ? `${d} يوم${h ? ` و${h} س` : ""}` : `${d} d${h ? ` ${h} h` : ""}`;
+  if (h > 0) return ar ? `${h} س${m ? ` و${m} د` : ""}` : `${h} h${m ? ` ${m} min` : ""}`;
+  return ar ? `${Math.max(m, 1)} د` : `${Math.max(m, 1)} min`;
+}
+
 function fmtLeft(seconds) {
-  const hours = Math.floor(seconds / 3600);
-  if (hours < 48) return t("left", { x: prefs.lang === "ar" ? `${hours} س` : `${hours} h` });
-  return t("left", { x: prefs.lang === "ar" ? `${Math.floor(hours / 24)} يوم` : `${Math.floor(hours / 24)} days` });
+  return t("left", { x: remaining(seconds) });
 }
 
 function dayName(index) {
@@ -1786,8 +1794,8 @@ function topActions() {
 function reminderLine(r) {
   const [title, ...rest] = String(r.note || "").split("\n");
   return row({ href: "#reminders" }, h("span", { class: "tile" }, icon("clock", 18)),
-    rowText(title, rest.join(" ") || t("reminderWord")),
-    h("span", { class: "end", text: r.due ? `${fmtWeekday(r.due)} ${fmtTime(r.due)}` : "" }));
+    rowText(title, [r.due ? `${fmtWeekday(r.due)} ${fmtTime(r.due)}` : "", rest.join(" ") || t("reminderWord")].filter(Boolean).join(" · ")),
+    h("span", { class: "end" + (r.due && r.due - Date.now() / 1000 < 24 * 3600 ? " amber" : ""), text: r.due ? remaining(r.due - Date.now() / 1000) : "" }));
 }
 
 function viewToday(d) {
@@ -2490,7 +2498,7 @@ function viewReminders(d) {
   const later = d.reminders.filter((r) => r.due >= endOfDay.getTime() / 1000);
   const reminderRow = (r) => h("div", { class: "row reminder-row" },
     h("span", { class: "when" }, h("b", { text: fmtTime(r.due) }), h("span", { text: fmtWeekday(r.due) })),
-    rowText(r.note.split("\n")[0], r.course ? r.course : r.note.split("\n").slice(1).join(" ")),
+    rowText(r.note.split("\n")[0], [fmtLeft(r.due - now), r.course ? r.course : r.note.split("\n").slice(1).join(" ")].filter(Boolean).join(" · ")),
     h("div", { class: "row-actions" },
       iconButton("edit", t("editReminder"), () => openSheet({ kind: "reminder", id: r.id, note: r.note, due: r.due, pick: true, dueAt: null }), "small"),
       iconButton("snooze", t("snooze"), () => reminderAction({ action: "snooze", id: r.id }, t("snoozed")), "small"),
@@ -3585,7 +3593,7 @@ function regCoursesTab(d) {
   const g = regDraft(d), look = d.look, kids = [regCheckRow(d, g)];
   reg.looking = !!d.looking;
   if (look && !d.looking && !regShut(d)) {
-    kids.push(h("span", { class: "reg-tag firm", text: t("regOpenNow") }), regBrowse(d, look));
+    kids.push(regBrowse(d, look));
   } else if (regShut(d)) {
     kids.push(card({ class: "card padded" }, h("strong", { text: look.state === "error" ? t("regNoAnswer") : t("regClosed") }),
       look.state === "error" && look.text ? h("p", { class: "muted", text: look.text }) : null));
@@ -3601,7 +3609,6 @@ function regCoursesTab(d) {
 function regScheduleTab(d) {
   const g = regDraft(d), look = d.look, kids = [regCheckRow(d, g)];
   if (look && !d.looking && !regShut(d)) {
-    kids.push(h("span", { class: "reg-tag firm", text: t("regOpenNow") }));
     (look.options || []).forEach((o, i) => kids.push(regOptionCard(o, i)));
     if (!(look.options || []).length) kids.push(card({ class: "card padded" }, h("strong", { text: t("regNothing") }),
       (look.help || []).length ? h("p", { class: "muted", text: t("regTry") }) : null,

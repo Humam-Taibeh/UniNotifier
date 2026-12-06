@@ -1727,3 +1727,28 @@ def test_the_arabic_app_says_updates_and_terms_in_arabic():
     assert "function feedTitle(" in script and "rowText(e.title" not in script and "remindSheet(e.title)" not in script
     assert 'class: "feed-top" }, h("strong", { dir: "auto", text: feedTitle(e) })' in script, "Updates' own list"
     assert 'class: "grow", dir: "auto", text: termName(term.term)' in script, "the transcript's terms too"
+
+
+def test_time_left_is_exact_days_hours_minutes():
+    """Every task and reminder says how long is left: days and hours from a day on, hours and minutes under a day,
+    minutes under an hour; never negative, never a bare date. The app's own function runs here, in node."""
+    import shutil
+    import subprocess
+    from uninotifier.web import server
+    script = (server.STATIC_DIR / "app.js").read_text(encoding="utf-8")
+    source = re.search(r"function remaining\(seconds\) \{.*?\n\}\n", script, re.S).group(0)
+    node = shutil.which("node")
+    assert node, "node is needed to run the app's own functions in the offline suite"
+    cases = [(0, "1 min"), (59, "1 min"), (60, "1 min"), (12 * 60 + 5, "12 min"), (3600, "1 h"), (3600 + 60, "1 h 1 min"),
+             (5 * 3600 + 20 * 60, "5 h 20 min"), (23 * 3600 + 59 * 60, "23 h 59 min"), (86400, "1 d"),
+             (2 * 86400 + 5 * 3600, "2 d 5 h"), (3 * 86400 + 10, "3 d"), (-500, "1 min")]
+    arabic = [(5 * 3600 + 20 * 60, "5 س و20 د"), (2 * 86400 + 5 * 3600, "2 يوم و5 س"), (90, "1 د")]
+    program = (f"const prefs = {{ lang: 'en' }};\n{source}\nconst out = [];\n"
+               + "".join(f"out.push(remaining({s}));\n" for s, _ in cases)
+               + "prefs.lang = 'ar';\n" + "".join(f"out.push(remaining({s}));\n" for s, _ in arabic)
+               + "console.log(JSON.stringify(out));\n")
+    done = subprocess.run([node, "-"], input=program, capture_output=True, text=True, encoding="utf-8", timeout=30)
+    assert done.returncode == 0, done.stderr
+    import json
+    assert json.loads(done.stdout) == [w for _, w in cases] + [w for _, w in arabic], done.stdout
+    assert "fmtLeft(r.due - now)" in script and "remaining(r.due - Date.now() / 1000)" in script, "reminders show it too"

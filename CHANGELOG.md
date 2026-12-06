@@ -17,6 +17,9 @@ All notable changes to this project are documented here. The format follows
 - A week drawn as a table keeps whole words in its cells and scrolls sideways instead of breaking them.
 
 ### Changed
+- **Time left on every task and reminder.** Exact: days and hours from a day on (2 d 5 h), hours and minutes under a day
+  (5 h 20 min), minutes under an hour. Reminders show it too, with their day and time beside the note.
+- The English "Registration is open now" tag on Register for me is gone.
 - **Register for me is one page with three tabs** (*Courses*, *Schedule*, *Choices*) instead of six steps. Every
   question is on the *Choices* page and can be changed and saved from there, no walking back. *Courses* lists the
   portal's courses and sections; *Schedule* shows the options (yours first) and the watch/register buttons.
