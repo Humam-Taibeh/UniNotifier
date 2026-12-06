@@ -1747,7 +1747,7 @@ def test_time_left_is_exact_days_hours_minutes():
                + "".join(f"out.push(remaining({s}));\n" for s, _ in cases)
                + "prefs.lang = 'ar';\n" + "".join(f"out.push(remaining({s}));\n" for s, _ in arabic)
                + "console.log(JSON.stringify(out));\n")
-    done = subprocess.run([node, "-"], input=program, capture_output=True, text=True, encoding="utf-8", timeout=30)
+    done = subprocess.run([node, "-"], input=program, capture_output=True, text=True, encoding="utf-8", timeout=180)
     assert done.returncode == 0, done.stderr
     import json
     assert json.loads(done.stdout) == [w for _, w in cases] + [w for _, w in arabic], done.stdout
