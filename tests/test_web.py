@@ -1853,6 +1853,14 @@ def test_the_app_is_split_into_small_scripts_in_the_order_the_page_runs_them():
     assert not (static / "app.css").exists() and server.read_static("app.css").count(b"@font-face") == 1
 
 
+def test_courses_use_a_wide_screen_without_stretching_the_switch():
+    """On a wide screen the Courses / Marks / Absences switch stays a compact switch and the courses sit in two columns."""
+    from support import app_css
+    css = app_css()
+    assert re.search(r"@media \(min-width: 960px\) \{\s*\.page > \.seg\.wide \{[^}]*align-self: flex-start", css)
+    assert re.search(r"@media \(min-width: 1280px\) \{\s*\.card\.list\.courses-list \{ display: grid; grid-template-columns: 1fr 1fr", css)
+
+
 def test_today_says_registration_is_open_only_while_the_watch_has_just_seen_it_open():
     """The Today banner follows registration_watch: shown while the last look (under ten minutes old) saw it open, gone
     when it closes or when the watch has gone quiet."""

@@ -21,6 +21,7 @@ All notable changes to this project are documented here. The format follows
 - A week drawn as a table keeps whole words in its cells and scrolls sideways instead of breaking them.
 
 ### Changed
+- **Courses on a wide screen**: the Courses / Marks / Absences switch is a compact switch, and the courses are laid in two columns.
 - **The web app's stylesheet is split into seven parts** (tokens, frame, page, Today and Courses, Me, sheets and motion, Register), kept in order and sent as the same one `app.css`; nothing changes for a student.
 - **The web app's script is split into twelve small files** (strings, routes, core, data, sheets, Today, Courses, Me, a friend's record, Settings, Register, the frame), loaded in order; nothing changes for a student, and the page, the worker and the server list the same files.
 - **One portal button, no Check now**: Settings no longer has a Check now button (Moodle and the portal are looked at every minute by themselves), and Register for me has a single Check the portal now button that always reads every course; Read every course is gone.

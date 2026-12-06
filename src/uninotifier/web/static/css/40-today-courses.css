@@ -124,3 +124,13 @@
 .feed-actions .feed-done { color: var(--muted); }
 .feed-actions .feed-done.on { color: var(--accent); text-decoration: none; }
 .feed-actions .text-btn:disabled { opacity: .6; cursor: progress; }
+
+/* a wide screen: the Courses / Marks / Absences switch stays a switch, and the courses are laid in two columns */
+@media (min-width: 960px) {
+  .page > .seg.wide { align-self: flex-start; min-width: 420px; }
+}
+@media (min-width: 1280px) {
+  .card.list.courses-list { display: grid; grid-template-columns: 1fr 1fr; column-gap: 0; }
+  .courses-list > .course-row:nth-child(odd) { border-inline-end: 1px solid var(--line); }
+  .courses-list > .course-row:nth-child(2) { border-top: 0; }
+}
