@@ -220,6 +220,7 @@ const STRINGS = {
     helpTitle: "Automatic help", watchesTitle: "Watches",
     autoCheckIn: "Check in to attendance for me",
     autoCheckInSub: "Marks you Present in online lectures, even ones you miss. Turn it off before you skip one.",
+    autoRegister: "Register for me", autoRegisterSub: "Lets the app watch the portal and register your courses when you start it. Off: nothing runs and anything running stops.",
     autoMarkDone: "Mark files as done", autoMarkDoneSub: "Ticks saved lecture files on Moodle. Your instructor sees it; quizzes and assignments are never touched.",
     midtermWatch: "Midterm marks", midtermSub: "Tells you the moment a midterm mark appears.",
     look: "Look", language: "Language", theme: "Theme", auto: "Auto", light: "Light", dark: "Dark",
@@ -450,6 +451,7 @@ const STRINGS = {
     helpTitle: "مساعدة تلقائية", watchesTitle: "المراقبة",
     autoCheckIn: "سجّل حضوري عني",
     autoCheckInSub: "بيحطك حاضر بمحاضرات الأونلاين حتى لو غبت، فطفّيه قبل ما تغيب.",
+    autoRegister: "سجّل عني", autoRegisterSub: "بيخلي التطبيق يراقب البوابة وبسجّل موادك لما تبدأه. إذا طفّيته ما بيشتغل اشي وأي اشي شغال بيوقف.",
     autoMarkDone: "علّم الملفات إنها خالصة", autoMarkDoneSub: "بيعلّم ملفات المحاضرات المحفوظة عالموودل. الدكتور بيشوفها، وما بيقرب عالكويزات والواجبات.",
     midtermWatch: "علامات الميد", midtermSub: "بيحكيلك أول ما تنزل علامة ميد.",
     look: "الشكل", language: "اللغة", theme: "الألوان", auto: "تلقائي", light: "فاتح", dark: "غامق",
@@ -2890,7 +2892,7 @@ function quietRows(q) {
       h("label", { class: "label" }, t("quietTo"), time(q.to, t("quietTo"), (v) => save(true, q.from, v)))) : null];
 }
 
-const SWITCH_TEXT = { AUTO_CHECK_IN: ["autoCheckIn", "autoCheckInSub"], AUTO_MARK_DONE: ["autoMarkDone", "autoMarkDoneSub"],
+const SWITCH_TEXT = { AUTO_CHECK_IN: ["autoCheckIn", "autoCheckInSub"], AUTO_MARK_DONE: ["autoMarkDone", "autoMarkDoneSub"], AUTO_REGISTER: ["autoRegister", "autoRegisterSub"],
                       MIDTERM_WATCH: ["midtermWatch", "midtermSub"], FINALS_WATCH: ["finalsWatch", "finalsSub"] };
 
 function switchRow(s) {
@@ -2902,7 +2904,7 @@ function switchRow(s) {
 function viewSettings(s) {
   if (!app.push) readPush().then(render).catch(() => { app.push = { state: "unsupported" }; render(); });
   const switches = (s && s.switches) || [];
-  const help = switches.filter((x) => x.name === "AUTO_CHECK_IN" || x.name === "AUTO_MARK_DONE");
+  const help = switches.filter((x) => x.name === "AUTO_CHECK_IN" || x.name === "AUTO_MARK_DONE" || x.name === "AUTO_REGISTER");
   const watches = switches.filter((x) => x.name === "MIDTERM_WATCH" || x.name === "FINALS_WATCH");
   const devices = (s && s.devices) || [];
   const group = (title, kids, n) => enter(h("section", { class: "stack" }, h("h2", { class: "group-title", text: title }), card({ class: "card list" }, kids)), n);

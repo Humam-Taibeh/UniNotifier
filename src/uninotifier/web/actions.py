@@ -21,11 +21,14 @@ from uninotifier.bot import checks, settings_flow
 from uninotifier.web import auth
 
 ENV_SWITCHES = tuple(name for name, _, _ in settings_flow.SWITCHES)
-SWITCHES = ENV_SWITCHES + ("MIDTERM_WATCH", "FINALS_WATCH")
+SWITCHES = ENV_SWITCHES + ("AUTO_REGISTER", "MIDTERM_WATCH", "FINALS_WATCH")
 UNKNOWN = "That setting is not known."
 
 
 def is_on(name: str) -> bool:
+    if name == "AUTO_REGISTER":
+        from uninotifier import autoregister
+        return autoregister.enabled()
     if name == "FINALS_WATCH":
         from uninotifier import finals
         return finals.active()                       # on by hand, or inside the timetable's finals window
@@ -51,7 +54,10 @@ def switch(name: str, on: bool) -> tuple[bool, str]:
     may not act yet; one that was not saved says why not."""
     if name not in SWITCHES or not isinstance(on, bool):
         return False, UNKNOWN
-    if name == "MIDTERM_WATCH":
+    if name == "AUTO_REGISTER":
+        from uninotifier.web import register
+        note = register.set_enabled(on)
+    elif name == "MIDTERM_WATCH":
         exams_watch.set_enabled(on)
         note = ""
     elif name == "FINALS_WATCH":

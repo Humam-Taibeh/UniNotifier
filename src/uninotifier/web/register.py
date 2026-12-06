@@ -270,6 +270,29 @@ def _enable_setting() -> str:
     return ""
 
 
+def set_enabled(on: bool) -> str:
+    """The Auto-register switch in Settings. Off also stops a run that is going on and disarms the goal, so nothing keeps
+    watching the portal once you switched it off. "" when done, else why not."""
+    import os
+    from uninotifier import setup
+    from uninotifier.bot import settings_flow
+    if on:
+        return _enable_setting()
+    raw = autoregister._read(autoregister.GOAL_FILE)
+    if raw.get("armed"):
+        autoregister.STOP_FILE.write_text("stop", encoding="utf-8")
+        raw["armed"] = False
+        fileio.write_json_atomic(autoregister.GOAL_FILE, raw)
+    try:
+        with settings_flow._write_lock:
+            setup.write_env({"AUTO_REGISTER": "false"})
+    except (setup.SetupError, OSError):
+        return "The settings file could not be saved: nothing was changed."
+    os.environ["AUTO_REGISTER"] = "false"
+    log.info("Settings: AUTO_REGISTER turned off")
+    return ""
+
+
 def _switch_on(goal: dict) -> tuple:
     if portal.credentials() is None:
         return None, "The portal user name and password are not set up."
