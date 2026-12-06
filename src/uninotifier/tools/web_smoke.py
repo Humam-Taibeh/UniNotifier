@@ -466,6 +466,25 @@ def _walk_edit_reminder(page, where: str, problems: list) -> None:
         body: JSON.stringify({action: 'delete', id: x.id})}))))""")                # leave none for the next round
 
 
+def _walk_unreachable(page, where: str, problems: list, shots: Path | None, name: str) -> None:
+    """The PC cannot be reached (a phone waking up): the data kept on the device stays, so does the bottom bar, and a
+    bar above says it is trying again. Once the PC answers, both go."""
+    page.evaluate("location.hash = '#today'")
+    page.wait_for_timeout(400)
+    page.evaluate("app.paired = null; app.error = true; render();")
+    page.wait_for_timeout(200)
+    if page.locator("#nav[hidden]").count():
+        problems.append(f"{where}: the bottom bar disappears while the PC is not reachable")
+    if not page.locator(".stale-bar").count():
+        problems.append(f"{where}: nothing says the PC cannot be reached")
+    if shots:
+        page.screenshot(path=str(shots / f"{name}-unreachable.png"))
+    page.evaluate("app.paired = true; app.error = false; render();")
+    page.wait_for_timeout(200)
+    if page.locator(".stale-bar").count():
+        problems.append(f"{where}: the unreachable note stays after the PC answers")
+
+
 def _walk_register(page, where: str, problems: list, shots: Path | None, name: str) -> None:
     """Register for me, one question at a time: begin, choose my own courses, go through every step, come back and
     practise a situation on the made-up portal and read the messages it would send."""
@@ -709,6 +728,7 @@ def main(argv: list[str] | None = None) -> int:
                 _walk_picture(page, where, problems, shots, f"{width}-{lang}-{theme}")
                 _walk_guest(page, where, problems, shots, f"{width}-{lang}-{theme}")
                 _walk_register(page, where, problems, shots, f"{width}-{lang}-{theme}")
+                _walk_unreachable(page, where, problems, shots, f"{width}-{lang}-{theme}")
                 page.reload()
                 page.wait_for_timeout(1200)
                 if not page.locator("#main h1").count():

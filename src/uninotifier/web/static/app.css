@@ -803,3 +803,5 @@ details.term[open] { background: var(--bg); padding-bottom: 10px; }
 .week-table tbody tr + tr > * { border-top: 1px solid var(--line); }
 .week-table .wk-online { display: block; margin-top: 2px; font-size: 10px; font-weight: 500; color: var(--muted); }
 .feed .week-wrap { margin-top: 6px; }
+.stale-bar { display: flex; align-items: center; gap: 10px; margin: 0 0 12px; padding: 10px 14px; border-radius: 14px; background: var(--amber-soft); color: var(--amber-ink); font-size: 13px; }
+.stale-bar .spinner { width: 14px; height: 14px; flex: none; }

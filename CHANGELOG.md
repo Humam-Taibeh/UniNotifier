@@ -276,6 +276,10 @@ All notable changes to this project are documented here. The format follows
 - `SECURITY.md` says what is kept, where, and who can see it.
 
 ### Fixed
+- **The app's bottom bar vanished when the PC could not be reached at the start** (a phone waking up, a weak
+  connection): the last data showed but the bar was hidden until a first answer came. The bar now stays whenever a
+  screen is shown, a bar above says the PC cannot be reached and the app tries again every few seconds, and it looks
+  again at once when the app is brought back or the network returns.
 - The app showed a days-old balance: the hourly balance look updated only the watch's own note, not the saved
   copy the app reads. Every readable look now refreshes that copy too (`balance_flow.check_once`).
 - Alerts and Cambridge One notices on a Slack-only install: they needed a Telegram token, so they were only

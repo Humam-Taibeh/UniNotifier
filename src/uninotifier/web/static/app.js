@@ -18,6 +18,7 @@ const STRINGS = {
     checkStep3: "New things arrive in Updates", checkDone: "Done. Anything new is in Updates.",
     checkBusy: "A check is already running.", close: "Close",
     offline: "Can't reach your PC right now. Showing nothing rather than old data.", retry: "Try again",
+    staleBar: "Can't reach your PC. Showing the last data and trying again…",
     actionFailed: "That did not work. Try again, or use Slack.", saved: "Saved.",
     leftToday: "{n} things left today", oneLeftToday: "1 thing left today", nothingLeftToday: "Nothing left today",
     newUpdates: "New: {n} updates", newUpdate: "New: 1 update", now: "Now", liveNow: "On now",
@@ -277,6 +278,7 @@ const STRINGS = {
     checkStep3: "الجديد بيوصل عالتحديثات", checkDone: "خلص. أي إشي جديد موجود بالتحديثات.",
     checkBusy: "في فحص شغّال أصلاً.", close: "سكّر",
     offline: "مش قادر أوصل لكمبيوترك هسا. ما رح أعرض بيانات قديمة.", retry: "جرّب كمان مرة",
+    staleBar: "مش قادر أوصل لكمبيوترك. بعرض آخر بيانات وبحاول من جديد…",
     actionFailed: "ما زبطت. جرّب كمان مرة، أو استخدم Slack.", saved: "انحفظ.",
     leftToday: "ضايلك {n} أشياء اليوم", oneLeftToday: "ضايلك إشي واحد اليوم", nothingLeftToday: "ما ضايلك إشي اليوم",
     newUpdates: "جديد: {n} تحديثات", newUpdate: "جديد: تحديث واحد", now: "هسا", liveNow: "شغّالة هسا",
@@ -997,16 +999,24 @@ function reportOpening(fresh) {
     fetched: (nav.transferSize || 0) > 0 }).catch(() => null);
 }
 
+let retryTimer = null;
+function retrySoon() {
+  /* The PC could not be reached (a phone waking up, a network changing): ask again in a few seconds, once at a time,
+     and paint what is known meanwhile so the bar and the last data stay. */
+  if (retryTimer || document.hidden) return;
+  retryTimer = setTimeout(() => { retryTimer = null; refresh(); }, 4000);
+}
+
 async function refresh() {
   /* Each answer is shown as soon as it arrives, never all of them waited for: the screen asked for first, the rest
      after it. Every request has its time limit (api), so the app never waits on one that hangs. */
   const route = app.tab;                              // the screen asked for, even if another is open when it answers
   const today = api("/api/today").then((data) => {
-    if (data) { app.data = data; app.error = false; app.loadedAt = Date.now(); offerCode(data.code, app.wantCode); offerSignin(data.signin, app.wantSignin); app.wantCode = app.wantSignin = false; }
+    if (data) { app.data = data; app.error = false; clearTimeout(retryTimer); retryTimer = null; app.loadedAt = Date.now(); offerCode(data.code, app.wantCode); offerSignin(data.signin, app.wantSignin); app.wantCode = app.wantSignin = false; }
     if (data && !opening.fresh) opening.fresh = performance.now();
     // kept at once, not after every other answer: an app closed a moment later still opens at once next time
     if (data && booted && app.paired) saveScreens();
-  }).catch(() => { app.error = true; if (!opening.fresh) opening.fresh = -1; });
+  }).catch(() => { app.error = true; if (!opening.fresh) opening.fresh = -1; retrySoon(); });
   const screen = Promise.all(needsOf(route).map(loadTab));
   today.then(paint).then(() => { if (opening.fresh) reportOpening(opening.fresh); });   // after it is on the screen
   screen.then(paint);
@@ -3464,7 +3474,7 @@ function viewLoading() {
 
 function renderNav() {
   const nav = document.getElementById("nav");
-  nav.hidden = !app.paired;
+  nav.hidden = app.paired === false || (!app.paired && !app.data);        // data kept on this device is enough: the bar stays
   const place = (ROUTES[app.tab] || ROUTES.today).place;
   const unread = unreadCount();
   const badge = (name) => name === "updates" && unread ? h("span", { class: "badge", text: unread > 99 ? "99+" : String(unread) }) : null;
@@ -3698,7 +3708,7 @@ function render() {
   else if (app.tab === "register") view = viewRegister(app.register);
   else if (app.tab === "settings") view = viewSettings(app.settings);
   else view = viewToday(app.data);
-  main.replaceChildren(view);
+  main.replaceChildren(...(app.error && app.data && app.paired !== false ? [h("div", { class: "stale-bar", role: "status" }, h("span", { class: "spinner small" }), t("staleBar"))] : []), view);
   if (shown && !opening.screen) opening.screen = performance.now();     // the first real screen of this opening
   flowColumns();
   showToast();
@@ -3779,6 +3789,8 @@ document.addEventListener("keydown", (e) => { if (e.key === "Escape" && app.shee
 })();
 matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => { if (prefs.theme === "auto") applyPrefs(); });
 document.addEventListener("visibilitychange", () => { if (!document.hidden && Date.now() - app.loadedAt > REFRESH_MS / 2) refresh(); });
+window.addEventListener("pageshow", (e) => { if (e.persisted && Date.now() - app.loadedAt > REFRESH_MS / 2) refresh(); });
+window.addEventListener("online", () => refresh());
 setInterval(() => { if (!document.hidden && !app.sheet) refresh(); }, REFRESH_MS);
 if ("serviceWorker" in navigator) {
   /* The app opens from the files the phone keeps (sw.js). A new version brings a new worker; once it takes over, the
