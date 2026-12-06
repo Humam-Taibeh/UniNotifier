@@ -18,6 +18,9 @@ All notable changes to this project are documented here. The format follows
 - A week drawn as a table keeps whole words in its cells and scrolls sideways instead of breaking them.
 
 ### Changed
+- **Courses, Marks and Absences are one place**: a switch at the top of each, and the Courses tab stays lit on all three.
+  Reminders belong to Today (its *Coming up* list). **Me** is the person: GPA and hours, then Academic (degree plan,
+  transcript and balance), then Tools (register, look up a friend), then Settings, once.
 - **Everything is checked every minute.** The Moodle check (assignments, files, marks, new courses), the exams site,
   the tuition balance and the registration page are each looked at once a minute, all year, with no switch to press.
   After a look that fails (portal down, a code asked) the next ones wait five minutes, then the minute rhythm
