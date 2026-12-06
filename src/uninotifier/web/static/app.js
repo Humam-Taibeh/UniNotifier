@@ -54,7 +54,7 @@ const STRINGS = {
     chatPausedSub: "On: alerts come here only. Error alerts still reach Slack.",
     chatPausedNow: "Slack notifications paused. Everything comes here.", chatBackNow: "Slack gets its notifications again.",
     yourReminders: "Your reminders", remindMe: "Remind me", clearMarks: "Clear mine", open: "Open", courseMissing: "That course is not in this term's list.",
-    nOfTotal: "{n} new since you last looked", allCaught: "All caught up", markAllRead: "Mark all read",
+    nOfTotal: "{n} new since you last looked", allCaught: "All caught up", markAllRead: "Mark all read", readMore: "Read more", showLess: "Show less",
     all: "All", messages: "Messages", moodle: "Moodle", marksFilter: "Marks", other: "Other",
     groupNew: "New", groupToday: "Today", groupEarlier: "Earlier",
     inboxEmpty: "Nothing here yet. New files, posts and doctors' messages appear here as they arrive.",
@@ -109,8 +109,15 @@ const STRINGS = {
     regGoInfo: "When no schedule fits exactly, I take the closest one and tell you what I changed. Use this if you will be asleep when registration opens.",
     regChangesInfo: "Drop means a course you hold now that leaves your schedule. Add means a course that joins it. You see this before anything happens.",
     regWatchInfo: "From now until the end of this time I look at the portal every 30 seconds while registration is closed, and start the moment it opens. After that time it stops by itself. You can turn it off at any time.",
-    regStatusInfo: "Waiting: registration is not open yet. Working: I am looking at courses and sections. I need your yes: nothing fits exactly and I am waiting for you. Done: your schedule is the closest one I could make. Switched off: it does nothing.",
     regChoicesInfo: "These are the answers I act on. Change them whenever you like. If it is watching, changing turns it off first, so nothing happens while you edit.",
+    regLetApp: "Let the app choose", regTagRules: "Rules: I always follow these", regTagWishes: "Wishes: I try, and may bend them",
+    regTagNeeded: "Needed", regTagOptional: "Optional: skip it and the app chooses", regNoWishes: "None. The app chooses.",
+    regWishesInfo: "Rules are what I always keep: the courses, the hours, and asking you first. Wishes are days and times you prefer. I try to meet them, but if they cannot all be met I take the closest schedule and tell you what I gave up. Leave a wish empty and the app chooses the best for you.",
+    regSt_waiting: "Registration is not open yet. I look at the portal every 30 seconds and start the moment it opens. You can turn me off at any time.",
+    regSt_working: "Registration is open. I am looking at the courses and sections now and I will message you when I am done.",
+    regSt_asks: "Nothing fits all your choices. Below is the closest schedule and what it gives up. I register nothing until you say yes.",
+    regSt_done: "I finished. Your schedule is the closest one I could make to your choices. Change your choices to look again.",
+    regSt_off: "Nothing is running. I do nothing until you press Check and start.",
     regOf: "Step {n} of {total}", regBack: "Back", regNext: "Next",
     reg1Title: "Which courses?",
     reg2Title: "Which days do you like to come?",
@@ -138,8 +145,6 @@ const STRINGS = {
     regAsks: "I need your yes",
     regYes: "Yes, register it", regNo: "No, stop", regDone: "Done",
     regOff: "Switched off", regTurnOff: "Turn off",
-    regPractice: "Practice on a pretend portal",
-    regTryIt: "Try", regMessages: "Messages you would get", regMessage: "Message {n}", regNoMessages: "No message.", regDid: "What it did", regWeek: "Your week at the end",
     regRuleAuto: "I choose the courses for you, {n} hours.", regRuleMine: "{n} hours from: {x}.", regRulePrefer: "You like to come on {x}.",
     regRuleAvoid: "You would rather skip {x}.", regRuleMax: "At most {n} days on campus.", regRuleFirst: "No lecture before {x}.",
     regRuleLast: "Leave by {x}.", regRuleAsk: "If nothing fits exactly, I ask you first.", regRuleGo: "If nothing fits exactly, I take the closest.", regIntro: "Answer a few questions. I show you what I would do before I do anything.",
@@ -304,7 +309,7 @@ const STRINGS = {
     chatPausedSub: "شغّال: التنبيهات بتوصل هون بس. تنبيهات الأعطال بتضل توصل Slack.",
     chatPausedNow: "وقّفت إشعارات Slack. كل إشي بيوصل هون.", chatBackNow: "رجعت إشعارات Slack.",
     yourReminders: "تذكيراتك", remindMe: "ذكّرني", clearMarks: "امسح يلي كتبته", open: "افتح", courseMissing: "هالمادة مش من مواد هالفصل.",
-    nOfTotal: "{n} جديد من آخر مرة فتحت", allCaught: "ما في إشي جديد", markAllRead: "علّم الكل مقروء",
+    nOfTotal: "{n} جديد من آخر مرة فتحت", allCaught: "ما في إشي جديد", markAllRead: "علّم الكل مقروء", readMore: "اقرأ المزيد", showLess: "اعرض أقل",
     all: "الكل", messages: "الرسائل", moodle: "Moodle", marksFilter: "العلامات", other: "غيره",
     groupNew: "جديد", groupToday: "اليوم", groupEarlier: "قبل",
     inboxEmpty: "لسا ما في إشي. الملفات والمنشورات ورسائل الدكاترة بتطلع هون أول ما توصل.",
@@ -359,8 +364,15 @@ const STRINGS = {
     regGoInfo: "إذا ما في جدول مناسب بالضبط، بآخذ الأقرب وبقلك شو غيّرت. استخدمها إذا رح تكون نايم وقت ما يفتح التسجيل.",
     regChangesInfo: "حذف يعني مادة مسجّلها هسا رح تطلع من جدولك. إضافة يعني مادة رح تنضاف. بتشوف هاد قبل ما يصير أي اشي.",
     regWatchInfo: "من هسا لحد نهاية هالمدة بشيك البوابة كل 30 ثانية وهي مسكّرة، وببلش أول ما تفتح. بعدها بيوقف لحاله. بتقدر تطفيه بأي وقت.",
-    regStatusInfo: "بستنى: التسجيل لسا ما فتح. شغّال: عم أشوف المواد والشعب. بحتاج أيوا منك: ما في اشي مناسب بالضبط وعم أستناك. خلص: جدولك أقرب واحد قدرت أعمله. مطفي: ما بيعمل اشي.",
     regChoicesInfo: "هاي الأجوبة يلي بشتغل عليها. غيّرها وقت ما بدك. إذا كان عم يراقب، التغيير بيطفيه أول، فما بيصير اشي وانت عم تعدّل.",
+    regLetApp: "خلي التطبيق يختار", regTagRules: "قواعد: بلتزم فيها دايماً", regTagWishes: "رغبات: بحاول، وممكن أتنازل عنها",
+    regTagNeeded: "لازم", regTagOptional: "اختياري: إذا تركته بختار التطبيق", regNoWishes: "ولا وحدة. التطبيق بيختار.",
+    regWishesInfo: "القواعد هي يلي بلتزم فيها دايماً: المواد والساعات وإني أسألك أول. الرغبات هي أيام وأوقات بتفضلها. بحاول أحققها، وإذا ما ضبطت كلها بآخذ أقرب جدول وبقلك شو تنازلت عنه. اترك أي رغبة فاضية وبيختار التطبيق الأنسب إلك.",
+    regSt_waiting: "التسجيل لسا ما فتح. بشيك البوابة كل 30 ثانية وببلش أول ما يفتح. بتقدر تطفيني بأي وقت.",
+    regSt_working: "التسجيل مفتوح. عم أشوف المواد والشعب هسا وببعتلك رسالة لما أخلص.",
+    regSt_asks: "ما في جدول بناسب كل اختياراتك. تحت أقرب جدول وشو بيتنازل عنه. ما بسجّل اشي لحد ما تقول أيوا.",
+    regSt_done: "خلصت. جدولك هو أقرب واحد قدرت أعمله لاختياراتك. غيّر اختياراتك إذا بدك أشوف من جديد.",
+    regSt_off: "ما في اشي شغّال. ما بعمل اشي لحد ما تكبس افحص وابدأ.",
     regOf: "الخطوة {n} من {total}", regBack: "رجوع", regNext: "التالي",
     reg1Title: "أي مواد؟",
     reg2Title: "أي أيام بتحب تداوم؟",
@@ -388,8 +400,6 @@ const STRINGS = {
     regAsks: "بدي موافقتك",
     regYes: "أيوا، سجّله", regNo: "لا، وقّف", regDone: "خلص",
     regOff: "مطفي", regTurnOff: "طفّيه",
-    regPractice: "جرّب على بوابة وهمية",
-    regTryIt: "جرّب", regMessages: "الرسايل يلي رح توصلك", regMessage: "رسالة {n}", regNoMessages: "ولا رسالة.", regDid: "شو عمل", regWeek: "أسبوعك بالنهاية",
     regRuleAuto: "أنا بختار المواد عنك، {n} ساعات.", regRuleMine: "{n} ساعات من: {x}.", regRulePrefer: "بتحب تداوم {x}.",
     regRuleAvoid: "بتفضل ما تداوم {x}.", regRuleMax: "على الأكثر {n} أيام دوام.", regRuleFirst: "ولا محاضرة قبل {x}.",
     regRuleLast: "بتروح قبل {x}.", regRuleAsk: "إذا ما في اشي مناسب بالضبط، بسألك أول.", regRuleGo: "إذا ما في اشي مناسب بالضبط، بآخذ الأقرب.", regIntro: "جاوب كم سؤال. برجيك شو رح أعمل قبل ما أعمل أي اشي.",
@@ -1867,13 +1877,27 @@ const FEED_TONE = { message: "info", notification: "amber", moodle: "olive", gra
 const FILTERS = [["all", () => true], ["messages", (e) => e.kind === "message"], ["moodle", (e) => e.kind === "moodle"],
                  ["marksFilter", (e) => e.kind === "grade"], ["other", (e) => !["message", "moodle", "grade"].includes(e.kind)]];
 
+const feedOpen = new Set();                 // the cards opened with "Read more": kept across redraws, forgotten on reload
+
+function feedText(e) {
+  /* The text, at most four lines. When it is longer, "Read more" opens all of it and "Show less" folds it back. The
+     button appears only if the text really is cut (measured once the card is on the screen), so a short text never has one. */
+  const key = e.at + "|" + feedTitle(e), open = feedOpen.has(key);
+  const p = h("p", { class: "feed-text" + (open ? " open" : ""), dir: "auto", text: e.text });
+  const more = h("button", { type: "button", class: "text-btn feed-more", hidden: !open || null, "aria-expanded": String(open),
+    text: open ? t("showLess") : t("readMore"),
+    onClick: () => { if (feedOpen.has(key)) feedOpen.delete(key); else feedOpen.add(key); render(); } });
+  if (!open) requestAnimationFrame(() => { if (p.isConnected && p.scrollHeight > p.clientHeight + 1) more.hidden = false; });
+  return [p, more];
+}
+
 function feedCard(e, now, fresh) {
   const url = safeUrl(e.url);
   return h("article", { class: "card feed" + (fresh ? " fresh" : "") },
     h("span", { class: "tile " + (FEED_TONE[e.kind] || "") }, icon(FEED_ICON[e.kind] || "bell", 18)),
     h("div", { class: "feed-body" },
       h("div", { class: "feed-top" }, h("strong", { dir: "auto", text: feedTitle(e) }), h("span", { class: "time", text: fmtSpan(e.at - now) })),
-      e.text ? h("p", { class: "feed-text", dir: "auto", text: e.text }) : null,
+      e.text ? feedText(e) : null,
       h("div", { class: "feed-actions" },
         e.file_name ? h("button", { type: "button", class: "text-btn feed-file", title: e.file_name,
           "aria-label": t("openFile") + ": " + e.file_name, onClick: () => openSaved(e) }, icon("file", 15), t("openFile")) : null,
@@ -3137,7 +3161,7 @@ function viewPair() {
    `reg.draft`, not in the page). Nothing reaches the portal from here except "Start watching" and "Register this one",
    each after a clear "what changes"; checking only reads, practice only plays on a made-up portal. Every part that
    needs explaining has an (i): it opens a short note instead of a line of text under it. */
-const reg = { step: 0, draft: null, busy: "", practice: null, scenario: "", real: false, sure: -1, timer: null, watch: 24, practiceOpen: false };
+const reg = { step: 0, draft: null, busy: "", sure: -1, timer: null, watch: 24 };
 const REG_STEPS = 6;
 const REG_DAYS = { en: { Sun: "Sun", Mon: "Mon", Tue: "Tue", Wed: "Wed", Thu: "Thu", Sat: "Sat" },
                    ar: { Sun: "الأحد", Mon: "الاثنين", Tue: "الثلاثاء", Wed: "الأربعاء", Thu: "الخميس", Sat: "السبت" } };
@@ -3215,14 +3239,16 @@ function regStepper(value, min, max, set, label, text) {
 
 function regChips(key, p) {
   const days = REG_DAYS[prefs.lang] || REG_DAYS.en;
-  return h("div", { class: "chips reg-days" }, (app.register.days || []).map((day) => h("button", { type: "button",
+  const none = !(p[key] || []).length;
+  return h("div", { class: "chips reg-days" }, h("button", { type: "button", class: "chip app" + (none ? " on" : ""), "aria-pressed": String(none),
+    onClick: () => { p[key] = []; render(); }, text: t("regLetApp") }), (app.register.days || []).map((day) => h("button", { type: "button",
     class: "chip" + ((p[key] || []).includes(day) ? " on" : ""), "aria-pressed": String((p[key] || []).includes(day)),
     onClick: () => { const set = new Set(p[key] || []); set.has(day) ? set.delete(day) : set.add(day); p[key] = [...set]; render(); }, text: days[day] || day })));
 }
 
 function regTimeSelect(p, key, label, info) {
   const el = h("select", { class: "field reg-select", "aria-label": label },
-    h("option", { value: "", text: t("regNoPref") }), REG_TIMES.map((x) => h("option", { value: x, text: x, selected: p[key] === x || null })));
+    h("option", { value: "", text: t("regLetApp") }), REG_TIMES.map((x) => h("option", { value: x, text: x, selected: p[key] === x || null })));
   el.addEventListener("change", () => { p[key] = el.value; });
   return regLine(label, info, el);
 }
@@ -3232,15 +3258,20 @@ function regRules(g, d) {
   const days = REG_DAYS[prefs.lang] || REG_DAYS.en;
   const p = g.prefs, list = (xs) => xs.map((x) => days[x] || x).join(", ");
   const known = new Map(((d && d.courses) || []).map((c) => [c.code, inLang(c.name, c.name_ar || c.name)]));
-  const rows = [g.pick_for_me ? t("regRuleAuto", { n: g.hours[1] })
-    : t("regRuleMine", { n: g.hours[1], x: g.wants.map((w) => known.get(w.code) || w.name || w.code).join(", ") })];
-  if (p.prefer_days.length) rows.push(t("regRulePrefer", { x: list(p.prefer_days) }));
-  if (p.avoid_days.length) rows.push(t("regRuleAvoid", { x: list(p.avoid_days) }));
-  if (p.max_days) rows.push(t("regRuleMax", { n: p.max_days }));
-  if (p.earliest) rows.push(t("regRuleFirst", { x: p.earliest }));
-  if (p.latest) rows.push(t("regRuleLast", { x: p.latest }));
-  rows.push(g.ask_first ? t("regRuleAsk") : t("regRuleGo"));
-  return h("ul", { class: "reg-rules" }, rows.map((x) => h("li", { dir: "auto", text: x })));
+  const rules = [g.pick_for_me ? t("regRuleAuto", { n: g.hours[1] })
+    : t("regRuleMine", { n: g.hours[1], x: g.wants.map((w) => (w.must ? "★ " : "") + (known.get(w.code) || w.name || w.code)).join(", ") }),
+    g.ask_first ? t("regRuleAsk") : t("regRuleGo")];
+  const wishes = [];
+  if (p.prefer_days.length) wishes.push(t("regRulePrefer", { x: list(p.prefer_days) }));
+  if (p.avoid_days.length) wishes.push(t("regRuleAvoid", { x: list(p.avoid_days) }));
+  if (p.max_days) wishes.push(t("regRuleMax", { n: p.max_days }));
+  if (p.earliest) wishes.push(t("regRuleFirst", { x: p.earliest }));
+  if (p.latest) wishes.push(t("regRuleLast", { x: p.latest }));
+  const ul = (xs) => h("ul", { class: "reg-rules" }, xs.map((x) => h("li", { dir: "auto", text: x })));
+  return h("div", { class: "reg-groups" },
+    h("div", { class: "reg-group" }, h("span", { class: "reg-tag firm", text: t("regTagRules") }), ul(rules)),
+    h("div", { class: "reg-group" }, h("span", { class: "reg-name" }, h("span", { class: "reg-tag", text: t("regTagWishes") }), infoButton("regWishes")),
+      wishes.length ? ul(wishes) : h("p", { class: "muted small", text: t("regNoWishes") })));
 }
 
 function regSteps(d) {
@@ -3268,7 +3299,7 @@ function regSteps(d) {
     2: () => [card({ class: "card padded" }, regChips("prefer_days", p))],
     3: () => [card({ class: "card padded" }, regChips("avoid_days", p)),
       card({ class: "card padded" }, regLine(t("regMaxDays"), "regMaxDays",
-        regStepper(p.max_days || 6, 1, 6, (v) => { p.max_days = v >= 6 ? null : v; }, t("regMaxDays"), p.max_days ? String(p.max_days) : t("regAny"))))],
+        regStepper(p.max_days || 6, 1, 6, (v) => { p.max_days = v >= 6 ? null : v; }, t("regMaxDays"), p.max_days ? String(p.max_days) : t("regLetApp"))))],
     4: () => [card({ class: "card padded reg-lines" }, regTimeSelect(p, "earliest", t("regFirst"), "regFirst"), regTimeSelect(p, "latest", t("regLast"), "regLast"))],
     5: () => [h("div", { class: "stack", role: "radiogroup" },
       regChoice(t("regAsk"), "regAsk", g.ask_first, () => { g.ask_first = true; render(); }),
@@ -3284,6 +3315,8 @@ function regSteps(d) {
   return h("div", { class: "reg-wrap" },
     h("div", { class: "reg-top" }, h("span", { class: "muted small", text: t("regOf", { n: reg.step, total: REG_STEPS }) }), dots),
     h("div", { class: "reg-head" }, h("h2", { class: "reg-title", dir: "auto", text: t("reg" + reg.step + "Title") }), infoButton("reg" + reg.step + "Title")),
+    reg.step < REG_STEPS ? h("span", { class: "reg-tag" + (reg.step === 1 || reg.step === 5 ? " firm" : ""),
+      text: reg.step === 1 || reg.step === 5 ? t("regTagNeeded") : t("regTagOptional") }) : null,
     h("div", { class: "reg-body" }, body), nav);
 }
 
@@ -3337,7 +3370,9 @@ function regReview(d) {
 function regStatusCard(d) {
   const label = { waiting: t("regWaiting"), working: t("regWorking"), asks: t("regAsks"), done: t("regDone"), off: t("regOff") }[d.status];
   return card({ class: "card status-card reg-status" }, h("span", { class: "status-dot" + (d.armed ? " pulse" : ""), "aria-hidden": "true" }),
-    h("div", { class: "grow" }, h("strong", { dir: "auto", text: label })), infoButton("regStatus"));
+    h("div", { class: "grow" }, h("strong", { dir: "auto", text: label })),
+    h("button", { type: "button", class: "info-btn", "aria-label": t("regInfo"),
+      onClick: (e) => { e.stopPropagation(); openSheet({ kind: "info", title: label, text: t("regSt_" + d.status) }); }, text: "i" }));
 }
 
 function regAskCard(d) {
@@ -3365,30 +3400,6 @@ function regChoicesCard(d) {
     h("button", { type: "button", class: "btn", disabled: !!reg.busy || null, onClick: change }, icon("edit", 16), t("regChange")));
 }
 
-function regPracticeCard(d) {
-  const blocked = d.armed || d.busy || !!reg.busy;
-  const rows = (d.practice || []).map((s) => h("div", { class: "reg-line" }, h("span", { class: "reg-name" }, h("strong", { dir: "auto", text: s.title }), infoButtonText(s.title, s.about)),
-    h("button", { type: "button", class: "mini-btn strong", disabled: blocked || null,
-      onClick: async () => { reg.scenario = s.id; const a = await regAct({ action: "practice", scenario: s.id, real: reg.real, goal: regDraft(d) }, "practice"); if (a) reg.practice = a; render(); },
-      text: reg.busy === "practice" && reg.scenario === s.id ? "…" : t("regTryIt") })));
-  const r = reg.practice;
-  const result = r ? card({ class: "card padded reg-result" }, h("strong", { text: r.title }),
-    h("h3", { class: "group-title", text: t("regMessages") }),
-    r.messages.length ? r.messages.map((m, i) => h("div", { class: "reg-msg" }, h("span", { class: "muted small", text: t("regMessage", { n: i + 1 }) }),
-      h("pre", { class: "reg-grid", dir: "auto", text: m }))) : h("p", { text: t("regNoMessages") }),
-    h("h3", { class: "group-title", text: t("regDid") }), h("ul", { class: "reg-rules" }, r.did.map((x) => h("li", { dir: "auto", text: x }))),
-    h("p", { text: r.ended }), r.week && r.week.length ? [h("h3", { class: "group-title", text: t("regWeek") }), regGrid(r.week)] : null) : null;
-  const box = h("details", { class: "reg-practice", open: reg.practiceOpen || null }, h("summary", { text: t("regPractice") }),
-    h("div", { class: "reg-body" }, card({ class: "card padded reg-lines" }, rows), result));
-  box.addEventListener("toggle", () => { reg.practiceOpen = box.open; });         // a redraw keeps it as you left it
-  return box;
-}
-
-function infoButtonText(title, text) {
-  return h("button", { type: "button", class: "info-btn", "aria-label": t("regInfo"),
-    onClick: (e) => { e.stopPropagation(); openSheet({ kind: "info", title, text }); }, text: "i" });
-}
-
 function viewRegister(d) {
   regWatch();
   const head = pageHead(t("register"), t("registerSub"));
@@ -3396,15 +3407,14 @@ function viewRegister(d) {
   if (!d.goal) {
     return h("div", { class: "page narrow" }, head, h("div", { class: "reg-body" },
       card({ class: "card padded" }, h("div", { class: "reg-head" }, h("strong", { text: t("regIntro") }), infoButton("regIntro"))),
-      h("button", { type: "button", class: "btn primary", text: t("regBegin"), onClick: () => { reg.step = 1; render(); } })),
-      regPracticeCard(d));
+      h("button", { type: "button", class: "btn primary", text: t("regBegin"), onClick: () => { reg.step = 1; render(); } })));
   }
   const kids = [regStatusCard(d), regAskCard(d), regChoicesCard(d)];
   if (d.armed) kids.push(h("button", { type: "button", class: "btn danger-btn", disabled: !!reg.busy || null, text: t("regTurnOff"),
     onClick: async () => { regTake(await regAct({ action: "stop" }, "stop")); render(); } }));
   else kids.push(h("button", { type: "button", class: "btn primary", text: d.status === "done" ? t("regCheckAgain") : t("regCheckStart"),
     onClick: () => { reg.step = REG_STEPS; render(); } }));
-  return h("div", { class: "page narrow" }, head, h("div", { class: "reg-body" }, kids), regPracticeCard(d));
+  return h("div", { class: "page narrow" }, head, h("div", { class: "reg-body" }, kids));
 }
 
 function viewError() {

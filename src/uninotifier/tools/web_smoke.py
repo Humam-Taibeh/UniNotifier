@@ -190,6 +190,7 @@ def _walk_saved_file(page, where: str, problems: list, shots: Path | None, name:
         except Exception:
             problems.append(f"{where}: a saved lecture file shows no Open file button in Updates")
             return
+        _walk_read_more(page, where, problems, shots, name)
         if shots:
             page.screenshot(path=str(shots / f"{name}-updates-file.png"))
         try:
@@ -205,6 +206,32 @@ def _walk_saved_file(page, where: str, problems: list, shots: Path | None, name:
             problems.append(f"{where}: Mark as done did not reach Moodle or the card did not say so ({told})")
     finally:
         archive.ARCHIVE_ROOT, archive._ARCHIVE_ROOT_RESOLVED, moodle.http_set_completion, bot_app.set_item_done = keep
+
+
+def _walk_read_more(page, where: str, problems: list, shots: Path | None, name: str) -> None:
+    """Updates: a long text is cut at four lines with Read more; opened it shows everything and Show less folds it back;
+    a short text has no such button."""
+    page.wait_for_timeout(400)
+    cards = page.locator(".feed", has_text="A long notice")
+    button = cards.locator(".feed-more")
+    if not button.is_visible():
+        problems.append(f"{where}: a long update has no Read more button")
+        return
+    cut = cards.locator(".feed-text").evaluate("e => e.clientHeight")
+    button.click()
+    page.wait_for_timeout(200)
+    full = cards.locator(".feed-text").evaluate("e => e.clientHeight")
+    if full <= cut or "Line 10" not in cards.locator(".feed-text").inner_text():
+        problems.append(f"{where}: Read more did not show the whole update ({cut}px then {full}px)")
+    if shots:
+        page.screenshot(path=str(shots / f"{name}-updates-open.png"))
+    cards.locator(".feed-more").click()
+    page.wait_for_timeout(200)
+    if cards.locator(".feed-text").evaluate("e => e.clientHeight") != cut:
+        problems.append(f"{where}: Show less did not fold the update back")
+    short = page.locator(".feed", has_text="The lab moves to Thursday")
+    if short.locator(".feed-more").is_visible():
+        problems.append(f"{where}: a short update has a Read more button")
 
 
 def _walk_version(page, where: str, problems: list, shots: Path | None, name: str) -> None:
@@ -460,6 +487,10 @@ def _walk_register(page, where: str, problems: list, shots: Path | None, name: s
     for _ in range(5):                                                # steps 2..6
         page.locator(".reg-nav .btn.primary").click()
         page.wait_for_timeout(150)
+        if shots and _ == 0:
+            page.screenshot(path=str(shots / f"{name}-register-step2.png"), full_page=True)
+        if _ == 0 and not page.locator(".reg-days .chip.app.on").count():
+            problems.append(f"{where}: the days step does not say the app chooses when nothing is picked")
         wide = page.evaluate("document.documentElement.scrollWidth - window.innerWidth")
         if wide > 1:
             problems.append(f"{where}: a Register for me step is {wide}px wider than the screen")
@@ -468,19 +499,6 @@ def _walk_register(page, where: str, problems: list, shots: Path | None, name: s
     for _ in range(6):                                                # back to the first screen
         page.locator(".reg-nav .btn").first.click()
         page.wait_for_timeout(100)
-    page.locator("details.reg-practice summary").click()
-    page.locator(".reg-practice .mini-btn.strong").first.click()
-    for _ in range(40):
-        if page.locator(".reg-result").count():
-            break
-        page.wait_for_timeout(150)
-    if not page.locator(".reg-result .reg-msg").count():
-        problems.append(f"{where}: a practice run showed no messages")
-    wide = page.evaluate("document.documentElement.scrollWidth - window.innerWidth")
-    if wide > 1:
-        problems.append(f"{where}: #register after a practice run is {wide}px wider than the screen")
-    if shots:
-        page.screenshot(path=str(shots / f"{name}-register-practice.png"), full_page=True)
     saved = page.evaluate("""fetch('/api/register', {method: 'POST', credentials: 'same-origin', headers: {'Content-Type': 'application/json'},
         body: JSON.stringify({action: 'save', goal: {pick_for_me: false, ask_first: true, hours: [12, 15], wants: [{code: '1000001', name: 'Course A', must: true}],
         prefs: {earliest: '', latest: '', max_days: 4, avoid_days: ['Sat'], prefer_days: []}}})}).then(r => r.ok)""")
@@ -491,6 +509,14 @@ def _walk_register(page, where: str, problems: list, shots: Path | None, name: s
         page.wait_for_timeout(500)
         if shots:
             page.screenshot(path=str(shots / f"{name}-register-saved.png"), full_page=True)
+        page.locator(".reg-status .info-btn").click()                  # the note explains this state only
+        page.wait_for_timeout(250)
+        note = page.locator(".sheet .info-text").inner_text() if page.locator(".sheet .info-text").count() else ""
+        if not note or "Waiting:" in note or "Switched off:" in note:
+            problems.append(f"{where}: the status note is missing or explains every state ({note[:40]!r})")
+        else:
+            page.locator(".sheet .btn.primary").click()
+            page.wait_for_timeout(250)
         if not page.locator(".reg-rules").count():
             problems.append(f"{where}: Register for me did not show the saved choices")
         else:
@@ -595,7 +621,9 @@ def _home() -> Path:
     (data / "attendance.json").write_text(json.dumps({"absences": {COURSE: [yesterday]}}), encoding="utf-8")
     (data / "web_feed.json").write_text(json.dumps([
         {"id": "1", "at": now - 7200, "kind": "moodle", "title": f"New file in {COURSE}: Lecture 9", "text": "", "url": "https://moodle.example.invalid/f"},
-        {"id": "2", "at": now - 600, "kind": "message", "title": "A message from your instructor", "text": "The lab moves to Thursday.", "url": None}]),
+        {"id": "2", "at": now - 600, "kind": "message", "title": "A message from your instructor", "text": "The lab moves to Thursday.", "url": None},
+        {"id": "3", "at": now - 900, "kind": "other", "title": "A long notice",
+         "text": "\n".join(f"Line {n} of a long invented notice." for n in range(1, 11)), "url": None}]),
         encoding="utf-8")
     return home
 

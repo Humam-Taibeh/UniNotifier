@@ -7,6 +7,12 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Changed
+- **Register for me, clearer**: your choices are split into *Rules* (courses, hours, asking you first) and *Wishes*
+  (days and times, which it may bend). Each step says whether it is needed or optional, every optional answer has
+  *Let the app choose*, and the status note explains only the state you are in. *Practice on a pretend portal* is
+  removed from the page (the engine stays for the tests).
+- **Updates: long messages open in place.** A card shows at most four lines; when the text is longer, *Read more*
+  shows all of it and *Show less* folds it back. A short text has no button.
 - **Register for me looks and works like the rest of the app**: even spacing, the Back and Next buttons stay at the
   bottom of the screen, and a short note behind an (i) replaces the grey explanation lines under each item. A saved
   choice now shows *Your choices* with **Change my choices** (when it is watching, that turns it off first, so nothing
@@ -22,7 +28,7 @@ All notable changes to this project are documented here. The format follows
   skip, the earliest and latest time, and what to do when nothing fits exactly. *Check the portal now* only reads and
   shows the schedules with what each drops, adds and gives up (and what to let go of when nothing fits); *Register this
   one* pins exactly those sections. A schedule that gives up something you asked for waits for your yes in the app
-  (`ask_first`). *Practice on a pretend portal* shows the messages for nine situations. `web/register.py`, `regsim.py`.
+  (`ask_first`). The helper can be played against a made-up portal in nine situations (tests). `web/register.py`, `regsim.py`.
 - **A friend's registration, read only** (Look up a friend, tab Registration): what they hold now and the schedules their
   open courses would allow, through a guest driver that can never add, drop or confirm anything.
 - **Registration helper** (opt-in: `AUTO_REGISTER=true` in `.env` and `"armed": true` in `data/register_goal.json`, both off

@@ -559,7 +559,7 @@ university's system (`regdriver.py` is the only place that does), so it is off u
   registration is closed, *Start watching* waits for it (every 30 s) and starts the moment it opens. A schedule
   that gives up something you asked for is never registered without your yes (`ask_first`): it tells you, shows the
   schedule, and waits in the app (*Yes, register it*); a yes is bound to that exact schedule (`autoregister.plan_signature`).
-  *Practice on a pretend portal* plays the helper, with the same code as a real run, against a made-up page in nine
+  The page no longer shows it, but `regsim.py` (used by the tests) plays the helper, with the same code as a real run, against a made-up page in nine
   situations and shows the messages you would get, what it did and your week at the end; it writes none of the
   helper's real files and none of its log lines.
 - **A friend's registration** (Look up a friend, tab *Registration*): read on the same sign-in as their record, by a
