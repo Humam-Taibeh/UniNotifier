@@ -6,7 +6,18 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Changed
+- **Register for me looks and works like the rest of the app**: even spacing, the Back and Next buttons stay at the
+  bottom of the screen, and a short note behind an (i) replaces the grey explanation lines under each item. A saved
+  choice now shows *Your choices* with **Change my choices** (when it is watching, that turns it off first, so nothing
+  happens while you edit) next to *Turn off*, whatever the status is. The selected days are easy to read.
+- **Refresh lives in Settings only**: the refresh icon at the top of Today and *Check now* in the desktop side bar are
+  gone; *Check now* stays in Settings.
+
 ### Added
+- **Settings: Register for me** switch. Off, nothing watches the portal and a run that is going on stops; it is also what
+  *Start watching* turns on. Watching only ever runs between pressing Start and its end time (8 hours to 1 week), and
+  ends by itself when done.
 - **Register for me, in the app** (Me), one question at a time: your courses (or let the app choose), the days you like and
   skip, the earliest and latest time, and what to do when nothing fits exactly. *Check the portal now* only reads and
   shows the schedules with what each drops, adds and gives up (and what to let go of when nothing fits); *Register this

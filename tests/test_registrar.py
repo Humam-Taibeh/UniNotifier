@@ -780,3 +780,26 @@ def test_a_friends_registration_is_only_ever_read():
     finally:
         regdriver.Driver, data.registration_of, data.Names, data._saved_state = kept
         restore(keep)
+
+
+def test_the_settings_switch_turns_the_helper_off_and_stops_a_run():
+    import os
+    from uninotifier import setup
+    from uninotifier.web import actions, register
+    keep = sandbox()
+    kept = (setup.write_env, os.environ.get("AUTO_REGISTER"))
+    written = []
+    setup.write_env = lambda values: written.append(values)
+    try:
+        assert "AUTO_REGISTER" in actions.SWITCHES
+        os.environ["AUTO_REGISTER"] = "true"
+        autoregister.GOAL_FILE.write_text('{"wants": [{"code": "1"}], "armed": true}', encoding="utf-8")
+        assert actions.is_on("AUTO_REGISTER") and autoregister.armed()
+        assert actions.switch("AUTO_REGISTER", False) == (True, "")
+        assert not actions.is_on("AUTO_REGISTER") and not autoregister.armed(), "off means nothing watches the portal any more"
+        assert autoregister.STOP_FILE.exists() and written == [{"AUTO_REGISTER": "false"}], "a run that was going on is stopped"
+        assert register.set_enabled(True) == "" and written[-1] == {"AUTO_REGISTER": "true"}
+    finally:
+        setup.write_env = kept[0]
+        os.environ.pop("AUTO_REGISTER", None) if kept[1] is None else os.environ.update(AUTO_REGISTER=kept[1])
+        restore(keep)

@@ -90,41 +90,60 @@ const STRINGS = {
     gRegHeld: "Registered now", gRegEmpty: "They have not registered any course yet.", gRegUnconfirmed: "not confirmed",
     gRegCould: "What they could register", gRegNoOptions: "Nothing fits their open courses right now.",
     gRegNote: "Read only. I never register or change anything for a friend.",
+    regInfo: "How this works", regStatus: "What this means", regChoices: "Your choices", regCheckAgain: "Check the portal again",
+    regCheckStart: "Check and start", regChange: "Change my choices",
+    regIntroInfo: "You answer a few short questions: which courses, which days, what time of day. Then I read the portal and show you the schedules I could make. Nothing changes on the portal until you press a button and confirm.",
+    reg1TitleInfo: "Only courses your study plan lets you take now are shown. Choose them yourself, or let me choose the ones that fit your answers best.",
+    reg2TitleInfo: "Days you like are a wish, not a rule. I use them to pick between schedules that are otherwise equal. Skip this if you do not mind.",
+    reg3TitleInfo: "I keep you off these days when I can. If a course only runs on one of them, I tell you before I add it.",
+    reg4TitleInfo: "I keep your lectures between these times when I can. A lecture slightly outside them is shown to you, never taken quietly.",
+    reg5TitleInfo: "Sometimes your choices cannot all be met at once. Here you decide what I do then.",
+    reg6TitleInfo: "Check only reads the portal and changes nothing. Start watching keeps looking until registration opens, then acts on your choices.",
+    regAutoInfo: "I look at every course you may take and pick the ones that fit your days and times best, up to the hours you set.",
+    regMineInfo: "You tick the courses you want. A star means this course must be in your schedule; I give up other wishes before I give up a starred course.",
+    regHoursTitleInfo: "The number of credit hours you want to hold in total after registering.",
+    regMaxDaysInfo: "The most days you are happy to come to campus in a week. Online sections do not count as a day on campus.",
+    regFirstInfo: "I try not to put a lecture before this time.",
+    regLastInfo: "I try to end your day by this time.",
+    regAskInfo: "When no schedule fits exactly, I show you the closest one and what it gives up. I register nothing until you say yes. If you do not answer, I do nothing.",
+    regGoInfo: "When no schedule fits exactly, I take the closest one and tell you what I changed. Use this if you will be asleep when registration opens.",
+    regChangesInfo: "Drop means a course you hold now that leaves your schedule. Add means a course that joins it. You see this before anything happens.",
+    regWatchInfo: "From now until the end of this time I look at the portal every 30 seconds while registration is closed, and start the moment it opens. After that time it stops by itself. You can turn it off at any time.",
+    regStatusInfo: "Waiting: registration is not open yet. Working: I am looking at courses and sections. I need your yes: nothing fits exactly and I am waiting for you. Done: your schedule is the closest one I could make. Switched off: it does nothing.",
+    regChoicesInfo: "These are the answers I act on. Change them whenever you like. If it is watching, changing turns it off first, so nothing happens while you edit.",
     regOf: "Step {n} of {total}", regBack: "Back", regNext: "Next",
-    reg1Title: "Which courses?", reg1Sub: "Only courses your study plan lets you take now are shown.",
-    reg2Title: "Which days do you like to come?", reg2Sub: "Tap the days you prefer. Skip this if you do not mind.",
-    reg3Title: "Which days would you rather skip?", reg3Sub: "I keep you off these days when I can.",
-    reg4Title: "What time of day?", reg4Sub: "I keep your lectures between these times when I can.",
-    reg5Title: "If nothing fits exactly", reg5Sub: "Sometimes your choices cannot all be met at once.",
-    reg6Title: "Check and start", reg6Sub: "Look at what is possible, then decide.",
-    regAuto: "Let the app choose", regAutoSub: "I pick the courses that fit your choices best.",
-    regMine: "I will choose", regMineSub: "Tick the courses you want. Star the ones you must have.",
-    regMust: "must have", regHoursTitle: "How many hours?", regHoursSub: "Hours a week", regHoursUnit: "{n} hours",
+    reg1Title: "Which courses?",
+    reg2Title: "Which days do you like to come?",
+    reg3Title: "Which days would you rather skip?",
+    reg4Title: "What time of day?",
+    reg5Title: "If nothing fits exactly",
+    reg6Title: "Check and start",
+    regAuto: "Let the app choose",
+    regMine: "I will choose",
+    regMust: "must have", regHoursTitle: "How many hours?", regHoursUnit: "{n} hours",
     regNoCourses: "I cannot see which courses you may take yet. Open Degree plan first.",
-    regMaxDays: "Days on campus", regMaxDaysSub: "At most", regAny: "Any", regNoPref: "No preference",
+    regMaxDays: "Days on campus", regAny: "Any", regNoPref: "No preference",
     regFirst: "First lecture not before", regLast: "I want to leave by",
-    regAsk: "Ask me first", regAskSub: "I tell you what I would change and wait. If you do not answer, I do nothing.",
-    regGo: "Go ahead", regGoSub: "I take the closest schedule and tell you what I changed.",
-    regCheck: "Check the portal now", regChecking: "Looking at the portal…", regCheckSub: "I only read. I change nothing.",
+    regAsk: "Ask me first",
+    regGo: "Go ahead",
+    regCheck: "Check the portal now", regChecking: "Looking at the portal…",
     regClosed: "Registration is not open yet.", regNoAnswer: "The portal did not answer.",
-    regClosedSub: "Press Start watching. When it opens I sign in, look at every course and section, take the closest schedule to your choices and message you.",
     regOption: "Option {n}", regChanges: "What changes", regAdd: "Add: {x}", regDrop: "Drop: {x}", regGives: "Gives up: {x}",
     regNoChange: "Nothing changes: this is already your schedule.", regUse: "Register this one", regSure: "Yes, change my schedule now",
     regNothing: "Nothing fits right now.", regTry: "Things you could change:",
     regWatch: "Keep watching for", regH8: "8 hours", regD1: "1 day", regD3: "3 days", regD7: "1 week",
-    regStart: "Start watching", regStartSub: "I only act on the choices above. I never touch quizzes or assignments.", regOn: "It is on",
-    regWaiting: "Waiting for registration to open", regWaitingSub: "I check the portal every 30 seconds. The moment it opens I start and message you.",
-    regWorking: "Working on your schedule", regWorkingSub: "I am looking at the courses and sections. I will message you.",
-    regAsks: "I need your yes", regAsksSub: "Nothing fits exactly. This is the closest one. I do nothing unless you say yes.",
-    regYes: "Yes, register it", regNo: "No, stop", regDone: "Done", regDoneSub: "Your schedule is the best one I could make.",
-    regOff: "Switched off", regOffSub: "It does nothing until you start it.", regTurnOff: "Turn off",
-    regPractice: "Practice on a pretend portal", regPracticeSub: "See what would happen and which messages you would get, with made-up courses. Nothing real is touched.",
+    regStart: "Start watching", regOn: "It is on",
+    regWaiting: "Waiting for registration to open",
+    regWorking: "Working on your schedule",
+    regAsks: "I need your yes",
+    regYes: "Yes, register it", regNo: "No, stop", regDone: "Done",
+    regOff: "Switched off", regTurnOff: "Turn off",
+    regPractice: "Practice on a pretend portal",
     regTryIt: "Try", regMessages: "Messages you would get", regMessage: "Message {n}", regNoMessages: "No message.", regDid: "What it did", regWeek: "Your week at the end",
     regRuleAuto: "I choose the courses for you, {n} hours.", regRuleMine: "{n} hours from: {x}.", regRulePrefer: "You like to come on {x}.",
     regRuleAvoid: "You would rather skip {x}.", regRuleMax: "At most {n} days on campus.", regRuleFirst: "No lecture before {x}.",
-    regRuleLast: "Leave by {x}.", regRuleAsk: "If nothing fits exactly, I ask you first.", regRuleGo: "If nothing fits exactly, I take the closest.",
-    regHave: "These are your choices.", regIntro: "Answer a few questions. I show you what I would do before I do anything.",
-    regChange: "Change my choices", regBegin: "Begin", regLogin: "The portal user name and password are not set up.",
+    regRuleLast: "Leave by {x}.", regRuleAsk: "If nothing fits exactly, I ask you first.", regRuleGo: "If nothing fits exactly, I take the closest.", regIntro: "Answer a few questions. I show you what I would do before I do anything.",
+    regBegin: "Begin", regLogin: "The portal user name and password are not set up.",
     planNote: "Here the app only plans. To have it register for you, use Register for me; or register on the portal yourself.",
     openPortal: "Open the registration portal", planDone: "Nothing left to register — congratulations!",
     planShort: "Only {h} hrs could be filled with open courses.", stillToTake: "Everything still to take",
@@ -220,6 +239,7 @@ const STRINGS = {
     helpTitle: "Automatic help", watchesTitle: "Watches",
     autoCheckIn: "Check in to attendance for me",
     autoCheckInSub: "Marks you Present in online lectures, even ones you miss. Turn it off before you skip one.",
+    autoRegister: "Register for me", autoRegisterSub: "Lets the app watch the portal and register your courses when you start it. Off: nothing runs and anything running stops.",
     autoMarkDone: "Mark files as done", autoMarkDoneSub: "Ticks saved lecture files on Moodle. Your instructor sees it; quizzes and assignments are never touched.",
     midtermWatch: "Midterm marks", midtermSub: "Tells you the moment a midterm mark appears.",
     look: "Look", language: "Language", theme: "Theme", auto: "Auto", light: "Light", dark: "Dark",
@@ -320,41 +340,60 @@ const STRINGS = {
     gRegHeld: "مسجّل هلأ", gRegEmpty: "لسا ما سجّل ولا مادة.", gRegUnconfirmed: "مش مثبّت",
     gRegCould: "شو ممكن يسجّل", gRegNoOptions: "ما في اشي مناسب من موادهم المفتوحة هلأ.",
     gRegNote: "قراءة بس. ما بسجّل ولا بغيّر اشي لأي صديق.",
+    regInfo: "كيف بيشتغل", regStatus: "شو يعني هاد", regChoices: "اختياراتك", regCheckAgain: "افحص البوابة مرة ثانية",
+    regCheckStart: "افحص وابدأ", regChange: "غيّر اختياراتي",
+    regIntroInfo: "بتجاوب كم سؤال قصير: أي مواد، أي أيام، أي وقت. بعدين بقرأ البوابة وبرجيك الجداول يلي ممكن أعملها. ما بتغيّر اشي على البوابة لحد ما تكبس زر وتأكّد.",
+    reg1TitleInfo: "بتظهر بس المواد يلي خطتك الدراسية بتسمحلك تاخدها هسا. اختارها بنفسك، أو خلّيني أختار يلي بتناسب أجوبتك أكثر.",
+    reg2TitleInfo: "الأيام يلي بتحبها رغبة مش شرط. بستخدمها لأختار بين جداول متساوية. اتركها فاضية إذا ما فرقت معك.",
+    reg3TitleInfo: "بحاول أبعدك عن هالأيام. إذا مادة بتنعطى بس بواحد منها، بقلك قبل ما أضيفها.",
+    reg4TitleInfo: "بحاول أخلي محاضراتك بين هالأوقات. محاضرة برا الوقت شوي بتنعرض عليك، ما بتنأخذ بالسكوت.",
+    reg5TitleInfo: "أحياناً ما بتتحقق كل اختياراتك مع بعض. هون بتقرر شو أعمل وقتها.",
+    reg6TitleInfo: "الفحص بيقرأ البوابة بس وما بيغيّر اشي. ابدأ المراقبة بتضل تشوف لحد ما يفتح التسجيل، وبعدين بتشتغل على اختياراتك.",
+    regAutoInfo: "بشوف كل المواد يلي بتقدر تاخدها وبختار يلي بتناسب أيامك وأوقاتك أكثر، لحد عدد الساعات يلي حطيته.",
+    regMineInfo: "بتعلّم المواد يلي بدك ياها. النجمة يعني هاي المادة لازم تكون بجدولك، وبتنازل عن رغبات ثانية قبل ما أتنازل عنها.",
+    regHoursTitleInfo: "عدد الساعات المعتمدة يلي بدك تكون مسجّلها بالمجموع بعد التسجيل.",
+    regMaxDaysInfo: "أكثر عدد أيام بتقبل تداوم فيها بالأسبوع. الشعب أونلاين ما بتنحسب يوم دوام.",
+    regFirstInfo: "بحاول ما أحط محاضرة قبل هالوقت.",
+    regLastInfo: "بحاول أنهي يومك قبل هالوقت.",
+    regAskInfo: "إذا ما في جدول مناسب بالضبط، برجيك أقرب واحد وشو بيتنازل عنه. ما بسجّل اشي لحد ما تقول أيوا. إذا ما رديت ما بعمل اشي.",
+    regGoInfo: "إذا ما في جدول مناسب بالضبط، بآخذ الأقرب وبقلك شو غيّرت. استخدمها إذا رح تكون نايم وقت ما يفتح التسجيل.",
+    regChangesInfo: "حذف يعني مادة مسجّلها هسا رح تطلع من جدولك. إضافة يعني مادة رح تنضاف. بتشوف هاد قبل ما يصير أي اشي.",
+    regWatchInfo: "من هسا لحد نهاية هالمدة بشيك البوابة كل 30 ثانية وهي مسكّرة، وببلش أول ما تفتح. بعدها بيوقف لحاله. بتقدر تطفيه بأي وقت.",
+    regStatusInfo: "بستنى: التسجيل لسا ما فتح. شغّال: عم أشوف المواد والشعب. بحتاج أيوا منك: ما في اشي مناسب بالضبط وعم أستناك. خلص: جدولك أقرب واحد قدرت أعمله. مطفي: ما بيعمل اشي.",
+    regChoicesInfo: "هاي الأجوبة يلي بشتغل عليها. غيّرها وقت ما بدك. إذا كان عم يراقب، التغيير بيطفيه أول، فما بيصير اشي وانت عم تعدّل.",
     regOf: "الخطوة {n} من {total}", regBack: "رجوع", regNext: "التالي",
-    reg1Title: "أي مواد؟", reg1Sub: "بتشوف بس المواد يلي خطتك بتسمحلك تنزلها هلأ.",
-    reg2Title: "أي أيام بتحب تداوم؟", reg2Sub: "اضغط على الأيام يلي بتفضلها. تخطّى إذا ما يفرق معك.",
-    reg3Title: "أي أيام بتفضل ما تداوم؟", reg3Sub: "بحاول أبعدك عن هالأيام.",
-    reg4Title: "أي وقت بالنهار؟", reg4Sub: "بحاول تكون محاضراتك بين هالأوقات.",
-    reg5Title: "إذا ما في اشي مناسب بالضبط", reg5Sub: "أحياناً شروطك ما بتنطبق كلها مع بعض.",
-    reg6Title: "شوف وابدأ", reg6Sub: "شوف شو ممكن، وبعدين قرر.",
-    regAuto: "خلي التطبيق يختار", regAutoSub: "بختار المواد يلي بتناسب اختياراتك أكثر.",
-    regMine: "أنا بختار", regMineSub: "علّم المواد يلي بدك ياها. حط نجمة على يلي لازم تنزل.",
-    regMust: "لازم", regHoursTitle: "كم ساعة؟", regHoursSub: "ساعات بالأسبوع", regHoursUnit: "{n} ساعات",
+    reg1Title: "أي مواد؟",
+    reg2Title: "أي أيام بتحب تداوم؟",
+    reg3Title: "أي أيام بتفضل ما تداوم؟",
+    reg4Title: "أي وقت بالنهار؟",
+    reg5Title: "إذا ما في اشي مناسب بالضبط",
+    reg6Title: "شوف وابدأ",
+    regAuto: "خلي التطبيق يختار",
+    regMine: "أنا بختار",
+    regMust: "لازم", regHoursTitle: "كم ساعة؟", regHoursUnit: "{n} ساعات",
     regNoCourses: "لسا ما بشوف المواد يلي بتسمحلك. افتح الخطة الدراسية أول.",
-    regMaxDays: "أيام الدوام", regMaxDaysSub: "على الأكثر", regAny: "أي عدد", regNoPref: "ما يفرق",
+    regMaxDays: "أيام الدوام", regAny: "أي عدد", regNoPref: "ما يفرق",
     regFirst: "أول محاضرة مش قبل", regLast: "بدي أروح قبل",
-    regAsk: "اسألني أول", regAskSub: "بقلك شو رح أغيّر وبستنى. إذا ما رديت ما بعمل اشي.",
-    regGo: "كمّل", regGoSub: "بآخذ أقرب جدول وبقلك شو غيّرت.",
-    regCheck: "شوف البوابة هلأ", regChecking: "عم بشوف البوابة…", regCheckSub: "بقرأ بس. ما بغيّر اشي.",
+    regAsk: "اسألني أول",
+    regGo: "كمّل",
+    regCheck: "شوف البوابة هلأ", regChecking: "عم بشوف البوابة…",
     regClosed: "التسجيل لسا مش مفتوح.", regNoAnswer: "البوابة ما ردت.",
-    regClosedSub: "اضغط ابدأ المراقبة. أول ما يفتح بدخل وبشوف كل المواد والشعب وبآخذ أقرب جدول لاختياراتك وببعتلك رسالة.",
     regOption: "خيار {n}", regChanges: "شو بيتغير", regAdd: "إضافة: {x}", regDrop: "حذف: {x}", regGives: "بيتنازل عن: {x}",
     regNoChange: "ما في تغيير: هاد جدولك هلأ.", regUse: "سجّل هاد", regSure: "أيوا، غيّر جدولي هلأ",
     regNothing: "ما في اشي مناسب هلأ.", regTry: "اشيا ممكن تغيّرها:",
     regWatch: "ظل يراقب لمدة", regH8: "8 ساعات", regD1: "يوم", regD3: "3 أيام", regD7: "أسبوع",
-    regStart: "ابدأ المراقبة", regStartSub: "بشتغل بس على اختياراتك فوق. ما بلمس كويزات ولا وظائف.", regOn: "اشتغل",
-    regWaiting: "بستنى التسجيل يفتح", regWaitingSub: "بشيك البوابة كل 30 ثانية. أول ما يفتح ببلش وببعتلك رسالة.",
-    regWorking: "عم بشتغل على جدولك", regWorkingSub: "عم بشوف المواد والشعب. رح ببعتلك رسالة.",
-    regAsks: "بدي موافقتك", regAsksSub: "ما في اشي مناسب بالضبط. هاد الأقرب. ما بعمل اشي إلا إذا قلت أيوا.",
-    regYes: "أيوا، سجّله", regNo: "لا، وقّف", regDone: "خلص", regDoneSub: "جدولك هو الأحسن يلي قدرت أعمله.",
-    regOff: "مطفي", regOffSub: "ما بيعمل اشي لحد ما تبدأه.", regTurnOff: "طفّيه",
-    regPractice: "جرّب على بوابة وهمية", regPracticeSub: "شوف شو رح يصير وأي رسايل رح توصلك، بمواد وهمية. ولا اشي حقيقي بينلمس.",
+    regStart: "ابدأ المراقبة", regOn: "اشتغل",
+    regWaiting: "بستنى التسجيل يفتح",
+    regWorking: "عم بشتغل على جدولك",
+    regAsks: "بدي موافقتك",
+    regYes: "أيوا، سجّله", regNo: "لا، وقّف", regDone: "خلص",
+    regOff: "مطفي", regTurnOff: "طفّيه",
+    regPractice: "جرّب على بوابة وهمية",
     regTryIt: "جرّب", regMessages: "الرسايل يلي رح توصلك", regMessage: "رسالة {n}", regNoMessages: "ولا رسالة.", regDid: "شو عمل", regWeek: "أسبوعك بالنهاية",
     regRuleAuto: "أنا بختار المواد عنك، {n} ساعات.", regRuleMine: "{n} ساعات من: {x}.", regRulePrefer: "بتحب تداوم {x}.",
     regRuleAvoid: "بتفضل ما تداوم {x}.", regRuleMax: "على الأكثر {n} أيام دوام.", regRuleFirst: "ولا محاضرة قبل {x}.",
-    regRuleLast: "بتروح قبل {x}.", regRuleAsk: "إذا ما في اشي مناسب بالضبط، بسألك أول.", regRuleGo: "إذا ما في اشي مناسب بالضبط، بآخذ الأقرب.",
-    regHave: "هاي اختياراتك.", regIntro: "جاوب كم سؤال. برجيك شو رح أعمل قبل ما أعمل أي اشي.",
-    regChange: "غيّر اختياراتي", regBegin: "ابدأ", regLogin: "اسم المستخدم وكلمة سر البوابة مش مضبوطين.",
+    regRuleLast: "بتروح قبل {x}.", regRuleAsk: "إذا ما في اشي مناسب بالضبط، بسألك أول.", regRuleGo: "إذا ما في اشي مناسب بالضبط، بآخذ الأقرب.", regIntro: "جاوب كم سؤال. برجيك شو رح أعمل قبل ما أعمل أي اشي.",
+    regBegin: "ابدأ", regLogin: "اسم المستخدم وكلمة سر البوابة مش مضبوطين.",
     planNote: "هون التطبيق بيخطط بس. عشان يسجّل عنك استخدم \"سجّل عني\"، أو سجّل على البوابة بإيدك.",
     openPortal: "افتح بوابة التسجيل", planDone: "ما ضايلك إشي تسجّله، مبروك!",
     planShort: "قدرت أعبّي {h} ساعة بس من المواد المفتوحة.", stillToTake: "كل إشي ضايلك تاخذه",
@@ -450,6 +489,7 @@ const STRINGS = {
     helpTitle: "مساعدة تلقائية", watchesTitle: "المراقبة",
     autoCheckIn: "سجّل حضوري عني",
     autoCheckInSub: "بيحطك حاضر بمحاضرات الأونلاين حتى لو غبت، فطفّيه قبل ما تغيب.",
+    autoRegister: "سجّل عني", autoRegisterSub: "بيخلي التطبيق يراقب البوابة وبسجّل موادك لما تبدأه. إذا طفّيته ما بيشتغل اشي وأي اشي شغال بيوقف.",
     autoMarkDone: "علّم الملفات إنها خالصة", autoMarkDoneSub: "بيعلّم ملفات المحاضرات المحفوظة عالموودل. الدكتور بيشوفها، وما بيقرب عالكويزات والواجبات.",
     midtermWatch: "علامات الميد", midtermSub: "بيحكيلك أول ما تنزل علامة ميد.",
     look: "الشكل", language: "اللغة", theme: "الألوان", auto: "تلقائي", light: "فاتح", dark: "غامق",
@@ -1150,7 +1190,7 @@ function renderSheet() {
   if (!app.sheet) { holder.replaceChildren(); return; }
   const s = app.sheet;
   const body = s.kind === "check" ? sheetCheck(s) : s.kind === "marks" ? sheetMarks(s) : s.kind === "picture" ? sheetPicture(s)
-    : s.kind === "code" ? sheetCode(s) : s.kind === "signin" ? sheetSignin(s) : s.kind === "device" ? sheetDevice(s) : sheetReminder(s);
+    : s.kind === "code" ? sheetCode(s) : s.kind === "signin" ? sheetSignin(s) : s.kind === "device" ? sheetDevice(s) : s.kind === "info" ? sheetInfo(s) : sheetReminder(s);
   holder.replaceChildren(
     h("div", { class: "scrim", onClick: closeSheet }),
     h("section", { class: "sheet", role: "dialog", "aria-modal": "true", "aria-label": body.label },
@@ -1659,7 +1699,7 @@ function todayWeekSwitch() {
 }
 
 function topActions() {
-  return [iconButton("refresh", t("checkNow"), checkNow), plusButton()];
+  return [plusButton()];
 }
 
 function viewToday(d) {
@@ -2666,9 +2706,9 @@ function guestRegister(x) {
       rowText(c.name, `${t("regHoursUnit", { n: c.hours })} · ${c.confirmed ? "" : t("gRegUnconfirmed")}`.replace(/ · $/, "")))))
     : emptyCard(t("gRegEmpty"));
   const options = (x.options || []).length
-    ? (x.options || []).map((o, i) => card({ class: "card reg-option" }, h("strong", { text: t("regOption", { n: i + 1 }) }),
+    ? (x.options || []).map((o, i) => card({ class: "card padded reg-option" }, h("strong", { text: t("regOption", { n: i + 1 }) }),
       h("span", { class: "muted small", text: o.summary }), regGrid(o.grid),
-      o.drops.length || o.adds.length ? h("ul", { class: "reg-did" }, [...o.adds.map((v) => h("li", { dir: "auto", text: t("regAdd", { x: v }) }))]) : null))
+      o.drops.length || o.adds.length ? h("ul", { class: "reg-rules" }, [...o.adds.map((v) => h("li", { dir: "auto", text: t("regAdd", { x: v }) }))]) : null))
     : [emptyCard(t("gRegNoOptions"))];
   return h("div", { class: "stack" }, h("h2", { class: "group-title", text: t("gRegHeld") }), held,
     h("h2", { class: "group-title", text: t("gRegCould") }), options, note);
@@ -2890,7 +2930,7 @@ function quietRows(q) {
       h("label", { class: "label" }, t("quietTo"), time(q.to, t("quietTo"), (v) => save(true, q.from, v)))) : null];
 }
 
-const SWITCH_TEXT = { AUTO_CHECK_IN: ["autoCheckIn", "autoCheckInSub"], AUTO_MARK_DONE: ["autoMarkDone", "autoMarkDoneSub"],
+const SWITCH_TEXT = { AUTO_CHECK_IN: ["autoCheckIn", "autoCheckInSub"], AUTO_MARK_DONE: ["autoMarkDone", "autoMarkDoneSub"], AUTO_REGISTER: ["autoRegister", "autoRegisterSub"],
                       MIDTERM_WATCH: ["midtermWatch", "midtermSub"], FINALS_WATCH: ["finalsWatch", "finalsSub"] };
 
 function switchRow(s) {
@@ -2902,7 +2942,7 @@ function switchRow(s) {
 function viewSettings(s) {
   if (!app.push) readPush().then(render).catch(() => { app.push = { state: "unsupported" }; render(); });
   const switches = (s && s.switches) || [];
-  const help = switches.filter((x) => x.name === "AUTO_CHECK_IN" || x.name === "AUTO_MARK_DONE");
+  const help = switches.filter((x) => x.name === "AUTO_CHECK_IN" || x.name === "AUTO_MARK_DONE" || x.name === "AUTO_REGISTER");
   const watches = switches.filter((x) => x.name === "MIDTERM_WATCH" || x.name === "FINALS_WATCH");
   const devices = (s && s.devices) || [];
   const group = (title, kids, n) => enter(h("section", { class: "stack" }, h("h2", { class: "group-title", text: title }), card({ class: "card list" }, kids)), n);
@@ -3095,12 +3135,23 @@ function viewPair() {
 
 /* One question at a time. The choices are a draft kept here (a screen redraws itself, so a field's value lives in
    `reg.draft`, not in the page). Nothing reaches the portal from here except "Start watching" and "Register this one",
-   each after a clear "what changes"; checking only reads, practice only plays on a made-up portal. */
-const reg = { step: 0, draft: null, busy: "", practice: null, scenario: "", real: false, sure: -1, timer: null, watch: 24 };
+   each after a clear "what changes"; checking only reads, practice only plays on a made-up portal. Every part that
+   needs explaining has an (i): it opens a short note instead of a line of text under it. */
+const reg = { step: 0, draft: null, busy: "", practice: null, scenario: "", real: false, sure: -1, timer: null, watch: 24, practiceOpen: false };
 const REG_STEPS = 6;
 const REG_DAYS = { en: { Sun: "Sun", Mon: "Mon", Tue: "Tue", Wed: "Wed", Thu: "Thu", Sat: "Sat" },
                    ar: { Sun: "الأحد", Mon: "الاثنين", Tue: "الثلاثاء", Wed: "الأربعاء", Thu: "الخميس", Sat: "السبت" } };
 const REG_TIMES = (() => { const out = []; for (let m = 7 * 60; m <= 19 * 60; m += 30) out.push(`${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`); return out; })();
+
+function infoButton(key) {
+  return h("button", { type: "button", class: "info-btn", "aria-label": t("regInfo"),
+    onClick: (e) => { e.stopPropagation(); openSheet({ kind: "info", title: t(key), text: t(key + "Info") }); }, text: "i" });
+}
+
+function sheetInfo(s) {
+  return { label: s.title, el: h("div", { class: "sheet-body" }, h("h2", { dir: "auto", text: s.title }),
+    h("p", { class: "info-text", dir: "auto", text: s.text }), h("button", { type: "button", class: "btn primary", onClick: closeSheet, text: t("close") })) };
+}
 
 function regDraft(d) {
   if (!reg.draft) {
@@ -3144,9 +3195,15 @@ function regGrid(lines) {
   return h("pre", { class: "reg-grid", dir: "ltr", text: (lines || []).join("\n") });
 }
 
-function regChoice(title, sub, on, pick) {
-  return h("button", { type: "button", class: "reg-choice" + (on ? " on" : ""), role: "radio", "aria-checked": String(on), onClick: pick },
-    h("strong", { text: title }), h("span", { class: "muted small", text: sub }));
+function regLine(title, key, end) {
+  /* A row of a card: its name, an (i) when it needs explaining, and what you set on the right. */
+  return h("div", { class: "reg-line" }, h("span", { class: "reg-name" }, h("span", { dir: "auto", text: title }), key ? infoButton(key) : null), end);
+}
+
+function regChoice(title, key, on, pick) {
+  const go = (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); pick(); } };
+  return h("div", { class: "reg-choice" + (on ? " on" : ""), role: "radio", tabindex: "0", "aria-checked": String(on), onClick: pick, onKeydown: go },
+    h("span", { class: "reg-radio", "aria-hidden": "true" }), h("strong", { dir: "auto", text: title }), infoButton(key));
 }
 
 function regStepper(value, min, max, set, label, text) {
@@ -3156,66 +3213,66 @@ function regStepper(value, min, max, set, label, text) {
     h("button", { type: "button", class: "mini-btn", "aria-label": "+", disabled: value >= max || null, onClick: () => { set(value + 1); render(); }, text: "+" }));
 }
 
-function regChips(key, p, days, locked) {
+function regChips(key, p) {
+  const days = REG_DAYS[prefs.lang] || REG_DAYS.en;
   return h("div", { class: "chips reg-days" }, (app.register.days || []).map((day) => h("button", { type: "button",
-    class: "chip" + ((p[key] || []).includes(day) ? " on" : ""), "aria-pressed": String((p[key] || []).includes(day)), disabled: locked || null,
+    class: "chip" + ((p[key] || []).includes(day) ? " on" : ""), "aria-pressed": String((p[key] || []).includes(day)),
     onClick: () => { const set = new Set(p[key] || []); set.has(day) ? set.delete(day) : set.add(day); p[key] = [...set]; render(); }, text: days[day] || day })));
 }
 
-function regTimeSelect(p, key, label) {
-  const el = h("select", { class: "field", "aria-label": label },
+function regTimeSelect(p, key, label, info) {
+  const el = h("select", { class: "field reg-select", "aria-label": label },
     h("option", { value: "", text: t("regNoPref") }), REG_TIMES.map((x) => h("option", { value: x, text: x, selected: p[key] === x || null })));
   el.addEventListener("change", () => { p[key] = el.value; });
-  return h("label", { class: "row slim" }, rowText(label), el);
+  return regLine(label, info, el);
 }
 
-function regRules(g) {
-  /* The choices in plain sentences: what the page shows before anything is done. */
+function regRules(g, d) {
+  /* The choices in plain sentences. */
   const days = REG_DAYS[prefs.lang] || REG_DAYS.en;
   const p = g.prefs, list = (xs) => xs.map((x) => days[x] || x).join(", ");
-  const rows = [g.pick_for_me ? t("regRuleAuto", { n: g.hours[1] }) : t("regRuleMine", { n: g.hours[1], x: g.wants.map((w) => w.name || w.code).join(", ") })];
+  const known = new Map(((d && d.courses) || []).map((c) => [c.code, inLang(c.name, c.name_ar || c.name)]));
+  const rows = [g.pick_for_me ? t("regRuleAuto", { n: g.hours[1] })
+    : t("regRuleMine", { n: g.hours[1], x: g.wants.map((w) => known.get(w.code) || w.name || w.code).join(", ") })];
   if (p.prefer_days.length) rows.push(t("regRulePrefer", { x: list(p.prefer_days) }));
   if (p.avoid_days.length) rows.push(t("regRuleAvoid", { x: list(p.avoid_days) }));
   if (p.max_days) rows.push(t("regRuleMax", { n: p.max_days }));
   if (p.earliest) rows.push(t("regRuleFirst", { x: p.earliest }));
   if (p.latest) rows.push(t("regRuleLast", { x: p.latest }));
   rows.push(g.ask_first ? t("regRuleAsk") : t("regRuleGo"));
-  return h("ul", { class: "reg-did" }, rows.map((x) => h("li", { dir: "auto", text: x })));
+  return h("ul", { class: "reg-rules" }, rows.map((x) => h("li", { dir: "auto", text: x })));
 }
 
 function regSteps(d) {
-  const g = regDraft(d), days = REG_DAYS[prefs.lang] || REG_DAYS.en, p = g.prefs;
-  const hoursNow = g.hours[1];
+  const g = regDraft(d), p = g.prefs, hoursNow = g.hours[1];
   const body = {
     1: () => {
-      const chosen = new Set(g.wants.map((w) => w.code));
       const list = (d.courses || []).map((c) => {
         const want = g.wants.find((w) => w.code === c.code);
-        return h("div", { class: "row slim" },
+        return h("div", { class: "reg-course" },
           h("button", { type: "button", class: "reg-tick" + (want ? " on" : ""), role: "checkbox", "aria-checked": String(!!want), "aria-label": c.name,
             onClick: () => { if (want) g.wants.splice(g.wants.indexOf(want), 1); else g.wants.push({ code: c.code, name: c.name, must: false }); render(); } },
             want ? icon("check", 16) : null),
-          rowText(inLang(c.name, c.name_ar || c.name), t("regHoursUnit", { n: c.hours })),
+          h("span", { class: "reg-name grow" }, h("strong", { dir: "auto", text: inLang(c.name, c.name_ar || c.name) }),
+            h("span", { class: "muted small", text: t("regHoursUnit", { n: c.hours }) })),
           want ? h("button", { type: "button", class: "mini-btn" + (want.must ? " strong" : ""), "aria-pressed": String(want.must),
             onClick: () => { want.must = !want.must; render(); }, text: "★ " + t("regMust") }) : null);
       });
       return [h("div", { class: "stack", role: "radiogroup" },
-          regChoice(t("regAuto"), t("regAutoSub"), g.pick_for_me, () => { g.pick_for_me = true; render(); }),
-          regChoice(t("regMine"), t("regMineSub"), !g.pick_for_me, () => { g.pick_for_me = false; render(); })),
-        !g.pick_for_me ? card({ class: "card list" }, list.length ? list : h("p", { class: "empty", text: t("regNoCourses") })) : null,
-        h("h2", { class: "group-title", text: t("regHoursTitle") }),
-        card({ class: "card" }, h("div", { class: "row" }, rowText(t("regHoursSub")),
+          regChoice(t("regAuto"), "regAuto", g.pick_for_me, () => { g.pick_for_me = true; render(); }),
+          regChoice(t("regMine"), "regMine", !g.pick_for_me, () => { g.pick_for_me = false; render(); })),
+        !g.pick_for_me ? card({ class: "card padded reg-courses" }, list.length ? list : h("p", { class: "empty", text: t("regNoCourses") })) : null,
+        card({ class: "card padded" }, regLine(t("regHoursTitle"), "regHoursTitle",
           regStepper(hoursNow, 3, 21, (v) => { g.hours = [Math.min(12, v), v]; }, t("regHoursTitle"), t("regHoursUnit", { n: hoursNow }))))];
     },
-    2: () => [card({ class: "card" }, regChips("prefer_days", p, days, false))],
-    3: () => [card({ class: "card" }, regChips("avoid_days", p, days, false)),
-      h("h2", { class: "group-title", text: t("regMaxDays") }),
-      card({ class: "card" }, h("div", { class: "row" }, rowText(t("regMaxDaysSub")),
+    2: () => [card({ class: "card padded" }, regChips("prefer_days", p))],
+    3: () => [card({ class: "card padded" }, regChips("avoid_days", p)),
+      card({ class: "card padded" }, regLine(t("regMaxDays"), "regMaxDays",
         regStepper(p.max_days || 6, 1, 6, (v) => { p.max_days = v >= 6 ? null : v; }, t("regMaxDays"), p.max_days ? String(p.max_days) : t("regAny"))))],
-    4: () => [card({ class: "card list" }, regTimeSelect(p, "earliest", t("regFirst")), regTimeSelect(p, "latest", t("regLast")))],
+    4: () => [card({ class: "card padded reg-lines" }, regTimeSelect(p, "earliest", t("regFirst"), "regFirst"), regTimeSelect(p, "latest", t("regLast"), "regLast"))],
     5: () => [h("div", { class: "stack", role: "radiogroup" },
-      regChoice(t("regAsk"), t("regAskSub"), g.ask_first, () => { g.ask_first = true; render(); }),
-      regChoice(t("regGo"), t("regGoSub"), !g.ask_first, () => { g.ask_first = false; render(); }))],
+      regChoice(t("regAsk"), "regAsk", g.ask_first, () => { g.ask_first = true; render(); }),
+      regChoice(t("regGo"), "regGo", !g.ask_first, () => { g.ask_first = false; render(); }))],
     6: () => regReview(d),
   }[reg.step]();
   const ok = reg.step !== 1 || g.pick_for_me || g.wants.length;
@@ -3224,20 +3281,23 @@ function regSteps(d) {
     reg.step < REG_STEPS ? h("button", { type: "button", class: "btn primary", disabled: !ok || null,
       onClick: () => { reg.step += 1; render(); }, text: t("regNext") }) : null);
   const dots = h("div", { class: "reg-dots", "aria-hidden": "true" }, Array.from({ length: REG_STEPS }, (_, i) => h("span", { class: i < reg.step ? "on" : "" })));
-  return h("div", { class: "stack" }, h("div", { class: "muted small", text: t("regOf", { n: reg.step, total: REG_STEPS }) }), dots,
-    h("h2", { class: "reg-title", text: t("reg" + reg.step + "Title") }), h("p", { class: "muted", text: t("reg" + reg.step + "Sub") }), body, nav);
+  return h("div", { class: "reg-wrap" },
+    h("div", { class: "reg-top" }, h("span", { class: "muted small", text: t("regOf", { n: reg.step, total: REG_STEPS }) }), dots),
+    h("div", { class: "reg-head" }, h("h2", { class: "reg-title", dir: "auto", text: t("reg" + reg.step + "Title") }), infoButton("reg" + reg.step + "Title")),
+    h("div", { class: "reg-body" }, body), nav);
 }
 
-function regOptionCard(o, i, d) {
+function regOptionCard(o, i) {
   const sure = reg.sure === i;
-  return card({ class: "card reg-option" },
-    h("strong", { text: t("regOption", { n: i + 1 }) }), h("span", { class: "muted small", text: o.summary }), regGrid(o.grid),
-    h("h3", { class: "group-title", text: t("regChanges") }),
-    h("ul", { class: "reg-did" }, o.drops.length || o.adds.length
+  const changes = o.drops.length || o.adds.length;
+  return card({ class: "card padded reg-option" },
+    h("div", { class: "reg-head" }, h("strong", { text: t("regOption", { n: i + 1 }) }), infoButton("regChanges")),
+    h("span", { class: "muted small", dir: "auto", text: o.summary }), regGrid(o.grid),
+    h("ul", { class: "reg-rules" }, changes
       ? [...o.drops.map((x) => h("li", { dir: "auto", text: t("regDrop", { x }) })), ...o.adds.map((x) => h("li", { dir: "auto", text: t("regAdd", { x }) }))]
       : [h("li", { text: t("regNoChange") })]),
     o.gives_up.length ? h("p", { class: "muted small", dir: "auto", text: t("regGives", { x: o.gives_up.join("; ") }) }) : null,
-    o.drops.length || o.adds.length ? h("button", { type: "button", class: "btn danger-btn" + (sure ? " sure" : ""), disabled: !!reg.busy || null,
+    changes ? h("button", { type: "button", class: "btn danger-btn" + (sure ? " sure" : ""), disabled: !!reg.busy || null,
       onClick: async () => {
         if (!sure) { reg.sure = i; render(); return; }
         reg.sure = -1;
@@ -3246,87 +3306,105 @@ function regOptionCard(o, i, d) {
 }
 
 function regReview(d) {
-  const g = regDraft(d), look = d.look, kids = [regRules(g)];
+  const g = regDraft(d), look = d.look, kids = [card({ class: "card padded" }, regRules(g, d))];
   kids.push(h("button", { type: "button", class: "btn soft", disabled: d.busy || d.looking || !!reg.busy || !d.login || null,
     onClick: async () => { reg.sure = -1; regTake(await regAct({ action: "look", goal: g }, "look")); render(); },
-    text: d.looking ? t("regChecking") : t("regCheck") }), h("p", { class: "muted small", text: t("regCheckSub") }));
+    text: d.looking ? t("regChecking") : t("regCheck") }));
   if (!d.login) kids.push(h("p", { class: "foot", text: t("regLogin") }));
   if (look && !d.looking) {
     if (look.state === "closed" || look.state === "unavailable" || look.state === "error") {
-      kids.push(card({ class: "card" }, h("strong", { text: look.state === "error" ? t("regNoAnswer") : t("regClosed") }),
-        h("p", { class: "muted", text: look.state === "error" ? (look.text || "") : t("regClosedSub") })));
+      kids.push(card({ class: "card padded" }, h("strong", { text: look.state === "error" ? t("regNoAnswer") : t("regClosed") }),
+        look.state === "error" && look.text ? h("p", { class: "muted", text: look.text }) : null));
     } else {
-      (look.options || []).forEach((o, i) => kids.push(regOptionCard(o, i, d)));
-      if (!(look.options || []).length) kids.push(card({ class: "card" }, h("strong", { text: t("regNothing") }),
+      (look.options || []).forEach((o, i) => kids.push(regOptionCard(o, i)));
+      if (!(look.options || []).length) kids.push(card({ class: "card padded" }, h("strong", { text: t("regNothing") }),
         (look.help || []).length ? h("p", { class: "muted", text: t("regTry") }) : null,
         (look.help || []).map((x) => h("div", { class: "reg-option" }, h("span", { dir: "auto", text: x.text }), regGrid(x.grid))),
         (look.missing || []).map((m) => h("p", { class: "muted small", dir: "auto", text: `${m.want}: ${m.reason}` }))));
     }
   }
-  kids.push(h("h2", { class: "group-title", text: t("regWatch") }),
-    segmented(t("regWatch"), [[8, t("regH8")], [24, t("regD1")], [72, t("regD3")], [168, t("regD7")]], reg.watch, (v) => { reg.watch = v; render(); }),
+  kids.push(card({ class: "card padded" }, regLine(t("regWatch"), "regWatch"),
+      segmented(t("regWatch"), [[8, t("regH8")], [24, t("regD1")], [72, t("regD3")], [168, t("regD7")]], reg.watch, (v) => { reg.watch = v; render(); })),
     h("button", { type: "button", class: "btn primary", disabled: !!reg.busy || !d.login || !(g.pick_for_me || g.wants.length) || null,
       onClick: async () => {
         const end = new Date(Date.now() + reg.watch * 3600 * 1000), pad = (n) => String(n).padStart(2, "0");
         g.until = `${end.getFullYear()}-${pad(end.getMonth() + 1)}-${pad(end.getDate())}T${pad(end.getHours())}:${pad(end.getMinutes())}:00`;
         const a = await regAct({ action: "start", goal: g }, "start"); regTake(a); if (a) { reg.step = 0; reg.draft = null; notify(t("regOn")); } render();
-      }, text: reg.busy === "start" ? "…" : t("regStart") }), h("p", { class: "muted small", text: t("regStartSub") }));
-  return h("div", { class: "stack" }, kids);
+      }, text: reg.busy === "start" ? "…" : t("regStart") }));
+  return h("div", { class: "reg-body" }, kids);
 }
 
 function regStatusCard(d) {
-  const w = (d.run && d.run.waiting) || null;
   const label = { waiting: t("regWaiting"), working: t("regWorking"), asks: t("regAsks"), done: t("regDone"), off: t("regOff") }[d.status];
-  const sub = { waiting: t("regWaitingSub"), working: t("regWorkingSub"), asks: t("regAsksSub"), done: t("regDoneSub"), off: t("regOffSub") }[d.status];
-  const kids = [card({ class: "card status-card" }, h("span", { class: "status-dot" + (d.armed ? " pulse" : ""), "aria-hidden": "true" }),
-    h("div", { class: "grow" }, h("strong", { text: label }), h("span", { class: "muted small", text: sub })))];
-  if (d.status === "asks" && w) {
-    kids.push(card({ class: "card reg-option" }, h("span", { class: "muted small", dir: "auto", text: w.summary }), regGrid(w.grid),
-      h("p", { class: "muted small", dir: "auto", text: t("regGives", { x: w.why }) }),
-      h("div", { class: "row-actions" },
-        h("button", { type: "button", class: "btn primary", disabled: !!reg.busy || null, text: t("regYes"),
-          onClick: async () => { regTake(await regAct({ action: "approve" }, "approve")); render(); } }),
-        h("button", { type: "button", class: "btn", disabled: !!reg.busy || null, text: t("regNo"),
-          onClick: async () => { regTake(await regAct({ action: "stop" }, "stop")); render(); } }))));
-  } else if (d.armed) {
-    kids.push(h("button", { type: "button", class: "btn danger-btn", disabled: !!reg.busy || null, text: t("regTurnOff"),
-      onClick: async () => { regTake(await regAct({ action: "stop" }, "stop")); render(); } }));
-  }
-  return kids;
+  return card({ class: "card status-card reg-status" }, h("span", { class: "status-dot" + (d.armed ? " pulse" : ""), "aria-hidden": "true" }),
+    h("div", { class: "grow" }, h("strong", { dir: "auto", text: label })), infoButton("regStatus"));
+}
+
+function regAskCard(d) {
+  const w = (d.run && d.run.waiting) || null;
+  if (d.status !== "asks" || !w) return null;
+  return card({ class: "card padded reg-option" }, h("strong", { text: t("regAsks") }),
+    h("span", { class: "muted small", dir: "auto", text: w.summary }), regGrid(w.grid),
+    h("p", { class: "muted small", dir: "auto", text: t("regGives", { x: w.why }) }),
+    h("div", { class: "reg-nav" },
+      h("button", { type: "button", class: "btn primary", disabled: !!reg.busy || null, text: t("regYes"),
+        onClick: async () => { regTake(await regAct({ action: "approve" }, "approve")); render(); } }),
+      h("button", { type: "button", class: "btn", disabled: !!reg.busy || null, text: t("regNo"),
+        onClick: async () => { regTake(await regAct({ action: "stop" }, "stop")); render(); } })));
+}
+
+function regChoicesCard(d) {
+  /* Your choices, always with a way to change them. While it is watching, changing turns it off first. */
+  const change = async () => {
+    if (d.armed) { const a = await regAct({ action: "stop" }, "stop"); regTake(a); if (!a) return; }
+    reg.draft = null; reg.step = 1; render();
+  };
+  return card({ class: "card padded" },
+    h("div", { class: "reg-head" }, h("strong", { text: t("regChoices") }), infoButton("regChoices")),
+    regRules(d.goal, d),
+    h("button", { type: "button", class: "btn", disabled: !!reg.busy || null, onClick: change }, icon("edit", 16), t("regChange")));
 }
 
 function regPracticeCard(d) {
   const blocked = d.armed || d.busy || !!reg.busy;
-  const rows = (d.practice || []).map((s) => h("div", { class: "row" }, rowText(s.title, s.about),
+  const rows = (d.practice || []).map((s) => h("div", { class: "reg-line" }, h("span", { class: "reg-name" }, h("strong", { dir: "auto", text: s.title }), infoButtonText(s.title, s.about)),
     h("button", { type: "button", class: "mini-btn strong", disabled: blocked || null,
       onClick: async () => { reg.scenario = s.id; const a = await regAct({ action: "practice", scenario: s.id, real: reg.real, goal: regDraft(d) }, "practice"); if (a) reg.practice = a; render(); },
       text: reg.busy === "practice" && reg.scenario === s.id ? "…" : t("regTryIt") })));
   const r = reg.practice;
-  const result = r ? card({ class: "card reg-result" }, h("strong", { text: r.title }), r.setup ? h("p", { class: "muted small", dir: "auto", text: r.setup }) : null,
+  const result = r ? card({ class: "card padded reg-result" }, h("strong", { text: r.title }),
     h("h3", { class: "group-title", text: t("regMessages") }),
     r.messages.length ? r.messages.map((m, i) => h("div", { class: "reg-msg" }, h("span", { class: "muted small", text: t("regMessage", { n: i + 1 }) }),
       h("pre", { class: "reg-grid", dir: "auto", text: m }))) : h("p", { text: t("regNoMessages") }),
-    h("h3", { class: "group-title", text: t("regDid") }), h("ul", { class: "reg-did" }, r.did.map((x) => h("li", { dir: "auto", text: x }))),
+    h("h3", { class: "group-title", text: t("regDid") }), h("ul", { class: "reg-rules" }, r.did.map((x) => h("li", { dir: "auto", text: x }))),
     h("p", { text: r.ended }), r.week && r.week.length ? [h("h3", { class: "group-title", text: t("regWeek") }), regGrid(r.week)] : null) : null;
   const box = h("details", { class: "reg-practice", open: reg.practiceOpen || null }, h("summary", { text: t("regPractice") }),
-    h("p", { class: "foot", text: t("regPracticeSub") }), card({ class: "card list" }, rows), result);
+    h("div", { class: "reg-body" }, card({ class: "card padded reg-lines" }, rows), result));
   box.addEventListener("toggle", () => { reg.practiceOpen = box.open; });         // a redraw keeps it as you left it
   return box;
 }
 
+function infoButtonText(title, text) {
+  return h("button", { type: "button", class: "info-btn", "aria-label": t("regInfo"),
+    onClick: (e) => { e.stopPropagation(); openSheet({ kind: "info", title, text }); }, text: "i" });
+}
+
 function viewRegister(d) {
   regWatch();
-  const g = d.goal;
   const head = pageHead(t("register"), t("registerSub"));
-  if (d.status !== "off") return h("div", { class: "page narrow" }, head, ...regStatusCard(d));
   if (reg.step) return h("div", { class: "page narrow" }, head, regSteps(d));
-  const kids = [h("p", { class: "muted", text: g ? t("regHave") : t("regIntro") })];
-  if (g) kids.push(card({ class: "card" }, regRules(g)));
-  kids.push(h("button", { type: "button", class: "btn primary", text: g ? t("regChange") : t("regBegin"),
-    onClick: () => { reg.step = 1; render(); } }));
-  if (g) kids.push(h("button", { type: "button", class: "btn soft", text: t("regCheck"),
+  if (!d.goal) {
+    return h("div", { class: "page narrow" }, head, h("div", { class: "reg-body" },
+      card({ class: "card padded" }, h("div", { class: "reg-head" }, h("strong", { text: t("regIntro") }), infoButton("regIntro"))),
+      h("button", { type: "button", class: "btn primary", text: t("regBegin"), onClick: () => { reg.step = 1; render(); } })),
+      regPracticeCard(d));
+  }
+  const kids = [regStatusCard(d), regAskCard(d), regChoicesCard(d)];
+  if (d.armed) kids.push(h("button", { type: "button", class: "btn danger-btn", disabled: !!reg.busy || null, text: t("regTurnOff"),
+    onClick: async () => { regTake(await regAct({ action: "stop" }, "stop")); render(); } }));
+  else kids.push(h("button", { type: "button", class: "btn primary", text: d.status === "done" ? t("regCheckAgain") : t("regCheckStart"),
     onClick: () => { reg.step = REG_STEPS; render(); } }));
-  return h("div", { class: "page narrow" }, head, h("div", { class: "stack" }, kids), regPracticeCard(d));
+  return h("div", { class: "page narrow" }, head, h("div", { class: "reg-body" }, kids), regPracticeCard(d));
 }
 
 function viewError() {
@@ -3363,8 +3441,7 @@ function renderNav() {
     ...phone, ...desk,
     h("div", { class: "grow" }),
     h("a", { href: "#settings", class: "desk-only", "aria-current": app.tab === "settings" ? "page" : null }, icon("settings"), h("span", { text: t("settings") })),
-    h("div", { class: "desk-only status" }, h("span", { class: "muted small", text: s && s.checking ? t("checking") : t("allRunning") }),
-      h("button", { type: "button", class: "text-btn", onClick: checkNow, text: t("checkNow") })));
+    h("div", { class: "desk-only status" }, h("span", { class: "muted small", text: s && s.checking ? t("checking") : t("allRunning") })));
 }
 
 // ------------------------------------------------------------------ the glass tab bar (phone)
