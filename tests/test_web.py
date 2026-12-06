@@ -1808,6 +1808,34 @@ def test_courses_without_sections_that_are_not_registered_by_timetable_go_under_
     assert "look.deep && c.allowed !== false && !mine(c) && !c.sections.length && NO_TIMETABLE.test" in script
 
 
+def test_today_says_the_term_is_finished_once_every_final_mark_is_in():
+    """Today carries a term-finished card when Finals Watch has read every final mark, and not before; the registration
+    banner does not depend on which term it is (summer, first or second)."""
+    import tempfile
+    from pathlib import Path
+    from uninotifier import finals
+    from uninotifier.web import data, server
+    keep = finals.STATE_FILE
+    with tempfile.TemporaryDirectory() as tmp:
+        finals.STATE_FILE = Path(tmp) / "finals.json"
+        try:
+            assert data._term_done() is None, "nothing read yet"
+            state = finals.load()
+            state.update(complete=False, total=5, published=3, term="Summer 2027")
+            finals.save(state)
+            assert data._term_done() is None, "marks still missing"
+            state.update(complete=True, published=5)
+            finals.save(state)
+            assert data._term_done() == {"term": "Summer 2027", "total": 5}
+        finally:
+            finals.STATE_FILE = keep
+    script = (server.STATIC_DIR / "app.js").read_text(encoding="utf-8")
+    assert "d.term_done ? enter(" in script and "termDoneTitle" in script
+    import inspect
+    from uninotifier import registration_watch
+    assert "term" not in inspect.getsource(registration_watch.observe).lower(), "registration opening is not tied to a term name"
+
+
 def test_today_says_registration_is_open_only_while_the_watch_has_just_seen_it_open():
     """The Today banner follows registration_watch: shown while the last look (under ten minutes old) saw it open, gone
     when it closes or when the watch has gone quiet."""
