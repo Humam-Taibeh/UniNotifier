@@ -1807,6 +1807,38 @@ def test_the_balance_watch_tells_you_only_when_the_balance_changed():
         balance_watch.STATE_FILE, portal.fetch_many, notifier.send_png_file, notifier.send_message = keep
 
 
+def test_an_unattended_balance_look_also_refreshes_the_copy_the_app_shows():
+    """The app shows the balance from the portal cache. The hourly look used to update only the watch's own note, so the app kept
+    showing a days-old balance (1,227.5) after the real one had become 0. Every readable look now refreshes that copy too."""
+    import importlib
+    import tempfile
+    from pathlib import Path
+    from uninotifier import balance_watch, notifier, portal
+    balance_flow = importlib.import_module("uninotifier.bot.balance_flow")
+    portal_flow = importlib.import_module("uninotifier.bot.portal_flow")
+    keep = (balance_watch.STATE_FILE, portal_flow.CACHE_DIR, portal.fetch_many, notifier.send_png_file, notifier.send_message)
+    try:
+        folder = Path(tempfile.mkdtemp())
+        balance_watch.STATE_FILE, portal_flow.CACHE_DIR = folder / "balance_watch.json", folder / "cache"
+        notifier.send_png_file = lambda *a, **k: True
+        notifier.send_message = lambda *a, **k: True
+
+        def reads(total):
+            portal.fetch_many = lambda sections, ask: {"balance": portal.Result("balance", True, b"PNG", [], {"balance": total}, [], [])}
+
+        reads(1227.5)
+        balance_flow.check_once()
+        assert portal_flow.load_cached("balance")[0].figures["balance"] == 1227.5
+        reads(0.0)                                                                       # paid: the app must say 0 at once
+        assert balance_flow.check_once() is True
+        assert portal_flow.load_cached("balance")[0].figures["balance"] == 0.0
+        portal.fetch_many = lambda sections, ask: {"balance": portal.Result("balance", False, None, [], {}, [], [])}
+        balance_flow.check_once()                                                        # an unreadable look keeps the last copy
+        assert portal_flow.load_cached("balance")[0].figures["balance"] == 0.0
+    finally:
+        balance_watch.STATE_FILE, portal_flow.CACHE_DIR, portal.fetch_many, notifier.send_png_file, notifier.send_message = keep
+
+
 def test_the_registration_page_is_read_said_and_watched():
     """The portal's e-registration page says 'غير مسموح التسجيل بهذه الفترة' while it is closed. The Register button reads it and says
     so (its sentence, the screenshot); the watch tells you ONCE when that sentence is gone; a first look that finds it closed is silent."""

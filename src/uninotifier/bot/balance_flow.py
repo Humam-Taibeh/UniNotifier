@@ -27,6 +27,7 @@ def check_once() -> bool:
     if total is None:
         balance_watch.skipped()
         return False
+    portal_flow.save_cached(result)                     # the app shows this copy: keep it as new as the watch's own note
     before = balance_watch.observe(total)
     if not balance_watch.changed(before, total):
         return False

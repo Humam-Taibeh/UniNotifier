@@ -736,7 +736,7 @@ def test_the_last_automatic_messages_reach_the_phone_too():
             assert cambridge.send("📘 *New Cambridge One assignment*", "Unit 4", "https://cambridge.example/b")
             assert last()["kind"] == "moodle" and "Unit 4" in last()["text"]
 
-            portal.fetch_many = lambda sections, ask, **k: {"balance": SimpleNamespace(figures={"balance": 120.0},
+            portal.fetch_many = lambda sections, ask, **k: {"balance": SimpleNamespace(section="balance", figures={"balance": 120.0},
                                                                                        found=True, png=None)}
             balance_watch.observe = lambda total: 80.0
             balance_watch.changed = lambda before, total: True
