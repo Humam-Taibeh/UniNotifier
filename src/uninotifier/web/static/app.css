@@ -739,3 +739,18 @@ details.term[open] { background: var(--bg); padding-bottom: 10px; }
 @keyframes pulse { 0%, 100% { box-shadow: 0 0 0 0 var(--accent-soft); } 50% { box-shadow: 0 0 0 7px var(--accent-soft); } }
 [data-motion="reduce"] *, [data-motion="reduce"] *::before { animation: none !important; transition: none !important; }
 @media (prefers-reduced-motion: reduce) { *, *::before { animation: none !important; transition: none !important; } }
+
+/* Register for me */
+.chips { display: flex; flex-wrap: wrap; gap: 6px; justify-content: flex-end; }
+.chip { padding: 6px 10px; border-radius: 999px; border: 1px solid var(--line-2); background: transparent; color: var(--ink); font-size: 13px; }
+.chip.on { background: var(--accent-soft); border-color: var(--accent); font-weight: 600; }
+.chip[disabled] { opacity: .55; }
+.reg-num { width: 84px; text-align: center; }
+.reg-grid { margin: 8px 0; padding: 10px 12px; border-radius: 12px; background: var(--sunk); font: 12px/1.6 ui-monospace, Consolas, monospace; overflow-x: auto; white-space: pre; }
+.reg-option { display: flex; flex-direction: column; gap: 4px; padding: 8px 0; border-top: 1px solid var(--line-2); }
+.reg-msg { margin-top: 6px; }
+.reg-result { display: flex; flex-direction: column; gap: 6px; }
+.reg-did { margin: 0; padding-inline-start: 20px; font-size: 14px; line-height: 1.6; }
+label.row.slim > .field { flex: 0 0 150px; width: 150px; }
+.reg-days { flex-wrap: wrap; }
+.reg-days .chips { flex: 1 1 100%; justify-content: flex-start; }

@@ -59,11 +59,11 @@ SCREENS = {"/api/today": "today", "/api/inbox": "inbox", "/api/degree": "degree"
            "/api/settings": "settings", "/api/tasks": "tasks_screen", "/api/week": "week",
            "/api/plan": "registration_plan", "/api/finals": "finals_screen", "/api/courses": "courses_screen",
            "/api/grades": "grades_screen", "/api/record": "record", "/api/guest": "guest",
-           "/api/portal-code": "portal_code", "/api/signin": "microsoft_signin"}
+           "/api/portal-code": "portal_code", "/api/signin": "microsoft_signin", "/api/register": "register_screen"}
 ACTIONS = ("/api/settings", "/api/check", "/api/reminders", "/api/absences", "/api/finals-check",
            "/api/attend-day", "/api/marks", "/api/gpa-plan", "/api/guest", "/api/portal-code", "/api/signin", "/api/done", "/api/update",
            "/api/push/subscribe", "/api/push/unsubscribe", "/api/push/test", "/api/push/quiet",
-           "/api/push/chat")   # POST: web/actions.py
+           "/api/push/chat", "/api/register")   # POST: web/actions.py
 FILES = {"/api/timetable.png": ("png", "image/png"),                # the weekly timetable (data.timetable_file)
          "/api/timetable.pdf": ("pdf", "application/pdf")}
 SAVED_TYPES = {".pdf": ("application/pdf", "inline"), ".png": ("image/png", "inline"),   # a saved lecture file: how
@@ -415,6 +415,10 @@ class Handler(BaseHTTPRequestHandler):
             if path == "/api/guest":                    # another student's record, once (web/guest.py)
                 from uninotifier.web import guest
                 answer, problem = guest.act(request)
+                return self._json(200, answer) if answer else self._json(400, {"error": problem})
+            if path == "/api/register":                 # the registration helper's page (web/register.py)
+                from uninotifier.web import register
+                answer, problem = register.act(request)
                 return self._json(200, answer) if answer else self._json(400, {"error": problem})
             if path == "/api/gpa-plan":
                 answer, problem = actions.gpa_plan(request)

@@ -354,7 +354,7 @@ def test_the_app_files_are_safe_and_complete():
     routes = re.search(r"const ROUTES = \{(.*?)\n\};", script, re.S).group(1)
     names = re.findall(r"^  (\w+): \{", routes, re.M)
     assert {"today", "week", "courses", "course", "updates", "me", "grades", "need", "plan", "reminders",
-            "attendance", "record", "guest", "settings"} == set(names)
+            "attendance", "record", "guest", "settings", "register"} == set(names)
     for name in names:
         assert name == "today" or f'app.tab === "{name}"' in script, name
     assert re.search(r'ALIASES = \{ inbox: "updates", tasks: "reminders", degree: "plan"', script)

@@ -1,0 +1,672 @@
+"""The registration helper: how the portal's rows are read, which schedule is chosen, and that the helper only ever
+changes what it was told to, only when switched on, and never confirms a schedule that is not the plan. No browser,
+no portal: a fake registration page stands in for the real one. Names, codes and times are invented."""
+
+import tempfile
+from pathlib import Path
+
+from uninotifier import autoregister, regdriver, regplanner as rp, regsections as rs
+
+
+# ---------------------------------------------------------------- helpers
+
+def sec(number, time_cell, activity="نظري", seats=20, status="مفتوحة"):
+    return rs.parse_section(["", number, time_cell, "room", "teacher", activity, status, str(seats)])
+
+
+def offer(code, name, *sections, hours=3.0, allowed=True, reason=""):
+    return rp.Offer(code, name, hours, allowed, reason, {"نظري": tuple(sections)} if sections else {})
+
+
+def term_offers():
+    """Six courses, two sections each unless said (invented, but with the shapes the portal has)."""
+    return [
+        offer("1000001", "تراكيب البيانات", sec("1", "[ 09:30_11:00 ] ح (و) ث (و)"), sec("2", "[ 11:00_12:30 ] ن (و) ر (و)")),
+        offer("1000002", "نظم الحوسبة", sec("1", "[ 14:00_15:30 ] ح (ن) ث (م)"), sec("2", "[ 09:30_11:00 ] ن (ن) ر (م)")),
+        offer("1000003", "الخوارزميات", sec("1", "[ 09:30_11:00 ] ح (و) ث (و)"), sec("2", "[ 08:00_09:30 ] ن (و) ر (و)")),
+        offer("1000004", "علم الادراك", sec("1", "[ 12:30_14:00 ] ح (و) ث (و)"), sec("2", "[ 15:30_17:00 ] ن (و) ر (و)")),
+        offer("1000005", "استرجاع المعلومات", sec("1", "[ 14:00_15:30 ] ن (م) ر (ن)")),
+        offer("1000006", "بحوث العمليات", sec("1", "[ 14:00_15:30 ] ح (م) ث (ن)")),
+    ]
+
+
+def goal(**over):
+    data = {"wants": [{"code": "1000001", "name": "تراكيب البيانات", "must": True}, {"code": "1000002", "name": "نظم الحوسبة"},
+                      {"code": "1000003", "name": "الخوارزميات"}, {"code": "1000004", "name": "علم الادراك"},
+                      {"code": "1000005", "name": "استرجاع المعلومات"}, {"code": "1000006", "name": "بحوث العمليات"}],
+            "hours": [18, 18], "prefs": {"earliest": "09:30", "max_days": 4}, "substitutes": True}
+    data.update(over)
+    return rp.goal_from_dict(data)
+
+
+def chosen(schedule):
+    return {p.name: p.sections[0].number for p in schedule.picks}
+
+
+# ---------------------------------------------------------------- reading the page
+
+def test_a_section_row_is_read_with_its_days_and_how_each_is_held():
+    s = sec("2", "[ 09:30_11:00 ] ن (ن) ر (م)", seats=22)
+    assert s.number == "2" and s.is_open and s.seats == 22 and s.activity == "نظري" and s.usable()
+    (slot,) = s.slots
+    assert (slot.start, slot.end) == (570, 660) and slot.days == (("Mon", "ن"), ("Wed", "م"))
+    assert slot.attends() == ("Wed",), "a blended course is on campus on its (م) day only, the (ن) day is from home"
+    assert sec("1", "[ 09:30_11:00 ] ح (و) ث (و)").slots[0].attends() == ("Sun", "Tue")
+    # arabic-indic digits, a lab with two ranges, a closed section, a full one and a row that says nothing
+    assert sec("١", "[ ٠٩:٣٠_١١:٠٠ ] ح (و)").slots[0].start == 570
+    lab = sec("3", "[ 08:00_09:30 ] س (و) [ 10:00_11:00 ] ح (و)", activity="عملي")
+    assert len(lab.slots) == 2 and lab.slots[0].days == (("Sat", "و"),)
+    assert not sec("1", "[ 09:30_11:00 ] ح (و)", status="مغلقة").usable()
+    assert not sec("1", "[ 09:30_11:00 ] ح (و)", status="غير مفتوحة").usable()
+    assert not sec("1", "[ 09:30_11:00 ] ح (و)", seats=0).usable()
+    assert rs.parse_section(["", "لا يوجد بيانات ..."]) is None
+    assert sec("1", "no time here").slots == () and not sec("1", "no time here").usable()
+
+
+def test_clashes_count_every_day_and_touching_ends_are_not_clashes():
+    a, b = rs.parse_slots("[ 09:30_11:00 ] ح (و) ث (و)")[0], rs.parse_slots("[ 11:00_12:30 ] ح (و)")[0]
+    assert not rs.overlaps(a, b)
+    assert rs.overlaps(a, rs.parse_slots("[ 10:00_11:30 ] ث (ن)")[0]), "an online day clashes too"
+    assert not rs.overlaps(a, rs.parse_slots("[ 09:30_11:00 ] ن (و) ر (و)")[0]), "other days"
+
+
+def test_the_course_list_and_the_schedule_table_are_read():
+    course = rs.parse_course(["0112212", "تراكيب البيانات", "3", "الكلية", "---", "م. عائلة تخصص(اجبارية)", "عرض الشعب"], True)
+    assert course.allowed and course.has_sections and not course.done and not course.taken and course.hours == 3
+    blocked = rs.parse_course(["0142351", "x", "3", "k", "هناك متطلبات سابقة لم تحققها بعد", "g"], False)
+    assert not blocked.allowed and rs.parse_course(["0420151", "x", "3", "k", "اجتزت هذا المقرر", "g"], False).done
+    assert rs.parse_course(["0420115", "x", "3", "k", "هذا المقرر مسجل مسبقا", "g"], False).taken
+    assert rs.parse_course(["0112212", "x", "3", "k", "---", "g", "", "هذا المقرر يحتوي على اكثر من نشاط"], False).multi_activity
+    assert rs.parse_course(["رمز", "x", "3", "k", "---", "g"], False) is None
+    row = ["0130221", "تراكيب البيانات", "3", "2", "[ 11:00_12:30 ] ن (و) ر (و)", "م9103", "نظري", "الكلية", "مثبتة", "حذف المادة المختارة"]
+    held = rs.parse_registered(row)
+    assert held.confirmed and held.section == "2" and held.activity == "نظري" and held.room == "م9103"
+    assert held.slots[0].days == (("Mon", "و"), ("Wed", "و")) and held.slots[0].start == 660, "the schedule row says when it meets"
+    assert not rs.parse_registered(row[:8] + ["غير مثبتة", "حذف"]).confirmed
+    short = rs.parse_registered(["0130221", "تراكيب البيانات", "3", "2", "نظري", "مثبتة", "حذف"])
+    assert short.confirmed and short.slots == () and short.activity == "نظري", "the older, shorter shape"
+
+
+# ---------------------------------------------------------------- choosing
+
+def test_the_chooser_finds_the_shortest_schedule_that_starts_late_enough():
+    plan = rp.solve(goal(), term_offers())
+    best = plan.best
+    assert best.hours == 18 and not best.violations and best.first == 570 and best.last == 930
+    assert chosen(best) == {"تراكيب البيانات": "2", "نظم الحوسبة": "2", "الخوارزميات": "1", "علم الادراك": "1",
+                            "استرجاع المعلومات": "1", "بحوث العمليات": "1"}
+    assert best.days == ("Sun", "Mon", "Tue", "Wed") and plan.missing == []
+    assert len(plan.schedules) > 1 and plan.schedules[1].score < best.score
+    assert rp.grid(best)[0].startswith("| Time |") and any("X" in row for row in rp.grid(best))
+
+
+def test_a_preference_is_relaxed_as_little_as_possible_and_named():
+    # three days only and nothing before 09:30 cannot both hold for 18 hours: it says which gives
+    plan = rp.solve(goal(prefs={"earliest": "09:30", "max_days": 3}), term_offers())
+    best = plan.best
+    assert best.hours == 18 and best.violations, "eighteen hours was kept; the preference gave way, and says so"
+    assert any("days on campus" in v or "starts 8:00" in v for v in best.violations)
+
+
+def test_a_must_course_comes_before_hours_and_a_closed_section_is_never_chosen():
+    offers = term_offers()
+    offers[0] = offer("1000001", "تراكيب البيانات", sec("1", "[ 09:30_11:00 ] ح (و) ث (و)", status="مغلقة"),
+                      sec("2", "[ 11:00_12:30 ] ن (و) ر (و)", seats=0))
+    plan = rp.solve(goal(), offers)
+    assert plan.best is not None and all(p.code != "1000001" for p in plan.best.picks)
+    assert any("every section is closed" in m.reason for m in plan.missing)
+    assert plan.ideal is not None and any(p.code == "1000001" for p in plan.ideal.picks), "what it would be if they opened"
+    assert plan.ideal.signature() != plan.best.signature()
+
+
+def test_a_course_that_cannot_be_had_is_replaced_by_one_the_portal_allows():
+    offers = term_offers()[:5] + [offer("1000007", "مادة بديلة", sec("1", "[ 12:30_14:00 ] ن (و) ر (و)"))]
+    offers[5:5] = []                                                    # operations research is not offered at all
+    plan = rp.solve(goal(), offers)
+    assert {p.name for p in plan.best.picks} >= {"مادة بديلة"} and plan.best.hours == 18
+    assert any("does not offer it" in m.reason for m in plan.missing)
+    assert rp.solve(goal(substitutes=False), offers).best.hours == 15
+    assert rp.solve(goal(exclude=["مادة بديلة"]), offers).best.hours == 15, "an excluded course is not a substitute either"
+    blocked = offers + [offer("1000008", "ممنوعة", sec("1", "[ 14:00_15:30 ] ن (و)"), allowed=False, reason="prereq")]
+    assert all(p.name != "ممنوعة" for p in rp.solve(goal(), blocked).best.picks)
+
+
+def test_the_portal_changing_a_course_name_is_matched_by_code_alias_or_name_and_numbers_must_agree():
+    assert rp.same_course("1", "تراكيب البيانات", "2", "تراكيب  البيانات")
+    assert rp.same_course("1", "برمجة علوم البيانات (1)", "9", "برمجة علوم البيانات (1)")
+    assert not rp.same_course("1", "برمجة علوم البيانات (1)", "2", "برمجة علوم البيانات (2)")
+    assert not rp.same_course("1", "علم الادراك والمعرفة", "2", "تميز الانماط واستدلال المعرفة")
+    renamed = [offer("2000009", "تميز الانماط واستدلال المعرفة", sec("1", "[ 12:30_14:00 ] ح (و) ث (و)"))]
+    want = {"wants": [{"code": "1000004", "name": "علم الادراك", "aliases": [{"code": "2000009", "name": "x"}]}]}
+    assert rp.solve(rp.goal_from_dict({**want, "hours": [3, 18]}), renamed).best.picks[0].code == "2000009"
+    assert rp.solve(rp.goal_from_dict({"wants": want["wants"][:1] and [{"code": "1000004", "name": "علم الادراك"}],
+                                       "hours": [3, 18], "substitutes": False}), renamed).best is not None, "no wanted course: an empty schedule"
+
+
+def test_fill_keeps_what_you_hold_and_improve_may_swap_it():
+    offers = term_offers()
+    held_algo = rp.Pick("1000003", "الخوارزميات", 3.0, (offers[2].activities["نظري"][1],), "held")      # section 2 at 08:00
+    fill = rp.solve(goal(mode="fill"), offers, [held_algo])
+    assert chosen(fill.best)["الخوارزميات"] == "2", "fill never touches what is held"
+    better = rp.solve(goal(mode="improve"), offers, [held_algo])
+    assert chosen(better.best)["الخوارزميات"] == "1" and not better.best.violations, "improve moves it to start at 09:30"
+
+
+def test_a_goal_that_makes_no_sense_is_refused_with_a_sentence():
+    for bad in ({"wants": [{}]}, {"wants": [{"code": "1"}], "hours": [20, 10]}, {"wants": [{"code": "1"}], "mode": "x"},
+                {"wants": [{"code": "1"}], "prefs": {"avoid_days": ["Fri"]}}, [], {"wants": [{"code": "1"}], "prefs": {"earliest": "9"}}):
+        try:
+            rp.goal_from_dict(bad)
+        except (ValueError, TypeError):
+            continue
+        raise AssertionError(f"accepted {bad!r}")
+
+
+# ---------------------------------------------------------------- the helper against a fake page
+
+class FakePage:
+    """A registration page: a catalogue, a schedule table that is staged until confirmed, a list of what was asked."""
+
+    def __init__(self, offers, closed_for=0, faces=None, hours=(12, 18), wrong_row=False, before=(), confirm_fails=False,
+                 shift_time=False):
+        self.offers = {o.code: o for o in offers}
+        self.closed_for, self.faces, self.hours, self.wrong_row = closed_for, faces or {}, hours, wrong_row
+        self.rows = list(before)
+        self.confirm_fails, self.shift_time, self.resets = confirm_fails, shift_time, 0
+        self.log, self.opened, self.confirmed_with = [], 0, []
+        self.discarded = 0
+        self.hold = {r.code: r for r in before}
+
+    def open(self, fresh=False):
+        self.opened += 1
+        if self.closed_for > 0:
+            self.closed_for -= 1
+            return "closed: not allowed in this period"
+        return "ready"
+
+    def limits(self):
+        return self.hours
+
+    def courses(self):
+        return [rs.CourseRow(o.code, o.name, o.hours, "k", "---" if o.allowed else o.reason, "g", bool(o.activities), False)
+                for o in self.offers.values()]
+
+    def sections(self, code):
+        return [s for group in self.offers[code].activities.values() for s in group]
+
+    def schedule(self):
+        return list(self.rows)
+
+    def add(self, code, section):
+        self.log.append(("add", code, section.number))
+        o = self.offers[code]
+        face = self.faces.get(code, (code, o.name))
+        number = "9" if self.wrong_row else section.number
+        slots = rs.parse_slots("[ 06:00_07:00 ] س (و)") if self.shift_time else section.slots
+        self.rows.append(rs.Registered(face[0], face[1], o.hours, number, section.activity, False, slots, section.room))
+        return list(self.rows)
+
+    def remove(self, code):
+        self.log.append(("remove", code))
+        self.rows = [r for r in self.rows if r.code != code]
+        return list(self.rows)
+
+    def confirm(self, password):
+        self.log.append(("confirm",))
+        self.confirmed_with.append(password)
+        if self.confirm_fails:
+            raise regdriver.RegistrationRefused("the portal did not accept the password")
+        self.rows = [rs.Registered(r.code, r.name, r.hours, r.section, r.activity, True, r.slots, r.room) for r in self.rows]
+        return "done"
+
+    def reset(self):
+        self.resets += 1
+
+    def discard(self):
+        self.discarded += 1
+        self.rows = list(self.hold.values())
+
+
+def sandbox():
+    """Throw-away files for the helper's goal, state, aliases and stop file."""
+    folder = Path(tempfile.mkdtemp())
+    keep = (autoregister.GOAL_FILE, autoregister.STATE_FILE, autoregister.ALIASES_FILE, autoregister.STOP_FILE)
+    autoregister.GOAL_FILE, autoregister.STATE_FILE = folder / "goal.json", folder / "state.json"
+    autoregister.ALIASES_FILE, autoregister.STOP_FILE = folder / "aliases.json", folder / "stop"
+    return keep
+
+
+def restore(keep):
+    autoregister.GOAL_FILE, autoregister.STATE_FILE, autoregister.ALIASES_FILE, autoregister.STOP_FILE = keep
+
+
+def test_the_helper_registers_the_plan_confirms_it_and_checks_the_result():
+    keep = sandbox()
+    try:
+        page = FakePage(term_offers(), faces={"1000006": ("9000006", "اسم آخر")})
+        told = []
+        out = autoregister.cycle(page, goal(), "secret-password")
+        assert out.kind == "registered"
+        assert [r.confirmed for r in page.rows] == [True] * 6 and sum(r.hours for r in page.rows) == 18
+        assert page.log[-1] == ("confirm",) and page.log.count(("confirm",)) == 1 and page.confirmed_with == ["secret-password"]
+        assert autoregister._read(autoregister.ALIASES_FILE)["1000006"] == {"code": "9000006", "name": "اسم آخر"}, \
+            "a course the portal shows under another name is learned the first time"
+        text = autoregister.report(out.snapshot, "Registered")
+        assert "secret-password" not in text and "| Time |" in text
+        again = autoregister.cycle(page, goal(), "secret-password")
+        assert again.kind == "same" and page.log.count(("confirm",)) == 1, "nothing left to do: nothing is touched"
+        told.append(text)
+    finally:
+        restore(keep)
+
+
+def test_without_a_password_it_only_looks_and_an_unarmed_driver_refuses_to_change_anything():
+    keep = sandbox()
+    try:
+        page = FakePage(term_offers())
+        out = autoregister.cycle(page, goal(), None)
+        assert out.kind == "would" and out.snapshot.plan.best.hours == 18 and page.log == [] and page.rows == []
+        driver = regdriver.Driver(None, None, armed=False)
+        for action in (lambda: driver.add("1", sec("1", "[ 09:30_11:00 ] ح (و)")), lambda: driver.remove("1"), lambda: driver.confirm("x")):
+            try:
+                action()
+            except regdriver.NotArmed:
+                continue
+            raise AssertionError("an unarmed driver changed something")
+    finally:
+        restore(keep)
+
+
+def test_a_staged_schedule_that_is_not_the_plan_is_thrown_away_and_never_confirmed():
+    keep = sandbox()
+    try:
+        page = FakePage(term_offers(), wrong_row=True)                       # the page puts every pick in section 9
+        try:
+            autoregister.cycle(page, goal(), "pw")
+        except regdriver.RegistrationRefused:
+            pass
+        else:
+            raise AssertionError("a wrong schedule was accepted")
+        assert ("confirm",) not in page.log and page.discarded == 1 and page.rows == []
+        big = FakePage(term_offers(), hours=(12, 18))
+        big.rows = [rs.Registered("5", "ما لا أعرفه", 6.0, "1", "نظري", True)]
+        big.hold = {"5": big.rows[0]}
+        out = autoregister.cycle(big, goal(), "pw")                           # a held course nobody could tie: kept, said
+        assert out.kind == "registered" and any("Kept as they are" in n for n in out.snapshot.notes)
+        assert any(r.code == "5" for r in big.rows) and sum(r.hours for r in big.rows) <= 18
+    finally:
+        restore(keep)
+
+
+def test_the_hours_the_page_allows_cap_the_goal():
+    keep = sandbox()
+    try:
+        page = FakePage(term_offers(), hours=(12, 15))
+        out = autoregister.cycle(page, goal(), "pw")
+        assert out.kind == "registered" and sum(r.hours for r in page.rows) == 15
+    finally:
+        restore(keep)
+
+
+def test_it_waits_for_registration_then_swaps_when_a_wanted_section_opens_and_stops_when_done():
+    keep = sandbox()
+    try:
+        offers = term_offers()
+        offers[0] = offer("1000001", "تراكيب البيانات", sec("1", "[ 09:30_11:00 ] ح (و) ث (و)", status="مغلقة"),
+                          sec("2", "[ 11:00_12:30 ] ن (و) ر (و)"))
+        page = FakePage(offers, closed_for=2)
+        raw = {"armed": True, "until": "2999-01-01T00:00:00"}
+        sleeps, told = [], []
+        state = {"n": 0}
+
+        def sleep(seconds):                                                  # time passes; at the third wait a section opens
+            sleeps.append(seconds)
+            state["n"] += 1
+            if state["n"] == 3:
+                page.offers["1000001"] = offer("1000001", "تراكيب البيانات", sec("1", "[ 09:30_11:00 ] ح (و) ث (و)"),
+                                               sec("2", "[ 11:00_12:30 ] ن (و) ر (و)"))
+
+        why = autoregister.run(page, goal(wants=goal_dict_wants(), mode="improve"), raw, "pw", told.append, sleep=sleep)
+        assert why == "done" and sleeps[:2] == [autoregister.POLL_GAP] * 2, (why, sleeps)
+        assert told[0].startswith("Registration is open") and any(t.startswith("Registered and confirmed") for t in told)
+        assert all("pw" not in t.split() for t in told)
+    finally:
+        restore(keep)
+
+
+def goal_dict_wants():
+    return [{"code": "1000001", "name": "تراكيب البيانات", "must": True}, {"code": "1000002", "name": "نظم الحوسبة"},
+            {"code": "1000003", "name": "الخوارزميات"}, {"code": "1000004", "name": "علم الادراك"},
+            {"code": "1000005", "name": "استرجاع المعلومات"}, {"code": "1000006", "name": "بحوث العمليات"}]
+
+
+def test_it_stops_at_the_deadline_on_a_stop_file_and_after_repeated_errors():
+    keep = sandbox()
+    try:
+        told = []
+        page = FakePage(term_offers(), closed_for=10 ** 6)
+        assert autoregister.run(page, goal(), {"until": "2000-01-01T00:00:00"}, "pw", told.append, sleep=lambda s: None) == "deadline reached"
+        autoregister.STOP_FILE.write_text("stop")
+        assert autoregister.run(page, goal(), {"until": "2999-01-01T00:00:00"}, "pw", told.append, sleep=lambda s: None) == "stopped by you"
+        autoregister.STOP_FILE.unlink()
+
+        class Broken(FakePage):
+            def courses(self):
+                raise regdriver.RegistrationRefused("the page was not the one we know")
+        told.clear()
+        assert autoregister.run(Broken(term_offers()), goal(), {"until": "2999-01-01T00:00:00"}, "pw", told.append,
+                                sleep=lambda s: None) == "errors"
+        assert len([t for t in told if "did not work this time" in t]) == 1, "the same problem is said once"
+    finally:
+        restore(keep)
+
+
+def test_it_is_off_unless_the_setting_and_the_goal_both_say_so():
+    import os
+    keep_env = os.environ.get("AUTO_REGISTER")
+    try:
+        os.environ.pop("AUTO_REGISTER", None)
+        assert not autoregister.enabled() and not autoregister.armed({"armed": True})
+        os.environ["AUTO_REGISTER"] = "true"
+        assert autoregister.enabled() and autoregister.armed({"armed": True}) and not autoregister.armed({"armed": False})
+        os.environ["AUTO_REGISTER"] = "false"
+        assert not autoregister.armed({"armed": True})
+    finally:
+        os.environ.pop("AUTO_REGISTER", None)
+        if keep_env is not None:
+            os.environ["AUTO_REGISTER"] = keep_env
+
+
+def test_only_the_registration_driver_changes_anything_on_the_portal():
+    """The buttons that change the registration are pressed in regdriver.py and nowhere else."""
+    source = Path(autoregister.__file__).parent
+    for path in sorted(source.rglob("*.py")):
+        text = path.read_text(encoding="utf-8")
+        for word in ("تثبيت الجدول", "اختيار الشعبة", "حذف المادة"):
+            if word in text:
+                assert path.name in ("regdriver.py", "portal.py"), (path.name, word)
+    assert "تثبيت الجدول" in (source / "regdriver.py").read_text(encoding="utf-8")
+
+
+def test_the_bot_runs_an_armed_goal_once_tells_you_and_disarms_it():
+    import json
+    import os
+    from uninotifier import feed, notifier, portal
+    from uninotifier.bot import autoregister_flow
+    keep = sandbox()
+    saved = (regdriver.Session, portal.credentials, notifier.send_long_message, feed.record, os.environ.get("AUTO_REGISTER"))
+    sent, page = [], FakePage(term_offers())
+    try:
+        os.environ["AUTO_REGISTER"] = "true"
+        data = {"armed": True, "until": "2999-01-01T00:00:00", "hours": [18, 18], "wants": goal_dict_wants(), "prefs": {"earliest": "09:30"}}
+        autoregister.GOAL_FILE.write_text(json.dumps(data), encoding="utf-8")
+
+        class Fake:
+            def __init__(self, armed=False):
+                assert armed is True, "the bot starts the real run armed, the look-only commands never do"
+
+            def __enter__(self):
+                return page
+
+            def __exit__(self, *exc):
+                return None
+
+        regdriver.Session, portal.credentials = Fake, (lambda: ("user", "the-password"))
+        notifier.send_long_message = lambda token, chat_id, text, *a, **k: sent.append(text) or True
+        feed.record = lambda kind, text, *a, **k: sent.append(text) or True
+        assert autoregister.armed() and autoregister_flow.run_armed() == "done"
+        assert page.confirmed_with == ["the-password"] and sum(r.hours for r in page.rows) == 18
+        assert not autoregister._read(autoregister.GOAL_FILE)["armed"] and not autoregister.armed(), "a finished run disarms itself"
+        assert sent and all("the-password" not in t for t in sent) and any("Registered and confirmed" in t for t in sent)
+        autoregister.GOAL_FILE.unlink()
+        try:
+            autoregister_flow.run_armed()
+        except autoregister.GoalError as e:
+            assert "no goal" in str(e)
+        else:
+            raise AssertionError("a missing goal started a run")
+    finally:
+        regdriver.Session, portal.credentials, notifier.send_long_message, feed.record, env = saved
+        os.environ.pop("AUTO_REGISTER", None)
+        if env is not None:
+            os.environ["AUTO_REGISTER"] = env
+        restore(keep)
+
+
+def test_the_command_line_example_is_a_goal_the_chooser_accepts():
+    from uninotifier.tools import register
+    goal_ = rp.goal_from_dict(register.EXAMPLE)
+    assert goal_.wants[0].must and goal_.mode == "fill" and goal_.prefs.earliest == 570 and not register.EXAMPLE["armed"]
+
+
+def test_a_held_course_is_recognised_by_its_section_even_when_the_portal_calls_it_something_else():
+    """The schedule table showed a course under another code and name than the list; its section, times and room are the
+    same, so it is the same course: improve mode neither drops it nor registers it twice."""
+    keep = sandbox()
+    try:
+        offers = term_offers()
+        or_sec = offers[5].activities["نظري"][0]
+        held = rs.Registered("9000006", "اسم آخر تماما", 3.0, "1", "نظري", True, or_sec.slots, or_sec.room)
+        page = FakePage(offers, before=[held])
+        page.faces["1000006"] = ("9000006", "اسم آخر تماما")
+        out = autoregister.cycle(page, goal(mode="improve"), "pw")
+        assert out.kind == "registered" and ("remove", "9000006") not in page.log and ("add", "1000006", "1") not in page.log
+        assert sum(1 for r in page.rows if r.code == "9000006") == 1 and len(page.rows) == 6
+        assert out.snapshot.locked == [] and [p.code for p in out.snapshot.held] == ["1000006"]
+    finally:
+        restore(keep)
+
+
+def test_an_empty_read_or_a_hiccup_never_ends_the_run_and_a_wrong_password_does_so_at_once():
+    keep = sandbox()
+    try:
+        raw, told = {"until": "2999-01-01T00:00:00"}, []
+        # the page opens but shows no sections yet: that is "wait", never "done"
+        empty = FakePage([offer(o.code, o.name) for o in term_offers()])
+        steps = {"n": 0}
+
+        def sleep(seconds):
+            steps["n"] += 1
+            if steps["n"] == 2:
+                empty.offers = {o.code: o for o in term_offers()}
+
+        assert autoregister.run(empty, goal(), raw, "pw", told.append, sleep=sleep) == "done" and steps["n"] >= 2
+        assert sum(r.hours for r in empty.rows) == 18 and not any("already the best" in t for t in told)
+
+        # a timeout or a page that changed is an error to retry, not the end; the page is reopened from the start
+        class Flaky(FakePage):
+            calls = 0
+
+            def courses(self):
+                Flaky.calls += 1
+                if Flaky.calls == 1:
+                    raise TimeoutError("page.goto: Timeout 45000ms exceeded")
+                return super().courses()
+        flaky = Flaky(term_offers())
+        assert autoregister.run(flaky, goal(), raw, "pw", told.append, sleep=lambda s: None) == "done" and flaky.resets == 1
+        assert any("TimeoutError" in t for t in told)
+
+        # a password the portal does not accept: stop at once, never try again (it could lock the account)
+        bad = FakePage(term_offers(), confirm_fails=True)
+        told.clear()
+        assert autoregister.run(bad, goal(), raw, "wrong", told.append, sleep=lambda s: None) == "confirm failed"
+        assert bad.log.count(("confirm",)) == 1 and bad.discarded >= 1 and any("check the portal password" in t for t in told)
+        assert all("wrong" not in t.split() for t in told)
+
+        # switching it off ends a run that is going on
+        assert autoregister.run(FakePage(term_offers(), closed_for=10 ** 6), goal(), raw, "pw", told.append, sleep=lambda s: None,
+                                still_armed=lambda: False) == "stopped by you"
+    finally:
+        restore(keep)
+
+
+def test_a_row_the_page_added_that_is_not_the_section_chosen_is_refused_and_a_course_with_a_lab_is_handled():
+    keep = sandbox()
+    try:
+        wrong_times = FakePage(term_offers(), faces={"1000001": ("7777777", "شيء آخر")}, shift_time=True)
+        try:
+            autoregister.cycle(wrong_times, goal(), "pw")
+        except regdriver.RegistrationRefused:
+            pass
+        else:
+            raise AssertionError("a row with other times was accepted")
+        assert ("confirm",) not in wrong_times.log and wrong_times.rows == []
+
+        lab_course = rp.Offer("1000009", "مادة مع مختبر", 3.0, True, "", {
+            "نظري": (sec("1", "[ 09:30_11:00 ] ح (و) ث (و)"),),
+            "عملي": (sec("1", "[ 12:30_14:00 ] س (و)", activity="عملي"),)})
+        page = FakePage([lab_course])
+        want = rp.goal_from_dict({"wants": [{"code": "1000009", "name": "مادة مع مختبر"}], "hours": [3, 18], "mode": "improve"})
+        out = autoregister.cycle(page, want, "pw")
+        assert out.kind == "registered" and len(page.rows) == 2 and {r.activity for r in page.rows} == {"نظري", "عملي"}
+        assert sum(r.hours for r in page.rows) == 6, "the fake repeats the hours per row, as the portal may"
+        again = autoregister.cycle(page, want, "pw")
+        assert again.kind == "same" and page.log.count(("confirm",)) == 1, "both rows are one held course, not dropped and re-added"
+        assert len(again.snapshot.held) == 1 and len(again.snapshot.held[0].sections) == 2
+    finally:
+        restore(keep)
+
+
+def test_a_held_section_with_unreadable_times_is_locked_and_what_the_page_left_unconfirmed_is_thrown_away():
+    keep = sandbox()
+    try:
+        odd = rs.Registered("5555555", "مادة غامضة", 3.0, "1", "نظري", True, (), "")
+        page = FakePage(term_offers(), before=[odd])
+        out = autoregister.cycle(page, goal(mode="improve"), "pw")
+        assert out.kind == "registered" and any(r.code == "5555555" for r in page.rows), "improve mode never drops what it cannot read"
+        left = FakePage(term_offers(), before=[rs.Registered("1000001", "تراكيب البيانات", 3.0, "2", "نظري", False, (), "")])
+        try:
+            autoregister.cycle(left, goal(), None)
+        except regdriver.RegistrationRefused as e:
+            assert "unconfirmed" in str(e) and left.discarded == 1
+        else:
+            raise AssertionError("unconfirmed rows were read as held")
+    finally:
+        restore(keep)
+
+
+def test_a_search_that_hit_its_limit_is_never_acted_on_and_a_tie_keeps_what_you_hold():
+    keep_limit = rp.NODE_LIMIT
+    try:
+        rp.NODE_LIMIT = 3
+        plan = rp.solve(goal(), term_offers())
+        assert plan.truncated
+        keep = sandbox()
+        try:
+            try:
+                autoregister.cycle(FakePage(term_offers()), goal(), "pw")
+            except regdriver.RegistrationRefused as e:
+                assert "too many possible schedules" in str(e)
+            else:
+                raise AssertionError("acted on a truncated search")
+        finally:
+            restore(keep)
+    finally:
+        rp.NODE_LIMIT = keep_limit
+    offers = [offer("1000001", "تراكيب البيانات", sec("1", "[ 09:30_11:00 ] ح (و) ث (و)"), sec("2", "[ 09:30_11:00 ] ن (و) ر (و)"))]
+    one = rp.Goal(wants=[rp.Want("1000001", "تراكيب البيانات")], hours_min=3, hours_max=3, mode="improve")
+    held = rp.Pick("1000001", "تراكيب البيانات", 3.0, (offers[0].activities["نظري"][1],), "held")
+    assert chosen(rp.solve(one, offers, [held]).best) == {"تراكيب البيانات": "2"}, "equal schedules: no change"
+    assert rp.goal_from_dict({"wants": [{"code": "1"}]}).substitutes is False, "substitutes are only on when you say so"
+    try:
+        rp.goal_from_dict({"wants": [{"code": "1"}], "prefs": "x"})
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("prefs that is not an object was accepted")
+
+
+# ---------------------------------------------------------------- rehearsing in the app (regsim.py, web/register.py)
+
+REHEARSAL_GOAL = {"wants": [{"code": "1000001", "name": "Data Structures", "must": True}, {"code": "1000002", "name": "Computing Systems"},
+                            {"code": "1000003", "name": "Algorithms"}, {"code": "1000004", "name": "Cognition"}],
+                  "hours": [12, 18], "prefs": {"earliest": "09:30"}, "substitutes": True, "mode": "improve"}
+
+
+def test_every_rehearsal_plays_out_and_touches_no_real_file():
+    from uninotifier import regsim
+    keep = sandbox()
+    try:
+        files = (autoregister.GOAL_FILE, autoregister.STATE_FILE, autoregister.ALIASES_FILE, autoregister.STOP_FILE)
+        seen = {}
+        for scenario, _, _ in regsim.SCENARIOS:
+            result = regsim.rehearse(REHEARSAL_GOAL, scenario)
+            seen[scenario] = result
+            assert result["id"] == scenario and result["messages"] and result["ended"] and isinstance(result["did"], list)
+            assert all("rehearsal-password" not in m for m in result["messages"]), "the password is never in a message"
+            assert (autoregister.GOAL_FILE, autoregister.STATE_FILE, autoregister.ALIASES_FILE, autoregister.STOP_FILE) == files, \
+                "the real file names are put back"
+            assert not any(f.exists() for f in files), "a rehearsal writes nothing where the helper keeps its real files"
+        assert any(x.startswith("dropped") for x in seen["one_change"]["did"]), "one section is swapped, the rest stay"
+        assert "Not in it" in " ".join(seen["missing"]["messages"]) and seen["missing"]["setup"]
+        assert "password" in " ".join(seen["password"]["messages"]) and seen["password"]["kept"] == []
+        assert len(seen["replace"]["kept"]) > len(seen["empty"]["kept"]) - 1 and "Courses already registered" in seen["replace"]["setup"]
+        assert seen["empty"]["week"] and seen["empty"]["week"][0].startswith("| Time")
+        try:
+            regsim.rehearse(REHEARSAL_GOAL, "nonsense")
+        except ValueError:
+            pass
+        else:
+            raise AssertionError("an unknown scenario was run")
+        try:
+            regsim.rehearse({"wants": []}, "empty")
+        except ValueError:
+            pass
+        else:
+            raise AssertionError("a goal with no course was rehearsed")
+    finally:
+        restore(keep)
+
+
+def test_a_rehearsal_can_use_the_sections_of_a_real_look():
+    from uninotifier import regsim
+    keep = sandbox()
+    try:
+        catalog = regsim.catalog_to_dict(term_offers())
+        assert regsim.catalog_to_dict(regsim.catalog_from_dict(catalog)) == catalog, "a look is kept and read back unchanged"
+        result = regsim.rehearse({"wants": goal_dict_wants(), "hours": [18, 18], "mode": "fill", "substitutes": False}, "empty", catalog)
+        assert result["basis"] == "your last look at the portal" and len(result["kept"]) == 6
+    finally:
+        restore(keep)
+
+
+def test_the_register_page_saves_checks_and_switches_the_helper():
+    import os
+    from uninotifier import portal, setup
+    from uninotifier.web import register, server
+    keep = sandbox()
+    kept = (register.LOOK_FILE, portal.credentials, setup.write_env, os.environ.get("AUTO_REGISTER"))
+    register.LOOK_FILE = autoregister.GOAL_FILE.parent / "look.json"
+    written = []
+    setup.write_env = lambda values: written.append(values)
+    try:
+        assert "/api/register" in server.SCREENS and "/api/register" in server.ACTIONS
+        screen = register.screen()
+        assert screen["goal"] is None and not screen["armed"] and {s["id"] for s in screen["scenarios"]} >= {"empty", "replace", "one_change"}
+        for bad in ({}, {"goal": {"wants": []}}, {"goal": {"wants": [{"name": "x"}], "hours": [20, 10]}},
+                    {"goal": {"wants": [{"name": "x"}], "prefs": {"earliest": "late"}}}, {"goal": {"wants": [{"name": "x"}], "until": "soon"}},
+                    {"goal": {"wants": [{"name": str(n)} for n in range(40)]}}):
+            answer, problem = register.act({"action": "save", **bad})
+            assert answer is None and problem, f"a goal that cannot be used was saved: {bad}"
+        answer, problem = register.act({"action": "save", "goal": {**REHEARSAL_GOAL, "armed": True, "evil": "x"}})
+        assert not problem and answer["goal"]["wants"][0]["must"] is True and answer["goal"]["mode"] == "improve"
+        saved = autoregister._read(autoregister.GOAL_FILE)
+        assert saved["armed"] is False and "evil" not in saved, "saving never arms, and keeps only what the helper knows"
+        portal.credentials = lambda: None
+        assert register.act({"action": "arm"})[0] is None and not written, "no portal login: it is not armed"
+        portal.credentials = lambda: ("user", "secret")
+        answer, problem = register.act({"action": "arm"})
+        assert not problem and answer["armed"] and written == [{"AUTO_REGISTER": "true"}] and os.environ["AUTO_REGISTER"] == "true"
+        assert register.act({"action": "save", "goal": REHEARSAL_GOAL})[0] is None, "the goal is locked while armed"
+        assert register.act({"action": "rehearse", "scenario": "empty"})[0] is None, "no rehearsal while armed"
+        assert register.act({"action": "look"})[0] is None, "no look while armed"
+        answer, problem = register.act({"action": "stop"})
+        assert not problem and not answer["armed"] and autoregister.STOP_FILE.exists()
+        answer, problem = register.act({"action": "rehearse", "scenario": "empty"})
+        assert not problem and answer["messages"], "the goal saved before is used when none is sent"
+        assert register.act({"action": "rehearse", "scenario": "empty", "real": True})[0] is None, "no look yet to play on"
+        assert register.act({"action": "nonsense"})[0] is None
+    finally:
+        register.LOOK_FILE, portal.credentials, setup.write_env = kept[:3]
+        os.environ.pop("AUTO_REGISTER", None) if kept[3] is None else os.environ.update(AUTO_REGISTER=kept[3])
+        restore(keep)
