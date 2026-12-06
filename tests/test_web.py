@@ -1787,6 +1787,27 @@ def test_no_manual_check_buttons_everything_is_looked_at_every_minute():
     assert "every minute" in script, "Settings says how often it looks"
 
 
+def test_courses_without_sections_that_are_not_registered_by_timetable_go_under_cannot():
+    """Graduation project, field training, project method and military science have no sections to choose from: after a
+    full read they sit under the folded list of courses that cannot be taken, with a reason, never among the available."""
+    import json
+    import shutil
+    import subprocess
+    from uninotifier.web import server
+    script = (server.STATIC_DIR / "app.js").read_text(encoding="utf-8")
+    pattern = re.search(r"const NO_TIMETABLE = (/.*?/i);", script).group(1)
+    node = shutil.which("node")
+    assert node
+    names = ["مشروع التخرج", "تدريب ميداني",
+             "منهجية بناء مشروع", "العلوم العسكرية",
+             "معالجة اللغات الطبيعية", "Data Structures"]
+    done = subprocess.run([node, "-"], input=f"const r = {pattern}; console.log(JSON.stringify({json.dumps(names)}.map((n) => r.test(n))));",
+                          capture_output=True, text=True, encoding="utf-8", timeout=180)
+    assert done.returncode == 0, done.stderr
+    assert json.loads(done.stdout) == [True, True, True, True, False, False], done.stdout
+    assert "look.deep && c.allowed !== false && !mine(c) && !c.sections.length && NO_TIMETABLE.test" in script
+
+
 def test_today_says_registration_is_open_only_while_the_watch_has_just_seen_it_open():
     """The Today banner follows registration_watch: shown while the last look (under ten minutes old) saw it open, gone
     when it closes or when the watch has gone quiet."""

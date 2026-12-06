@@ -127,7 +127,7 @@ const STRINGS = {
     barred: "Barred", tapToOpen: "Tap to open", typedMark: "typed by you", reminderWord: "Reminder",
     regBrowse: "Courses on the portal", regBrowseInfo: "Every course the portal lists for you, with its sections: who teaches it, when it meets, the room and the seats left. Choose a section to see it as an option above. A full or closed section can be watched: if a seat opens, the app swaps to it. Nothing changes on the portal until you register an option.",
     regYours: "You have it", regChoose: "Choose", regWatchIt: "Watch", regSeats: "{n} seats", regOpenWord: "Open", regFull: "Full", regClosedSec: "Closed",
-    regNoSections: "No sections yet", regOpenCount: "{n} open", regCantTake: "Can't take ({n})", regSection: "Section {s}", regYourChoice: "Your choice: {x}",
+    regNoSections: "No sections yet", regNoTimetable: "No sections are listed for it, so there is nothing to register.", regOpenCount: "{n} open", regCantTake: "Can't take ({n})", regSection: "Section {s}", regYourChoice: "Your choice: {x}",
     regWaitsNote: "It is full now. The app watches it and swaps when a seat opens.", regWatchSwap: "Watch and swap",
     save: "Save",
     removeTyped: "Remove",
@@ -399,7 +399,7 @@ const STRINGS = {
     barred: "محروم", tapToOpen: "اكبس لتفتح", typedMark: "كتبتها انت", reminderWord: "تذكير",
     regBrowse: "مواد البوابة", regBrowseInfo: "كل مادة بتعرضها البوابة إلك مع شعبها: مين بيدرّسها ومتى وين وكم مقعد ضايل. اختار شعبة وبتظهرلك كخيار فوق. الشعبة الممتلئة أو المسكّرة بتقدر تراقبها: لو انفتح مقعد التطبيق بيبدّل لإلها. ما بيتغيّر شي على البوابة إلا لما تسجّل خيار.",
     regYours: "عندك إياها", regChoose: "اختار", regWatchIt: "راقب", regSeats: "{n} مقعد", regOpenWord: "مفتوحة", regFull: "ممتلئة", regClosedSec: "مسكّرة",
-    regNoSections: "ما في شعب لسا", regOpenCount: "{n} مفتوحة", regCantTake: "ما بتقدر تسجّلها ({n})", regSection: "شعبة {s}", regYourChoice: "اختيارك: {x}",
+    regNoSections: "ما في شعب لسا", regNoTimetable: "ما في شعب إلها، فما في إشي تسجّله.", regOpenCount: "{n} مفتوحة", regCantTake: "ما بتقدر تسجّلها ({n})", regSection: "شعبة {s}", regYourChoice: "اختيارك: {x}",
     regWaitsNote: "هي ممتلئة هلأ. التطبيق بيراقبها وبيبدّل لما ينفتح مقعد.", regWatchSwap: "راقب وبدّل",
     save: "احفظ",
     removeTyped: "شيله",
@@ -3501,6 +3501,8 @@ function regSectionRow(c, sec, held) {
         }, text: sec.open ? t("regChoose") : t("regWatchIt") })));
 }
 
+const NO_TIMETABLE = /مشروع التخرج|تدريب ميداني|منهجية بناء مشروع|العلوم العسكرية|graduation project|field training|military science/i;
+
 function regBrowse(d, look) {
   /* Every course the portal lists and, for those read, each section: who teaches it, when, where and how many seats are
      left. Choosing a section makes it an option above; nothing is changed on the portal until you register it. */
@@ -3510,6 +3512,9 @@ function regBrowse(d, look) {
   const rows = listed.filter((c) => !c.done && !c.taken || held.some((x) => x.code === c.code)).map((c) => ({ ...c, ...(byCode.get(c.code) || {}), sections: (byCode.get(c.code) || {}).sections || [] }));
   if (!rows.length) return null;
   const mine = (c) => held.some((x) => x.code === c.code);
+  /* Courses the portal allows but that have no sections to choose from (graduation project, field training, project
+     method, military science): nothing to register, so they are not offered as available. */
+  rows.forEach((c) => { if (look.deep && c.allowed !== false && !mine(c) && !c.sections.length && NO_TIMETABLE.test(c.name || "")) { c.allowed = false; c.reason = t("regNoTimetable"); } });
   const rank = (c) => (mine(c) ? 0 : c.allowed === false ? 3 : c.sections.length ? 1 : 2);
   rows.sort((a, b) => rank(a) - rank(b));
   const allowed = rows.filter((c) => c.allowed !== false || mine(c)), blocked = rows.filter((c) => c.allowed === false && !mine(c));
