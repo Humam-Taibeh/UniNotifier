@@ -481,11 +481,13 @@ def fetch(section: str, ask_code) -> Result:
 
 
 def fetch_many(sections: list[str], ask_code, creds: tuple[str, str] | None = None,
-               keep_debug: bool = True) -> dict[str, Result]:
+               keep_debug: bool = True, extra=None) -> dict[str, Result]:
     """Sign in once and read several sections. Raises PortalError for anything
     the user can act on (missing credentials, refused sign-in, no code).
     creds: someone else's (username, password) instead of .env's — the guest look-up;
-    keep_debug=False leaves portal_debug/ (the owner's pages) untouched."""
+    keep_debug=False leaves portal_debug/ (the owner's pages) untouched.
+    extra: a function (page, context, results) -> dict, run after the sections on the same signed-in page; what it
+    returns is kept as results["extra"].data. It never makes the whole reading fail: a failure is kept as {"error": ...}."""
     from playwright.sync_api import sync_playwright
 
     own = creds is None                     # the owner's request: their session may be reused and is kept
@@ -538,6 +540,12 @@ def fetch_many(sections: list[str], ask_code, creds: tuple[str, str] | None = No
                     result.data["plan"] = read_plan(page)       # after the screenshot: it leaves the page
                     dump(page, "plan", None)
                 results[section] = result
+            if extra is not None:
+                try:
+                    results["extra"] = Result(section="extra", found=True, data=extra(page, context, results) or {})
+                except Exception as e:
+                    log.warning("Portal: the extra reading failed (%s)", type(e).__name__)
+                    results["extra"] = Result(section="extra", found=False, data={"error": type(e).__name__})
             if own:
                 keep_session(context)
             return results

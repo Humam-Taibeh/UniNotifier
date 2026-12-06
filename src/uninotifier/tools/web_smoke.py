@@ -50,7 +50,7 @@ def _guest_portal() -> None:
          "courses": [course("0900103", "مادة ثالثة", 41), course("0900104", "مادة رابعة", 81)]},
     ]
 
-    def fetch_many(sections, ask_code, creds=None, keep_debug=True):
+    def fetch_many(sections, ask_code, creds=None, keep_debug=True, extra=None):
         if ask_code(1, False) is None:
             raise portal.PortalError("No verification code arrived in time.")
         time.sleep(0.3)
@@ -69,7 +69,13 @@ def _guest_portal() -> None:
         return {"transcript": portal.Result("transcript", True, None, [], {"passed_hours": 51.0, "cgpa": 64.2},
                                             [], [], {"semesters": semesters, "status": "منتظم", "plan": plan}),
                 "grades": portal.Result("grades", True, data={"results": [{"code": "0900101", "mark": 73.0}]}),
-                "home": portal.Result("home", True, data={"timetable": timetable})}
+                "home": portal.Result("home", True, data={"timetable": timetable}),
+                "extra": portal.Result("extra", True, data={
+                    "state": "ready", "courses": [],
+                    "held": [{"name": "مادة مخترعة", "hours": 3.0, "section": "1", "confirmed": True}],
+                    "options": [{"summary": "6 hours, on campus Sun, Tue, 9:30-12:30", "hours": 6.0, "adds": ["مادة سابعة (section 1)"],
+                                 "drops": [], "gives_up": [], "courses": [],
+                                 "grid": ["| Time | Sun | Tue |", "|---|---|---|", "| 9:30-11:00 | X | X |"]}]})}
     portal.fetch_many = fetch_many
 
 
@@ -427,24 +433,42 @@ def _walk_edit_reminder(page, where: str, problems: list) -> None:
 
 
 def _walk_register(page, where: str, problems: list, shots: Path | None, name: str) -> None:
-    """Register for me: type a course, rehearse a scenario on the made-up portal, read the messages it would send."""
+    """Register for me, one question at a time: begin, choose my own courses, go through every step, come back and
+    practise a situation on the made-up portal and read the messages it would send."""
     page.evaluate("location.hash = '#register'")
     page.wait_for_timeout(500)
-    page.fill("input[placeholder]:not([type=number])", "Invented Course")
-    page.click(".row .mini-btn:has-text('Add'), .row .mini-btn:has-text('ضيف')")
-    page.wait_for_timeout(300)
-    page.locator(".mini-btn.strong").first.click()
+    page.locator(".btn.primary").first.click()                       # Begin
+    page.wait_for_timeout(200)
+    page.locator(".reg-choice").nth(1).click()                        # "I will choose"
+    page.wait_for_timeout(200)
+    if page.locator(".reg-tick").count():
+        page.locator(".reg-tick").first.click()
+    else:                                                             # no study plan in this test home: the app chooses
+        page.locator(".reg-choice").first.click()
+    for _ in range(5):                                                # steps 2..6
+        page.locator(".reg-nav .btn.primary").click()
+        page.wait_for_timeout(150)
+        wide = page.evaluate("document.documentElement.scrollWidth - window.innerWidth")
+        if wide > 1:
+            problems.append(f"{where}: a Register for me step is {wide}px wider than the screen")
+    if shots:
+        page.screenshot(path=str(shots / f"{name}-register-last-step.png"), full_page=True)
+    for _ in range(6):                                                # back to the first screen
+        page.locator(".reg-nav .btn").first.click()
+        page.wait_for_timeout(100)
+    page.locator("details.reg-practice summary").click()
+    page.locator(".reg-practice .mini-btn.strong").first.click()
     for _ in range(40):
         if page.locator(".reg-result").count():
             break
         page.wait_for_timeout(150)
     if not page.locator(".reg-result .reg-msg").count():
-        problems.append(f"{where}: a rehearsal showed no messages")
+        problems.append(f"{where}: a practice run showed no messages")
     wide = page.evaluate("document.documentElement.scrollWidth - window.innerWidth")
     if wide > 1:
-        problems.append(f"{where}: #register after a rehearsal is {wide}px wider than the screen")
+        problems.append(f"{where}: #register after a practice run is {wide}px wider than the screen")
     if shots:
-        page.screenshot(path=str(shots / f"{name}-register-rehearsal.png"), full_page=True)
+        page.screenshot(path=str(shots / f"{name}-register-practice.png"), full_page=True)
 
 
 def _walk_guest(page, where: str, problems: list, shots: Path | None, name: str) -> None:
@@ -472,7 +496,7 @@ def _walk_guest(page, where: str, problems: list, shots: Path | None, name: str)
         problems.append(f"{where}: the guest's overview shows no graduation")
     if shots:
         page.screenshot(path=str(shots / f"{name}-guest-overview.png"), full_page=True)
-    for tab, check in ((1, "#main .stackbar"), (2, "#main details.term"), (3, "#main .tw-row")):
+    for tab, check in ((1, "#main .stackbar"), (2, "#main details.term"), (4, "#main .reg-option"), (3, "#main .tw-row")):
         page.click(f"#main .seg button >> nth={tab}")
         page.wait_for_timeout(500)
         if not page.locator(check).count():

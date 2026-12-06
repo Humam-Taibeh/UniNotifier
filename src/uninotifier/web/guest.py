@@ -204,8 +204,9 @@ def _fetch(run, user: str, password: str) -> dict:
     """One portal reading as the guest -> what the session becomes: done (the record) or failed (and why)."""
     from uninotifier import maintenance, portal
     try:
+        from uninotifier.web import register
         results = portal.fetch_many(_sections(), lambda a, r: _ask_code(run, a, r),
-                                    creds=(user, password), keep_debug=False)
+                                    creds=(user, password), keep_debug=False, extra=register.guest_look)
     except maintenance.PortalUnavailable:
         return {"state": "failed", "error": "down", "detail": ""}
     except portal.PortalError as e:                      # what the portal said; never the password, whatever the page said
@@ -250,11 +251,12 @@ def _view(results: dict) -> tuple[dict | None, list]:
             "passed_hours": figures.get("passed_hours"), "record_hours": figures.get("record_hours"),
             "status": portal_pages.english_status(raw_status) if raw_status else None, "status_ar": raw_status,
             "major": major, "terms": data.terms_of(semesters, names, overlay), "owed": owed,
-            "pass_mark": gpa.PASS_MARK, "together": None, "degree": None, "registration": None}
+            "pass_mark": gpa.PASS_MARK, "together": None, "degree": None, "registration": None, "register": None}
     plan = (record.data or {}).get("plan")
     parts = {"together": lambda: _together(results.get("home"), names),     # each on its own: one that fails
              "degree": lambda: _degree(plan, semesters, names),             # leaves the rest of the record
-             "registration": lambda: data.registration_of(plan, semesters, names)}
+             "registration": lambda: data.registration_of(plan, semesters, names),
+             "register": lambda: (results.get("extra").data if results.get("extra") is not None else None)}
     for key, build in parts.items():
         try:
             view[key] = build()

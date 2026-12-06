@@ -8,11 +8,13 @@ does not have yet when it tells its owner that a new version is ready (newest fi
 - 🗓️ **Choose how your week looks, let it register**: tell it which courses you want, the earliest and latest
   lecture you accept and how many days you will come, and it picks the best sections that are open, registers
   them the moment registration opens and keeps trying for a better section. Off until you switch it on.
+- 👀 **Step by step, in the app**: pick your courses (or let the app choose), the days you like or skip and your times; it asks you before it bends a rule.
 - 👀 **See the options first, in the app**: *Register for me* (in Me) shows the best schedules from what is open,
   as a week table, and says why a course is missing. It changes nothing.
 - 🧪 **Rehearse before you trust it**: it plays the helper on a made-up portal in eight situations (nothing
   registered, a schedule to replace, one course to change, a full section, a wrong password...) and shows the exact
   messages you would get. Nothing real is touched.
+- 👥 **A friend's registration, read only**: in Look up a friend, see whether they registered and which schedules would fit them. Nothing is ever changed on their account.
 - 💰 **The balance in the app is always current**: the hourly look now refreshes the amount the app shows.
 
 ## 2026-12-04 — The app is all you need

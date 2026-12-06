@@ -754,3 +754,18 @@ details.term[open] { background: var(--bg); padding-bottom: 10px; }
 label.row.slim > .field { flex: 0 0 150px; width: 150px; }
 .reg-days { flex-wrap: wrap; }
 .reg-days .chips { flex: 1 1 100%; justify-content: flex-start; }
+.reg-choice { display: flex; flex-direction: column; gap: 4px; align-items: flex-start; text-align: start; padding: 14px 16px; border-radius: 16px; border: 1px solid var(--line-2); background: var(--surface); color: var(--ink); }
+.reg-choice.on { border-color: var(--accent); background: var(--accent-soft); }
+.reg-tick { width: 24px; height: 24px; border-radius: 8px; border: 1.5px solid var(--line-2); background: transparent; display: inline-flex; align-items: center; justify-content: center; flex: none; color: var(--accent-ink); }
+.reg-tick.on { background: var(--accent); border-color: var(--accent); }
+.reg-stepper { display: inline-flex; align-items: center; gap: 12px; }
+.reg-stepper strong { min-width: 64px; text-align: center; }
+.reg-nav { display: flex; gap: 10px; justify-content: space-between; }
+.reg-nav .btn { flex: 1; }
+.reg-dots { display: flex; gap: 6px; }
+.reg-dots span { flex: 1; height: 4px; border-radius: 2px; background: var(--sunk); }
+.reg-dots span.on { background: var(--accent); }
+.reg-title { font-size: 22px; margin: 4px 0 0; }
+.reg-practice { margin-top: 18px; }
+.reg-practice summary { cursor: pointer; font-weight: 600; color: var(--muted); padding: 8px 4px; }
+.seg { max-width: 100%; flex-wrap: wrap; }

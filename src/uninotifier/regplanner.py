@@ -98,6 +98,9 @@ class Goal:
     prefs: Prefs = field(default_factory=Prefs)
     substitutes: bool = False
     mode: str = "fill"
+    pins: dict = field(default_factory=dict)       # course code -> the section numbers allowed (a schedule you picked)
+    ask_first: bool = True                          # a schedule that bends your rules is only registered after you say yes
+    pick_for_me: bool = False                       # the wanted list is every course you may take: take what fits best
 
 
 def goal_from_dict(data: dict) -> Goal:
@@ -127,7 +130,12 @@ def goal_from_dict(data: dict) -> Goal:
     mode = str(data.get("mode") or "fill")
     if mode not in ("fill", "improve"):
         raise ValueError("mode must be fill or improve")
-    return Goal(wants, [str(x) for x in data.get("exclude") or []], low, high, prefs, bool(data.get("substitutes", False)), mode)
+    pins = data.get("pins") or {}
+    if not isinstance(pins, dict) or any(not isinstance(v, list) for v in pins.values()):
+        raise ValueError("pins must map a course to a list of sections")
+    return Goal(wants, [str(x) for x in data.get("exclude") or []], low, high, prefs, bool(data.get("substitutes", False)), mode,
+                {str(k): tuple(str(n) for n in v) for k, v in pins.items()}, data.get("ask_first", True) is not False,
+                bool(data.get("pick_for_me", False)))
 
 
 # ---------------------------------------------------------------- what the portal offers
@@ -198,12 +206,13 @@ class Plan:
 
 # ---------------------------------------------------------------- the search
 
-def _combos(offer: Offer, ignore_closed: bool, keep: frozenset = frozenset()) -> list:
+def _combos(offer: Offer, ignore_closed: bool, keep: frozenset = frozenset(), pin: tuple | None = None) -> list:
     """Every way to take the course: one usable section for each of its activities, not clashing with itself. A section
     you already hold (`keep`: (activity, number)) stays possible even when it has no seat left: you have it."""
     groups = []
     for activity, sections in sorted(offer.activities.items()):
-        usable = [s for s in sections if s.slots and (ignore_closed or s.usable() or (s.activity, s.number) in keep)]
+        usable = [s for s in sections if s.slots and (ignore_closed or s.usable() or (s.activity, s.number) in keep)
+                  and (pin is None or s.number in pin)]
         if not usable:
             return []
         groups.append(usable)
@@ -259,7 +268,8 @@ def _search(items: list, fixed: list, goal: Goal, wants_weight: dict, keep: int,
     """Depth-first over the items (best first): skip it, or take one of its combinations. Returns (schedules, nodes).
     `holding`: course code -> the (activity, number) sections you hold, which stay possible when full."""
     holding = holding or {}
-    options = [(item, _combos(item[0], ignore_closed, frozenset(holding.get(item[0].code, ())))) for item in items]
+    options = [(item, _combos(item[0], ignore_closed, frozenset(holding.get(item[0].code, ())), goal.pins.get(item[0].code)))
+               for item in items]
     options = [(item, combos) for item, combos in options if combos]
     placed = [s for p in fixed for s in p.slots()]
     base = sum(p.hours for p in fixed)
@@ -363,7 +373,7 @@ def _missing(goal: Goal, offers: list, chosen: set, taken: set) -> list:
             out.append(Missing(label, f"the portal does not allow it: {offer.reason or 'not allowed'}"))
         elif not offer.activities:
             out.append(Missing(label, "it has no sections yet"))
-        elif not _combos(offer, ignore_closed=False):
+        elif not _combos(offer, ignore_closed=False, pin=goal.pins.get(offer.code)):
             out.append(Missing(label, "every section is closed or full"))
         else:
             out.append(Missing(label, "left out: it clashes with something more important or would pass the maximum hours"))
@@ -393,4 +403,4 @@ def describe(schedule: Schedule) -> str:
     on = ", ".join(schedule.days) or "no day"
     span = f"{rs.clock(schedule.first)}-{rs.clock(schedule.last)}" if schedule.first is not None else "-"
     text = f"{schedule.hours:g} hours, on campus {on}, {span}"
-    return text + ("; relaxed: " + "; ".join(schedule.violations) if schedule.violations else "")
+    return text + ("; gives up: " + "; ".join(schedule.violations) if schedule.violations else "")

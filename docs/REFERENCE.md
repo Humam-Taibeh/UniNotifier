@@ -549,14 +549,23 @@ university's system (`regdriver.py` is the only place that does), so it is off u
   on campus on that day only; `(ن)` is from home. A wanted course that cannot be had is replaced by another the
   portal allows; the chooser also computes the schedule it would make if every section were open (`ideal`) so the run
   keeps waiting for it.
-- **In the app** (Me, then *Register for me*; `web/register.py`, `regsim.py`): the goal is edited and saved there (refused
-  while armed), *Look* reads the registration page and shows the schedules it could make right now (it changes nothing
-  and takes the portal lock, so it never runs beside another look), and *Rehearse* plays the helper, with the same code
-  as the real run, against a made-up page for eight situations (nothing registered; a schedule you want to replace;
-  one course in a worse section; a full section that opens later; a course not offered; registration not open yet; a
-  wrong password; a timeout) and shows the messages you would receive, what it did and your week at the end. A
-  rehearsal writes none of the helper's real files and none of its log lines, and touches no portal. *Arm it*
-  (pressed twice) sets `AUTO_REGISTER=true` and `"armed": true`; *Switch off* and *Stop now* undo it.
+- **In the app** (Me, then *Register for me*; `web/register.py`, `regsim.py`): six short steps, one question each: which
+  courses (tick the ones your study plan lets you take now, or let the app choose among them) and how many hours; the
+  days you like; the days you would rather skip and the most days on campus; the earliest first lecture and the time
+  you want to leave; what to do when nothing fits exactly (ask you first, the default, or take the closest and tell
+  you); then check and start. *Check the portal now* only reads: it shows up to three schedules as a week table, what
+  each one drops and adds, what it gives up, and, when nothing fits, which single rule you could let go of to get a
+  schedule. *Register this one* pins exactly those sections (`pins` in the goal) and needs a second press. If
+  registration is closed, *Start watching* waits for it (every 30 s) and starts the moment it opens. A schedule
+  that gives up something you asked for is never registered without your yes (`ask_first`): it tells you, shows the
+  schedule, and waits in the app (*Yes, register it*); a yes is bound to that exact schedule (`autoregister.plan_signature`).
+  *Practice on a pretend portal* plays the helper, with the same code as a real run, against a made-up page in nine
+  situations and shows the messages you would get, what it did and your week at the end; it writes none of the
+  helper's real files and none of its log lines.
+- **A friend's registration** (Look up a friend, tab *Registration*): read on the same sign-in as their record, by a
+  driver that is `guest=True`: it cannot be armed, never signs in with your login and cannot add, drop or confirm. It
+  shows what they hold now and the schedules their open courses would allow. The one click that is not a plain read is
+  the portal's own "start registration" button, which opens the page; it registers nothing.
 - **Running** (`bot/autoregister_flow.py`, once a minute it looks whether the goal is armed): one browser, one signed-in
   session, holding the portal lock; it polls every 30 s while registration is closed or a wanted section is closed
   (`POLL_GAP`), at least 3 s between two clicks that ask the portal for something (`ACTION_GAP`), and when it is
