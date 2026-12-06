@@ -549,7 +549,7 @@ university's system (`regdriver.py` is the only place that does), so it is off u
   on campus on that day only; `(ن)` is from home. A wanted course that cannot be had is replaced by another the
   portal allows; the chooser also computes the schedule it would make if every section were open (`ideal`) so the run
   keeps waiting for it.
-- **In the app** (Me, then *Register for me*; `web/register.py`, `regsim.py`): six short steps, one question each: which
+- **In the app** (Me, then *Register for me*; `web/register.py`, `regsim.py`): six short steps, one question each (an (i) beside a step or a choice opens a short note; a saved choice shows *Your choices* with *Change my choices*, which turns watching off first): which
   courses (tick the ones your study plan lets you take now, or let the app choose among them) and how many hours; the
   days you like; the days you would rather skip and the most days on campus; the earliest first lecture and the time
   you want to leave; what to do when nothing fits exactly (ask you first, the default, or take the closest and tell
@@ -913,7 +913,7 @@ browser has them; never with Reduce motion). Each thing has one home:
   A banner counts the updates that are new since you last opened Updates. **Did you attend today?** comes once the day's
   last counted lecture is over (the day of the last three still unanswered): All, None, or Missed some (tap the
   ones you missed) — one save for the whole day, `attendance.record_day`, as Slack's 🎒 question records it.
-  Coming up lists the tasks due later. A Today / Week switch, 🔄 Check now and + (a new reminder) sit on top.
+  Coming up lists the tasks due later. A Today / Week switch and + (a new reminder) sit on top; refreshing is only in Settings.
 - **Week**: the timetable one day at a time (a day picker, today marked), each lecture with its room or online.
   🖼️ Timetable picture opens the same files as Slack's Weekly Timetable button (`/api/timetable.png` and `.pdf`,
   `data.timetable_file`: yours in `assets/` when you keep one, else the drawn one, never one of each): the picture

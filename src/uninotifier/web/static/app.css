@@ -741,31 +741,47 @@ details.term[open] { background: var(--bg); padding-bottom: 10px; }
 @media (prefers-reduced-motion: reduce) { *, *::before { animation: none !important; transition: none !important; } }
 
 /* Register for me */
-.chips { display: flex; flex-wrap: wrap; gap: 6px; justify-content: flex-end; }
-.chip { padding: 6px 10px; border-radius: 999px; border: 1px solid var(--line-2); background: transparent; color: var(--ink); font-size: 13px; }
-.chip.on { background: var(--accent-soft); border-color: var(--accent); font-weight: 600; }
-.chip[disabled] { opacity: .55; }
-.reg-num { width: 84px; text-align: center; }
-.reg-grid { margin: 8px 0; padding: 10px 12px; border-radius: 12px; background: var(--sunk); font: 12px/1.6 ui-monospace, Consolas, monospace; overflow-x: auto; white-space: pre; }
-.reg-option { display: flex; flex-direction: column; gap: 4px; padding: 8px 0; border-top: 1px solid var(--line-2); }
-.reg-msg { margin-top: 6px; }
-.reg-result { display: flex; flex-direction: column; gap: 6px; }
-.reg-did { margin: 0; padding-inline-start: 20px; font-size: 14px; line-height: 1.6; }
-label.row.slim > .field { flex: 0 0 150px; width: 150px; }
-.reg-days { flex-wrap: wrap; }
-.reg-days .chips { flex: 1 1 100%; justify-content: flex-start; }
-.reg-choice { display: flex; flex-direction: column; gap: 4px; align-items: flex-start; text-align: start; padding: 14px 16px; border-radius: 16px; border: 1px solid var(--line-2); background: var(--surface); color: var(--ink); }
-.reg-choice.on { border-color: var(--accent); background: var(--accent-soft); }
-.reg-tick { width: 24px; height: 24px; border-radius: 8px; border: 1.5px solid var(--line-2); background: transparent; display: inline-flex; align-items: center; justify-content: center; flex: none; color: var(--accent-ink); }
-.reg-tick.on { background: var(--accent); border-color: var(--accent); }
-.reg-stepper { display: inline-flex; align-items: center; gap: 12px; }
-.reg-stepper strong { min-width: 64px; text-align: center; }
-.reg-nav { display: flex; gap: 10px; justify-content: space-between; }
-.reg-nav .btn { flex: 1; }
+.reg-wrap { display: flex; flex-direction: column; gap: 20px; min-height: calc(100dvh - 300px); }
+.reg-top { display: flex; flex-direction: column; gap: 10px; }
 .reg-dots { display: flex; gap: 6px; }
-.reg-dots span { flex: 1; height: 4px; border-radius: 2px; background: var(--sunk); }
+.reg-dots span { flex: 1; height: 4px; border-radius: 2px; background: var(--sunk); transition: background .2s; }
 .reg-dots span.on { background: var(--accent); }
-.reg-title { font-size: 22px; margin: 4px 0 0; }
-.reg-practice { margin-top: 18px; }
-.reg-practice summary { cursor: pointer; font-weight: 600; color: var(--muted); padding: 8px 4px; }
+.reg-head { display: flex; align-items: center; gap: 8px; }
+.reg-title { font-size: 24px; font-weight: 600; letter-spacing: -0.015em; line-height: 1.2; margin: 0; }
+.reg-body { display: flex; flex-direction: column; gap: 14px; flex: 1; }
+.reg-nav { display: flex; gap: 12px; margin-top: auto; padding-top: 8px; }
+.reg-nav .btn { flex: 1; }
+.reg-lines { display: flex; flex-direction: column; gap: 14px; }
+.reg-line { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 36px; }
+.reg-name { display: inline-flex; align-items: center; gap: 8px; min-width: 0; }
+.reg-name.grow { flex-direction: column; align-items: flex-start; gap: 2px; }
+.reg-select { flex: 0 0 140px; width: 140px; }
+.reg-choice { display: flex; align-items: center; gap: 14px; padding: 18px; border-radius: 18px; border: 1.5px solid var(--line-2); background: var(--surface); color: var(--ink); cursor: pointer; transition: border-color .15s, background .15s; }
+.reg-choice strong { flex: 1; font-size: 16px; font-weight: 600; }
+.reg-choice.on { border-color: var(--accent); background: var(--accent-soft); }
+.reg-radio { width: 22px; height: 22px; border-radius: 50%; border: 2px solid var(--line-2); flex: none; position: relative; }
+.reg-choice.on .reg-radio { border-color: var(--accent); }
+.reg-choice.on .reg-radio::after { content: ""; position: absolute; inset: 4px; border-radius: 50%; background: var(--accent); }
+.reg-courses { display: flex; flex-direction: column; gap: 14px; }
+.reg-course { display: flex; align-items: center; gap: 12px; }
+.reg-tick { width: 26px; height: 26px; border-radius: 8px; border: 1.5px solid var(--line-2); background: transparent; display: inline-flex; align-items: center; justify-content: center; flex: none; color: var(--accent-ink); padding: 0; }
+.reg-tick.on { background: var(--accent); border-color: var(--accent); }
+.reg-stepper { display: inline-flex; align-items: center; gap: 14px; }
+.reg-stepper strong { min-width: 72px; text-align: center; }
+.chips.reg-days { justify-content: flex-start; gap: 8px; }
+.reg-days .chip { padding: 10px 16px; font-size: 14px; }
+.reg-days .chip.on { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); font-weight: 600; }
+.reg-rules { margin: 0 0 12px; padding-inline-start: 20px; display: flex; flex-direction: column; gap: 6px; font-size: 15px; line-height: 1.5; }
+.card.padded > .btn { margin-top: 4px; }
+.reg-option { display: flex; flex-direction: column; gap: 10px; }
+.reg-grid { margin: 0; padding: 12px 14px; border-radius: 12px; background: var(--sunk); font: 12px/1.6 ui-monospace, Consolas, monospace; overflow-x: auto; white-space: pre; }
+.reg-status { align-items: center; }
+.reg-msg { display: flex; flex-direction: column; gap: 4px; }
+.reg-result { display: flex; flex-direction: column; gap: 10px; }
+.reg-practice { margin-top: 8px; }
+.reg-practice summary { cursor: pointer; font-weight: 600; color: var(--muted); padding: 10px 4px; }
+.reg-practice[open] summary { margin-bottom: 10px; }
+.info-btn { width: 20px; height: 20px; border-radius: 50%; border: 1.5px solid var(--muted); background: transparent; color: var(--muted); font: italic 700 12px/1 Georgia, serif; display: inline-flex; align-items: center; justify-content: center; flex: none; padding: 0; cursor: pointer; }
+.info-btn:hover, .info-btn:focus-visible { border-color: var(--accent); color: var(--accent); }
+.info-text { font-size: 16px; line-height: 1.6; color: var(--ink); }
 .seg { max-width: 100%; flex-wrap: wrap; }

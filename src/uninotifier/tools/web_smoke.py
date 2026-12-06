@@ -437,8 +437,20 @@ def _walk_register(page, where: str, problems: list, shots: Path | None, name: s
     practise a situation on the made-up portal and read the messages it would send."""
     page.evaluate("location.hash = '#register'")
     page.wait_for_timeout(500)
-    page.locator(".btn.primary").first.click()                       # Begin
+    if page.locator(".reg-rules").count():                            # an earlier round left choices: change them
+        page.locator("#main .card .btn:not(.primary)").first.click()
+    else:
+        page.locator(".btn.primary").first.click()                    # Begin
     page.wait_for_timeout(200)
+    page.locator(".reg-head .info-btn").first.click()                 # the (i) beside a title opens a short note
+    page.wait_for_timeout(250)
+    if not page.locator(".sheet .info-text").count():
+        problems.append(f"{where}: the (i) of a Register for me step opened no note")
+    else:
+        page.locator(".sheet .btn.primary").click()
+        page.wait_for_timeout(250)
+    if shots:
+        page.screenshot(path=str(shots / f"{name}-register-step1.png"), full_page=True)
     page.locator(".reg-choice").nth(1).click()                        # "I will choose"
     page.wait_for_timeout(200)
     if page.locator(".reg-tick").count():
@@ -469,6 +481,24 @@ def _walk_register(page, where: str, problems: list, shots: Path | None, name: s
         problems.append(f"{where}: #register after a practice run is {wide}px wider than the screen")
     if shots:
         page.screenshot(path=str(shots / f"{name}-register-practice.png"), full_page=True)
+    saved = page.evaluate("""fetch('/api/register', {method: 'POST', credentials: 'same-origin', headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({action: 'save', goal: {pick_for_me: false, ask_first: true, hours: [12, 15], wants: [{code: '1000001', name: 'Course A', must: true}],
+        prefs: {earliest: '', latest: '', max_days: 4, avoid_days: ['Sat'], prefer_days: []}}})}).then(r => r.ok)""")
+    if saved:                                                         # a saved choice shows with a way to change it
+        page.evaluate("location.hash = '#today'")
+        page.wait_for_timeout(200)
+        page.evaluate("location.hash = '#register'")
+        page.wait_for_timeout(500)
+        if shots:
+            page.screenshot(path=str(shots / f"{name}-register-saved.png"), full_page=True)
+        if not page.locator(".reg-rules").count():
+            problems.append(f"{where}: Register for me did not show the saved choices")
+        else:
+            page.locator("#main .card .btn:not(.primary)").first.click()      # Change my choices
+            page.wait_for_timeout(300)
+            if not page.locator(".reg-nav").count():
+                problems.append(f"{where}: Change my choices did not open the first step")
+        page.evaluate("fetch('/api/register', {method: 'POST', credentials: 'same-origin', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({action: 'stop'})})")
 
 
 def _walk_guest(page, where: str, problems: list, shots: Path | None, name: str) -> None:
