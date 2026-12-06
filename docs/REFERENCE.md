@@ -1041,7 +1041,7 @@ browser has them; never with Reduce motion). Each thing has one home:
   (`server.SLOW_SCREEN`). On a wide screen each run of cards is laid into two balanced columns whose first cards
   stand level (`flowColumns`); a page of one thing (a form, an empty state) stays one centred column.
 - **An app, not a web page**: on the Home Screen it opens standalone and upright (`manifest.webmanifest`); it never
-  zooms by a pinch or a double tap (`maximum-scale=1, user-scalable=no`, `touch-action: manipulation`, and app.js
+  zooms by a pinch or a double tap (`maximum-scale=1, user-scalable=no`, `touch-action: manipulation`, and the app's scripts
   stops the iPhone's own gesture events, which ignore the viewport), never rubber-bands sideways, and neither selects
   its own words nor opens a long-press menu on them. What you type and a message's words still select and copy; the
   timetable picture keeps press-and-hold to save; text fields are 16px or more so the iPhone never zooms into one; a
@@ -1142,7 +1142,7 @@ GPA screen and the app), `attendance.json` under `attendance.lock`.
   reloads once (at once, or when you leave the app if you are typing or a sheet is open). Over the network the
   files go gzipped (about 530 KB down to 220 KB) with an ETag, and a file the browser already has is a 304.
 - **How long it took to open.** Once per opening, the device tells the PC how long its parts took
-  (`POST /api/timing`: the page, `app.js`, the first screen, the fresh data; a service worker or not; the page
+  (`POST /api/timing`: the page, the scripts, the first screen, the fresh data; a service worker or not; the page
   from the network or not), and `bot.log` says so: `Web app: opened on a device in page 0.1 s, app.js 0.2 s,
   first screen 0.3 s, fresh data 4.3 s (worker yes, page from the phone)`. Only a paired device; only numbers
   and yes/no are logged, never a text from the request.

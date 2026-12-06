@@ -738,3 +738,9 @@ _exams_watch.STATE_FILE = _REMINDER_TMP / "exams_watch.json"
 from uninotifier import exams as _exams  # noqa: E402
 _exams.screenshots = lambda *a, **k: []
 _exams_watch.FOUND_FILE = _REMINDER_TMP / "midterm_found.json"
+
+
+def app_js() -> str:
+    """Every script of the web app, joined in the order the page runs them: the tests read the app as one text."""
+    from uninotifier.web import server
+    return "\n".join((server.STATIC_DIR / name).read_text(encoding="utf-8") for name in server.SCRIPTS)

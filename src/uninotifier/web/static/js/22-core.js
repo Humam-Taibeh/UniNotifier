@@ -1,0 +1,272 @@
+// This device's preferences, safe element building, formatting.
+"use strict";
+
+// ------------------------------------------------------------------ preferences (this device only)
+
+/* What this device keeps (preferences, the last screens seen, when Updates were last read), in IndexedDB. Never in
+   localStorage: on the iPhone a read of it stops the whole page until the phone answers, and at the Home Screen
+   app's start it answered after exactly 60 seconds, every time. IndexedDB answers later instead, never stopping
+   the page, and the app never waits on it more than STORE_WAIT: storage that is slow or blocked only means it
+   opens as on a first visit. */
+const STORE_WAIT = 500;          // ms: the most an opening waits for what this device keeps
+
+const store = (() => {
+  const opened = new Promise((resolve) => {
+    try {
+      const request = indexedDB.open("uninotifier", 1);
+      request.onupgradeneeded = () => request.result.createObjectStore("kv");
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = request.onblocked = () => resolve(null);
+    } catch (e) { resolve(null); }                   // no IndexedDB (a private window): nothing kept, as before
+  });
+  const run = (mode, act) => opened.then((db) => new Promise((resolve) => {
+    if (!db) { resolve(undefined); return; }
+    try {
+      const request = act(db.transaction("kv", mode).objectStore("kv"));
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => resolve(undefined);
+    } catch (e) { resolve(undefined); }
+  }));
+  return {
+    read: (key) => run("readonly", (kv) => kv.get(key)),
+    get: (key, wait) => Promise.race([run("readonly", (kv) => kv.get(key)),
+      new Promise((resolve) => setTimeout(() => resolve(undefined), wait))]),
+    set: (key, value) => { run("readwrite", (kv) => kv.put(value, key)); },
+    del: (key) => { run("readwrite", (kv) => kv.delete(key)); },
+  };
+})();
+
+function loadPrefs(saved) {
+  saved = saved && typeof saved === "object" ? saved : {};
+  const lang = saved.lang || ((navigator.language || "").startsWith("ar") ? "ar" : "en");
+  const theme = saved.theme === "midnight" ? "dark" : saved.theme;            // the first version's name for it
+  return { lang: lang === "ar" ? "ar" : "en", theme: ["dark", "light", "auto"].includes(theme) ? theme : "auto",
+           motion: saved.motion === "reduce" ? "reduce" : "full" };
+}
+let prefs = loadPrefs({});          // the device's own are read at the start (boot), without stopping the page
+let prefsChanged = false;
+
+function savePrefs() {
+  prefsChanged = true;
+  store.set("prefs", Object.assign({}, prefs));
+  applyPrefs();
+  render();
+}
+
+function applyPrefs() {
+  const root = document.documentElement;
+  root.lang = prefs.lang;
+  root.dir = prefs.lang === "ar" ? "rtl" : "ltr";
+  const dark = prefs.theme === "dark" || (prefs.theme === "auto" && matchMedia("(prefers-color-scheme: dark)").matches);
+  root.dataset.theme = dark ? "dark" : "light";
+  root.dataset.motion = prefs.motion;
+  const meta = document.querySelector('meta[name="theme-color"]');
+  if (meta) meta.setAttribute("content", dark ? "#10140D" : "#F3F5EE");
+}
+
+let voice = "";                                     // "_f" while a friend's plan is drawn: "they", never "you"
+
+function t(key, vars) {
+  if (voice && STRINGS.en[key + voice]) key += voice;
+  let text = (STRINGS[prefs.lang] || STRINGS.en)[key] || STRINGS.en[key] || key;
+  for (const [name, value] of Object.entries(vars || {})) text = text.replace("{" + name + "}", String(value));
+  return text;
+}
+
+// ------------------------------------------------------------------ building elements safely
+
+function h(tag, props, ...kids) {
+  const el = document.createElement(tag);
+  for (const [name, value] of Object.entries(props || {})) {
+    if (value === null || value === undefined || value === false) continue;
+    if (name === "class") el.className = value;
+    else if (name === "text") el.textContent = value;
+    else if (name === "style") el.style.cssText = value;
+    else if (name.startsWith("on")) el.addEventListener(name.slice(2).toLowerCase(), value);
+    else el.setAttribute(name, value === true ? "" : String(value));
+  }
+  for (const kid of kids.flat()) {
+    if (kid === null || kid === undefined || kid === false) continue;
+    el.append(kid instanceof Node ? kid : document.createTextNode(String(kid)));
+  }
+  return el;
+}
+
+function icon(name, size) {
+  const ns = "http://www.w3.org/2000/svg";
+  const svg = document.createElementNS(ns, "svg");
+  for (const [k, v] of Object.entries({ width: size || 22, height: size || 22, viewBox: "0 0 24 24", fill: "none",
+    stroke: "currentColor", "stroke-width": 2, "stroke-linecap": "round", "stroke-linejoin": "round", "aria-hidden": "true" })) {
+    svg.setAttribute(k, v);
+  }
+  for (const d of ICONS[name] || []) {
+    const path = document.createElementNS(ns, "path");
+    path.setAttribute("d", d);
+    svg.append(path);
+  }
+  return svg;
+}
+
+let skipStagger = false;                           // a screen change animates as a whole: its cards do not also rise one by one
+let animating = false;                              // only a screen's first showing animates in
+
+function enter(el, index) {
+  if (!animating) return el;
+  el.classList.add("enter");
+  el.style.setProperty("--i", String(Math.min(index, 6)));
+  return el;
+}
+
+function card(props, ...kids) {
+  return h("section", Object.assign({ class: "card" }, props), ...kids);
+}
+
+function sectionTitle(text, extra) {
+  return h("div", { class: "section-head" }, h("h2", { text }), extra || null);
+}
+
+function link(href, text, cls) {
+  return h("a", { href, class: cls || "small-link", text });
+}
+
+function row(props, ...kids) {
+  const href = props && props.href;
+  const external = href && /^https:/.test(href);
+  return h(href ? "a" : "div", Object.assign({}, props, { class: "row" + (props && props.class ? " " + props.class : ""),
+    target: external ? "_blank" : null, rel: external ? "noopener noreferrer" : null }), ...kids);
+}
+
+function rowText(title, sub, subClass) {
+  return h("span", { class: "body" }, h("span", { class: "title", dir: "auto", text: title }),
+    sub ? h("span", { class: "sub" + (subClass ? " " + subClass : ""), dir: "auto", text: sub }) : null);
+}
+
+function chevron() {
+  return h("span", { class: "chev" }, icon("chevron", 16));
+}
+
+function switchButton(on, label, busy, onClick) {
+  return h("button", { type: "button", class: "switch", role: "switch", "aria-checked": String(!!on), "aria-label": label,
+    "aria-busy": busy ? "true" : null, disabled: busy || null, onClick }, h("span", {}));
+}
+
+function segmented(label, options, current, pick) {
+  return h("div", { class: "seg", role: "radiogroup", "aria-label": label },
+    options.map(([value, text]) => h("button", { type: "button", role: "radio", "aria-checked": String(value === current),
+      onClick: () => pick(value) }, text)));
+}
+
+function emptyCard(text) {
+  return card({ class: "card empty" }, h("p", { text }));
+}
+
+// ------------------------------------------------------------------ formatting
+
+function locale() {
+  return prefs.lang === "ar" ? "ar-JO-u-nu-latn" : "en-GB";
+}
+
+function fmtTime(ts) {
+  return new Intl.DateTimeFormat(locale(), { hour: "numeric", minute: "2-digit", hour12: true }).format(new Date(ts * 1000));
+}
+
+function fmtDay(ts) {
+  return new Intl.DateTimeFormat(locale(), { weekday: "long", day: "numeric", month: "long" }).format(new Date(ts * 1000));
+}
+
+function fmtWeekday(ts) {
+  return new Intl.DateTimeFormat(locale(), { weekday: "long" }).format(new Date(ts * 1000));
+}
+
+function fmtWhen(ts) {
+  return new Intl.DateTimeFormat(locale(),
+    { weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit", hour12: true }).format(new Date(ts * 1000));
+}
+
+function fmtSpan(seconds) {
+  const rtf = new Intl.RelativeTimeFormat(prefs.lang, { numeric: "auto" });
+  const abs = Math.abs(seconds);
+  if (abs < 3600) return rtf.format(Math.round(seconds / 60), "minute");
+  if (abs < 48 * 3600) return rtf.format(Math.round(seconds / 3600), "hour");
+  return rtf.format(Math.round(seconds / 86400), "day");
+}
+
+function remaining(seconds) {
+  /* Time left, exact: "2 d 5 h" from a day on, "5 h 20 min" under a day, "12 min" under an hour. */
+  const total = Math.max(Math.floor(seconds / 60), 0);                 // whole minutes; never negative
+  const d = Math.floor(total / 1440), h = Math.floor((total % 1440) / 60), m = total % 60;
+  const ar = prefs.lang === "ar";
+  if (d > 0) return ar ? `${d} يوم${h ? ` و${h} س` : ""}` : `${d} d${h ? ` ${h} h` : ""}`;
+  if (h > 0) return ar ? `${h} س${m ? ` و${m} د` : ""}` : `${h} h${m ? ` ${m} min` : ""}`;
+  return ar ? `${Math.max(m, 1)} د` : `${Math.max(m, 1)} min`;
+}
+
+function fmtLeft(seconds) {
+  return t("left", { x: remaining(seconds) });
+}
+
+function dayName(index) {
+  return new Intl.DateTimeFormat(locale(), { weekday: "long" }).format(new Date(2026, 10, 29 + index));   // 29 Nov 2026 is a Sunday
+}
+
+function dayShort(index) {
+  return new Intl.DateTimeFormat(locale(), { weekday: "short" }).format(new Date(2026, 10, 29 + index));
+}
+
+function clock(hhmm) {
+  const [hh, mm] = String(hhmm).split(":").map(Number);
+  return fmtTime(new Date(2026, 0, 1, hh, mm).getTime() / 1000);
+}
+
+function isoDay(stamp) {
+  const [y, m, d] = String(stamp).split("-").map(Number);
+  return new Date(y, m - 1, d).getTime() / 1000;
+}
+
+// A name in the language of the app: English on the English app, Arabic on the Arabic one. Only when the other is
+// all there is (a course Moodle has never shown, with no English name yet) does it stand in.
+function inLang(en, ar) {
+  return prefs.lang === "ar" ? (ar || en || "") : (en || ar || "");
+}
+
+function courseName(item) {
+  return inLang(item.course, item.course_ar);
+}
+
+function hours(n) {
+  return Number(n) === 1 ? t("hr") : t("hrs", { h: n });
+}
+
+function safeUrl(url) {
+  try { return new URL(url).protocol === "https:" ? url : null; } catch (e) { return null; }
+}
+
+function fmtNumber(value, digits) {
+  return value === null || value === undefined ? "—" : Number(value).toFixed(digits === undefined ? 1 : digits);
+}
+
+/* The same average on the 4-point scale, a small line under the 100-point figure: value / 100 * 4. */
+function ofFour(value) {
+  if (value === null || value === undefined) return null;
+  return h("small", { class: "four num", text: "≈ " + (Number(value) / 25).toFixed(2) + " / 4" });
+}
+
+function num(value) {
+  if (value === null || value === undefined) return "—";
+  const n = Number(value);
+  return Number.isInteger(n) ? String(n) : n.toFixed(1).replace(/\.0$/, "");
+}
+
+function modeText(mode, place) {
+  if (/online/i.test(mode || "")) return t("online");
+  if (/activity/i.test(mode || "")) return t("activity");
+  return place || t("onCampus");
+}
+
+function modeClass(mode) {
+  return /online/i.test(mode || "") ? "online" : /activity/i.test(mode || "") ? "activity" : "campus";
+}
+
+function joinNames(list) {
+  return list.join(prefs.lang === "ar" ? "، " : ", ");
+}

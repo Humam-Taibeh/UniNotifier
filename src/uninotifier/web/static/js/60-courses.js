@@ -1,0 +1,265 @@
+// Courses, one course, and Updates.
+"use strict";
+
+// ------------------------------------------------------------------ Courses and one course
+
+function courseTone(c, now) {
+  const a = c.absences;
+  if (a && a.state === "deprived") return "danger";
+  if (a && a.state !== "ok") return "amber";
+  if ((c.tasks || []).some((task) => task.late || (task.due && task.due - now < 24 * 3600))) return "amber";
+  return "olive";
+}
+
+function courseNote(c, now) {
+  const a = c.absences;
+  if (a && a.state !== "ok") return [`${t("absOf", { n: a.count, m: a.allowed })}: ${absenceText(a)}`, a.state === "deprived" ? "danger" : "amber"];
+  const task = (c.tasks || [])[0];
+  if (task) {
+    const seconds = task.due ? task.due - now : null;
+    const end = task.late ? t("overdue") : seconds !== null ? fmtLeft(seconds) : task.opens ? t("opens", { x: fmtSpan(task.opens - now) }) : "";
+    return [[task.name, end].filter(Boolean).join(" · "), seconds !== null && seconds < 24 * 3600 ? "amber" : ""];
+  }
+  return [t("nothingDue"), ""];
+}
+
+function courseHref(name) {
+  return "#course/" + encodeURIComponent(name);
+}
+
+function coursesSwitch() {
+  /* Courses, their marks and their absences are one place with three views. */
+  const here = app.tab === "grades" ? "grades" : app.tab === "attendance" ? "attendance" : "courses";
+  return enter(h("div", { class: "seg wide", role: "tablist", "aria-label": t("courses") },
+    [["courses", t("courses")], ["grades", t("marksTab")], ["attendance", t("absences")]].map(([name, label]) =>
+      h("a", { href: "#" + name, role: "tab", "aria-selected": String(here === name), text: label }))), 1);
+}
+
+function viewCourses(cs) {
+  const now = cs.now;
+  const head = pageHead(t("yourCourses"), t("termLine", { n: cs.courses.length }));
+  if (!cs.courses.length) return h("div", { class: "page" }, head, coursesSwitch(), enter(emptyCard(t("noCourses")), 2));
+  const rows = cs.courses.map((c) => {
+    const [note, noteTone] = courseNote(c, now);
+    const [mark, markLabel] = marksSummary(c.marks);
+    return h("a", { href: courseHref(c.name), class: "course-row tone-" + courseTone(c, now) },
+      h("span", { class: "tone-bar", "aria-hidden": "true" }),
+      h("span", { class: "body" },
+        h("span", { class: "title", dir: "auto" }, inLang(c.name, c.name_ar),
+          c.absences && c.absences.state === "deprived" ? h("span", { class: "barred", text: t("barred") }) : null),
+        c.next ? h("span", { class: "sub", text: nextText(c.next, now) }) : null,
+        h("span", { class: "cnote " + noteTone, dir: "auto", text: note })),
+      h("span", { class: "mark" }, h("b", { text: mark }), h("span", { text: markLabel })));
+  });
+  return h("div", { class: "page" }, head, coursesSwitch(), enter(card({ class: "card list courses-list" }, rows), 2));
+}
+
+function viewCourse(cs, name) {
+  const c = cs.courses.find((x) => x.name === name);
+  if (!c) return h("div", { class: "page" }, pageHead(t("courses")), emptyCard(t("courseMissing")));
+  const now = cs.now;
+  const slots = c.slots || [];
+  const section = (slots.find((s) => s.section) || {}).section;
+  const sub = [(c.teachers || []).join(" / "), Array.from(new Set(slots.map((s) => dayShort(["sun", "mon", "tue", "wed", "thu", "fri", "sat"].indexOf(s.day))))).join(prefs.lang === "ar" ? "، " : ", "),
+    section ? t("section", { s: section }) : "", c.marks && c.marks.hours ? hours(c.marks.hours) : ""].filter(Boolean).join(" · ");
+  let i = 1;
+  const parts = [pageHead(inLang(c.name, c.name_ar), sub)];
+  if (c.next) {
+    parts.push(enter(card({ class: "card next-class", "aria-label": t("nextClass") },
+      h("div", { class: "grow" }, h("span", { class: "label", text: t("nextClass") }),
+        h("strong", { text: `${fmtWeekday(c.next.starts)} ${fmtTime(c.next.starts)} – ${fmtTime(c.next.ends)}` }),
+        h("span", { class: "muted", text: modeText(c.next.mode, c.next.place) })),
+      h("div", { class: "row-actions" }, joinButton(c.next.join, "mini-btn strong"), h("a", { href: "#week", class: "mini-btn", text: t("week") }))), i++));
+  }
+  const a = c.absences;
+  if (a) {
+    parts.push(enter(card({ class: "card absence-card state-" + a.state, "aria-label": t("absences") },
+      h("div", { class: "line" },
+        h("div", { class: "grow" }, h("strong", { text: t("absOf", { n: a.count, m: a.allowed }) }), h("span", { text: absenceText(a) })),
+        stepper(c.name, a)),
+      absenceCells(a),
+      h("button", { type: "button", class: "text-btn limit-btn", onClick: () => openSheet({ kind: "limit", course: c.name, allowed: a.allowed, rule: a.rule, label: inLang(c.name, c.name_ar) }),
+        text: t("changeLimit") })), i++));
+  }
+  const m = c.marks;
+  if (m) {
+    const lines = [];
+    if (m.midterm) lines.push([t("midtermRow"), `${num(m.midterm.got)} / ${num(m.midterm.out_of)}`]);
+    if (m.coursework) lines.push([t("courseworkRow"), `${num(m.coursework.got)} / ${num(m.coursework.out_of)}`]);
+    if (m.grade !== null && m.grade !== undefined) lines.push([m.official ? t("officialRow") : m.typed ? t("typedMark") : t("yourMark"), `${num(m.grade)} / 100`]);
+    parts.push(enter(card({ class: "card marks-card", "aria-label": t("marksSoFar") },
+      h("div", { class: "line head" }, h("strong", { text: t("marksSoFar") }),
+        h("button", { type: "button", class: "text-btn", onClick: () => openMarks(m.key), text: t("changeMarks") })),
+      lines.length ? lines.map(([k, v], n) => h("div", { class: "line kv" }, h("span", { text: k }), h("span", { class: "num", text: v }),
+        m.typed && n === lines.length - 1 ? h("button", { type: "button", class: "text-btn", onClick: () => removeTyped(m.key), text: t("removeTyped") }) : null))
+        : h("p", { class: "muted", text: t("noMarks") }),
+      h("div", { class: "line foot-line" }, h("span", {}, `${t("bestReach")}: `, h("b", { text: num(m.ceiling) })),
+        link("#need/" + encodeURIComponent(m.key), t("need")))), i++));
+  }
+  parts.push(enter(h("section", { class: "stack" }, sectionTitle(t("toDo")),
+    card({ class: "card list" }, c.tasks.length ? c.tasks.map((task) => h("div", { class: "row-wrap" }, taskRow(task, now),
+      h("div", { class: "row-actions" }, remindButton(`${task.name} · ${inLang(c.name, c.name_ar)}`, task.due))))
+      : h("p", { class: "empty", text: t("nothingDue") }))), i++));
+  if (c.updates.length) {
+    parts.push(enter(h("section", { class: "stack" }, sectionTitle(t("latest")),
+      card({ class: "card list" }, c.updates.map((e) => row({ href: safeUrl(e.url) },
+        h("span", { class: "tile " + (FEED_TONE[e.kind] || "") }, icon(FEED_ICON[e.kind] || "bell", 18)),
+        rowText(feedTitle(e), fmtSpan(e.at - Date.now() / 1000)))))), i++));
+  }
+  return h("div", { class: "page narrow" }, parts);
+}
+
+async function removeTyped(key) {
+  /* A final mark typed by hand is taken back: only the official one, from the portal, counts as a final mark. */
+  try {
+    const answer = await post("/api/marks", { course: key, clear_grade: true });
+    if (answer.ok) { app.changedAt.grades = Date.now(); await Promise.all([loadTab("courses"), loadTab("grades")]); notify(t("saved")); render(); }
+    else if (answer.status !== 401) notify(answer.body.error || t("actionFailed"));
+  } catch (e) { notify(t("offline")); }
+}
+
+function openMarks(key) {
+  /* The marks sheet for one course of gpa.json (by its key there), or for the first when none is named. */
+  if (!app.grades) { loadTab("grades").then(() => { if (app.grades) openMarks(key); }); return; }
+  const list = app.grades.courses || [];
+  const c = key ? list.find((x) => x.name === key) : list[0];
+  if (!c) { notify(t("courseMissing")); return; }             // never a different course than the one tapped
+  const base = c.coursework || c.midterm;
+  openSheet({ kind: "marks", course: c.name, got: base ? base.got : "", out_of: base ? base.out_of : "" });
+}
+
+// ------------------------------------------------------------------ Updates
+
+const FEED_ICON = { message: "chat", notification: "bell", moodle: "file", grade: "grades", reminder: "clock", signin: "lock", other: "bell" };
+const FEED_TONE = { message: "info", notification: "amber", moodle: "olive", grade: "amber", reminder: "", signin: "amber", other: "" };
+const FILTERS = [["all", () => true], ["messages", (e) => e.kind === "message"], ["moodle", (e) => e.kind === "moodle"],
+                 ["marksFilter", (e) => e.kind === "grade"], ["other", (e) => !["message", "moodle", "grade"].includes(e.kind)]];
+
+const feedOpen = new Set();                 // the cards opened with "Read more": kept across redraws, forgotten on reload
+
+function feedText(e) {
+  /* The text, at most four lines. When it is longer, "Read more" opens all of it and "Show less" folds it back. The
+     button appears only if the text really is cut (measured once the card is on the screen), so a short text never has one. */
+  const key = e.at + "|" + feedTitle(e), open = feedOpen.has(key);
+  const lines = e.text.split("\n"), table = weekTable(lines);            // a timetable in the text is drawn, not typed
+  const words = table ? lines.filter((l) => !l.trim().startsWith("|")).join("\n").trim() : e.text;
+  const p = h("p", { class: "feed-text" + (open ? " open" : ""), dir: "auto", text: words, hidden: !words || null });
+  const more = h("button", { type: "button", class: "text-btn feed-more", hidden: !open || null, "aria-expanded": String(open),
+    text: open ? t("showLess") : t("readMore"),
+    onClick: () => { if (feedOpen.has(key)) feedOpen.delete(key); else feedOpen.add(key); render(); } });
+  if (!open) requestAnimationFrame(() => { if (p.isConnected && p.scrollHeight > p.clientHeight + 1) more.hidden = false; });
+  return [p, more, table];
+}
+
+function feedCard(e, now, fresh) {
+  const url = safeUrl(e.url);
+  return h("article", { class: "card feed" + (fresh ? " fresh" : "") },
+    h("span", { class: "tile " + (FEED_TONE[e.kind] || "") }, icon(FEED_ICON[e.kind] || "bell", 18)),
+    h("div", { class: "feed-body" },
+      h("div", { class: "feed-top" }, h("strong", { dir: "auto", text: feedTitle(e) }), h("span", { class: "time", text: fmtSpan(e.at - now) })),
+      e.text ? feedText(e) : null,
+      h("div", { class: "feed-actions" },
+        e.file_name ? h("button", { type: "button", class: "text-btn feed-file", title: e.file_name,
+          "aria-label": t("openFile") + ": " + e.file_name, onClick: (ev) => openSaved(e, ev.currentTarget) }, icon("file", 15), t("openFile")) : null,
+        url ? h("a", { class: "text-btn", href: url, target: "_blank", rel: "noopener noreferrer" }, icon("out", 15), t(e.file_name ? "onMoodle" : "open")) : null,
+        "done" in e ? doneButton(e) : null,
+        h("button", { type: "button", class: "icon-btn small feed-remind", "aria-label": t("remindMe"), title: t("remindMe"),
+          onClick: () => remindSheet(feedTitle(e)) }, icon("reminders", 18)))));
+}
+
+const savedFiles = new Map();                 // a lecture file already fetched, so the next tap hands it over inside that tap
+
+async function handOver(file) {
+  /* The phone's own share sheet (Save to Files, Open in...), else a download. "again": the phone wants a fresh tap. */
+  if (navigator.canShare && navigator.canShare({ files: [file] })) {
+    try { await navigator.share({ files: [file], title: file.name }); return "ok"; }
+    catch (err) {
+      if (err && err.name === "AbortError") return "ok";               // closed by the person: nothing wrong
+      if (err && err.name === "NotAllowedError") return "again";
+    }
+  }
+  const url = URL.createObjectURL(file);
+  const link = h("a", { href: url, download: file.name });
+  document.body.append(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 60000);
+  return "ok";
+}
+
+async function openSaved(e, button) {
+  /* A lecture file the bot saved on the PC: fetched with this device's session and handed to the phone. Only the
+     button's own words change meanwhile: the page is not redrawn and never leaves the screen it is on. */
+  const say = (text) => { if (button && button.isConnected && button.lastChild) button.lastChild.textContent = text; };
+  let file = savedFiles.get(e.id);
+  if (!file) {
+    if (e.opening) return;
+    e.opening = true;
+    if (button) button.disabled = true;
+    say(t("openingFile"));
+    try {
+      const response = await fetch("/api/file/" + encodeURIComponent(e.id), { credentials: "same-origin" });
+      if (response.status === 401) { app.paired = false; render(); return; }
+      if (response.status === 413) { notify(t("fileTooBig")); return; }
+      if (!response.ok) { notify(t("fileGone")); return; }
+      const blob = await response.blob();
+      file = new File([blob], e.file_name || "file", { type: blob.type || "application/octet-stream" });
+      savedFiles.set(e.id, file);
+    } catch (err) {
+      notify(t("fileGone"));
+      return;
+    } finally {
+      e.opening = false;
+      if (button) button.disabled = false;
+      say(t("openFile"));
+    }
+  }
+  if ((await handOver(file)) === "again") say(t("tapToOpen"));
+}
+
+function doneButton(e) {
+  /* Mark as done on Moodle, as the chat's button: pressed, it says so while Moodle answers; a refusal is told. */
+  const press = async () => {
+    if (e.busy) return;
+    e.busy = true;
+    render();
+    try {
+      const answer = await post("/api/done", { id: e.id, done: !e.done });
+      if (answer.ok) { e.done = answer.body.done; notify(e.done ? t("markedDone") : t("markedNotDone")); }
+      else if (answer.status !== 401) notify(answer.body.error || t("actionFailed"));
+    } catch (err) {
+      notify(t("offline"));
+    } finally {
+      e.busy = false;
+      render();
+    }
+  };
+  return h("button", { type: "button", class: "text-btn feed-done" + (e.done ? " on" : ""), "aria-pressed": String(!!e.done),
+    disabled: e.busy || null, onClick: press }, icon(e.done ? "check" : "task", 15),
+    e.busy ? t("markingDone") : e.done ? t("doneMark") : t("markDone"));
+}
+
+function viewUpdates(d) {
+  const now = Date.now() / 1000;
+  const pass = (FILTERS.find(([name]) => name === app.filter) || FILTERS[0])[1];
+  const all = (d && Array.isArray(d.items) ? d.items : []);
+  const items = all.filter(pass);
+  const since = app.updatesSince;
+  const fresh = all.filter((e) => e.at > since).length;
+  const startOfDay = new Date(); startOfDay.setHours(0, 0, 0, 0);
+  const groups = [[t("groupNew"), items.filter((e) => e.at > since)],
+    [t("groupToday"), items.filter((e) => e.at <= since && e.at >= startOfDay.getTime() / 1000)],
+    [t("groupEarlier"), items.filter((e) => e.at <= since && e.at < startOfDay.getTime() / 1000)]];
+  let i = 2;
+  const head = pageHead(t("updates"), fresh ? t("nOfTotal", { n: fresh }) : t("allCaught"),
+    [h("button", { type: "button", class: "mini-btn", onClick: () => { markRead(); app.updatesSince = app.seenAt; render(); }, text: t("markAllRead") })]);
+  const filters = enter(h("div", { class: "chips filters", role: "tablist", "aria-label": t("updates") },
+    FILTERS.map(([name]) => h("button", { type: "button", role: "tab", "aria-selected": String(app.filter === name),
+      class: "chip" + (app.filter === name ? " on" : ""), onClick: () => { app.filter = name; render(); }, text: t(name) }))), 1);
+  const blocks = groups.filter(([, list]) => list.length).map(([title, list]) => enter(h("section", { class: "stack" },
+    h("h2", { class: "group-title", text: title }),
+    h("div", { class: "feed-list" }, list.map((e) => feedCard(e, now, e.at > since)))), i++));
+  return h("div", { class: "page narrow" }, head, filters,
+    blocks.length ? blocks : enter(emptyCard(t("inboxEmpty")), i),
+    null);
+}
