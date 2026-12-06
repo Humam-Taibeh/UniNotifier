@@ -562,7 +562,7 @@ State: `data/updates.json` (when it last looked, which version it told you about
 copy is 15 minutes old or more, the portal is read right behind it and the same message is
 updated in place: only the stamp when nothing changed, the screenshot and text when something
 did (`🔄 updated`). A refresh that fails leaves the saved copy and says so. Grades (the Finals
-Watch check) are always read fresh. Saved answers live in `data/portal_cache/`.
+Watch check) are always read fresh. Saved answers live in `data/portal_cache/`. The hourly balance watch refreshes the saved balance on every readable look, so the app never shows an older amount than the watch knows.
 
 Every portal read of your own keeps the session (`data/portal_session.json`) and the next read
 within 15 minutes reuses it — no sign-in, measured 9.3 s → 4.1 s. Measured on 2026-10-20: a

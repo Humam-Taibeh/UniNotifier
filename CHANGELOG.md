@@ -238,6 +238,8 @@ All notable changes to this project are documented here. The format follows
 - `SECURITY.md` says what is kept, where, and who can see it.
 
 ### Fixed
+- The app showed a days-old balance: the hourly balance look updated only the watch's own note, not the saved
+  copy the app reads. Every readable look now refreshes that copy too (`balance_flow.check_once`).
 - Alerts and Cambridge One notices on a Slack-only install: they needed a Telegram token, so they were only
   written to the log.
 - Phone notifications were cut at 300 characters in the middle of a word, with no sign of it; Updates at 800 and a
