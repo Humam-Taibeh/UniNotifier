@@ -408,7 +408,7 @@ registers both tasks for your Windows account — no administrator rights needed
 
 **In the app**, everything is on its four tabs: **Today** (your day, and *Did you attend?*), **Courses**,
 **Updates** (every message, newest first) and **Me** (grades, *What do I need?*, reminders, attendance,
-transcript and balance, **Settings**). **Check now** (in Settings) looks at everything at once.
+transcript and balance, **Settings**). Moodle and the portal are looked at every minute by themselves, so there is no check button.
 
 **In a chat**, everything is buttons. In Slack, open the app's **Home** page or type **menu** in its chat; commands are
 typed without the "/" (Slack keeps a leading "/" for itself): `tasks`, `check`, `need 85`. In Telegram,

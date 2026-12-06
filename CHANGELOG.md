@@ -19,6 +19,7 @@ All notable changes to this project are documented here. The format follows
 - A week drawn as a table keeps whole words in its cells and scrolls sideways instead of breaking them.
 
 ### Changed
+- **One portal button, no Check now**: Settings no longer has a Check now button (Moodle and the portal are looked at every minute by themselves), and Register for me has a single Check the portal now button that always reads every course; Read every course is gone.
 - **Courses, Marks and Absences are one place**: a switch at the top of each, and the Courses tab stays lit on all three.
   Reminders belong to Today (its *Coming up* list). **Me** is the person: GPA and hours, then Academic (degree plan,
   transcript and balance), then Tools (register, look up a friend), then Settings, once.
