@@ -429,7 +429,16 @@ def today(now: datetime | None = None) -> dict:
             "code": portal_code()["waiting"],
             "signin": microsoft_signin()["waiting"],
             "registration_open": registration_is_open(now.timestamp()),
+            "term_done": _term_done(),
             "generated": time.time()}
+
+
+def _term_done() -> dict | None:
+    """Every final mark of the term is published (Finals Watch's own reading): the term is over. None until then."""
+    state = finals.load()
+    if not state.get("complete") or not state.get("total"):
+        return None
+    return {"term": state.get("term"), "total": state["total"]}
 
 
 REGISTRATION_STALE = 10 * 60     # seconds: a "registration is open" older than this is not shown (the watch looks every minute)

@@ -7,6 +7,7 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Added
+- **Today says when the term is finished**: once every final mark is published, a card on Today says so and leads to the marks; the next term shows as soon as the portal has it.
 - **Register for me no longer offers courses that have nothing to register**: after a full read, graduation project, field training, project method and military science without any section are listed under *Can't take* with a reason, not among the available courses.
 - **Every average also shows its out-of-4 value**: the 100-point figure stays as it is, and a small line under it says the same on the 4-point scale (the figure divided by 25), on Me, Courses, the target result, the transcript's terms and a guest's page.
 - **Registration banner on Today**, only while registration is open (the watch looked within ten minutes and saw it open); it leads to Register for me and disappears when registration closes.
