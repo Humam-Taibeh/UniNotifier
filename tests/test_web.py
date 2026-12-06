@@ -14,6 +14,11 @@ from pathlib import Path
 from urllib.parse import urlencode
 
 
+def app_js() -> str:
+    from support import app_js as joined
+    return joined()
+
+
 def _isolated_auth(tmp: str):
     from uninotifier.web import auth
     keep = auth.STATE_FILE
@@ -133,12 +138,12 @@ def test_the_server_serves_only_paired_devices():
             assert "script-src 'self'" in headers["content-security-policy"] and "frame-ancestors 'none'" in headers["content-security-policy"]
             assert headers["x-frame-options"] == "DENY" and headers["x-content-type-options"] == "nosniff"
             assert headers["referrer-policy"] == "same-origin", "no-referrer would make every POST carry Origin: null"
-            for path in ("/app.css", "/app.js", "/sw.js", "/manifest.webmanifest", "/icon.svg"):
+            for path in ("/app.css", "/js/10-strings.js", "/js/95-frame.js", "/sw.js", "/manifest.webmanifest", "/icon.svg"):
                 assert srv.ask("GET", path)[0] == 200, path
             assert srv.ask("HEAD", "/app.css")[2] == b""
 
             assert srv.ask("GET", "/", host="attacker.example")[0] == 421, "DNS rebinding: a foreign Host is refused"
-            for path in ("/../.env", "/..%2f.env", "/static/app.js", "/app.js/../../.env", "/data/web_auth.json"):
+            for path in ("/../.env", "/..%2f.env", "/static/app.js", "/app.js", "/js/../../.env", "/data/web_auth.json"):
                 assert srv.ask("GET", path)[0] == 404, path
 
             status, _, body = srv.ask("GET", "/api/today")
@@ -334,7 +339,7 @@ def test_the_app_files_are_safe_and_complete():
     for page in ((static / "index.html").read_text(encoding="utf-8"), server.PAIR_PAGE):
         assert not re.search(r"<script(?![^>]*\bsrc=)", page) and "<style" not in page and " style=" not in page
     assert server.PAIR_PAGE.count("{code}") == 1
-    script = (static / "app.js").read_text(encoding="utf-8")
+    script = app_js()
     for banned in ("innerHTML", "outerHTML", "eval(", "document.write", "new Function", "insertAdjacentHTML",
                    'setAttribute("style"'):
         assert banned not in script, banned
@@ -1609,7 +1614,7 @@ def test_the_app_opens_from_the_phone_without_waiting():
     handler = worker[worker.index('addEventListener("fetch"'):worker.index('addEventListener("push"')]
     assert handler.index("match(") < handler.index("fetch("), "the phone's copy answers first; the network only on a miss"
     assert server.BUILD_MARK in worker
-    script = (static / "app.js").read_text(encoding="utf-8")
+    script = app_js()
     taking = 'addEventListener("controllerchange"'
     assert taking in script and "typing()" in script[script.index(taking):][:300], "never reloaded under your typing"
     waiting = script[script.index("function waitForNewVersion"):][:1500]
@@ -1643,7 +1648,7 @@ def test_the_app_opens_from_the_phone_without_waiting():
             assert status == 200 and server.BUILD_MARK.encode() not in served
             build = srv.httpd.build
             assert build and build.encode() in served, "the worker's cache is named after this server's files"
-            for path in ("/", "/app.js", "/app.css", "/fonts/ReadexPro.ttf"):
+            for path in ("/", "/js/95-frame.js", "/app.css", "/fonts/ReadexPro.ttf"):
                 status, plain_headers, plain = srv.ask("GET", path)
                 status_gz, headers, packed = srv.ask("GET", path, headers={"Accept-Encoding": "gzip, deflate, br"})
                 assert status == status_gz == 200 and "content-encoding" not in plain_headers
@@ -1699,8 +1704,7 @@ def test_how_long_the_app_took_to_open_is_logged_as_numbers_only():
             line = [m for m in logged if "opened" in m][-1]
             assert "<script>" not in line and "FAKE" not in line and "began - ago" in line and "script ran -" in line and "\n" not in line and "fresh data failed" in line, line
             assert "worker no" in line, "only a real true is a yes"
-            from uninotifier.web import server
-            assert 'post("/api/timing"' in (server.STATIC_DIR / "app.js").read_text(encoding="utf-8")
+            assert 'post("/api/timing"' in app_js()
         finally:
             logging.disable(logging.INFO)
             logger.removeHandler(catcher)
@@ -1715,8 +1719,7 @@ def test_the_arabic_app_says_updates_and_terms_in_arabic():
     (the words after a colon, a course or a mark, stay as they are), and every term name reads in Arabic, the
     transcript's too. Every fixed heading that reaches Updates has its Arabic title."""
     from uninotifier import media
-    from uninotifier.web import server
-    script = (server.STATIC_DIR / "app.js").read_text(encoding="utf-8")
+    script = app_js()
     table = re.search(r"const TITLES_AR = \{(.*?)\n\};", script, re.S).group(1)
     arabic = dict(re.findall(r'"([^"]+)": "([^"]+)"', table))
     headings = {re.sub(r"^[^\w]+", "", h).strip("*") for h in media.NEW_ITEM_HEADINGS.values()}
@@ -1734,8 +1737,7 @@ def test_time_left_is_exact_days_hours_minutes():
     minutes under an hour; never negative, never a bare date. The app's own function runs here, in node."""
     import shutil
     import subprocess
-    from uninotifier.web import server
-    script = (server.STATIC_DIR / "app.js").read_text(encoding="utf-8")
+    script = app_js()
     source = re.search(r"function remaining\(seconds\) \{.*?\n\}\n", script, re.S).group(0)
     node = shutil.which("node")
     assert node, "node is needed to run the app's own functions in the offline suite"
@@ -1760,8 +1762,7 @@ def test_every_average_has_its_out_of_four_line():
     import json
     import shutil
     import subprocess
-    from uninotifier.web import server
-    script = (server.STATIC_DIR / "app.js").read_text(encoding="utf-8")
+    script = app_js()
     source = re.search(r"function ofFour\(value\) \{.*?\n\}\n", script, re.S).group(0)
     node = shutil.which("node")
     assert node, "node is needed to run the app's own functions in the offline suite"
@@ -1779,8 +1780,7 @@ def test_every_average_has_its_out_of_four_line():
 def test_no_manual_check_buttons_everything_is_looked_at_every_minute():
     """Moodle and the portal are looked at every minute by themselves: Settings has no Check now button or sheet, and the
     Register page has one portal button that always reads every course (no separate Read every course)."""
-    from uninotifier.web import server
-    script = (server.STATIC_DIR / "app.js").read_text(encoding="utf-8")
+    script = app_js()
     for gone in ("checkNow", "pollCheck", "sheetCheck", "regReadAll", 'kind: "check"'):
         assert gone not in script, gone
     assert 'action: "look", goal: g, deep: true' in script, "the one portal button reads every course"
@@ -1793,8 +1793,7 @@ def test_courses_without_sections_that_are_not_registered_by_timetable_go_under_
     import json
     import shutil
     import subprocess
-    from uninotifier.web import server
-    script = (server.STATIC_DIR / "app.js").read_text(encoding="utf-8")
+    script = app_js()
     pattern = re.search(r"const NO_TIMETABLE = (/.*?/i);", script).group(1)
     node = shutil.which("node")
     assert node
@@ -1814,7 +1813,7 @@ def test_today_says_the_term_is_finished_once_every_final_mark_is_in():
     import tempfile
     from pathlib import Path
     from uninotifier import finals
-    from uninotifier.web import data, server
+    from uninotifier.web import data
     keep = finals.STATE_FILE
     with tempfile.TemporaryDirectory() as tmp:
         finals.STATE_FILE = Path(tmp) / "finals.json"
@@ -1829,11 +1828,27 @@ def test_today_says_the_term_is_finished_once_every_final_mark_is_in():
             assert data._term_done() == {"term": "Summer 2027", "total": 5}
         finally:
             finals.STATE_FILE = keep
-    script = (server.STATIC_DIR / "app.js").read_text(encoding="utf-8")
+    script = app_js()
     assert "d.term_done ? enter(" in script and "termDoneTitle" in script
     import inspect
     from uninotifier import registration_watch
     assert "term" not in inspect.getsource(registration_watch.observe).lower(), "registration opening is not tied to a term name"
+
+
+def test_the_app_is_split_into_small_scripts_in_the_order_the_page_runs_them():
+    """No script is a wall: each stays under 600 lines (the strings table, one object, excepted), the page, the worker
+    and the server list the same files in the same order, and nothing else lives in the static folder's js directory."""
+    from uninotifier.web import server
+    static = server.STATIC_DIR
+    page = (static / "index.html").read_text(encoding="utf-8")
+    worker = (static / "sw.js").read_text(encoding="utf-8")
+    assert re.findall(r'<script src="/(js/[^"]+)" defer></script>', page) == list(server.SCRIPTS), "the page runs them in order"
+    for name in server.SCRIPTS:
+        assert f'"/{name}"' in worker, f"the worker keeps {name} for offline"
+        count = len((static / name).read_text(encoding="utf-8").splitlines())
+        assert count <= (600 if name != "js/10-strings.js" else 700), (name, count)
+    assert sorted(p.name for p in (static / "js").glob("*.js")) == sorted(n.split("/")[1] for n in server.SCRIPTS), "every script is listed"
+    assert not (static / "app.js").exists()
 
 
 def test_today_says_registration_is_open_only_while_the_watch_has_just_seen_it_open():
@@ -1862,8 +1877,7 @@ def test_courses_marks_and_absences_are_one_place_and_me_has_no_duplicates():
     """Courses, Marks and Absences are three views of one tab (a switch at the top of each); Reminders belongs to Today;
     Me holds the person (GPA, hours), Academic, Tools and Settings, with no second Settings button and no second way in
     to marks, absences or reminders."""
-    from uninotifier.web import server
-    script = (server.STATIC_DIR / "app.js").read_text(encoding="utf-8")
+    script = app_js()
     routes = dict(re.findall(r'^  (\w+): \{ place: "(\w+)"', script, re.M))
     assert routes["courses"] == routes["grades"] == routes["attendance"] == routes["need"] == "courses", routes
     assert routes["reminders"] == "today" and routes["register"] == routes["settings"] == routes["plan"] == "me", routes

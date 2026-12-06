@@ -1,0 +1,383 @@
+// The frame, the tab bar, the wide-screen layout and the start-up.
+"use strict";
+
+// ------------------------------------------------------------------ the frame
+
+function renderNav() {
+  const nav = document.getElementById("nav");
+  nav.hidden = app.paired === false || (!app.paired && !app.data);        // data kept on this device is enough: the bar stays
+  const place = (ROUTES[app.tab] || ROUTES.today).place;
+  const unread = unreadCount();
+  const badge = (name) => name === "updates" && unread ? h("span", { class: "badge", text: unread > 99 ? "99+" : String(unread) }) : null;
+  const phone = PLACES.map((name) => h("a", { href: "#" + name, class: "phone-only", draggable: "false", "aria-current": name === place ? "page" : null },
+    icon(name), h("span", { text: t(name) }), badge(name)));
+  const desk = DESK.map((name) => name === null ? h("span", { class: "desk-only sep", "aria-hidden": "true" })
+    : h("a", { href: "#" + name, class: "desk-only", "aria-current": name === app.tab || (name === "courses" && app.tab === "course")
+      || (name === "grades" && app.tab === "need") ? "page" : null }, icon(name), h("span", { text: t(name) }), badge(name)));
+  const s = app.settings;
+  const glass = lensEl(nav);                         // the glass lens stays in the bar: its motion is never cut
+  for (const kid of [...nav.children]) if (kid !== glass) kid.remove();
+  if (!glass.parentNode) nav.prepend(glass);
+  requestAnimationFrame(() => placeLens(true));
+  nav.append(
+    h("div", { class: "brand" }, h("img", { src: "/icon.svg", alt: "", width: 30, height: 30 }), "UniNotifier"),
+    ...phone, ...desk,
+    h("div", { class: "grow" }),
+    h("a", { href: "#settings", class: "desk-only", "aria-current": app.tab === "settings" ? "page" : null }, icon("settings"), h("span", { text: t("settings") })),
+    h("div", { class: "desk-only status" }, h("span", { class: "muted small", text: s && s.checking ? t("checking") : t("allRunning") })));
+}
+
+// ------------------------------------------------------------------ the glass tab bar (phone)
+/* One glass lens marks the screen you are on. Tapping another tab, it flows there, stretching as it goes. Pressing
+   lifts it into a clear lens under your finger; dragging, it follows (stretched by your speed) and the tab beneath it
+   grows; letting go opens that tab and the lens settles on it. Links stay links: keyboard and screen readers use them
+   as before. With motion reduced it simply moves. */
+const lens = { el: null, x: null, w: 0, drag: null, swallow: false, rest: 0 };
+
+function phoneBar() { return !matchMedia("(min-width: 960px)").matches; }
+function lessMotion() { return prefs.motion === "reduce" || matchMedia("(prefers-reduced-motion: reduce)").matches; }
+
+function lensEl(nav) {
+  if (lens.el) return lens.el;
+  lens.el = h("span", { class: "nav-lens", "aria-hidden": "true" });
+  nav.addEventListener("pointerdown", lensDown);
+  nav.addEventListener("pointermove", lensMove);
+  nav.addEventListener("pointerup", lensUp);
+  nav.addEventListener("pointercancel", lensCancel);
+  nav.addEventListener("lostpointercapture", lensCancel);
+  nav.addEventListener("dragstart", (e) => { if (phoneBar()) e.preventDefault(); });   // a press is never a link dragged away
+  nav.addEventListener("click", (e) => { if (lens.swallow) { e.preventDefault(); e.stopPropagation(); } }, true);
+  if (window.ResizeObserver) new ResizeObserver(() => placeLens(false)).observe(nav);   // the bar shrinks while you scroll
+  const drop = () => { if (lens.drag) { lensEnd(nav); lens.x = null; placeLens(false); } };   // an iOS swipe away mid-press
+  document.addEventListener("visibilitychange", drop);
+  window.addEventListener("blur", drop);
+  return lens.el;
+}
+
+function lensSet(x, sx = 1, sy = 1, instant = false) {
+  const el = lens.el;
+  if (el.getAnimations) el.getAnimations().forEach((a) => a.cancel());    // a slide still running never fights the finger
+  if (instant) el.style.transition = "none";
+  el.style.width = lens.w + "px";
+  el.style.transform = `translateX(${x.toFixed(1)}px) scale(${sx.toFixed(3)}, ${sy.toFixed(3)})`;
+  if (instant) { void el.offsetWidth; el.style.transition = ""; }
+  lens.x = x;
+}
+
+function placeLens(animate) {
+  /* The lens to the tab of this screen: flowing there after a tap, at once when the bar changes size. */
+  const nav = document.getElementById("nav");
+  if (!lens.el || lens.drag || !phoneBar()) return;
+  const here = nav.querySelector("a.phone-only[aria-current='page']");
+  if (!here || nav.hidden) { lens.el.classList.remove("shown"); return; }
+  const x = here.offsetLeft, w = here.offsetWidth;
+  if (x === lens.x && w === lens.w && lens.el.classList.contains("shown")) return;
+  const from = lens.x;
+  lens.w = w;
+  if (!animate || from === null || !lens.el.classList.contains("shown") || lessMotion() || !lens.el.animate) {
+    lensSet(x, 1, 1, true);
+    lens.el.classList.add("shown");
+    return;
+  }
+  lensSet(x, 1, 1, true);
+  const d = x - from, s = Math.min(0.32, Math.abs(d) / 420);
+  lens.el.animate([
+    { transform: `translateX(${from}px) scale(1, 1)` },
+    { transform: `translateX(${from + d * 0.62}px) scale(${1 + s}, ${1 - s * 0.45})`, offset: 0.42 },
+    { transform: `translateX(${x + d * 0.05}px) scale(${1 - s * 0.18}, ${1 + s * 0.12})`, offset: 0.74 },
+    { transform: `translateX(${x}px) scale(1, 1)` }],
+    { duration: 540, easing: "cubic-bezier(.3, .7, .25, 1)" });
+}
+
+function tabAt(nav, center) {
+  /* The tab whose middle is nearest the lens's middle. */
+  let best = null, gap = Infinity;
+  for (const a of nav.querySelectorAll("a.phone-only")) {
+    const d = Math.abs(a.offsetLeft + a.offsetWidth / 2 - center);
+    if (d < gap) { gap = d; best = a; }
+  }
+  return best;
+}
+
+function lensFollow(nav, clientX, now) {
+  const drag = lens.drag, rect = nav.getBoundingClientRect();
+  const dt = Math.max(1, now - drag.t), v = (clientX - drag.lastX) / dt;          // px per ms
+  drag.v = drag.v * 0.6 + v * 0.4;
+  drag.lastX = clientX; drag.t = now;
+  const x = Math.min(Math.max(clientX - rect.left - lens.w / 2, 4), rect.width - 4 - lens.w);
+  const s = lessMotion() ? 0 : Math.min(0.28, Math.abs(drag.v) * 0.22);
+  const grow = lessMotion() ? 1 : 1.16;
+  lensSet(x, grow + s, grow - s * 0.55);
+  const under = tabAt(nav, x + lens.w / 2);
+  for (const a of nav.querySelectorAll("a.phone-only")) a.classList.toggle("under", a === under);
+  drag.under = under && under.getAttribute("href");      // by its address: the bar may be redrawn while you hold it
+  clearTimeout(lens.rest);                            // the finger rests: the stretch eases away
+  lens.rest = setTimeout(() => { if (lens.drag === drag) { drag.v = 0; lensSet(lens.x, grow, grow); } }, 90);
+}
+
+function lensDown(e) {
+  const nav = e.currentTarget;
+  if (lens.drag && !(nav.hasPointerCapture && nav.hasPointerCapture(lens.drag.id))) lensEnd(nav);   // a press lost on the way
+  if (!phoneBar() || lens.drag || (e.pointerType === "mouse" && e.button !== 0)) return;
+  const a = e.target.closest && e.target.closest("a.phone-only");
+  if (!a || !lens.el.classList.contains("shown")) return;
+  try { nav.setPointerCapture(e.pointerId); } catch (err) { /* the press still works as a plain tap */ }
+  lens.drag = { id: e.pointerId, lastX: e.clientX, t: e.timeStamp, v: 0, under: a.getAttribute("href") };
+  nav.classList.add("pressing");
+  lensFollow(nav, e.clientX, e.timeStamp);
+}
+
+function lensMove(e) {
+  if (lens.drag && e.pointerId === lens.drag.id) lensFollow(e.currentTarget, e.clientX, e.timeStamp);
+}
+
+function lensEnd(nav) {
+  clearTimeout(lens.rest);
+  nav.classList.remove("pressing");
+  for (const a of nav.querySelectorAll("a.phone-only.under")) a.classList.remove("under");
+  lens.drag = null;
+}
+
+function lensUp(e) {
+  const drag = lens.drag, nav = e.currentTarget;
+  if (!drag || e.pointerId !== drag.id) return;
+  const target = drag.under && nav.querySelector(`a.phone-only[href="${drag.under}"]`);
+  lensEnd(nav);
+  lens.swallow = true;                                // this press opens the tab itself; the link's own click is dropped
+  setTimeout(() => { lens.swallow = false; }, 450);
+  if (target) {
+    lens.w = target.offsetWidth;
+    lensSet(target.offsetLeft);                       // settles with the bar's spring (app.css)
+    const name = target.getAttribute("href");
+    if (name && name !== location.hash) location.hash = name;
+    else window.scrollTo({ top: 0, behavior: lessMotion() ? "auto" : "smooth" });   // the tab you are on: back to its top
+  }
+}
+
+function lensCancel(e) {
+  if (!lens.drag || (e.pointerId !== undefined && e.pointerId !== lens.drag.id)) return;
+  lensEnd(e.currentTarget);
+  lens.x = null;
+  placeLens(false);
+}
+
+// ------------------------------------------------------------------ two columns on a wide screen
+const WIDE = matchMedia("(min-width: 1280px)");
+const SPANS = ".page-head, .seg, .wide, .foot, .btn, details, .back";
+
+function titleLift(block) {
+  /* How far a block's card sits below its top: the height of its own title (0 for a card without one). */
+  const first = block && block.firstElementChild, second = first && first.nextElementSibling;
+  if (!second || !first.matches(".section-head, .group-title")) return 0;
+  return second.getBoundingClientRect().top - block.getBoundingClientRect().top;
+}
+
+function flowColumns() {
+  /* On a wide screen each run of cards between the page's title, tabs and anything .wide goes into two balanced
+     columns (cards stay whole, in their order); when one column starts with a titled section and the other with a
+     card, the card moves down by the title's height, so the two first cards stand level. A page of one thing
+     (.single) and a narrower screen keep one column. */
+  const page = document.querySelector("#main > .page.narrow:not(.single)");
+  if (!page || !WIDE.matches) return;
+  let run = [];
+  const flush = () => {
+    if (run.length > 1) {
+      const heights = run.map((b) => b.getBoundingClientRect().height);
+      const total = heights.reduce((a, b) => a + b, 0);
+      let sum = 0, cut = 1, best = Infinity;
+      for (let i = 1; i < run.length; i++) {
+        sum += heights[i - 1];
+        const worst = Math.max(sum, total - sum);
+        if (worst < best) { best = worst; cut = i; }
+      }
+      const left = h("div", { class: "flow-col" }), right = h("div", { class: "flow-col" });
+      run[0].before(h("div", { class: "flow-pair" }, left, right));
+      left.append(...run.slice(0, cut));
+      right.append(...run.slice(cut));
+      const a = titleLift(left.firstElementChild), b = titleLift(right.firstElementChild);
+      if (a && !b) right.firstElementChild.style.marginTop = a + "px";
+      else if (b && !a) left.firstElementChild.style.marginTop = b + "px";
+    }
+    run = [];
+  };
+  for (const kid of [...page.children]) {
+    if (kid.matches(SPANS)) flush();
+    else run.push(kid);
+  }
+  flush();
+}
+
+WIDE.addEventListener("change", () => { if (!typing()) render(); });     // into or out of two columns
+
+function render() {
+  if (!booted) return;                               // the start draws once what this device keeps is read
+  const main = document.getElementById("main");
+  const r = ROUTES[app.tab] || ROUTES.today;
+  const missing = r.needs.filter((key) => !app[key]);
+  const shown = !!(app.data && !missing.length);
+  animating = shown && !app.seen[app.tab] && prefs.motion !== "reduce" && !skipStagger;
+  if (shown) app.seen[app.tab] = true;
+  renderNav();
+  let view;
+  if (app.paired === false) view = viewPair();
+  else if (app.error && !app.data) view = viewError();
+  else if (!app.data) return;
+  else if (missing.some((key) => app.failed[key])) view = viewError();          // e.g. app.failed[app.tab]: its own error state
+  else if (missing.length) view = viewLoading();
+  else if (app.tab === "week") view = viewWeek(app.week);
+  else if (app.tab === "courses") view = viewCourses(app.courses);
+  else if (app.tab === "course") view = viewCourse(app.courses, app.arg);
+  else if (app.tab === "updates") view = viewUpdates(app.inbox);
+  else if (app.tab === "me") view = viewMe(app.data);
+  else if (app.tab === "grades") view = viewGrades(app.grades);
+  else if (app.tab === "need") view = viewNeed(app.grades, app.arg);
+  else if (app.tab === "plan") view = viewPlan(app.degree, app.plan);
+  else if (app.tab === "reminders") view = viewReminders(app.tasks);
+  else if (app.tab === "attendance") view = viewAttendance(app.week);
+  else if (app.tab === "record") view = viewRecord(app.record);
+  else if (app.tab === "guest") view = viewGuest(app.guest);
+  else if (app.tab === "register") view = viewRegister(app.register);
+  else if (app.tab === "settings") view = viewSettings(app.settings);
+  else view = viewToday(app.data);
+  main.replaceChildren(...(app.error && app.data && app.paired !== false ? [h("div", { class: "stale-bar", role: "status" }, h("span", { class: "spinner small" }), t("staleBar"))] : []), view);
+  if (shown && !opening.screen) opening.screen = performance.now();     // the first real screen of this opening
+  flowColumns();
+  showToast();
+  guestWatch();
+}
+
+function moveTo(show) {
+  /* Going to another screen: the old one fades into the new and the bar's pill slides to its place, where the browser
+     can (View Transitions); otherwise, and with motion reduced, it simply changes. */
+  const reduce = prefs.motion === "reduce" || matchMedia("(prefers-reduced-motion: reduce)").matches;
+  if (!document.startViewTransition || reduce || document.hidden) { show(); return; }
+  try { document.startViewTransition(() => { skipStagger = true; try { show(); } finally { skipStagger = false; } }); } catch (e) { show(); }
+}
+
+function parseHash() {
+  const raw = location.hash.replace(/^#/, "");
+  const [head, ...rest] = raw.split("/");
+  if (head === "code") app.wantCode = true;           // the code notification: its sheet opens even if closed before
+  if (head === "signin") app.wantSignin = true;       // the Microsoft sign-in's, the same
+  const name = ALIASES[head] || head;
+  let arg = "";
+  try { arg = decodeURIComponent(rest.join("/")); } catch (e) { arg = ""; }
+  return ROUTES[name] ? { name, arg } : { name: "today", arg: "" };
+}
+
+function slideFor(before, name) {
+  /* Which way the new screen enters: deeper and later tabs from the end side, going back and earlier tabs from the
+     start side (mirrored in Arabic). 0: the same place, only a fade. */
+  const from = ROUTES[before], to = ROUTES[name];
+  if (!from || !to || before === name) return 0;
+  let way = 1;
+  const siblings = ["today", "week"];                              // the two sides of the same switch
+  if (from.place !== to.place) way = PLACES.indexOf(to.place) > PLACES.indexOf(from.place) ? 1 : -1;
+  else if (siblings.includes(before) && siblings.includes(name)) way = siblings.indexOf(name) > siblings.indexOf(before) ? 1 : -1;
+  else if (from.back === name || (from.back && !to.back)) way = -1;
+  return document.documentElement.dir === "rtl" ? -way : way;
+}
+
+function route() {
+  const { name, arg } = parseHash();
+  const before = app.tab;
+  app.tab = name;
+  app.arg = arg;
+  if (name === "updates" && before !== "updates") { app.updatesSince = app.seenAt; markRead(); }
+  if (name !== before || arg !== app.lastArg) app.need = null;            // the calculator starts afresh each visit
+  if (before === "guest" && name !== "guest") guestLeave();               // a typed password never waits on another screen
+  app.lastArg = arg;
+  if (app.sheet) closeSheet();
+  if (app.wantCode && app.paired) refresh();          // the code notification tapped in an open app: look now
+  document.documentElement.style.setProperty("--vt-x", slideFor(before, name) * 28 + "px");
+  moveTo(render);                                     // what it has, at once; then fresh data behind it
+  Promise.all(needsOf(name).map(loadTab)).then(() => { if (typing()) app.stale = true; else render(); });
+  document.getElementById("main").focus({ preventScroll: true });
+  window.scrollTo(0, 0);
+}
+
+applyPrefs();
+window.addEventListener("hashchange", route);
+document.getElementById("main").addEventListener("focusout", () => setTimeout(() => {
+  if (app.stale && !typing()) { app.stale = false; render(); }
+}, 0));
+document.addEventListener("keydown", (e) => { if (e.key === "Escape" && app.sheet) closeSheet(); });
+(() => {
+  /* An app, not a web page: the iPhone zooms on a pinch even when the page says not to (its own gesture events),
+     and a two-finger move can start one; neither ever zooms the app. On a touch screen a long press on the app's
+     own words opens no menu (what you type and a message's words still do). The phone's own Zoom (Accessibility)
+     is untouched. */
+  const stop = (e) => e.preventDefault();
+  for (const kind of ["gesturestart", "gesturechange", "gestureend"]) document.addEventListener(kind, stop, { passive: false });
+  document.addEventListener("touchmove", (e) => { if (e.touches && e.touches.length > 1) e.preventDefault(); }, { passive: false });
+  document.addEventListener("contextmenu", (e) => {
+    if (matchMedia("(hover: none)").matches && !(e.target.closest &&
+        e.target.closest("input, textarea, select, [contenteditable], .feed-text, .version-news p, .selectable, .timetable-img"))) {
+      e.preventDefault();
+    }
+  });
+})();
+(() => {
+  /* The phone's tab bar shrinks to its icons while you read down a page, and comes back as soon as you scroll up. */
+  let last = window.scrollY, queued = false;
+  window.addEventListener("scroll", () => {
+    if (queued) return;
+    queued = true;
+    requestAnimationFrame(() => {
+      queued = false;
+      const y = window.scrollY, nav = document.getElementById("nav");
+      if (y < 60 || y < last - 8) nav.classList.remove("compact");
+      else if (y > last + 8 && y > 120) nav.classList.add("compact");
+      if (Math.abs(y - last) > 8 || y < 60) last = y;
+    });
+  }, { passive: true });
+})();
+matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => { if (prefs.theme === "auto") applyPrefs(); });
+document.addEventListener("visibilitychange", () => { if (!document.hidden && Date.now() - app.loadedAt > REFRESH_MS / 2) refresh(); });
+window.addEventListener("pageshow", (e) => { if (e.persisted && Date.now() - app.loadedAt > REFRESH_MS / 2) refresh(); });
+window.addEventListener("online", () => refresh());
+setInterval(() => { if (!document.hidden && !app.sheet) refresh(); }, REFRESH_MS);
+if ("serviceWorker" in navigator) {
+  /* The app opens from the files the phone keeps (sw.js). A new version brings a new worker; once it takes over, the
+     app reloads once to show it: at once if nothing is being typed or shown in a sheet, else when you leave the app.
+     The first worker ever taking over is no new version: nothing to reload. */
+  let hadWorker = Boolean(navigator.serviceWorker.controller);
+  navigator.serviceWorker.addEventListener("controllerchange", () => {
+    if (!hadWorker) { hadWorker = true; return; }
+    if (document.hidden || (!typing() && !app.sheet)) reloadOnce();
+    else document.addEventListener("visibilitychange", () => { if (document.hidden) reloadOnce(); });
+  });
+  navigator.serviceWorker.register("/sw.js").catch(() => {});
+}
+({ name: app.tab, arg: app.arg } = parseHash());
+app.lastArg = app.arg;
+refresh();                                            // the PC at once; what this device keeps, read alongside
+Promise.all([store.get("prefs", STORE_WAIT), store.get("seenUpdates", STORE_WAIT), store.get(SAVED_KEY, STORE_WAIT)])
+  .then(([savedPrefs, seen, saved]) => {
+    opening.stored = performance.now();
+    if (savedPrefs) { prefs = loadPrefs(savedPrefs); applyPrefs(); }
+    else store.read("prefs").then((late) => {        // slower than STORE_WAIT: still taken, unless changed meanwhile
+      if (late && !prefsChanged) { prefs = loadPrefs(late); applyPrefs(); render(); }
+    });
+    app.seenAt = Number(seen) || 0;
+    if (!app.seenAt) {
+      // none in time: "now" for this visit only; written only once the store has truly answered it has none (a slow
+      // answer must never mark everything since your last look as read)
+      app.seenAt = Date.now() / 1000;
+      store.read("seenUpdates").then((late) => {
+        if (app.seenMarked) return;                  // marked read meanwhile: that is the newer answer, already kept
+        if (Number(late)) { app.seenAt = Number(late); render(); }
+        else if (late === undefined) store.set("seenUpdates", app.seenAt);
+      });
+    }
+    store.read(LEGACY_DONE).then((done) => {
+      legacyWiped = done === true;
+      document.addEventListener("visibilitychange", wipeLegacy);
+    });
+    if (app.tab === "updates") { app.updatesSince = app.seenAt; markRead(); }
+    loadSaved(saved);                                 // the last screens seen: on the screen at once ...
+    if (app.data && app.paired) saveScreens();        // fresh data came first: kept now, merged with the rest
+    booted = true;
+    render();                                         // ... and the fresh data replaces them as it arrives
+    if (opening.fresh) reportOpening(opening.fresh);  // the fresh data came first: told now
+  });

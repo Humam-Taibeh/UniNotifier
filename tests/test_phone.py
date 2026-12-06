@@ -11,6 +11,11 @@ from pathlib import Path
 from test_web import _Server, _isolated_auth, _isolated_feed
 
 
+def app_js() -> str:
+    from support import app_js as joined
+    return joined()
+
+
 def test_phone_notifications_are_encrypted_signed_and_sent_only_to_push_services():
     """Web Push: each message is encrypted for its device as RFC 8291 says (its own test vector, byte for byte), signed
     with this PC's key (VAPID, no personal e-mail in it), sent only to the known push services, every feed entry once,
@@ -885,7 +890,7 @@ def test_the_app_behaves_like_an_app_not_a_web_page():
     static = Path(__file__).resolve().parent.parent / "src" / "uninotifier" / "web" / "static"
     page = (static / "index.html").read_text(encoding="utf-8")
     css = (static / "app.css").read_text(encoding="utf-8")
-    js = (static / "app.js").read_text(encoding="utf-8")
+    js = app_js()
     manifest = json.loads((static / "manifest.webmanifest").read_text(encoding="utf-8"))
     viewport = re.search(r'<meta name="viewport" content="([^"]+)"', page).group(1)
     assert {"maximum-scale=1", "user-scalable=no", "viewport-fit=cover"} <= {p.strip() for p in viewport.split(",")}

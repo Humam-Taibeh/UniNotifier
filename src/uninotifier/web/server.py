@@ -38,10 +38,10 @@ DEFAULT_PORT = 8765
 BIND = "127.0.0.1"
 TIMEOUT = 15                                   # seconds a connection may stay silent
 STATIC_DIR = Path(__file__).resolve().parent / "static"
+SCRIPTS = ("js/10-strings.js", "js/20-routes.js", "js/22-core.js", "js/30-data.js", "js/40-sheets.js", "js/50-today.js", "js/60-courses.js", "js/70-me.js", "js/72-guest.js", "js/80-settings.js", "js/90-register.js", "js/95-frame.js")   # the app's scripts, in the order the page runs them
 STATIC = {                                     # the request path -> (the file in web/static, its media type)
     "/": ("index.html", "text/html; charset=utf-8"),
     "/app.css": ("app.css", "text/css; charset=utf-8"),
-    "/app.js": ("app.js", "text/javascript; charset=utf-8"),
     "/sw.js": ("sw.js", "text/javascript; charset=utf-8"),
     "/manifest.webmanifest": ("manifest.webmanifest", "application/manifest+json"),
     "/icon.svg": ("icon.svg", "image/svg+xml"),
@@ -50,7 +50,8 @@ STATIC = {                                     # the request path -> (the file i
     "/icon-512.png": ("icon-512.png", "image/png"),
     "/fonts/ReadexPro.ttf": ("fonts/ReadexPro.ttf", "font/ttf"),    # Readex Pro (SIL OFL 1.1, fonts/OFL.txt)
 }
-PACKED = {"index.html", "app.css", "app.js", "sw.js", "manifest.webmanifest", "icon.svg", "fonts/ReadexPro.ttf"}  # gzipped
+STATIC.update({"/" + name: (name, "text/javascript; charset=utf-8") for name in SCRIPTS})
+PACKED = {"index.html", "app.css", *SCRIPTS, "sw.js", "manifest.webmanifest", "icon.svg", "fonts/ReadexPro.ttf"}  # gzipped
 BUILD_MARK = "__BUILD__"            # in sw.js: replaced by a hash of the other pages (a new version: a new worker)
 CSP = ("default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; "
        "manifest-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'; "
