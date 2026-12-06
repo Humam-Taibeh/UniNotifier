@@ -487,6 +487,10 @@ def _walk_register(page, where: str, problems: list, shots: Path | None, name: s
     for _ in range(5):                                                # steps 2..6
         page.locator(".reg-nav .btn.primary").click()
         page.wait_for_timeout(150)
+        if shots and _ == 0:
+            page.screenshot(path=str(shots / f"{name}-register-step2.png"), full_page=True)
+        if _ == 0 and not page.locator(".reg-days .chip.app.on").count():
+            problems.append(f"{where}: the days step does not say the app chooses when nothing is picked")
         wide = page.evaluate("document.documentElement.scrollWidth - window.innerWidth")
         if wide > 1:
             problems.append(f"{where}: a Register for me step is {wide}px wider than the screen")
@@ -495,19 +499,6 @@ def _walk_register(page, where: str, problems: list, shots: Path | None, name: s
     for _ in range(6):                                                # back to the first screen
         page.locator(".reg-nav .btn").first.click()
         page.wait_for_timeout(100)
-    page.locator("details.reg-practice summary").click()
-    page.locator(".reg-practice .mini-btn.strong").first.click()
-    for _ in range(40):
-        if page.locator(".reg-result").count():
-            break
-        page.wait_for_timeout(150)
-    if not page.locator(".reg-result .reg-msg").count():
-        problems.append(f"{where}: a practice run showed no messages")
-    wide = page.evaluate("document.documentElement.scrollWidth - window.innerWidth")
-    if wide > 1:
-        problems.append(f"{where}: #register after a practice run is {wide}px wider than the screen")
-    if shots:
-        page.screenshot(path=str(shots / f"{name}-register-practice.png"), full_page=True)
     saved = page.evaluate("""fetch('/api/register', {method: 'POST', credentials: 'same-origin', headers: {'Content-Type': 'application/json'},
         body: JSON.stringify({action: 'save', goal: {pick_for_me: false, ask_first: true, hours: [12, 15], wants: [{code: '1000001', name: 'Course A', must: true}],
         prefs: {earliest: '', latest: '', max_days: 4, avoid_days: ['Sat'], prefer_days: []}}})}).then(r => r.ok)""")
@@ -518,6 +509,14 @@ def _walk_register(page, where: str, problems: list, shots: Path | None, name: s
         page.wait_for_timeout(500)
         if shots:
             page.screenshot(path=str(shots / f"{name}-register-saved.png"), full_page=True)
+        page.locator(".reg-status .info-btn").click()                  # the note explains this state only
+        page.wait_for_timeout(250)
+        note = page.locator(".sheet .info-text").inner_text() if page.locator(".sheet .info-text").count() else ""
+        if not note or "Waiting:" in note or "Switched off:" in note:
+            problems.append(f"{where}: the status note is missing or explains every state ({note[:40]!r})")
+        else:
+            page.locator(".sheet .btn.primary").click()
+            page.wait_for_timeout(250)
         if not page.locator(".reg-rules").count():
             problems.append(f"{where}: Register for me did not show the saved choices")
         else:

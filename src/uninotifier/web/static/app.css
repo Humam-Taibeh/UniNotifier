@@ -781,10 +781,15 @@ details.term[open] { background: var(--bg); padding-bottom: 10px; }
 .reg-status { align-items: center; }
 .reg-msg { display: flex; flex-direction: column; gap: 4px; }
 .reg-result { display: flex; flex-direction: column; gap: 10px; }
-.reg-practice { margin-top: 8px; }
-.reg-practice summary { cursor: pointer; font-weight: 600; color: var(--muted); padding: 10px 4px; }
-.reg-practice[open] summary { margin-bottom: 10px; }
 .info-btn { width: 20px; height: 20px; border-radius: 50%; border: 1.5px solid var(--muted); background: transparent; color: var(--muted); font: italic 700 12px/1 Georgia, serif; display: inline-flex; align-items: center; justify-content: center; flex: none; padding: 0; cursor: pointer; }
 .info-btn:hover, .info-btn:focus-visible { border-color: var(--accent); color: var(--accent); }
 .info-text { font-size: 16px; line-height: 1.6; color: var(--ink); }
 .seg { max-width: 100%; flex-wrap: wrap; }
+.reg-groups { display: flex; flex-direction: column; gap: 4px; }
+.reg-group { display: flex; flex-direction: column; gap: 8px; }
+.reg-group + .reg-group { padding-top: 12px; border-top: 1px solid var(--line); }
+.reg-group .reg-rules { margin: 0; }
+.reg-tag { align-self: flex-start; font-size: 12px; font-weight: 600; letter-spacing: .01em; padding: 4px 10px; border-radius: 999px; background: var(--sunk); color: var(--muted); }
+.reg-tag.firm { background: var(--accent-soft); color: var(--ink); }
+.reg-days .chip.app { border-style: dashed; }
+.reg-days .chip.app.on { background: var(--ink); border-style: solid; border-color: var(--ink); color: var(--bg); }
