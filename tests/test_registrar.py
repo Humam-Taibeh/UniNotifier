@@ -108,6 +108,24 @@ def test_a_preference_is_relaxed_as_little_as_possible_and_named():
     assert any("days on campus" in v or "starts 8:00" in v for v in best.violations)
 
 
+def test_the_style_picks_few_long_days_or_many_light_ones_and_only_breaks_ties():
+    offers = [offer("1000001", "تراكيب البيانات", sec("1", "[ 09:30_11:00 ] ح (و) ث (و)"), sec("2", "[ 09:30_11:00 ] ن (و) ر (و)")),
+              offer("1000002", "نظم الحوسبة", sec("1", "[ 11:00_12:30 ] ح (و) ث (و)"), sec("2", "[ 11:00_12:30 ] ن (و) ر (و)"))]
+    wants = [{"code": "1000001", "name": "تراكيب البيانات"}, {"code": "1000002", "name": "نظم الحوسبة"}]
+    def days(style):
+        prefs = {"style": style} if style else {}
+        return len(rp.solve(rp.goal_from_dict({"wants": wants, "hours": [6, 6], "prefs": prefs}), offers).best.days)
+    assert days("") == 2 and days("few") == 2, "the default is few days"
+    assert days("light") == 4, "light days: the two courses on different days, a day never holds both"
+    try:
+        rp.goal_from_dict({"wants": wants, "prefs": {"style": "heavy"}})
+        raise AssertionError("an unknown style is refused")
+    except ValueError:
+        pass
+    plan = rp.solve(rp.goal_from_dict({"wants": wants, "hours": [6, 6], "prefs": {"style": "light", "earliest": "11:00"}}), offers)
+    assert plan.best.hours == 6 and plan.best.violations, "a style never beats what you asked for: the time wish decides first"
+
+
 def test_a_must_course_comes_before_hours_and_a_closed_section_is_never_chosen():
     offers = term_offers()
     offers[0] = offer("1000001", "تراكيب البيانات", sec("1", "[ 09:30_11:00 ] ح (و) ث (و)", status="مغلقة"),

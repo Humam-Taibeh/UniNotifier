@@ -44,7 +44,7 @@ def _goal_view(raw: dict) -> dict:
             "hours": hours, "mode": raw.get("mode") or "fill", "until": str(raw.get("until") or ""),
             "pinned": bool(raw.get("pins")),
             "prefs": {"earliest": str(prefs.get("earliest") or ""), "latest": str(prefs.get("latest") or ""),
-                      "max_days": prefs.get("max_days") or None, "avoid_days": list(prefs.get("avoid_days") or []),
+                      "max_days": prefs.get("max_days") or None, "style": prefs.get("style") if prefs.get("style") in ("few", "light") else "", "avoid_days": list(prefs.get("avoid_days") or []),
                       "prefer_days": list(prefs.get("prefer_days") or [])}}
 
 
