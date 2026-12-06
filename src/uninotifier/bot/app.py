@@ -36,7 +36,7 @@ from uninotifier import telegram
 from uninotifier.web import push as web_push
 from uninotifier.web import server as web_server
 from uninotifier.bot import web_flow
-from uninotifier.bot import (attendance_flow, balance_flow, chat, exams_flow, checks, finals_flow, gpa_flow, guest_flow, portal_flow, registration_flow,
+from uninotifier.bot import (attendance_flow, autoregister_flow, balance_flow, chat, exams_flow, checks, finals_flow, gpa_flow, guest_flow, portal_flow, registration_flow,
                              registration_watch_flow, reminder_flow, settings_flow, update_flow, views)
 
 log = logging.getLogger("uninotifier")
@@ -485,6 +485,7 @@ def main() -> None:
     threading.Thread(target=finals_flow.finals_loop, name="finals", daemon=True).start()
     exams_flow.start()                                     # tells you when a midterm mark appears on the exams site
     balance_flow.start()                                   # tells you when your tuition balance changes
+    autoregister_flow.start()                              # registers your chosen schedule when armed (off by default)
     threading.Thread(target=registration_watch_flow.watch_loop, name="registration-watch", daemon=True).start()   # ... and when registration opens
     threading.Thread(target=attendance_flow.loop, name="attendance", daemon=True).start()   # "did you go today?"
     threading.Thread(target=pulse_loop, name="pulse", daemon=True).start()

@@ -1,0 +1,448 @@
+"""
+Register the schedule you chose, by itself — off unless you switch it on (AUTO_REGISTER=true in .env), never part of
+the bot's routine, and never touching assignments, quizzes or anything else: only the registration page.
+
+What you give it is a goal (data/register_goal.json, see regplanner.py): the courses you want best first, the hours,
+the days and times you can live with, and whether it may swap what you already hold ("improve") or only add around it
+("fill", the default). What it does, as long as the goal is armed and until its deadline:
+
+  1. waits for registration to open (the page says it is closed until then) in ONE signed-in browser, so it does not
+     sign in over and over and throw you out of the portal on your phone
+  2. reads the courses and the sections of the ones you want (and of a few others only when it has to substitute)
+  3. asks the chooser (regplanner.py) for the best schedule from what is open right now
+  4. makes the changes in the portal's own order (drop, then add), checks the staged schedule equals the plan,
+     confirms with the portal password, reads the schedule back and checks every course shows as confirmed
+  5. keeps looking for a better one while a section you wanted is closed: when it opens, it swaps (improve mode only);
+     a wanted course that is gone is replaced by another the portal allows, in the portal's order
+  6. tells you what it did, once, with the week as a table, and what it could not do and why
+
+It stops by itself when the plan is the ideal one, at the deadline, after repeated errors, or when
+data/register_stop exists. While it runs, do not sign in to the portal yourself: one account, one session.
+
+A course the portal shows under another code and name than the list (it happens) is learned the first time it is
+added (data/register_aliases.json) and matched by that from then on. If something does not look right in the staged
+schedule it throws the staging away and confirms nothing: a half-made schedule is never confirmed.
+"""
+
+import json
+import logging
+import time
+from dataclasses import dataclass, field, replace
+from datetime import datetime
+
+from uninotifier import envcheck, fileio, notifier, paths
+from uninotifier import regplanner as rp
+from uninotifier import regsections as rs
+from uninotifier.regdriver import RegistrationRefused
+
+log = logging.getLogger("uninotifier")
+
+GOAL_FILE = paths.DATA / "register_goal.json"
+STATE_FILE = paths.DATA / "register_state.json"
+ALIASES_FILE = paths.DATA / "register_aliases.json"
+STOP_FILE = paths.DATA / "register_stop"
+POLL_GAP = 30                 # seconds between two looks while it waits for registration or for a closed section
+DEFAULT_HOURS = 8             # how long an armed goal keeps trying when it has no "until"
+MAX_ERRORS = 5                # in a row, then it stops and says so
+
+
+class GoalError(Exception):
+    """The goal file cannot be used; the message says why."""
+
+
+def enabled() -> bool:
+    """AUTO_REGISTER=true in .env (off by default)."""
+    return envcheck.value("AUTO_REGISTER").lower() == "true"
+
+
+# ---------------------------------------------------------------- the files
+
+def _read(path) -> dict:
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def load_goal() -> tuple:
+    """(Goal, raw dict) from data/register_goal.json. Raises GoalError when there is none or it is not usable."""
+    raw = _read(GOAL_FILE)
+    if not raw:
+        raise GoalError(f"no goal: write {GOAL_FILE.name} in the data folder")
+    try:
+        goal = rp.goal_from_dict(raw)
+    except (ValueError, TypeError, KeyError) as e:
+        raise GoalError(f"the goal cannot be used: {e}") from e
+    if not goal.wants:
+        raise GoalError("the goal lists no courses")
+    aliases = _read(ALIASES_FILE)
+    for want in goal.wants:                                  # the faces the portal showed this course under before
+        face = aliases.get(want.code)
+        if isinstance(face, dict) and face not in want.aliases:
+            want.aliases.append(face)
+    return goal, raw
+
+
+def armed(raw: dict | None = None) -> bool:
+    """The goal says armed AND the setting is on: both, so a leftover goal file alone never registers anything."""
+    raw = _read(GOAL_FILE) if raw is None else raw
+    return enabled() and bool(raw.get("armed"))
+
+
+def deadline(raw: dict, now: float) -> float:
+    try:
+        return datetime.fromisoformat(str(raw["until"])).timestamp()
+    except (KeyError, ValueError, TypeError):
+        return now + DEFAULT_HOURS * 3600
+
+
+def save_state(**fields) -> None:
+    state = _read(STATE_FILE)
+    state.update(fields, at=time.time())
+    fileio.write_json_atomic(STATE_FILE, state)
+
+
+def learn(offer_code: str, row: rs.Registered) -> None:
+    """The portal showed `offer_code` in the schedule as `row`: remember that face (data/register_aliases.json)."""
+    aliases = _read(ALIASES_FILE)
+    aliases[offer_code] = {"code": row.code, "name": row.name}
+    fileio.write_json_atomic(ALIASES_FILE, aliases)
+
+
+# ---------------------------------------------------------------- reading the page into a snapshot
+
+@dataclass
+class Snapshot:
+    offers: list
+    rows: list                                   # the schedule table as it is
+    held: list                                   # Picks of what you hold that is a course of the list
+    locked: list                                 # Picks of what you hold that no course of the list could be tied to
+    plan: rp.Plan
+    goal: rp.Goal                                # with the hours the page allows
+    notes: list = field(default_factory=list)
+
+
+def _offer(row: rs.CourseRow, sections: list) -> rp.Offer:
+    activities: dict = {}
+    for section in sections:
+        activities.setdefault(section.activity or "-", []).append(section)
+    return rp.Offer(row.code, row.name, row.hours, row.allowed, "" if row.allowed else row.status,
+                    {k: tuple(v) for k, v in activities.items()}, True)
+
+
+def _by_code(courses: list) -> list:
+    """One row per course code, the one with the sections button when there are two."""
+    best: dict = {}
+    for c in courses:
+        if c.code not in best or (c.has_sections and not best[c.code].has_sections):
+            best[c.code] = c
+    return list(best.values())
+
+
+def _as_section(row: rs.Registered) -> rs.Section:
+    return rs.Section(row.section, row.slots, row.room, "", row.activity, True, None, "held")
+
+
+def _tie(row: rs.Registered, offers: list, aliases: dict) -> tuple:
+    """(offer, its section) the schedule row stands for: by the code or the name the portal gave it (or learned),
+    else by the section itself: the same number at the same times in the same room is the same section, whatever
+    the course is now called."""
+    for offer in offers:
+        if offer.code == row.code or aliases.get(offer.code, {}).get("code") == row.code \
+                or rp.same_course(row.code, row.name, offer.code, offer.name):
+            for found in offer.activities.values():
+                for section in found:
+                    if section.number == row.section and (not row.activity or section.activity == row.activity):
+                        return offer, section
+    if row.slots:
+        for offer in offers:
+            for found in offer.activities.values():
+                for section in found:
+                    if section.number == row.section and section.slots == row.slots \
+                            and (not row.room or not section.room or section.room.replace(" ", "") == row.room.replace(" ", "")):
+                        return offer, section
+    return None, None
+
+
+def _split_held(rows: list, offers: list, aliases: dict) -> tuple:
+    """(held Picks tied to a course of the list, locked Picks that are not): what you hold, as the chooser sees it. A
+    course with a lab has one row per section: they become one Pick. A row whose times are unknown is locked: it is
+    never changed, because nothing could be said about it."""
+    held: dict = {}
+    locked: dict = {}
+    for row in rows:
+        offer, section = _tie(row, offers, aliases)
+        if offer is not None and row.slots and section.slots:
+            held.setdefault(offer.code, [offer, row.hours or offer.hours, []])[2].append(section)
+        else:
+            locked.setdefault(row.code, [row, row.hours, []])[2].append(_as_section(row))
+    return ([rp.Pick(o.code, o.name, hours, tuple(sections), "held") for o, hours, sections in held.values()],
+            [rp.Pick(r.code, r.name, hours, tuple(sections), "locked") for r, hours, sections in locked.values()])
+
+
+def gather(driver, goal: rp.Goal) -> Snapshot:
+    """Read what is needed from the open registration page and choose. Changes nothing."""
+    aliases = _read(ALIASES_FILE)
+    courses = _by_code(driver.courses())
+    rows = driver.schedule()
+    least, most = driver.limits()
+    if most is not None:
+        goal = replace(goal, hours_max=min(goal.hours_max, most))
+        goal = replace(goal, hours_min=min(goal.hours_min, goal.hours_max))
+    read: dict = {}
+
+    def offer_of(row: rs.CourseRow) -> rp.Offer:
+        if row.code not in read:
+            read[row.code] = _offer(row, driver.sections(row.code) if row.has_sections else [])
+        return read[row.code]
+
+    for want in goal.wants:
+        for row in courses:
+            if rp._match(rp.Offer(row.code, row.name, row.hours, row.allowed), want) and not rp._is_excluded(goal, row.code, row.name):
+                offer_of(row)
+                break
+    for row in courses:                                       # a course you hold, called the same in the list
+        if row.code not in read and any(row.code == r.code or aliases.get(row.code, {}).get("code") == r.code
+                                        or rp.same_course(r.code, r.name, row.code, row.name) for r in rows):
+            offer_of(row)
+    offers = list(read.values())
+    held, locked = _split_held(rows, offers, aliases)
+    plan = rp.solve(replace(goal, substitutes=False), offers, held, locked=locked)
+    best = plan.best
+    must_codes = {o.code for o in offers if any(w.must and rp._match(o, w) for w in goal.wants)}
+    enough = best is not None and best.hours >= goal.hours_min and must_codes <= {p.code for p in best.picks}
+    if goal.substitutes and not enough:
+        extra = [c for c in courses if c.allowed and c.has_sections and c.code not in read and not c.done and not c.taken
+                 and not rp._is_excluded(goal, c.code, c.name)][:rp.SUBSTITUTES_TRIED]
+        for row in extra:
+            offer_of(row)
+        offers = list(read.values())
+        held, locked = _split_held(rows, offers, aliases)
+        plan = rp.solve(goal, offers, held, locked=locked)
+    notes = []
+    if locked:
+        notes.append("Kept as they are (not tied to a course of the list): " + ", ".join(p.name for p in locked) + ".")
+    return Snapshot(offers, rows, held, locked, plan, goal, notes)
+
+
+# ---------------------------------------------------------------- making the changes
+
+class ConfirmFailed(RegistrationRefused):
+    """The confirming step did not end well (a wrong password, a page that did not answer, a schedule that does not read
+    back as confirmed). The run stops at once: trying again could lock the account, and what the portal holds now is
+    for you to look at."""
+
+
+def _changes(snapshot: Snapshot) -> tuple:
+    """(drops, adds): the held Picks to drop and the Picks to stage, to get from what you hold to the best schedule."""
+    best = snapshot.plan.best
+    if best is None:
+        return [], []
+    locked = {p.key() for p in snapshot.locked}
+    held = {p.key(): p for p in snapshot.held}
+    wanted = {p.key(): p for p in best.picks if p.key() not in locked}
+    drops = [p for k, p in held.items() if k not in wanted]
+    adds = [p for k, p in wanted.items() if k not in held]
+    return drops, adds
+
+
+def _is_row_of(row: rs.Registered, pick: rp.Pick, section: rs.Section, aliases: dict, trusted: set | None) -> bool:
+    """Whether a schedule row is this section of this pick: by the code, the face it was learned under or the name,
+    with the same section number; or, only for a row that was on the page before we touched it (`trusted`), the same
+    section at the same times with the same hours, whatever the course is now called."""
+    named = row.code in (pick.code, aliases.get(pick.code, {}).get("code")) or rp.same_course(row.code, row.name, pick.code, pick.name)
+    by_name = named and row.section == section.number and (not row.activity or row.activity == section.activity)
+    by_time = bool(trusted and row.code in trusted and row.slots and row.slots == section.slots
+                   and row.section == section.number and row.hours == pick.hours)
+    return by_name or by_time
+
+
+def _rows_of(rows: list, pick: rp.Pick, aliases: dict, trusted: set | None) -> list:
+    return [r for r in rows if any(_is_row_of(r, pick, sec, aliases, trusted) for sec in pick.sections)]
+
+
+def apply(driver, snapshot: Snapshot, password: str) -> str:
+    """Make the plan real. Returns 'nothing' / 'registered'; raises RegistrationRefused when it did not work (and has
+    thrown the staged changes away, nothing confirmed), ConfirmFailed when the confirming itself went wrong."""
+    drops, adds = _changes(snapshot)
+    if not drops and not adds:
+        return "nothing"
+    best = snapshot.plan.best
+    aliases = _read(ALIASES_FILE)
+    trusted = {r.code for r in snapshot.rows}
+    try:
+        for pick in drops:
+            rows = _rows_of(snapshot.rows, pick, aliases, trusted)
+            if not rows:
+                raise RegistrationRefused(f"{pick.name} is not in the schedule table")
+            for row in rows:
+                driver.remove(row.code)
+        for pick in adds:
+            before = {(r.code, r.section, r.activity) for r in driver.schedule()}
+            after = []
+            for section in pick.sections:
+                after = driver.add(pick.code, section)
+            fresh = [r for r in after if (r.code, r.section, r.activity) not in before]
+            if not fresh:
+                raise RegistrationRefused(f"{pick.name}: the schedule did not change after choosing its section")
+            for section in pick.sections:                   # what appeared must be that section: its number and its times
+                row = next((r for r in fresh if r.section == section.number and (not r.activity or r.activity == section.activity)
+                            and (not r.slots or r.slots == section.slots)), None)
+                if row is None:
+                    raise RegistrationRefused(f"{pick.name}: the page added something other than the section chosen")
+                if row.code != pick.code and not rp.same_course(row.code, row.name, pick.code, pick.name):
+                    learn(pick.code, row)
+        _check_staged(driver.schedule(), best, snapshot.goal.hours_max, _read(ALIASES_FILE), trusted)
+        try:
+            message = driver.confirm(password)
+            _check_confirmed(driver.schedule(), best, _read(ALIASES_FILE), trusted)
+        except RegistrationRefused as e:
+            raise ConfirmFailed(str(e)) from e
+        except Exception as e:
+            raise ConfirmFailed(f"the confirming step failed ({type(e).__name__})") from e
+        log.info("Registration: confirmed (%s)", notifier.redact(message)[:120])
+        return "registered"
+    except Exception:
+        driver.discard()
+        raise
+
+
+def _hours(rows: list) -> float:
+    """The hours the table holds: a course counts once, however many rows (a lab) it has."""
+    return sum({r.code: r.hours for r in rows}.values())
+
+
+def _check_staged(rows: list, best: rp.Schedule, hours_max: float, aliases: dict, trusted: set) -> None:
+    """Before confirming: the schedule table is the plan, nothing more, nothing less, within the hours."""
+    if _hours(rows) > hours_max:
+        raise RegistrationRefused(f"the staged schedule has {_hours(rows):g} hours, more than {hours_max:g}")
+    _same_as_plan(rows, best, aliases, trusted)
+
+
+def _check_confirmed(rows: list, best: rp.Schedule, aliases: dict, trusted: set) -> None:
+    """After confirming: the same, and every row shows as confirmed by the portal."""
+    _same_as_plan(rows, best, aliases, trusted)
+    open_rows = [r.name for r in rows if not r.confirmed]
+    if open_rows:
+        raise RegistrationRefused("not confirmed by the portal: " + ", ".join(open_rows))
+
+
+def _same_as_plan(rows: list, best: rp.Schedule, aliases: dict, trusted: set) -> None:
+    """Every section of every pick has its own row; no other row."""
+    rest = list(rows)
+    for pick in best.picks:
+        for section in pick.sections:
+            row = next((r for r in rest if _is_row_of(r, pick, section, aliases, trusted)), None)
+            if row is None:
+                raise RegistrationRefused(f"the schedule does not show {pick.name} in the planned section")
+            rest.remove(row)
+    if rest:
+        raise RegistrationRefused("the schedule has something that is not in the plan: " + ", ".join(r.name for r in rest))
+
+
+# ---------------------------------------------------------------- one look, and the loop
+
+@dataclass
+class Outcome:
+    kind: str                                    # closed / unavailable / same / would / registered
+    text: str = ""
+    snapshot: Snapshot | None = None
+
+
+def cycle(driver, goal: rp.Goal, password: str | None) -> Outcome:
+    """One look at the page, and the changes when there are any (password None = look only)."""
+    status = driver.open()
+    if status.startswith("closed"):
+        return Outcome("closed", status)
+    if status != "ready":
+        return Outcome("unavailable", status)
+    snapshot = gather(driver, goal)
+    if any(not r.confirmed for r in snapshot.rows):
+        driver.discard()
+        raise RegistrationRefused("the page still held unconfirmed changes: starting over")
+    if not any(o.activities for o in snapshot.offers):
+        return Outcome("unavailable", "no sections could be read yet")
+    if snapshot.plan.truncated:
+        raise RegistrationRefused("too many possible schedules to choose safely: ask for fewer courses or no substitutes")
+    drops, adds = _changes(snapshot)
+    if not drops and not adds:
+        return Outcome("same", "", snapshot)
+    if password is None:
+        return Outcome("would", "", snapshot)
+    return Outcome(apply(driver, snapshot, password), "", snapshot)
+
+
+def report(snapshot: Snapshot, done: str) -> str:
+    best = snapshot.plan.best
+    lines = [done]
+    if best is not None:
+        lines += [rp.describe(best), ""] + rp.grid(best)
+    if snapshot.plan.missing:
+        lines += ["", "Not in it:"] + [f"- {m.want}: {m.reason}" for m in snapshot.plan.missing]
+    lines += [""] + snapshot.notes if snapshot.notes else []
+    return "\n".join(lines).strip()
+
+
+def run(driver, goal: rp.Goal, raw: dict, password: str, notify, sleep=time.sleep, now=time.time,
+        still_armed=lambda: True) -> str:
+    """Keep trying until it is done, the deadline passes, errors repeat, you switch it off or data/register_stop appears.
+    Returns why it ended."""
+    stop_at = deadline(raw, now())
+    errors, told_open, last_text, changed = 0, False, "", False
+    while True:
+        if STOP_FILE.exists() or not still_armed():
+            save_state(status="stopped by you")
+            return "stopped by you"
+        if now() >= stop_at:
+            save_state(status="deadline reached")
+            notify("Registration helper: the time limit passed. " + ("It did register a schedule; look at the app."
+                                                                       if changed else "Nothing was registered."))
+            return "deadline reached"
+        try:
+            outcome = cycle(driver, goal, password)
+            errors = 0
+        except ConfirmFailed as e:
+            text = notifier.redact(str(e))
+            log.warning("Registration helper: confirming failed: %s", text)
+            save_state(status="confirm failed")
+            notify(f"Registration helper: stopped, the confirming step failed ({text}). It will not try again by itself: "
+                   "look at your schedule in the portal, and check the portal password.")
+            return "confirm failed"
+        except Exception as e:                                # a refusal, a timeout, a page that changed: try again
+            errors += 1
+            text = notifier.redact(str(e))[:300]
+            log.warning("Registration helper: %s: %s", type(e).__name__, text)
+            reset = getattr(driver, "reset", None)
+            if reset:
+                reset()                                       # open the page from the start next time
+            if text != last_text:
+                notify(f"Registration helper: it did not work this time ({type(e).__name__}: {text}). "
+                       "Nothing unconfirmed was kept.")
+                last_text = text
+            if errors >= MAX_ERRORS:
+                save_state(status="stopped after errors")
+                notify("Registration helper: stopped after repeated errors. Register by hand or start it again.")
+                return "errors"
+            sleep(POLL_GAP)
+            continue
+        save_state(status=outcome.kind)
+        if outcome.kind in ("closed", "unavailable"):
+            sleep(POLL_GAP)
+            continue
+        if not told_open:
+            told_open = True
+            notify("Registration is open: the helper is working on your schedule.")
+        snapshot = outcome.snapshot
+        if outcome.kind == "registered":
+            changed = True
+            notify(report(snapshot, "Registered and confirmed:"))
+        ideal = snapshot.plan.ideal
+        best = snapshot.plan.best
+        has_courses = best is not None and any(p.kind != "locked" for p in best.picks)
+        if has_courses and ideal is not None and ideal.signature() == best.signature() and outcome.kind in ("same", "registered"):
+            if outcome.kind == "same" and not changed:
+                notify(report(snapshot, "Your schedule is already the best one possible:"))
+            save_state(status="done")
+            return "done"
+        sleep(POLL_GAP)

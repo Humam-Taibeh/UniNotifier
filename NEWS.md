@@ -4,6 +4,14 @@ What is new, in plain words, for the people who use UniNotifier. The bot shows t
 does not have yet when it tells its owner that a new version is ready (newest first; one entry is
 `## YYYY-MM-DD — Title`, then the text). The full list of changes is in [CHANGELOG.md](CHANGELOG.md).
 
+## 2026-12-06 — Registration, done for you (opt-in)
+- 🗓️ **Choose how your week looks, let it register**: tell it which courses you want, the earliest and latest
+  lecture you accept and how many days you will come, and it picks the best sections that are open, registers
+  them the moment registration opens and keeps trying for a better section. Off until you switch it on.
+- 👀 **See the options first**: `.venv\Scripts\python -m uninotifier.tools.register plan` shows the best schedules
+  from what is open, as a week table, and says why a course is missing. It changes nothing.
+- 💰 **The balance in the app is always current**: the hourly look now refreshes the amount the app shows.
+
 ## 2026-12-04 — The app is all you need
 - 📱 **No Slack or Telegram needed any more**: a new install chooses the UniNotifier app by default, and every
   message reaches your phone as a notification.

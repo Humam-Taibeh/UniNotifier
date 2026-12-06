@@ -7,6 +7,14 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Added
+- **Registration helper** (opt-in: `AUTO_REGISTER=true` in `.env` and `"armed": true` in `data/register_goal.json`, both off
+  by default). From a goal (wanted courses best first, hours, earliest and latest time, most days on campus, days to
+  avoid) it reads the registration page, chooses the best schedule from the sections open right now
+  (`regplanner`: no clash, hours within the page's maximum, preferences relaxed as little as possible and named),
+  makes the changes, checks the staged schedule is the plan, confirms it and reads it back. It waits for registration to
+  open in one browser, keeps looking while a wanted section is closed and swaps when it opens (`"mode": "improve"`),
+  replaces a course that cannot be had by another the portal allows, and learns a course the portal shows under
+  another name. `python -m uninotifier.tools.register plan` shows the options without changing anything.
 - Phone notifications leave a record: one `bot.log` line each (`Push: "<title>" delivered to N device(s)`), and
   one that no device took is a warning told to the owner once, with how to pair again (`push._record`).
 - **The app alone** (`NOTIFY_VIA=app`): no Slack or Telegram to make. Every message the bot and the check send is

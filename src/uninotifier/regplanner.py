@@ -1,0 +1,396 @@
+"""
+Which sections to take: the schedule chooser — pure rules, no browser, no network.
+
+You give a goal (goal.json shape below) and the courses the portal offers right now with their sections
+(`Offer`s, read by regdriver.py). The chooser returns the best schedules, why the others are not possible, and what
+the schedule would be if every section were open (`ideal`), so a caller can keep waiting for the sections it wants.
+
+A schedule is only ever made of what the portal allows (the course is open to you, the section is open and has a
+seat, nothing clashes in time, the hours stay within the maximum). Everything else is a preference, and a preference
+that cannot be met is *relaxed as little as possible* and named in `Schedule.violations`, never silently dropped.
+
+  Goal    {"wants": [{"code": "0112212", "name": "تراكيب البيانات", "must": true}, ...],   best first
+           "exclude": ["بحوث العمليات"],            never taken, not even as a substitute (a code or a name)
+           "hours": [18, 18],                       the least and the most hours
+           "prefs": {"earliest": "09:30",           no on-campus lecture before this
+                     "latest": "15:30",             none after this
+                     "max_days": 4,                 days on campus
+                     "avoid_days": ["Sat"],
+                     "prefer_days": ["Mon", "Wed"],
+                     "compact": true},              fewer days, fewer gaps, shorter days
+           "substitutes": true,                     OFF unless you say so: a wanted course that cannot be had is
+                                                    replaced by another one the portal allows (in the portal's order)
+           "mode": "fill" | "improve"}              fill: only add what is missing; improve: may swap what you hold
+
+Order of what matters (a higher line is never traded for a lower one):
+  1 every must course   2 reaching the least hours   3 the most hours   4 fewer broken preferences
+  5 more wanted courses (earlier ones count more)   6 fewer days, fewer gaps, a shorter span, preferred days
+
+A course's name can change on the portal (another code, other words): `same_course` matches by code, by an alias you
+or the driver learned, then by name, with the numbers in a name having to agree ("(1)" is never "(2)").
+"""
+
+import itertools
+import re
+from dataclasses import dataclass, field
+
+from uninotifier import regsections as rs
+
+NODE_LIMIT = 400_000
+SUBSTITUTES_TRIED = 8
+_MARKS = re.compile(r"[ً-ْـ]")
+_NON_WORD = re.compile(r"[^\w\s]")
+
+
+# ---------------------------------------------------------------- names
+
+def norm(name: str) -> str:
+    """A course name for comparing: no marks, one alef, no 'ال', no punctuation, lower case, one space."""
+    text = _MARKS.sub("", str(name or "")).translate(str.maketrans("أإآٱىة", "اااايه")).translate(
+        str.maketrans("٠١٢٣٤٥٦٧٨٩", "0123456789"))
+    words = [w[2:] if w.startswith("ال") and len(w) > 4 else w for w in _NON_WORD.sub(" ", text.lower()).split()]
+    return " ".join(words)
+
+
+def same_course(code_a: str, name_a: str, code_b: str, name_b: str) -> bool:
+    """Equal codes, else (nearly) equal names whose numbers agree."""
+    if code_a and code_a == code_b:
+        return True
+    a, b = norm(name_a), norm(name_b)
+    if not a or not b:
+        return False
+    if a == b:
+        return True
+    if set(re.findall(r"\d+", a)) != set(re.findall(r"\d+", b)):
+        return False
+    words_a, words_b = set(a.split()), set(b.split())
+    if min(len(words_a), len(words_b)) < 2:
+        return False
+    return len(words_a & words_b) / len(words_a | words_b) >= 0.75
+
+
+# ---------------------------------------------------------------- the goal
+
+@dataclass
+class Want:
+    code: str = ""
+    name: str = ""
+    must: bool = False
+    aliases: list = field(default_factory=list)         # [{"code": .., "name": ..}] other faces the portal showed
+
+
+@dataclass
+class Prefs:
+    earliest: int | None = None
+    latest: int | None = None
+    max_days: int | None = None
+    avoid_days: tuple = ()
+    prefer_days: tuple = ()
+    compact: bool = True
+
+
+@dataclass
+class Goal:
+    wants: list = field(default_factory=list)
+    exclude: list = field(default_factory=list)
+    hours_min: float = 12
+    hours_max: float = 18
+    prefs: Prefs = field(default_factory=Prefs)
+    substitutes: bool = False
+    mode: str = "fill"
+
+
+def goal_from_dict(data: dict) -> Goal:
+    """goal.json -> Goal. Raises ValueError with a sentence for a goal that makes no sense."""
+    if not isinstance(data, dict):
+        raise ValueError("the goal must be an object")
+    wants = []
+    for item in data.get("wants") or []:
+        if not isinstance(item, dict) or not (item.get("code") or item.get("name")):
+            raise ValueError("every wanted course needs a code or a name")
+        wants.append(Want(str(item.get("code") or ""), str(item.get("name") or ""), bool(item.get("must")),
+                          [a for a in item.get("aliases") or [] if isinstance(a, dict)]))
+    low, high = (data.get("hours") or [12, 18])[:2] if isinstance(data.get("hours"), list) else (12, 18)
+    low, high = float(low), float(high)
+    if not 0 < low <= high <= 24:
+        raise ValueError("hours must be [least, most] with 0 < least <= most <= 24")
+    p = data.get("prefs") or {}
+    if not isinstance(p, dict):
+        raise ValueError("prefs must be an object")
+    prefs = Prefs(rs.parse_clock(p["earliest"]) if p.get("earliest") else None,
+                  rs.parse_clock(p["latest"]) if p.get("latest") else None,
+                  int(p["max_days"]) if p.get("max_days") else None,
+                  tuple(p.get("avoid_days") or ()), tuple(p.get("prefer_days") or ()), bool(p.get("compact", True)))
+    for day in prefs.avoid_days + prefs.prefer_days:
+        if day not in rs.WEEK:
+            raise ValueError(f"unknown day {day!r}: use {', '.join(rs.WEEK)}")
+    mode = str(data.get("mode") or "fill")
+    if mode not in ("fill", "improve"):
+        raise ValueError("mode must be fill or improve")
+    return Goal(wants, [str(x) for x in data.get("exclude") or []], low, high, prefs, bool(data.get("substitutes", False)), mode)
+
+
+# ---------------------------------------------------------------- what the portal offers
+
+@dataclass
+class Offer:
+    code: str
+    name: str
+    hours: float
+    allowed: bool                       # nothing on the page stops you (status '---')
+    reason: str = ""                    # the page's sentence when it does
+    activities: dict = field(default_factory=dict)      # activity -> tuple of Section
+    seen: bool = True                   # its sections were read
+
+
+@dataclass
+class Pick:
+    code: str
+    name: str
+    hours: float
+    sections: tuple                     # one Section per activity
+    kind: str                           # must / want / sub / held
+
+    def slots(self) -> tuple:
+        return tuple(s for sec in self.sections for s in sec.slots)
+
+    def key(self) -> tuple:
+        return (self.code, tuple(sorted((sec.activity, sec.number) for sec in self.sections)))
+
+
+@dataclass
+class Schedule:
+    picks: tuple
+    hours: float
+    score: tuple
+    violations: tuple
+    days: tuple                         # the days on campus
+    first: int | None
+    last: int | None
+    gap_minutes: int
+
+    def signature(self) -> frozenset:
+        return frozenset(p.key() for p in self.picks)
+
+
+@dataclass
+class Missing:
+    want: str
+    reason: str
+
+
+@dataclass
+class Plan:
+    schedules: list
+    missing: list
+    ideal: Schedule | None
+    nodes: int = 0
+
+    @property
+    def truncated(self) -> bool:
+        """The search hit its limit: what it found may not be the best. Callers must not act on such a plan."""
+        return self.nodes > NODE_LIMIT
+
+    @property
+    def best(self) -> Schedule | None:
+        return self.schedules[0] if self.schedules else None
+
+
+# ---------------------------------------------------------------- the search
+
+def _combos(offer: Offer, ignore_closed: bool, keep: frozenset = frozenset()) -> list:
+    """Every way to take the course: one usable section for each of its activities, not clashing with itself. A section
+    you already hold (`keep`: (activity, number)) stays possible even when it has no seat left: you have it."""
+    groups = []
+    for activity, sections in sorted(offer.activities.items()):
+        usable = [s for s in sections if s.slots and (ignore_closed or s.usable() or (s.activity, s.number) in keep)]
+        if not usable:
+            return []
+        groups.append(usable)
+    found = []
+    for combo in itertools.product(*groups):
+        slots = [s for sec in combo for s in sec.slots]
+        if not any(rs.overlaps(a, b) for a, b in itertools.combinations(slots, 2)):
+            found.append(combo)
+    return found
+
+
+def _measure(picks: list, goal: Goal) -> tuple:
+    """(days on campus, first, last, gap minutes, violations, minutes away) of a set of picks."""
+    prefs = goal.prefs
+    by_day: dict = {}
+    for pick in picks:
+        for slot in pick.slots():
+            for day in slot.attends():
+                by_day.setdefault(day, []).append((slot.start, slot.end))
+    violations, gap = [], 0
+    for day, spans in by_day.items():
+        spans.sort()
+        gap += sum(max(0, b[0] - a[1]) for a, b in zip(spans, spans[1:]))
+        if prefs.earliest is not None and spans[0][0] < prefs.earliest:
+            violations.append(f"{day} starts {rs.clock(spans[0][0])}, before {rs.clock(prefs.earliest)}")
+        if prefs.latest is not None and max(e for _, e in spans) > prefs.latest:
+            violations.append(f"{day} ends {rs.clock(max(e for _, e in spans))}, after {rs.clock(prefs.latest)}")
+        if day in prefs.avoid_days:
+            violations.append(f"on campus on {day}")
+    if prefs.max_days is not None and len(by_day) > prefs.max_days:
+        violations.append(f"{len(by_day)} days on campus, more than {prefs.max_days}")
+    first = min((s[0][0] for s in by_day.values()), default=None)
+    last = max((max(e for _, e in s) for s in by_day.values()), default=None)
+    span = sum(max(e for _, e in s) - s[0][0] for s in by_day.values())       # the hours you are away, day by day
+    days = tuple(d for d in rs.WEEK if d in by_day)
+    return days, first, last, gap, tuple(violations), span
+
+
+def _score(picks: list, goal: Goal, wants_weight: dict, measured: tuple, hours: float, holding: dict) -> tuple:
+    days, first, last, gap, violations, span = measured
+    must = sum(1 for p in picks if p.kind == "must")
+    weight = sum(wants_weight.get(p.code, 0) for p in picks)
+    preferred = sum(1 for d in days if d in goal.prefs.prefer_days)
+    compact = goal.prefs.compact
+    stays = sum(1 for p in picks if p.code in holding
+                and {(sec.activity, sec.number) for sec in p.sections} <= holding[p.code])      # a tie keeps what you hold
+    return (must, hours >= goal.hours_min, hours, -len(violations), weight,
+            -len(days) if compact else 0, -gap if compact else 0, preferred, -span if compact else 0, stays)
+
+
+def _search(items: list, fixed: list, goal: Goal, wants_weight: dict, keep: int, ignore_closed: bool,
+            holding: dict | None = None) -> tuple:
+    """Depth-first over the items (best first): skip it, or take one of its combinations. Returns (schedules, nodes).
+    `holding`: course code -> the (activity, number) sections you hold, which stay possible when full."""
+    holding = holding or {}
+    options = [(item, _combos(item[0], ignore_closed, frozenset(holding.get(item[0].code, ())))) for item in items]
+    options = [(item, combos) for item, combos in options if combos]
+    placed = [s for p in fixed for s in p.slots()]
+    base = sum(p.hours for p in fixed)
+    found: dict = {}
+    nodes = 0
+
+    def visit(index: int, chosen: list, slots: list, hours: float) -> None:
+        nonlocal nodes
+        nodes += 1
+        if nodes > NODE_LIMIT:
+            return
+        if index == len(options):
+            picks = fixed + chosen
+            measured = _measure(picks, goal)
+            sig = frozenset(p.key() for p in picks)
+            found[sig] = Schedule(tuple(picks), hours, _score(picks, goal, wants_weight, measured, hours, holding), measured[4],
+                                  measured[0], measured[1], measured[2], measured[3])
+            if len(found) > keep * 40:
+                for worst in sorted(found.values(), key=lambda s: s.score)[:len(found) - keep * 20]:
+                    del found[worst.signature()]
+            return
+        (offer, kind), combos = options[index]
+        visit(index + 1, chosen, slots, hours)                                # leave it out
+        if hours + offer.hours > goal.hours_max:
+            return
+        for combo in combos:
+            mine = [s for sec in combo for s in sec.slots]
+            if any(rs.overlaps(a, b) for a in mine for b in slots):
+                continue
+            visit(index + 1, chosen + [Pick(offer.code, offer.name, offer.hours, combo, kind)], slots + mine, hours + offer.hours)
+
+    visit(0, [], placed, base)
+    return sorted(found.values(), key=lambda s: s.score, reverse=True)[:keep], nodes
+
+
+def _is_excluded(goal: Goal, code: str, name: str) -> bool:
+    return any(same_course(code, name, x if x.isdigit() else "", x) or (norm(x) and norm(x) == norm(name)) for x in goal.exclude)
+
+
+def _match(offer: Offer, want: Want) -> bool:
+    faces = [(want.code, want.name)] + [(a.get("code", ""), a.get("name", "")) for a in want.aliases]
+    return any(same_course(offer.code, offer.name, c, n) for c, n in faces if c or n)
+
+
+def solve(goal: Goal, offers: list, held: list | None = None, keep: int = 5, locked: list | None = None) -> Plan:
+    """The best schedules for the goal from what is offered. `held` are the sections you already hold, as Picks of a
+    course of the list: in fill mode they stay and the rest is added around them; in improve mode they may be swapped
+    for something better. `locked` are held sections of courses we cannot tie to the list: they never change, they
+    only take their hours and their times."""
+    held, locked = list(held or []), list(locked or [])
+    taken_codes = {p.code for p in held}
+    fixed = locked + (held if goal.mode == "fill" else [])
+    holding: dict = {}
+    for p in held:
+        holding.setdefault(p.code, set()).update((sec.activity, sec.number) for sec in p.sections)
+    items, matched, weight = [], set(), {}
+    for rank, want in enumerate(goal.wants):
+        for offer in offers:
+            if _match(offer, want) and offer.code not in matched and not _is_excluded(goal, offer.code, offer.name):
+                if offer.code in taken_codes and goal.mode == "fill":
+                    matched.add(offer.code)                                   # already held: counts, nothing to do
+                    continue
+                if offer.allowed or offer.code in taken_codes:
+                    items.append(((offer, "must" if want.must else "want"), rank))
+                    weight[offer.code] = len(goal.wants) + 1 - rank + (1000 if want.must else 0)
+                matched.add(offer.code)
+                break
+    items = [it for it, _ in sorted(items, key=lambda x: x[1])]
+    if goal.substitutes:
+        extra = [(o, "sub") for o in offers if o.allowed and o.code not in matched and o.code not in taken_codes
+                 and o.activities and not _is_excluded(goal, o.code, o.name)]
+        items += extra[:SUBSTITUTES_TRIED]
+    if goal.mode == "improve":
+        for p in held:                              # what you hold competes like anything else, a little ahead
+            offer = next((o for o in offers if o.code == p.code), None)
+            if offer is not None and offer.activities and p.code not in {i[0].code for i in items}:
+                items.append((offer, "held"))
+                weight.setdefault(p.code, 1)
+    held_weight = {p.code: weight.get(p.code, 1) for p in held}
+    schedules, nodes = _search(items, fixed, goal, {**held_weight, **weight}, keep, False, holding)
+    ideal_list, more = _search(items, fixed, goal, {**held_weight, **weight}, 1, True, holding)
+    best = schedules[0] if schedules else None
+    chosen = {p.code for p in best.picks} if best else set()
+    return Plan(schedules, _missing(goal, offers, chosen=chosen, taken=taken_codes),
+                ideal_list[0] if ideal_list else None, max(nodes, more))
+
+
+def _missing(goal: Goal, offers: list, chosen: set, taken: set) -> list:
+    """Why each wanted course is not in the best schedule."""
+    out = []
+    for want in goal.wants:
+        label = want.name or want.code
+        offer = next((o for o in offers if _match(o, want)), None)
+        if offer is None:
+            out.append(Missing(label, "the portal does not offer it right now (or it is called something else)"))
+        elif offer.code in taken or offer.code in chosen:
+            continue
+        elif _is_excluded(goal, offer.code, offer.name):
+            out.append(Missing(label, "you excluded it"))
+        elif not offer.allowed:
+            out.append(Missing(label, f"the portal does not allow it: {offer.reason or 'not allowed'}"))
+        elif not offer.activities:
+            out.append(Missing(label, "it has no sections yet"))
+        elif not _combos(offer, ignore_closed=False):
+            out.append(Missing(label, "every section is closed or full"))
+        else:
+            out.append(Missing(label, "left out: it clashes with something more important or would pass the maximum hours"))
+    return out
+
+
+# ---------------------------------------------------------------- how it reads
+
+def grid(schedule: Schedule) -> list:
+    """The week as rows: a row per time block, a column per day; X where there is nothing. Online days say (online)."""
+    cells: dict = {}
+    for pick in schedule.picks:
+        for slot in pick.slots():
+            for day, held in slot.days:
+                cells[(slot.start, slot.end, day)] = pick.name + ("" if held != rs.ONLINE else " (online)")
+    if not cells:
+        return ["(empty)"]
+    days = [d for d in rs.WEEK if any(k[2] == d for k in cells)]
+    blocks = sorted({(k[0], k[1]) for k in cells})
+    rows = ["| Time | " + " | ".join(days) + " |", "|---|" + "---|" * len(days)]
+    for start, end in blocks:
+        rows.append(f"| {rs.clock(start)}-{rs.clock(end)} | " + " | ".join(cells.get((start, end, d), "X") for d in days) + " |")
+    return rows
+
+
+def describe(schedule: Schedule) -> str:
+    on = ", ".join(schedule.days) or "no day"
+    span = f"{rs.clock(schedule.first)}-{rs.clock(schedule.last)}" if schedule.first is not None else "-"
+    text = f"{schedule.hours:g} hours, on campus {on}, {span}"
+    return text + ("; relaxed: " + "; ".join(schedule.violations) if schedule.violations else "")

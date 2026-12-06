@@ -532,6 +532,43 @@ built against the real page when it opens — the screen says so until then):
 Two rules it will keep: it registers only a section of a course you approved by name, and it never
 drops a course.
 
+### Registration helper (opt-in, `autoregister.py`)
+
+Registers the schedule you chose, by itself. It is the one part of the project that changes something on the
+university's system (`regdriver.py` is the only place that does), so it is off until **both** `AUTO_REGISTER=true`
+(`.env`) and `"armed": true` (`data/register_goal.json`) say so, and it disarms itself when a run ends.
+
+- **The goal** (`data/register_goal.json`; `python -m uninotifier.tools.register example` prints one): wanted
+  courses best first (`must` for one that comes before everything), `exclude`, `hours` [least, most], `prefs`
+  (`earliest`, `latest`, `max_days`, `avoid_days`, `prefer_days`, `compact`), `substitutes` (off unless you say so), `mode` and `until`.
+  `fill` only adds around what you hold; `improve` may swap it for something better.
+- **Choosing** (`regplanner.py`, pure): a schedule never has a clash (every day counts, online or not), a closed or
+  full section, a course the portal does not allow, or more hours than the page's maximum. Within that, in this order:
+  every `must` course, the least hours, the most hours, fewer broken preferences (a preference that cannot hold is
+  relaxed as little as possible and named), more wanted courses, then fewer days, gaps and hours away. Blended `(م)` is
+  on campus on that day only; `(ن)` is from home. A wanted course that cannot be had is replaced by another the
+  portal allows; the chooser also computes the schedule it would make if every section were open (`ideal`) so the run
+  keeps waiting for it.
+- **Running** (`bot/autoregister_flow.py`, once a minute it looks whether the goal is armed): one browser, one signed-in
+  session, holding the portal lock; it polls every 30 s while registration is closed or a wanted section is closed
+  (`POLL_GAP`), at least 3 s between two clicks that ask the portal for something (`ACTION_GAP`), and when it is
+  already inside it re-reads only sections. It drops, adds, checks that the staged schedule is exactly the plan,
+  confirms with the portal password, reads the schedule back and checks every row shows confirmed; any difference
+  throws the staged changes away (reloading the page) and confirms nothing. A timeout or a changed page is an error
+  it retries (the page is opened from the start); a confirming step that fails stops the run at once (a wrong password
+  must never be tried again). It refuses to act on a search that hit its limit. It ends when the plan equals the ideal
+  one (and holds at least one course), at `until` (8 hours when absent), after 5 errors in a row, when you disarm it
+  or when `data/register_stop` exists. While it runs it holds the portal lock, so the bot's other portal looks wait.
+- **Names**: the portal's schedule can show a course under another code and name than its list; the first time it
+  adds such a course it learns that (`data/register_aliases.json`). A held course it cannot match is kept, warned
+  about, and its hours are taken off the limits.
+- **Look first**: `python -m uninotifier.tools.register plan` opens the page without changing anything and prints
+  the best options. `arm`, `disarm` and `stop` do what they say.
+- **Know**: while it runs, do not sign in to the portal yourself (one account, one session: the portal may end the
+  other). It was written from one real registration; labs (a second activity per course), a clash the portal itself
+  refuses and the exact wording of its confirmation are handled by the checks above, not by wording, and have not
+  been seen on the real page.
+
 ### New versions and news (`/update`)
 
 A copy that was cloned with git is told when a new version is ready. Once a day (and on `/update`)
