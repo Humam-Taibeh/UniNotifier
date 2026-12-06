@@ -780,6 +780,14 @@ def test_the_week_and_absences_screen():
                 attendance.load = real_load
             assert attendance.count(course) == 4, "four at once, four counted"
             assert actions.absence({"course": course, "delta": -1}) == (True, "")
+            # the allowed number is the owner's to set (an instructor may allow more, another course fewer); null: the rule's
+            assert actions.absence({"course": course, "limit": 8}) == (True, "")
+            assert attendance.status(course, attendance.kinds()[course])["allowed"] == 8
+            assert actions.absence({"course": course, "limit": None}) == (True, "")
+            assert attendance.status(course, attendance.kinds()[course])["allowed"] == attendance.ALLOWED[attendance.kinds()[course]]
+            for bad in (0, 13, True, "3", 2.5):
+                assert actions.absence({"course": course, "limit": bad})[0] is False, bad
+            assert actions.absence({"course": "Not A Course", "limit": 3})[0] is False
         finally:
             srv.close()
             attendance.FILE = keep_file
@@ -1059,6 +1067,11 @@ def test_marks_whole_days_and_gpa_targets_from_the_app():
             assert json.dumps(gpa.load(), sort_keys=True) == before, "a refused mark changes nothing"
             assert actions.marks({"course": "Invented Course", "clear": True}) == (True, "")
             assert gpa.coursework(gpa.load()["courses"]["Invented Course"]) is None
+            typed = gpa.load()
+            typed["courses"]["Invented Course"]["grade"] = 50.0                       # a final mark typed by hand, taken back
+            gpa.save(typed)
+            assert actions.marks({"course": "Invented Course", "clear_grade": True}) == (True, "")
+            assert gpa.load()["courses"]["Invented Course"]["grade"] is None
 
             gpa.lock.acquire()                                # the Midterm Watch is saving
             worker = threading.Thread(target=actions.marks, args=({"course": "Another Course", "got": 30, "out_of": 50},))

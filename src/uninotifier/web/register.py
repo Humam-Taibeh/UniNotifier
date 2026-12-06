@@ -78,7 +78,8 @@ def screen() -> dict:
     look = autoregister._read(LOOK_FILE)
     return {"goal": _goal_view(raw) if raw else None, "status": _status(raw, run), "armed": autoregister.armed(raw),
             "run": {"status": run.get("status"), "at": run.get("at"), "waiting": run.get("waiting")},
-            "look": {k: look.get(k) for k in ("at", "state", "text", "options", "help", "missing")} if look else None,
+            "look": {k: look.get(k) for k in ("at", "state", "text", "options", "help", "missing", "deep", "courses", "catalog",
+                                              "held", "limits")} if look else None,
             "looking": _state["looking"], "busy": portal_flow._portal_lock.locked(),
             "login": portal.credentials() is not None, "courses": candidates(),
             "practice": [{"id": k, "title": t, "about": a} for k, t, a in regsim.SCENARIOS], "days": list(rs.WEEK)}
@@ -156,9 +157,9 @@ def _words(text: str) -> str:
     return notifier.redact(text)
 
 
-def _option(snapshot: autoregister.Snapshot, schedule: rp.Schedule) -> dict:
+def _option(held_picks: list, schedule: rp.Schedule) -> dict:
     """One schedule as the page shows it: the week, what it does to your registration, what it gives up."""
-    held = {p.code: p for p in snapshot.held}
+    held = {p.code: p for p in held_picks}
     mine = {p.code: p for p in schedule.picks}
     adds = [f"{p.name} (section {', '.join(sorted({s.number for s in p.sections}))})" for c, p in mine.items()
             if c not in held or held[c].key() != p.key()]
@@ -197,23 +198,28 @@ def _suggestions(snapshot: autoregister.Snapshot, goal: rp.Goal) -> list:
     return out
 
 
-def _look_thread(goal: rp.Goal, lock) -> None:
+def _look_thread(goal: rp.Goal, lock, deep: bool = False) -> None:
     from uninotifier import regdriver
     result: dict = {"at": time.time()}
     try:
         with regdriver.Session(armed=False) as driver:
-            outcome = autoregister.cycle(driver, goal, None)
+            outcome = autoregister.cycle(driver, goal, None, deep=deep)
         snapshot = outcome.snapshot
         result.update(state=outcome.kind, text=_words(outcome.text))
         if snapshot is not None:
             plan = snapshot.plan
-            options = [(s, _option(snapshot, s)) for s in plan.schedules[:OPTIONS] if any(p.kind != "locked" for p in s.picks)]
+            options = [(s, _option(snapshot.held, s)) for s in plan.schedules[:OPTIONS] if any(p.kind != "locked" for p in s.picks)]
             result.update(
                 options=[o for _, o in options],
                 pins=[{p.code: sorted({s.number for s in p.sections}) for p in s.picks if p.kind != "locked"} for s, _ in options],
                 help=[] if options else _suggestions(snapshot, snapshot.goal),
                 missing=[{"want": m.want, "reason": _words(m.reason)} for m in plan.missing],
-                catalog=regsim.catalog_to_dict([o for o in snapshot.offers if o.activities]))
+                catalog=regsim.catalog_to_dict([o for o in snapshot.offers if o.activities]), deep=deep,
+                courses=[{"code": c.code, "name": c.name, "hours": c.hours, "college": c.college, "allowed": c.allowed,
+                          "reason": "" if c.allowed else _words(c.status), "done": c.done, "taken": c.taken,
+                          "has_sections": c.has_sections} for c in snapshot.courses],
+                rows=[_row_to_dict(r) for r in snapshot.rows], limits=list(snapshot.limits),
+                held=[{"code": r.code, "section": r.section, "activity": r.activity} for r in snapshot.rows])
     except Exception as e:
         log.exception("Register page: the look at the portal failed")
         failsafe.bug("bot:register-look", "The registration look failed", e, "Try the look again; nothing was changed.")
@@ -224,6 +230,18 @@ def _look_thread(goal: rp.Goal, lock) -> None:
         finally:
             _state["looking"] = False
             lock.release()
+
+
+def _row_to_dict(row: rs.Registered) -> dict:
+    return {"code": row.code, "name": row.name, "hours": row.hours, "section": row.section, "activity": row.activity,
+            "confirmed": row.confirmed, "room": row.room,
+            "time": " ".join(f"[ {sl.start // 60:02d}:{sl.start % 60:02d}_{sl.end // 60:02d}:{sl.end % 60:02d} ] "
+                             + " ".join(f"{regsim._letter(d)} ({h})" for d, h in sl.days) for sl in row.slots)}
+
+
+def _row_from_dict(item: dict) -> rs.Registered:
+    return rs.Registered(str(item["code"]), str(item["name"]), float(item["hours"]), str(item["section"]), str(item["activity"]),
+                         bool(item.get("confirmed", True)), rs.parse_slots(item.get("time", "")), str(item.get("room", "")))
 
 
 def _look(request: dict) -> tuple:
@@ -244,7 +262,8 @@ def _look(request: dict) -> tuple:
         return None, "The portal is busy with something else. Try again in a minute."
     _state["looking"] = True
     try:
-        threading.Thread(target=_look_thread, args=(goal, portal_flow._portal_lock), name="register-look", daemon=True).start()
+        threading.Thread(target=_look_thread, args=(goal, portal_flow._portal_lock, request.get("deep") is True),
+                         name="register-look", daemon=True).start()
     except Exception:
         _state["looking"] = False
         portal_flow._portal_lock.release()
@@ -346,6 +365,69 @@ def _use(request: dict) -> tuple:
     return _switch_on(goal)
 
 
+def _choose(request: dict) -> tuple:
+    """Make one section of the last look your choice, as an option you can then register (or, when it is full or
+    closed, watch until it opens). Everything is checked here from what the look saw: nothing is asked of the portal."""
+    look = autoregister._read(LOOK_FILE)
+    if autoregister.armed():
+        return None, "It is on: stop it first to change your choice."
+    if not look or look.get("state") not in ("would", "same") or time.time() - float(look.get("at") or 0) > LOOK_FRESH:
+        return None, "Check the portal again first: what I saw is too old."
+    code, number, activity = request.get("code"), request.get("section"), request.get("activity")
+    if not all(isinstance(x, str) for x in (code, number)) or not isinstance(activity, (str, type(None))):
+        return None, "That section is not known."
+    offers = regsim.catalog_from_dict(look.get("catalog"))
+    offer = next((o for o in offers if o.code == code), None)
+    found = [s for group in (offer.activities.values() if offer else []) for s in group
+             if s.number == number and (activity is None or s.activity == activity)]
+    if len(found) != 1:
+        return None, "That section is not known."
+    section = found[0]
+    rows = [_row_from_dict(r) for r in look.get("rows") or [] if isinstance(r, dict)]
+    held, locked = autoregister._split_held(rows, offers, autoregister._read(autoregister.ALIASES_FILE))
+    mine = next((p for p in held if p.code == code), None)
+    if mine is not None and any(s.number == number and s.activity == section.activity for s in mine.sections):
+        return None, "You already have this section."
+    if mine is None and not offer.allowed:
+        return None, f"The portal does not let you take {offer.name}: {look_reason(look, code)}"
+    if mine is None and len(offer.activities) > 1:
+        return None, f"{offer.name} has more than one part (lecture and lab): choose it on the portal."
+    kept = [s for s in (mine.sections if mine else ()) if s.activity != section.activity]
+    chosen = rp.Pick(code, offer.name, mine.hours if mine else offer.hours, tuple(kept) + (section,), "must")
+    picks = [p for p in held if p.code != code] + [chosen] + list(locked)
+    for other in picks:
+        if other is not chosen:
+            for a in chosen.slots():
+                for b in other.slots():
+                    if rs.overlaps(a, b):
+                        return None, f"It clashes with {other.name}."
+    hours = sum(p.hours for p in picks)
+    most = (look.get("limits") or [None, None])[1]
+    if most is not None and hours > float(most):
+        return None, f"That would be {hours:g} hours; the portal allows up to {float(most):g}."
+    try:
+        goal, _ = autoregister.load_goal()
+    except autoregister.GoalError:
+        goal = rp.Goal()
+    days, first, last, gap, violations, _span = rp._measure(picks, goal)
+    schedule = rp.Schedule(tuple(picks), hours, (), violations, days, first, last, gap)
+    option = {**_option(held, schedule), "custom": True, "waits": not section.usable(),
+              "label": f"{offer.name}, section {section.number}"}
+    pins = {p.code: sorted({s.number for s in p.sections}) for p in picks if p.kind != "locked"}
+    options, all_pins = list(look.get("options") or []), list(look.get("pins") or [])
+    keep = [i for i, o in enumerate(options) if not o.get("custom")]
+    look["options"] = [option] + [options[i] for i in keep if i < len(all_pins)]
+    look["pins"] = [pins] + [all_pins[i] for i in keep if i < len(all_pins)]
+    look["state"] = "would"
+    fileio.write_json_atomic(LOOK_FILE, look)
+    return screen(), ""
+
+
+def look_reason(look: dict, code: str) -> str:
+    course = next((c for c in look.get("courses") or [] if c.get("code") == code), None)
+    return (course or {}).get("reason") or "it is not open to you."
+
+
 def _stop() -> tuple:
     autoregister.STOP_FILE.write_text("stop", encoding="utf-8")
     raw = autoregister._read(autoregister.GOAL_FILE)
@@ -394,6 +476,8 @@ def act(request: dict) -> tuple:
         return _look(request)
     if action == "use":
         return _use(request)
+    if action == "choose":
+        return _choose(request)
     if action == "start":
         return _start(request)
     if action == "stop":
@@ -434,6 +518,6 @@ def guest_look(page, context, results: dict) -> dict:
         goal = rp.Goal(wants=[rp.Want(e["code"], e["name_ar"], False, []) for e in entries], hours_min=12, hours_max=18,
                        mode="fill", ask_first=False)
         snapshot = autoregister.gather(driver, goal)
-        options = [_option(snapshot, s) for s in snapshot.plan.schedules[:OPTIONS] if any(p.kind != "locked" for p in s.picks)]
+        options = [_option(snapshot.held, s) for s in snapshot.plan.schedules[:OPTIONS] if any(p.kind != "locked" for p in s.picks)]
     return {"state": "ready", "held": held, "options": options,
             "courses": [{"name_en": e.get("name_en"), "name_ar": e["name_ar"], "hours": e["hours"]} for e in entries]}

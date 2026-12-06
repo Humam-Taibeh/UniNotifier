@@ -137,7 +137,7 @@ def catalog_from_dict(saved: list) -> list:
     """The offers kept from a look at the real page (see `catalog_to_dict`)."""
     offers = []
     for item in saved or []:
-        sections = [rs.Section(s["number"], tuple(rs.parse_slots(s["time"])), s.get("room", ""), "", s["activity"],
+        sections = [rs.Section(s["number"], tuple(rs.parse_slots(s["time"])), s.get("room", ""), s.get("teacher", ""), s["activity"],
                                bool(s["open"]), s.get("seats"), "") for s in item["sections"]]
         groups: dict = {}
         for s in sections:
@@ -151,7 +151,7 @@ def catalog_to_dict(offers: list) -> list:
     """Offers as plain values, to keep from a look at the real page."""
     return [{"code": o.code, "name": o.name, "hours": o.hours, "allowed": o.allowed, "reason": o.reason,
              "sections": [{"number": s.number, "activity": s.activity, "open": s.is_open and (s.seats is None or s.seats > 0),
-                           "seats": s.seats, "room": s.room,
+                           "seats": s.seats, "room": s.room, "teacher": s.teacher,
                            "time": " ".join(f"[ {sl.start // 60:02d}:{sl.start % 60:02d}_{sl.end // 60:02d}:{sl.end % 60:02d} ] "
                                             + " ".join(f"{_letter(d)} ({h})" for d, h in sl.days) for sl in s.slots)}
                           for group in o.activities.values() for s in group]} for o in offers]

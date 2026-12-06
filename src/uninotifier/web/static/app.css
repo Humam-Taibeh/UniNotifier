@@ -454,7 +454,9 @@ button.row-btn .body > span { text-align: match-parent; }       /* an English na
 .course-row .cnote.amber { color: var(--amber-ink); }
 .course-row .cnote.danger { color: var(--danger); font-weight: 600; }
 .barred { display: inline-block; margin-inline-start: 8px; padding: 2px 8px; border-radius: 999px; background: var(--danger-soft); color: var(--danger); font-size: 11px; font-weight: 700; vertical-align: middle; }
-.card.info-card { display: flex; flex-direction: column; gap: 10px; }
+.limit-btn { margin-top: 10px; }
+.limit-pick { display: flex; align-items: center; justify-content: center; gap: 24px; margin: 8px 0 16px; }
+.limit-pick strong { font-size: 32px; min-width: 48px; text-align: center; }
 .mark { display: flex; flex-direction: column; align-items: flex-end; flex-shrink: 0; }
 .mark b { font-size: 16px; font-weight: 600; }
 .mark span { font-size: 11px; color: var(--muted); }
@@ -798,8 +800,9 @@ details.term[open] { background: var(--bg); padding-bottom: 10px; }
 .reg-days .chip.app { border-style: dashed; }
 .reg-days .chip.app.on { background: var(--ink); border-style: solid; border-color: var(--ink); color: var(--bg); }
 .week-wrap { overflow-x: auto; border-radius: 12px; background: var(--sunk); }
-.week-table { width: 100%; border-collapse: collapse; table-layout: fixed; font-size: 12px; line-height: 1.35; }
-.week-table th, .week-table td { padding: 8px 6px; text-align: center; vertical-align: middle; word-break: break-word; }
+.week-table { min-width: 100%; width: max-content; border-collapse: collapse; table-layout: auto; font-size: 12px; line-height: 1.35; }
+.week-table th, .week-table td { padding: 8px 6px; text-align: center; vertical-align: middle; word-break: normal; overflow-wrap: break-word; hyphens: none; }
+.week-table td { min-width: 92px; max-width: 132px; }
 .week-table thead th { font-weight: 600; color: var(--muted); font-size: 12px; }
 .week-table th.time { width: 62px; font-weight: 500; color: var(--muted); font-size: 11px; white-space: nowrap; }
 .week-table td { font-weight: 600; }
@@ -810,3 +813,25 @@ details.term[open] { background: var(--bg); padding-bottom: 10px; }
 .stale-bar { display: flex; align-items: center; gap: 10px; margin: 0 0 12px; padding: 10px 14px; border-radius: 14px; background: var(--amber-soft); color: var(--amber-ink); font-size: 13px; }
 .stale-bar .spinner { width: 14px; height: 14px; flex: none; }
 .danger-text { color: var(--danger); }
+.reg-browse .reg-head { justify-content: space-between; }
+.rb-course + .rb-course { border-top: 1px solid var(--line); }
+.rb-course-head { width: 100%; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 14px 16px; border: none; background: none; color: inherit; text-align: start; cursor: pointer; }
+.rb-course-head:disabled { cursor: default; opacity: .8; }
+.rb-course-name { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.reg-secs { padding: 0 16px 12px; display: flex; flex-direction: column; gap: 8px; }
+.reg-sec { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 12px; border-radius: 12px; background: var(--sunk); }
+.reg-sec.mine { background: var(--accent-soft); }
+.reg-sec-main { display: flex; flex-direction: column; gap: 2px; min-width: 0; font-size: 14px; }
+.reg-sec-side { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; flex: none; }
+.reg-seat { font-size: 12px; font-weight: 600; padding: 2px 8px; border-radius: 999px; white-space: nowrap; background: var(--line); color: var(--muted); }
+.reg-seat.open { background: var(--accent-soft); color: var(--accent); }
+.reg-seat.yours { background: var(--accent); color: #fff; }
+.reg-seat.shut { background: var(--amber-soft); color: var(--amber-ink); }
+.reg-waits { margin: 0; padding: 8px 12px; border-radius: 12px; background: var(--amber-soft); color: var(--amber-ink); font-size: 13px; }
+.reg-option.custom { box-shadow: 0 0 0 2px var(--accent); }
+.reg-tabs { position: sticky; top: 8px; z-index: 5; }
+.reg-section { display: flex; flex-direction: column; gap: 10px; }
+.reg-section + .reg-section { margin-top: 18px; }
+.reg-save { position: sticky; bottom: calc(env(safe-area-inset-bottom) + 100px); padding-top: 8px; }
+.reg-check { display: flex; flex-direction: column; gap: 6px; align-items: stretch; }
+.reg-check .muted { text-align: center; }

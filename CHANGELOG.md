@@ -6,7 +6,26 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+- **Register for me: the portal's courses, with every section.** After a check, a list shows each course the portal
+  lists for you; open one to see its sections: instructor, days and times, room and seats left (*Open*, *Full*,
+  *Closed*, or *You have it*). *Read every course* opens each course you may take once (a few minutes, paced, read
+  only) so all of them can be shown. A course the portal does not allow shows the portal's own reason.
+- **Choose a section yourself.** *Choose* on a section makes it an option (checked for the seat, clashes with what you
+  hold, and the portal's hour limit). A full or closed section can be *watched*: the app swaps to it if a seat opens.
+  Nothing changes on the portal until you register that option, and it needs the switch on as before.
+- A week drawn as a table keeps whole words in its cells and scrolls sideways instead of breaking them.
+
 ### Changed
+- **Register for me is one page with three tabs** (*Courses*, *Schedule*, *Choices*) instead of six steps. Every
+  question is on the *Choices* page and can be changed and saved from there, no walking back. *Courses* lists the
+  portal's courses and sections; *Schedule* shows the options (yours first) and the watch/register buttons.
+- **Course page**: the instructor's name sits under the title; the details card is gone. The timetable picture button
+  is on Today as well as Week, and the plus button no longer shows on Courses. Moving between Today and Week (and every
+  other screen) uses one smooth slide, with the other screens' data fetched early so nothing waits.
+- **Allowed absences can be changed** per course (*Change allowed absences*), for an instructor who allows more or
+  fewer; *Use the usual number* goes back to the rule's.
+- **A final mark typed by hand can be removed** (*Remove* beside it); the portal's own mark is never touched.
 - **Courses: a barred course is red.** Over the absence limit now shows a red bar, a red note and a *Barred* tag
   (amber stays for "none left"). A course page lists everything about the course in one card: instructor, section,
   credit hours and each lecture's day, time and place.

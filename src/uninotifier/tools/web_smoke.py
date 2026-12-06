@@ -486,56 +486,74 @@ def _walk_unreachable(page, where: str, problems: list, shots: Path | None, name
 
 
 def _walk_register(page, where: str, problems: list, shots: Path | None, name: str) -> None:
-    """Register for me, one question at a time: begin, choose my own courses, go through every step, come back and
-    practise a situation on the made-up portal and read the messages it would send."""
-    page.evaluate("location.hash = '#register'")
-    page.wait_for_timeout(500)
-    if page.locator(".reg-rules").count():                            # an earlier round left choices: change them
-        page.locator("#main .card .btn:not(.primary)").first.click()
-    else:
-        page.locator(".btn.primary").first.click()                    # Begin
-    page.wait_for_timeout(200)
-    page.locator(".reg-head .info-btn").first.click()                 # the (i) beside a title opens a short note
-    page.wait_for_timeout(250)
-    if not page.locator(".sheet .info-text").count():
-        problems.append(f"{where}: the (i) of a Register for me step opened no note")
-    else:
-        page.locator(".sheet .btn.primary").click()
-        page.wait_for_timeout(250)
-    if shots:
-        page.screenshot(path=str(shots / f"{name}-register-step1.png"), full_page=True)
-    page.locator(".reg-choice").nth(1).click()                        # "I will choose"
-    page.wait_for_timeout(200)
-    if page.locator(".reg-tick").count():
-        page.locator(".reg-tick").first.click()
-    else:                                                             # no study plan in this test home: the app chooses
-        page.locator(".reg-choice").first.click()
-    for _ in range(5):                                                # steps 2..6
-        page.locator(".reg-nav .btn.primary").click()
-        page.wait_for_timeout(150)
-        if shots and _ in (0, 1):
-            page.screenshot(path=str(shots / f"{name}-register-step{_ + 2}.png"), full_page=True)
-        if _ == 0 and not page.locator(".reg-days .chip.app.on").count():
-            problems.append(f"{where}: the days step does not say the app chooses when nothing is picked")
-        wide = page.evaluate("document.documentElement.scrollWidth - window.innerWidth")
-        if wide > 1:
-            problems.append(f"{where}: a Register for me step is {wide}px wider than the screen")
-    if shots:
-        page.screenshot(path=str(shots / f"{name}-register-last-step.png"), full_page=True)
-    for _ in range(6):                                                # back to the first screen
-        page.locator(".reg-nav .btn").first.click()
-        page.wait_for_timeout(100)
+    """Register for me as a person uses it: begin (the first time), answer the questions on one page, save, then the
+    portal's courses with their sections, choose a full one, and see it as an option in the Schedule tab."""
+    import time
+    from uninotifier import regplanner, regsections, regsim
+    from uninotifier.web import register
+    taught = [regsections.parse_section(["", "1", "[ 09:30_11:00 ] ح (و) ث (و)", "room 1", "Dr. Invented", "نظري", "مفتوحة", "12"]),
+              regsections.parse_section(["", "2", "[ 11:00_12:30 ] ن (و) ر (ن)", "room 2", "Dr. Other", "نظري", "مغلقة", "0"])]
+    register.fileio.write_json_atomic(register.LOOK_FILE, {      # a look the page can show: one course, an open and a full section
+        "at": time.time(), "state": "same", "text": "", "options": [], "pins": [], "help": [], "missing": [], "deep": False,
+        "catalog": regsim.catalog_to_dict([regplanner.Offer("1000001", "Course A", 3.0, True, "", {"نظري": tuple(taught)})]),
+        "courses": [], "rows": [], "held": [], "limits": [3, 18]})
     saved = page.evaluate("""fetch('/api/register', {method: 'POST', credentials: 'same-origin', headers: {'Content-Type': 'application/json'},
         body: JSON.stringify({action: 'save', goal: {pick_for_me: false, ask_first: true, hours: [12, 15], wants: [{code: '1000001', name: 'Course A', must: true}],
         prefs: {earliest: '', latest: '', max_days: 4, avoid_days: ['Sat'], prefer_days: []}}})}).then(r => r.ok)""")
-    if saved:                                                         # a saved choice shows with a way to change it
+    page.evaluate("location.hash = '#today'")
+    page.wait_for_timeout(150)
+    page.evaluate("location.hash = '#register'")
+    page.wait_for_timeout(600)
+    if page.locator(".reg-begin").count():                            # no choices yet: an introduction, then the questions
+        page.locator(".reg-begin").click()
+    else:
+        page.locator(".reg-tabs [role=radio]").nth(2).click()         # My choices
+    page.wait_for_timeout(300)
+    if page.locator(".reg-section").count() != 5:
+        problems.append(f"{where}: My choices does not show its five questions on one page")
+    page.locator(".reg-head .info-btn").first.click()                 # the (i) beside a title opens a short note
+    page.wait_for_timeout(250)
+    if not page.locator(".sheet .info-text").count():
+        problems.append(f"{where}: the (i) of a Register for me question opened no note")
+    else:
+        page.locator(".sheet .btn.primary").click()
+        page.wait_for_timeout(250)
+    if not page.locator(".reg-days .chip.app.on").count():
+        problems.append(f"{where}: the days question does not say the app chooses when nothing is picked")
+    wide = page.evaluate("document.documentElement.scrollWidth - window.innerWidth")
+    if wide > 1:
+        problems.append(f"{where}: My choices is {wide}px wider than the screen")
+    if shots:
+        page.screenshot(path=str(shots / f"{name}-register-choices.png"), full_page=True)
+    page.locator(".reg-save .btn.primary").click()                    # saved from anywhere on the page, no steps to walk back
+    page.wait_for_timeout(700)
+    if not page.locator(".reg-browse").count():
+        problems.append(f"{where}: saving did not open the portal's courses")
+    else:
+        page.locator(".rb-course-head").first.click()                 # its sections: who teaches, when, seats
+        page.wait_for_timeout(200)
+        text = page.locator(".reg-browse").inner_text()
+        if "Dr. Invented" not in text or "Dr. Other" not in text or "12" not in text:
+            problems.append(f"{where}: a section does not show its instructor and seats ({text[:80]!r})")
+        if shots:
+            page.screenshot(path=str(shots / f"{name}-register-courses.png"), full_page=True)
+        page.locator(".reg-sec .mini-btn").last.click()               # a full section: watched, shown as an option in Schedule
+        page.wait_for_timeout(700)
+        page.locator(".reg-tabs [role=radio]").nth(1).click()
+        page.wait_for_timeout(300)
+        if not page.locator(".reg-option.custom .reg-waits").count():
+            problems.append(f"{where}: choosing a full section did not make a watched option")
+        if shots:
+            page.screenshot(path=str(shots / f"{name}-register-schedule.png"), full_page=True)
+        wide = page.evaluate("document.documentElement.scrollWidth - window.innerWidth")
+        if wide > 1:
+            problems.append(f"{where}: the schedule tab is {wide}px wider than the screen")
+    if saved:                                                         # a saved choice: the note explains this state only
         page.evaluate("location.hash = '#today'")
         page.wait_for_timeout(200)
         page.evaluate("location.hash = '#register'")
         page.wait_for_timeout(500)
-        if shots:
-            page.screenshot(path=str(shots / f"{name}-register-saved.png"), full_page=True)
-        page.locator(".reg-status .info-btn").click()                  # the note explains this state only
+        page.locator(".reg-status .info-btn").click()
         page.wait_for_timeout(250)
         note = page.locator(".sheet .info-text").inner_text() if page.locator(".sheet .info-text").count() else ""
         if not note or "Waiting:" in note or "Switched off:" in note:
@@ -543,13 +561,6 @@ def _walk_register(page, where: str, problems: list, shots: Path | None, name: s
         else:
             page.locator(".sheet .btn.primary").click()
             page.wait_for_timeout(250)
-        if not page.locator(".reg-rules").count():
-            problems.append(f"{where}: Register for me did not show the saved choices")
-        else:
-            page.locator("#main .card .btn:not(.primary)").first.click()      # Change my choices
-            page.wait_for_timeout(300)
-            if not page.locator(".reg-nav").count():
-                problems.append(f"{where}: Change my choices did not open the first step")
         page.evaluate("fetch('/api/register', {method: 'POST', credentials: 'same-origin', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({action: 'stop'})})")
 
 
