@@ -549,6 +549,14 @@ university's system (`regdriver.py` is the only place that does), so it is off u
   on campus on that day only; `(ن)` is from home. A wanted course that cannot be had is replaced by another the
   portal allows; the chooser also computes the schedule it would make if every section were open (`ideal`) so the run
   keeps waiting for it.
+- **In the app** (Me, then *Register for me*; `web/register.py`, `regsim.py`): the goal is edited and saved there (refused
+  while armed), *Look* reads the registration page and shows the schedules it could make right now (it changes nothing
+  and takes the portal lock, so it never runs beside another look), and *Rehearse* plays the helper, with the same code
+  as the real run, against a made-up page for eight situations (nothing registered; a schedule you want to replace;
+  one course in a worse section; a full section that opens later; a course not offered; registration not open yet; a
+  wrong password; a timeout) and shows the messages you would receive, what it did and your week at the end. A
+  rehearsal writes none of the helper's real files and none of its log lines, and touches no portal. *Arm it*
+  (pressed twice) sets `AUTO_REGISTER=true` and `"armed": true`; *Switch off* and *Stop now* undo it.
 - **Running** (`bot/autoregister_flow.py`, once a minute it looks whether the goal is armed): one browser, one signed-in
   session, holding the portal lock; it polls every 30 s while registration is closed or a wanted section is closed
   (`POLL_GAP`), at least 3 s between two clicks that ask the portal for something (`ACTION_GAP`), and when it is

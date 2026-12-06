@@ -140,6 +140,12 @@ def registration_of(plan, semesters: list, names: "Names | None") -> dict:
             "graduating": advice["graduating"], "entries": [entry(e) for e in advice["entries"]], "proposals": proposals}
 
 
+def register_screen() -> dict:
+    """The Register page (web/register.py): your goal, the helper's state, the last look, the rehearsals."""
+    from uninotifier.web import register
+    return register.screen()
+
+
 def finals_screen() -> dict:
     """🏁 Finals Watch as the bot keeps it: on or off (by hand, or inside the timetable's finals window), and this
     term's grades from the last reading — each course with its mark, or none while it is not published."""

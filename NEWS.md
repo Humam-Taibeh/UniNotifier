@@ -8,8 +8,11 @@ does not have yet when it tells its owner that a new version is ready (newest fi
 - 🗓️ **Choose how your week looks, let it register**: tell it which courses you want, the earliest and latest
   lecture you accept and how many days you will come, and it picks the best sections that are open, registers
   them the moment registration opens and keeps trying for a better section. Off until you switch it on.
-- 👀 **See the options first**: `.venv\Scripts\python -m uninotifier.tools.register plan` shows the best schedules
-  from what is open, as a week table, and says why a course is missing. It changes nothing.
+- 👀 **See the options first, in the app**: *Register for me* (in Me) shows the best schedules from what is open,
+  as a week table, and says why a course is missing. It changes nothing.
+- 🧪 **Rehearse before you trust it**: it plays the helper on a made-up portal in eight situations (nothing
+  registered, a schedule to replace, one course to change, a full section, a wrong password...) and shows the exact
+  messages you would get. Nothing real is touched.
 - 💰 **The balance in the app is always current**: the hourly look now refreshes the amount the app shows.
 
 ## 2026-12-04 — The app is all you need

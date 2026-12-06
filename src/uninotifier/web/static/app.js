@@ -85,7 +85,31 @@ const STRINGS = {
     yourDegree: "Your degree", hoursLeft: "{n} hours left", hoursLeftAfter: "{n} hours left after this term",
     ofDegree: "{a} of {b}", passed: "passed", thisTermShort: "this term", leftShort: "left",
     nextTerm: "Next term", suggest: "Suggested for {h} hours", hours: "Hours", notYetWhy: "Not yet, and why",
-    planNote: "The app never registers for you. It only plans; you register on the portal.",
+    register: "Register for me", registerSub: "Pick a schedule; it registers it for you, even while you sleep",
+    regNote: "Try everything below first: Look reads the portal and Rehearse plays it on a made-up page. Nothing changes on the portal until you arm it.",
+    regIdle: "Switched off. It does nothing until you arm it.", regLooking: "Looking at the portal…",
+    regArmed: "Armed: it registers your goal as soon as the portal lets it, and keeps trying until it is done.",
+    regRunning: "Working on it now.", regNotAllowed: "Switched off in the settings.", regLast: "Last run: {x}",
+    regGoal: "Your goal", regNoCourses: "Add the courses you want, best first.", regFirst: "Your first choice",
+    regMust: "Must have", regUp: "Move up", regRemove: "Remove", regPick: "Choose a course", regOwn: "Or type a course name", regAdd: "Add",
+    regFrom: "At least (hours)", regTo: "At most (hours)", regEarliest: "No lecture before", regLatest: "Be done by",
+    regMaxDays: "Most days on campus", regAvoid: "Days to avoid", regPrefer: "Days you prefer",
+    regMode: "Courses you already hold", regFill: "Keep", regImprove: "Swap",
+    regFillSub: "It keeps what you hold and only adds what is missing.", regImproveSub: "It may swap what you hold for a better section.",
+    regSubs: "Other courses", regSubsSub: "If a course you want cannot be had, take another suitable one.",
+    regUntil: "Keep trying until", regSave: "Save goal", regSaving: "Saving…", regSaved: "Goal saved",
+    regLocked: "It is armed: switch it off to change the goal.", regUnsaved: "Save your goal first: you changed it.",
+    regLookTitle: "Look at the portal", regLookSub: "Reads the registration page and shows the schedules it could make right now. It changes nothing.",
+    regLook: "Look now", regLookAt: "Looked {x}", regNoLook: "The portal gave no answer.", regOption: "Option {n}",
+    regSame: "Your schedule is already the best one.", regIdeal: "If every section were open",
+    regSaveFirst: "Save your goal first.", regLogin: "The portal user name and password are not set up.",
+    regRehearse: "Rehearse", regRehearseSub: "See what it would do and which messages you would get, in each situation. A made-up portal: nothing real is touched.",
+    regRehearseGo: "Rehearse", regReal: "Use my last look", regRealSub: "Play it on the sections the portal showed.",
+    regBasis: "Based on: {x}", regWould: "Messages you would receive", regMessage: "Message {n}", regNoMessages: "It would send no message.",
+    regDid: "What it did", regWeek: "Your week at the end",
+    regArmTitle: "Switch on", regArmSub: "Armed, it registers for real: it adds, drops and confirms with your portal password. Try the rehearsals first.",
+    regArm: "Arm it", regArmSure: "Press again to arm it for real", regDisarm: "Switch off", regStop: "Stop now",
+    planNote: "Here the app only plans. To have it register for you, use Register for me; or register on the portal yourself.",
     openPortal: "Open the registration portal", planDone: "Nothing left to register — congratulations!",
     planShort: "Only {h} hrs could be filled with open courses.", stillToTake: "Everything still to take",
     thisTermTitle: "This term", completes: "Done once this term is passed", placementTitle: "Placement exams",
@@ -98,7 +122,7 @@ const STRINGS = {
     reason_military: "graduation term only", reason_status: "check its status on the portal",
     reason_if: "if you pass {x} this term", unknownPrereq: "a prerequisite is not on your plan — check it",
     kind_retake: "retake", kind_remedial: "remedial", kind_elective: "elective", approval: "needs approval",
-    planNote_f: "The app never registers anyone. It only plans; registration is done on the portal.",
+    planNote_f: "Here the app only plans. To have it register for you, use Register for me; or register on the portal yourself.",
     planDone_f: "Nothing left for them to register.", stillToTake_f: "Everything they still have to take",
     completes_f: "Done once they pass this term", reason_senior_f: "after they pass 90 hrs, with the department head's approval",
     reason_if_f: "if they pass {x} this term", unknownPrereq_f: "a prerequisite is not on their plan",
@@ -275,7 +299,31 @@ const STRINGS = {
     yourDegree: "تخرّجك", hoursLeft: "باقي {n} ساعة", hoursLeftAfter: "باقي {n} ساعة بعد هالفصل",
     ofDegree: "{a} من {b}", passed: "ناجح", thisTermShort: "هالفصل", leftShort: "ضايل",
     nextTerm: "الفصل الجاي", suggest: "اقتراح لـ {h} ساعة", hours: "الساعات", notYetWhy: "لسا مش هلأ، وليش",
-    planNote: "التطبيق ما بيسجّل عنك أبداً. بيخطط بس، والتسجيل إنت بتعمله على البوابة.",
+    register: "سجّل عني", registerSub: "اختار جدول وبسجله عنك، حتى وانت نايم",
+    regNote: "جرّب كل اشي تحت أول: \"شوف\" بيقرأ البوابة و\"جرّب\" بيمثّلها على صفحة وهمية. ولا اشي بيتغير على البوابة قبل ما تفعّله.",
+    regIdle: "مطفي. ما بيعمل اشي لحد ما تفعّله.", regLooking: "عم بشوف البوابة…",
+    regArmed: "مفعّل: بسجّل هدفك أول ما البوابة تسمحله، وبضل يحاول لحد ما يخلص.",
+    regRunning: "شغال عليها هلأ.", regNotAllowed: "مطفي من الإعدادات.", regLast: "آخر مرة: {x}",
+    regGoal: "هدفك", regNoCourses: "ضيف المواد يلي بدك ياها، الأهم أول.", regFirst: "اختيارك الأول",
+    regMust: "لازم تنزل", regUp: "فوق", regRemove: "شيل", regPick: "اختار مادة", regOwn: "أو اكتب اسم مادة", regAdd: "ضيف",
+    regFrom: "على الأقل (ساعات)", regTo: "على الأكثر (ساعات)", regEarliest: "ولا محاضرة قبل", regLatest: "أخلص قبل",
+    regMaxDays: "أكثر أيام دوام", regAvoid: "أيام بدك تتجنبها", regPrefer: "أيام بتفضلها",
+    regMode: "المواد يلي منزلها هلأ", regFill: "خليها", regImprove: "بدّل",
+    regFillSub: "بخلي يلي منزله وبضيف الناقص بس.", regImproveSub: "ممكن يبدّل يلي منزله بشعبة أحسن.",
+    regSubs: "مواد بديلة", regSubsSub: "إذا مادة بدك ياها ما انفتحت، بنزل غيرها مناسبة.",
+    regUntil: "ظل يحاول لحد", regSave: "احفظ الهدف", regSaving: "عم بحفظ…", regSaved: "انحفظ الهدف",
+    regLocked: "مفعّل: طفيه عشان تغيّر الهدف.", regUnsaved: "احفظ الهدف أول: انت غيّرته.",
+    regLookTitle: "شوف البوابة", regLookSub: "بقرأ صفحة التسجيل وبيّن الجداول يلي بتطلع هلأ. ما بيغير اشي.",
+    regLook: "شوف هلأ", regLookAt: "شافها {x}", regNoLook: "البوابة ما ردت.", regOption: "خيار {n}",
+    regSame: "جدولك هلأ هو الأحسن.", regIdeal: "لو كل الشعب مفتوحة",
+    regSaveFirst: "احفظ الهدف أول.", regLogin: "اسم المستخدم وكلمة سر البوابة مش مضبوطين.",
+    regRehearse: "جرّب", regRehearseSub: "شوف شو بيعمل وأي رسايل بتوصلك، بكل حالة. بوابة وهمية: ولا اشي حقيقي بينلمس.",
+    regRehearseGo: "جرّب", regReal: "استخدم آخر نظرة", regRealSub: "مثّلها على الشعب يلي ظهرت من البوابة.",
+    regBasis: "الأساس: {x}", regWould: "الرسايل يلي بتوصلك", regMessage: "رسالة {n}", regNoMessages: "ما بيبعت ولا رسالة.",
+    regDid: "شو عمل", regWeek: "أسبوعك بالنهاية",
+    regArmTitle: "تفعيل", regArmSub: "لما تفعّله بسجّل فعلي: بيضيف وبيحذف وبيثبّت بكلمة سر البوابة. جرّب التجارب أول.",
+    regArm: "فعّله", regArmSure: "اكبس كمان مرة لتفعله فعلاً", regDisarm: "طفّيه", regStop: "وقّف هلأ",
+    planNote: "هون التطبيق بيخطط بس. عشان يسجّل عنك استخدم \"سجّل عني\"، أو سجّل على البوابة بإيدك.",
     openPortal: "افتح بوابة التسجيل", planDone: "ما ضايلك إشي تسجّله، مبروك!",
     planShort: "قدرت أعبّي {h} ساعة بس من المواد المفتوحة.", stillToTake: "كل إشي ضايلك تاخذه",
     thisTermTitle: "هالفصل", completes: "بيخلصوا لما تنجح هالفصل", placementTitle: "امتحانات المستوى",
@@ -288,7 +336,7 @@ const STRINGS = {
     reason_military: "بالفصل الأخير بس", reason_status: "شوف حالتها على البوابة",
     reason_if: "إذا نجحت بـ {x} هالفصل", unknownPrereq: "في متطلب سابق مش بخطتك، تأكد منه",
     kind_retake: "إعادة", kind_remedial: "استدراكي", kind_elective: "اختياري", approval: "بدها موافقة",
-    planNote_f: "التطبيق ما بيسجّل لحدا أبداً. بيخطط بس، والتسجيل بينعمل على البوابة.",
+    planNote_f: "هون التطبيق بيخطط بس. عشان يسجّل عنك استخدمي \"سجّل عني\"، أو سجّلي على البوابة بإيدك.",
     planDone_f: "ما ضايله إشي يسجّله.", stillToTake_f: "كل إشي ضايله ياخذه",
     completes_f: "بيخلصوا لما ينجح هالفصل", reason_senior_f: "بعد ما ينجح 90 ساعة، وبموافقة رئيس القسم",
     reason_if_f: "إذا نجح بـ {x} هالفصل", unknownPrereq_f: "في متطلب سابق مش بخطته",
@@ -421,6 +469,7 @@ const ICONS = {
   chevron: ["M9 6l6 6-6 6"],
   backArrow: ["M15 18l-6-6 6-6"],
   signout: ["M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4", "M16 17l5-5-5-5", "M21 12H9"],
+  register: ["M9 4h6v3H9z", "M7 5H6a1 1 0 0 0-1 1v14a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V6a1 1 0 0 0-1-1h-1", "M9 14l2 2 4-4"],
   guest: ["M9 4a4 4 0 1 0 0 8 4 4 0 0 0 0-8z", "M1 21c0-4 3.6-6 8-6s8 2 8 6", "M16 4.2a4 4 0 0 1 0 7.6", "M19 15.3c2.4.8 4 2.6 4 5.7"],
   down: ["M6 9l6 6 6-6"],
   lock: ["M6 11h12a1 1 0 0 1 1 1v8a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1v-8a1 1 0 0 1 1-1z", "M8 11V7a4 4 0 0 1 8 0v4"],
@@ -445,12 +494,13 @@ const ROUTES = {
   record: { place: "me", needs: ["record"], back: "me" },
   guest: { place: "me", needs: ["guest"], back: "me" },
   settings: { place: "me", needs: ["settings"], back: "me" },
+  register: { place: "me", needs: ["register"], back: "plan" },
 };
 const ALIASES = { inbox: "updates", tasks: "reminders", degree: "plan", finals: "grades", code: "today", signin: "today" };   // old addresses; #code, #signin: sign-in notifications
 const PLACES = ["today", "courses", "updates", "me"];
-const DESK = ["today", "week", "courses", "updates", null, "grades", "attendance", "plan", "reminders", "record", "guest"];
+const DESK = ["today", "week", "courses", "updates", null, "grades", "attendance", "plan", "register", "reminders", "record", "guest"];
 const EXTRA = { inbox: "/api/inbox", degree: "/api/degree", settings: "/api/settings", tasks: "/api/tasks", week: "/api/week",
-                courses: "/api/courses", grades: "/api/grades", plan: "/api/plan", record: "/api/record", guest: "/api/guest" };
+                courses: "/api/courses", grades: "/api/grades", plan: "/api/plan", record: "/api/record", guest: "/api/guest", register: "/api/register" };
 const REFRESH_MS = 60 * 1000;
 
 // ------------------------------------------------------------------ preferences (this device only)
@@ -774,7 +824,7 @@ async function api(path, options) {
    everything kept is wiped when this device is signed out or unpaired. */
 const SAVED_KEY = "uninotifier-screens-v1";
 const SAVED_DAYS = 3;
-const NOT_SAVED = ["guest"];
+const NOT_SAVED = ["guest", "register"];
 
 function saveScreens() {
   try {
@@ -1840,7 +1890,7 @@ function viewMe(d) {
   const tiles = [["grades", t("gradesSub")], ["need", t("needSub")], ["plan", left !== null ? t("planSub", { n: left }) : t("notYet")],
     ["reminders", t("remindersSub", { n: waiting })]].map(([name, sub]) => h("a", { href: "#" + name, class: "tile-card" },
     h("span", { class: "tile olive" }, icon(name, 18)), h("span", { class: "tile-text" }, h("strong", { text: t(name) }), h("span", { text: sub }))));
-  const rows = [["attendance", t("attendanceSub")], ["record", t("recordSub")], ["guest", t("guestSub")], ["settings", t("settingsSub")]].map(([name, sub]) =>
+  const rows = [["attendance", t("attendanceSub")], ["register", t("registerSub")], ["record", t("recordSub")], ["guest", t("guestSub")], ["settings", t("settingsSub")]].map(([name, sub]) =>
     row({ href: "#" + name }, h("span", { class: "tile" }, icon(name, 18)), rowText(t(name), sub), chevron()));
   return h("div", { class: "page narrow" }, head, stats, enter(h("div", { class: "tiles" }, tiles), 2),
     enter(card({ class: "card list" }, rows), 3));
@@ -2989,6 +3039,215 @@ function viewPair() {
     enter(segmented(t("language"), [["en", "English"], ["ar", "العربية"]], prefs.lang, (v) => { prefs.lang = v; savePrefs(); }), 3));
 }
 
+// ------------------------------------------------------------------ Register for me (the helper: web/register.py)
+
+/* The goal is edited as a draft kept here (a screen redraws itself, so a field's value lives in `reg.draft`, not in the
+   page). Nothing reaches the portal from this screen except Arm, pressed twice; Look only reads, Rehearse only
+   plays the helper against a made-up page. */
+const reg = { draft: null, rehearsal: null, busy: "", scenario: "", real: false, sure: false, timer: null, own: "", pick: "" };
+const REG_DAYS = { en: { Sun: "Sun", Mon: "Mon", Tue: "Tue", Wed: "Wed", Thu: "Thu", Sat: "Sat" },
+                   ar: { Sun: "الأحد", Mon: "الاثنين", Tue: "الثلاثاء", Wed: "الأربعاء", Thu: "الخميس", Sat: "السبت" } };
+
+function regDraft(d) {
+  if (!reg.draft) {
+    const g = d && d.goal;
+    reg.draft = g ? JSON.parse(JSON.stringify(g)) : { wants: [], hours: [12, 18], mode: "fill", substitutes: true, until: "",
+      prefs: { earliest: "", latest: "", max_days: null, avoid_days: [], prefer_days: [], compact: true } };
+  }
+  return reg.draft;
+}
+
+async function regAct(payload, busy) {
+  if (reg.busy) return null;
+  reg.busy = busy; render();
+  let answer = null;
+  try {
+    const res = await post("/api/register", payload);
+    if (res.ok) answer = res.body;
+    else if (res.status !== 401) notify(res.body.error || t("actionFailed"));
+  } catch (e) {
+    notify(t("offline"));
+  }
+  reg.busy = "";
+  return answer;
+}
+
+function regTake(answer) {
+  if (!answer) return;
+  app.register = answer;
+  app.changedAt.register = Date.now();
+}
+
+function regWatch() {
+  /* While it looks or is armed, the screen asks again by itself: the answer appears without a refresh. */
+  clearTimeout(reg.timer);
+  const d = app.register;
+  if (app.tab !== "register" || !d || !(d.looking || d.armed)) return;
+  reg.timer = setTimeout(async () => { await loadTab("register"); if (app.tab === "register" && !typing()) render(); }, d.looking ? 3000 : 10000);
+}
+
+function regDirty(d) {
+  return !!reg.draft && JSON.stringify(reg.draft) !== JSON.stringify(d.goal);
+}
+
+function regGrid(lines) {
+  return h("pre", { class: "reg-grid", dir: "ltr", text: (lines || []).join("\n") });
+}
+
+function regField(label, input) {
+  return h("label", { class: "row slim" }, rowText(label), input);
+}
+
+function regNumber(value, min, max, onInput, label) {
+  const el = h("input", { type: "number", inputmode: "numeric", class: "field reg-num", min, max, value: value === null || value === undefined ? "" : value, "aria-label": label });
+  el.addEventListener("input", () => onInput(el.value));
+  return el;
+}
+
+function regStatus(d) {
+  const run = d.run || {};
+  let text = t("regIdle"), cls = "";
+  if (d.looking) text = t("regLooking");
+  else if (d.armed) { text = run.status ? t("regRunning") : t("regArmed"); cls = " pulse"; }
+  else if (d.flagged && !d.allowed) text = t("regNotAllowed");
+  const last = run.status ? [t("regLast", { x: run.status }), run.at ? " · " + fmtWhen(run.at) : ""].join("") : "";
+  return enter(card({ class: "card status-card" },
+    h("span", { class: "status-dot" + cls, "aria-hidden": "true" }),
+    h("div", { class: "grow" }, h("strong", { text }), last ? h("span", { class: "muted small", text: last }) : null)), 1);
+}
+
+function regGoalCard(d) {
+  const g = regDraft(d), locked = !!d.armed;
+  const days = REG_DAYS[prefs.lang] || REG_DAYS.en;
+  const chosen = new Set(g.wants.map((w) => w.code || w.name));
+  const wants = g.wants.map((w, i) => h("div", { class: "row slim" },
+    rowText(w.name || w.code, w.code && w.name ? w.code : (i === 0 ? t("regFirst") : "")),
+    switchButton(w.must, t("regMust"), locked, () => { w.must = !w.must; render(); }),
+    h("button", { type: "button", class: "mini-btn", "aria-label": t("regUp"), disabled: locked || i === 0 || null,
+      onClick: () => { [g.wants[i - 1], g.wants[i]] = [g.wants[i], g.wants[i - 1]]; render(); }, text: "↑" }),
+    h("button", { type: "button", class: "mini-btn", "aria-label": t("regRemove"), disabled: locked || null,
+      onClick: () => { g.wants.splice(i, 1); render(); } }, icon("trash", 14))));
+  const choices = (d.courses || []).filter((c) => !chosen.has(c.code) && !chosen.has(c.name));
+  const select = h("select", { class: "field", "aria-label": t("regPick"), disabled: locked || null },
+    h("option", { value: "", text: t("regPick") }),
+    choices.map((c) => h("option", { value: c.code, text: `${inLang(c.name, c.name_ar || c.name)} · ${c.hours}` })));
+  select.addEventListener("change", () => {
+    const c = (d.courses || []).find((x) => x.code === select.value);
+    if (c) { g.wants.push({ code: c.code, name: c.name, must: false }); render(); }
+  });
+  const own = h("input", { type: "text", class: "field", dir: "auto", maxlength: 120, placeholder: t("regOwn"), value: reg.own, disabled: locked || null, "aria-label": t("regOwn") });
+  own.addEventListener("input", () => { reg.own = own.value; });
+  const addOwn = h("button", { type: "button", class: "mini-btn", disabled: locked || null, text: t("regAdd"),
+    onClick: () => { const name = reg.own.trim(); if (name) { g.wants.push({ code: "", name, must: false }); reg.own = ""; render(); } } });
+  const p = g.prefs;
+  const chips = (key) => h("div", { class: "chips" }, (d.days || []).map((day) => h("button", { type: "button",
+    class: "chip" + ((p[key] || []).includes(day) ? " on" : ""), "aria-pressed": String((p[key] || []).includes(day)), disabled: locked || null,
+    onClick: () => { const set = new Set(p[key] || []); set.has(day) ? set.delete(day) : set.add(day); p[key] = [...set]; render(); }, text: days[day] || day })));
+  const time = (key, label) => { const el = h("input", { type: "time", class: "field", value: p[key] || "", disabled: locked || null, "aria-label": label });
+    el.addEventListener("input", () => { p[key] = el.value; }); return regField(label, el); };
+  const until = h("input", { type: "datetime-local", class: "field", value: g.until || "", disabled: locked || null, "aria-label": t("regUntil") });
+  until.addEventListener("input", () => { g.until = until.value; });
+  return enter(h("section", { class: "stack" }, h("h2", { class: "group-title", text: t("regGoal") }),
+    card({ class: "card list" }, wants.length ? wants : h("p", { class: "empty", text: t("regNoCourses") }),
+      h("div", { class: "row slim" }, select), h("div", { class: "row slim" }, own, addOwn)),
+    card({ class: "card list" },
+      regField(t("regFrom"), regNumber(g.hours[0], 1, 24, (v) => { g.hours[0] = Number(v) || 0; }, t("regFrom"))),
+      regField(t("regTo"), regNumber(g.hours[1], 1, 24, (v) => { g.hours[1] = Number(v) || 0; }, t("regTo"))),
+      time("earliest", t("regEarliest")), time("latest", t("regLatest")),
+      regField(t("regMaxDays"), regNumber(p.max_days, 1, 6, (v) => { p.max_days = v ? Number(v) : null; }, t("regMaxDays"))),
+      h("div", { class: "row slim reg-days" }, rowText(t("regAvoid")), chips("avoid_days")),
+      h("div", { class: "row slim reg-days" }, rowText(t("regPrefer")), chips("prefer_days")),
+      h("div", { class: "row" }, rowText(t("regMode"), g.mode === "improve" ? t("regImproveSub") : t("regFillSub")),
+        segmented(t("regMode"), [["fill", t("regFill")], ["improve", t("regImprove")]], g.mode, (v) => { if (!locked) { g.mode = v; render(); } })),
+      h("div", { class: "row" }, rowText(t("regSubs"), t("regSubsSub")),
+        switchButton(g.substitutes, t("regSubs"), locked, () => { g.substitutes = !g.substitutes; render(); })),
+      regField(t("regUntil"), until)),
+    h("button", { type: "button", class: "btn primary", disabled: locked || !!reg.busy || !g.wants.length || null,
+      onClick: async () => { const a = await regAct({ action: "save", goal: g }, "save"); regTake(a); if (a) { reg.draft = null; notify(t("regSaved")); } render(); },
+      text: reg.busy === "save" ? t("regSaving") : t("regSave") }),
+    locked ? h("p", { class: "foot", text: t("regLocked") }) : null), 2);
+}
+
+function regLookCard(d) {
+  const look = d.look;
+  const kids = [h("p", { class: "muted", text: t("regLookSub") })];
+  if (look) {
+    kids.push(h("p", { class: "muted small", text: t("regLookAt", { x: fmtWhen(look.at) }) }));
+    if (look.state === "closed" || look.state === "unavailable" || look.state === "error")
+      kids.push(h("p", { text: look.text || t("regNoLook") }));
+    (look.options || []).forEach((o, i) => kids.push(h("div", { class: "reg-option" },
+      h("strong", { text: t("regOption", { n: i + 1 }) }), h("span", { class: "muted small", text: o.summary }), regGrid(o.grid))));
+    if (!(look.options || []).length && look.state === "same") kids.push(h("p", { text: t("regSame") }));
+    if (look.ideal) kids.push(h("div", { class: "reg-option" }, h("strong", { text: t("regIdeal") }),
+      h("span", { class: "muted small", text: look.ideal.summary }), regGrid(look.ideal.grid)));
+    (look.missing || []).forEach((m) => kids.push(h("p", { class: "muted small", dir: "auto", text: `${m.want}: ${m.reason}` })));
+    (look.notes || []).forEach((n) => kids.push(h("p", { class: "muted small", dir: "auto", text: n })));
+  }
+  const blocked = d.armed || d.busy || d.looking || !d.goal || !d.login || !!reg.busy;
+  kids.push(h("button", { type: "button", class: "btn soft", disabled: blocked || null,
+    onClick: async () => { regTake(await regAct({ action: "look" }, "look")); render(); },
+    text: d.looking ? t("regLooking") : t("regLook") }));
+  if (!d.goal) kids.push(h("p", { class: "foot", text: t("regSaveFirst") }));
+  else if (!d.login) kids.push(h("p", { class: "foot", text: t("regLogin") }));
+  return enter(h("section", { class: "stack" }, h("h2", { class: "group-title", text: t("regLookTitle") }), card({ class: "card" }, kids)), 3);
+}
+
+function regResult(r) {
+  const kids = [h("strong", { text: r.title }), r.setup ? h("p", { class: "muted small", dir: "auto", text: r.setup }) : null,
+    h("p", { class: "muted small", text: t("regBasis", { x: r.basis }) }),
+    h("h3", { class: "group-title", text: t("regWould") })];
+  if (!r.messages.length) kids.push(h("p", { text: t("regNoMessages") }));
+  r.messages.forEach((m, i) => kids.push(h("div", { class: "reg-msg" }, h("span", { class: "muted small", text: t("regMessage", { n: i + 1 }) }),
+    h("pre", { class: "reg-grid", dir: "auto", text: m }))));
+  kids.push(h("h3", { class: "group-title", text: t("regDid") }),
+    h("ul", { class: "reg-did" }, r.did.map((x) => h("li", { dir: "auto", text: x }))),
+    h("p", { text: r.ended }));
+  if (r.week && r.week.length) kids.push(h("h3", { class: "group-title", text: t("regWeek") }), regGrid(r.week));
+  return card({ class: "card reg-result" }, kids);
+}
+
+function regRehearseCard(d) {
+  const blocked = d.armed || d.busy || !!reg.busy || !regDraft(d).wants.length;
+  const rows = (d.scenarios || []).map((s) => h("div", { class: "row" }, rowText(s.title, s.about),
+    h("button", { type: "button", class: "mini-btn strong", disabled: blocked || null,
+      onClick: async () => { reg.scenario = s.id; const a = await regAct({ action: "rehearse", scenario: s.id, real: reg.real, goal: regDraft(d) }, "rehearse"); if (a) reg.rehearsal = a; render(); },
+      text: reg.busy === "rehearse" && reg.scenario === s.id ? "…" : t("regRehearseGo") })));
+  const real = d.look && (d.look.courses || []).length ? h("div", { class: "row slim" }, rowText(t("regReal"), t("regRealSub")),
+    switchButton(reg.real, t("regReal"), false, () => { reg.real = !reg.real; render(); })) : null;
+  return enter(h("section", { class: "stack" }, h("h2", { class: "group-title", text: t("regRehearse") }),
+    h("p", { class: "foot", text: t("regRehearseSub") }), card({ class: "card list" }, real, rows),
+    reg.rehearsal ? regResult(reg.rehearsal) : null), 4);
+}
+
+function regArmCard(d) {
+  const kids = [];
+  if (d.armed) {
+    kids.push(h("p", { text: t("regArmed") }),
+      h("div", { class: "row-actions" },
+        h("button", { type: "button", class: "btn", disabled: !!reg.busy || null, text: t("regDisarm"),
+          onClick: async () => { regTake(await regAct({ action: "disarm" }, "disarm")); render(); } }),
+        h("button", { type: "button", class: "btn danger-btn", disabled: !!reg.busy || null, text: t("regStop"),
+          onClick: async () => { regTake(await regAct({ action: "stop" }, "stop")); render(); } })));
+  } else {
+    kids.push(h("p", { class: "muted", text: t("regArmSub") }),
+      regDirty(d) ? h("p", { class: "foot", text: t("regUnsaved") }) : null,
+      h("button", { type: "button", class: "btn danger-btn" + (reg.sure ? " sure" : ""), disabled: !d.goal || !d.login || regDirty(d) || !!reg.busy || null,
+        onClick: async () => {
+          if (!reg.sure) { reg.sure = true; render(); return; }
+          reg.sure = false;
+          regTake(await regAct({ action: "arm" }, "arm")); render();
+        }, text: reg.sure ? t("regArmSure") : t("regArm") }));
+  }
+  return enter(h("section", { class: "stack" }, h("h2", { class: "group-title", text: t("regArmTitle") }), card({ class: "card" }, kids)), 5);
+}
+
+function viewRegister(d) {
+  regWatch();
+  if (d.armed) reg.sure = false;
+  return h("div", { class: "page narrow" }, pageHead(t("register")), regStatus(d), h("p", { class: "foot", text: t("regNote") }),
+    regGoalCard(d), regLookCard(d), regRehearseCard(d), regArmCard(d));
+}
+
 function viewError() {
   return h("section", { class: "pair" },
     h("h1", { text: "UniNotifier" }),
@@ -3236,6 +3495,7 @@ function render() {
   else if (app.tab === "attendance") view = viewAttendance(app.week);
   else if (app.tab === "record") view = viewRecord(app.record);
   else if (app.tab === "guest") view = viewGuest(app.guest);
+  else if (app.tab === "register") view = viewRegister(app.register);
   else if (app.tab === "settings") view = viewSettings(app.settings);
   else view = viewToday(app.data);
   main.replaceChildren(view);

@@ -33,7 +33,7 @@ SET_PREFS = """(prefs) => new Promise((done) => {      // as Settings keeps them
 })"""
 COURSE = "Invented Course"
 ROUTES = ("today", "week", "courses", "course/" + quote(COURSE), "updates", "me", "grades", "need", "plan",
-          "reminders", "attendance", "record", "guest", "settings", "inbox", "tasks", "degree")
+          "reminders", "attendance", "record", "guest", "settings", "register", "inbox", "tasks", "degree")
 
 
 def _guest_portal() -> None:
@@ -426,6 +426,27 @@ def _walk_edit_reminder(page, where: str, problems: list) -> None:
         body: JSON.stringify({action: 'delete', id: x.id})}))))""")                # leave none for the next round
 
 
+def _walk_register(page, where: str, problems: list, shots: Path | None, name: str) -> None:
+    """Register for me: type a course, rehearse a scenario on the made-up portal, read the messages it would send."""
+    page.evaluate("location.hash = '#register'")
+    page.wait_for_timeout(500)
+    page.fill("input[placeholder]:not([type=number])", "Invented Course")
+    page.click(".row .mini-btn:has-text('Add'), .row .mini-btn:has-text('ضيف')")
+    page.wait_for_timeout(300)
+    page.locator(".mini-btn.strong").first.click()
+    for _ in range(40):
+        if page.locator(".reg-result").count():
+            break
+        page.wait_for_timeout(150)
+    if not page.locator(".reg-result .reg-msg").count():
+        problems.append(f"{where}: a rehearsal showed no messages")
+    wide = page.evaluate("document.documentElement.scrollWidth - window.innerWidth")
+    if wide > 1:
+        problems.append(f"{where}: #register after a rehearsal is {wide}px wider than the screen")
+    if shots:
+        page.screenshot(path=str(shots / f"{name}-register-rehearsal.png"), full_page=True)
+
+
 def _walk_guest(page, where: str, problems: list, shots: Path | None, name: str) -> None:
     """The guest look-up from the form to the record, as a person would: ID, password, the code, a target, sign out."""
     page.evaluate("location.hash = '#guest'")
@@ -594,6 +615,7 @@ def main(argv: list[str] | None = None) -> int:
                 _walk_edit_reminder(page, where, problems)
                 _walk_picture(page, where, problems, shots, f"{width}-{lang}-{theme}")
                 _walk_guest(page, where, problems, shots, f"{width}-{lang}-{theme}")
+                _walk_register(page, where, problems, shots, f"{width}-{lang}-{theme}")
                 page.reload()
                 page.wait_for_timeout(1200)
                 if not page.locator("#main h1").count():

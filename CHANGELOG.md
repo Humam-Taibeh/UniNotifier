@@ -7,6 +7,9 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Added
+- **Register for me, in the app** (Me): save the goal, *Look* at the portal (read-only), *Rehearse* eight situations on a
+  made-up page and read exactly which messages the helper would send in each, then arm it with two presses.
+  `web/register.py`, `regsim.py`; the Degree plan's note no longer says the app never registers.
 - **Registration helper** (opt-in: `AUTO_REGISTER=true` in `.env` and `"armed": true` in `data/register_goal.json`, both off
   by default). From a goal (wanted courses best first, hours, earliest and latest time, most days on campus, days to
   avoid) it reads the registration page, chooses the best schedule from the sections open right now

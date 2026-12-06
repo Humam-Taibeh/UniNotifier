@@ -574,3 +574,99 @@ def test_a_search_that_hit_its_limit_is_never_acted_on_and_a_tie_keeps_what_you_
         pass
     else:
         raise AssertionError("prefs that is not an object was accepted")
+
+
+# ---------------------------------------------------------------- rehearsing in the app (regsim.py, web/register.py)
+
+REHEARSAL_GOAL = {"wants": [{"code": "1000001", "name": "Data Structures", "must": True}, {"code": "1000002", "name": "Computing Systems"},
+                            {"code": "1000003", "name": "Algorithms"}, {"code": "1000004", "name": "Cognition"}],
+                  "hours": [12, 18], "prefs": {"earliest": "09:30"}, "substitutes": True, "mode": "improve"}
+
+
+def test_every_rehearsal_plays_out_and_touches_no_real_file():
+    from uninotifier import regsim
+    keep = sandbox()
+    try:
+        files = (autoregister.GOAL_FILE, autoregister.STATE_FILE, autoregister.ALIASES_FILE, autoregister.STOP_FILE)
+        seen = {}
+        for scenario, _, _ in regsim.SCENARIOS:
+            result = regsim.rehearse(REHEARSAL_GOAL, scenario)
+            seen[scenario] = result
+            assert result["id"] == scenario and result["messages"] and result["ended"] and isinstance(result["did"], list)
+            assert all("rehearsal-password" not in m for m in result["messages"]), "the password is never in a message"
+            assert (autoregister.GOAL_FILE, autoregister.STATE_FILE, autoregister.ALIASES_FILE, autoregister.STOP_FILE) == files, \
+                "the real file names are put back"
+            assert not any(f.exists() for f in files), "a rehearsal writes nothing where the helper keeps its real files"
+        assert any(x.startswith("dropped") for x in seen["one_change"]["did"]), "one section is swapped, the rest stay"
+        assert "Not in it" in " ".join(seen["missing"]["messages"]) and seen["missing"]["setup"]
+        assert "password" in " ".join(seen["password"]["messages"]) and seen["password"]["kept"] == []
+        assert len(seen["replace"]["kept"]) > len(seen["empty"]["kept"]) - 1 and "Courses already registered" in seen["replace"]["setup"]
+        assert seen["empty"]["week"] and seen["empty"]["week"][0].startswith("| Time")
+        try:
+            regsim.rehearse(REHEARSAL_GOAL, "nonsense")
+        except ValueError:
+            pass
+        else:
+            raise AssertionError("an unknown scenario was run")
+        try:
+            regsim.rehearse({"wants": []}, "empty")
+        except ValueError:
+            pass
+        else:
+            raise AssertionError("a goal with no course was rehearsed")
+    finally:
+        restore(keep)
+
+
+def test_a_rehearsal_can_use_the_sections_of_a_real_look():
+    from uninotifier import regsim
+    keep = sandbox()
+    try:
+        catalog = regsim.catalog_to_dict(term_offers())
+        assert regsim.catalog_to_dict(regsim.catalog_from_dict(catalog)) == catalog, "a look is kept and read back unchanged"
+        result = regsim.rehearse({"wants": goal_dict_wants(), "hours": [18, 18], "mode": "fill", "substitutes": False}, "empty", catalog)
+        assert result["basis"] == "your last look at the portal" and len(result["kept"]) == 6
+    finally:
+        restore(keep)
+
+
+def test_the_register_page_saves_checks_and_switches_the_helper():
+    import os
+    from uninotifier import portal, setup
+    from uninotifier.web import register, server
+    keep = sandbox()
+    kept = (register.LOOK_FILE, portal.credentials, setup.write_env, os.environ.get("AUTO_REGISTER"))
+    register.LOOK_FILE = autoregister.GOAL_FILE.parent / "look.json"
+    written = []
+    setup.write_env = lambda values: written.append(values)
+    try:
+        assert "/api/register" in server.SCREENS and "/api/register" in server.ACTIONS
+        screen = register.screen()
+        assert screen["goal"] is None and not screen["armed"] and {s["id"] for s in screen["scenarios"]} >= {"empty", "replace", "one_change"}
+        for bad in ({}, {"goal": {"wants": []}}, {"goal": {"wants": [{"name": "x"}], "hours": [20, 10]}},
+                    {"goal": {"wants": [{"name": "x"}], "prefs": {"earliest": "late"}}}, {"goal": {"wants": [{"name": "x"}], "until": "soon"}},
+                    {"goal": {"wants": [{"name": str(n)} for n in range(40)]}}):
+            answer, problem = register.act({"action": "save", **bad})
+            assert answer is None and problem, f"a goal that cannot be used was saved: {bad}"
+        answer, problem = register.act({"action": "save", "goal": {**REHEARSAL_GOAL, "armed": True, "evil": "x"}})
+        assert not problem and answer["goal"]["wants"][0]["must"] is True and answer["goal"]["mode"] == "improve"
+        saved = autoregister._read(autoregister.GOAL_FILE)
+        assert saved["armed"] is False and "evil" not in saved, "saving never arms, and keeps only what the helper knows"
+        portal.credentials = lambda: None
+        assert register.act({"action": "arm"})[0] is None and not written, "no portal login: it is not armed"
+        portal.credentials = lambda: ("user", "secret")
+        answer, problem = register.act({"action": "arm"})
+        assert not problem and answer["armed"] and written == [{"AUTO_REGISTER": "true"}] and os.environ["AUTO_REGISTER"] == "true"
+        assert register.act({"action": "save", "goal": REHEARSAL_GOAL})[0] is None, "the goal is locked while armed"
+        assert register.act({"action": "rehearse", "scenario": "empty"})[0] is None, "no rehearsal while armed"
+        assert register.act({"action": "look"})[0] is None, "no look while armed"
+        answer, problem = register.act({"action": "stop"})
+        assert not problem and not answer["armed"] and autoregister.STOP_FILE.exists()
+        answer, problem = register.act({"action": "rehearse", "scenario": "empty"})
+        assert not problem and answer["messages"], "the goal saved before is used when none is sent"
+        assert register.act({"action": "rehearse", "scenario": "empty", "real": True})[0] is None, "no look yet to play on"
+        assert register.act({"action": "nonsense"})[0] is None
+    finally:
+        register.LOOK_FILE, portal.credentials, setup.write_env = kept[:3]
+        os.environ.pop("AUTO_REGISTER", None) if kept[3] is None else os.environ.update(AUTO_REGISTER=kept[3])
+        restore(keep)
