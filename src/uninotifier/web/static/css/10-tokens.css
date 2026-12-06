@@ -1,0 +1,92 @@
+/* UniNotifier — "Zaytoon". Olive for what is fine and for actions, amber only for what needs you soon.
+   Readex Pro (SIL OFL 1.1, fonts/OFL.txt) for Arabic and Latin alike. */
+
+@font-face {
+  font-family: "Readex Pro";
+  src: url("/fonts/ReadexPro.ttf") format("truetype");
+  font-weight: 160 700;
+  font-display: swap;
+}
+
+:root, [data-theme="light"] {
+  --bg: #F3F5EE;
+  --surface: #FFFFFF;
+  --sunk: #E9EDE0;
+  --ink: #1C2416;
+  --muted: #5F6B55;
+  --line: #E3E7D8;
+  --line-2: #D2D9C3;
+  --accent: #4E6A1A;
+  --accent-ink: #FFFFFF;
+  --accent-soft: #E1E9CF;
+  --accent-mid: #A9C45A;
+  --amber: #D98E1C;
+  --amber-ink: #7A4F08;
+  --amber-soft: #FBF0DA;
+  --info: #3D6FA8;
+  --info-soft: #E1EAF5;
+  --danger: #B23A2B;
+  --danger-soft: #F6E1DD;
+  --scrim: rgba(28, 36, 22, 0.38);
+  --shadow: 0 1px 0 #DFE3D3, 0 10px 28px rgba(48, 62, 28, 0.10);
+  --shadow-lift: 0 24px 60px rgba(30, 40, 20, 0.22);
+  color-scheme: light;
+}
+
+[data-theme="dark"] {
+  --bg: #10140D;
+  --surface: #1A2015;
+  --sunk: #232A1D;
+  --ink: #E9EDE1;
+  --muted: #9DA88F;
+  --line: #262E1F;
+  --line-2: #36412C;
+  --accent: #A9C45A;
+  --accent-ink: #10140D;
+  --accent-soft: #2A3519;
+  --accent-mid: #5D7230;
+  --amber: #E8A33D;
+  --amber-ink: #F2C27A;
+  --amber-soft: #2E2410;
+  --info: #7FA8D9;
+  --info-soft: #1B2633;
+  --danger: #F08A7A;
+  --danger-soft: #3A1F1A;
+  --scrim: rgba(0, 0, 0, 0.6);
+  --shadow: 0 1px 0 #262E1F, 0 10px 28px rgba(0, 0, 0, 0.35);
+  --shadow-lift: 0 24px 60px rgba(0, 0, 0, 0.6);
+  color-scheme: dark;
+}
+
+* { box-sizing: border-box; }
+html, body { margin: 0; background: var(--bg); color: var(--ink); }
+/* an app, not a web page: no zoom by a pinch or a double tap, no sideways rubber band, no text selected or menu
+   popped by a long press on the screen's own words, no link dragged away; what you type, and the words of a message,
+   still select and copy (app.js blocks the iPhone's pinch, which ignores the viewport's no-zoom) */
+html {
+  touch-action: manipulation; overscroll-behavior-x: none; -webkit-text-size-adjust: 100%; text-size-adjust: 100%;
+}
+body { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; overscroll-behavior-x: none; }
+input, textarea, select, [contenteditable], .feed-text, .version-news p, .selectable {
+  -webkit-user-select: text; user-select: text; -webkit-touch-callout: default;
+}
+img, a { -webkit-user-drag: none; }
+.timetable-img { -webkit-touch-callout: default; }      /* press and hold saves the timetable picture */
+body {
+  font-family: "Readex Pro", system-ui, -apple-system, "Segoe UI", sans-serif;
+  font-size: 15px; line-height: 1.45;
+  -webkit-font-smoothing: antialiased; -webkit-tap-highlight-color: transparent;
+}
+body.sheet-open { overflow: hidden; }
+button, input, select, textarea { font: inherit; color: inherit; }
+a { color: inherit; text-decoration: none; }
+h1, h2, p { margin: 0; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 10px; }
+.num { font-variant-numeric: tabular-nums; }
+.muted { color: var(--muted); font-size: 13px; }
+.small { font-size: 12px; }
+.grow { flex: 1; min-width: 0; }
+.amber { color: var(--amber-ink); }
+.danger { color: var(--danger); }
+.label { display: flex; flex-direction: column; gap: 6px; font-size: 12px; color: var(--muted); }
+.foot { margin: 0 4px; font-size: 12px; color: var(--muted); line-height: 1.55; }

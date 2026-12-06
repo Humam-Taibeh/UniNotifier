@@ -744,3 +744,9 @@ def app_js() -> str:
     """Every script of the web app, joined in the order the page runs them: the tests read the app as one text."""
     from uninotifier.web import server
     return "\n".join((server.STATIC_DIR / name).read_text(encoding="utf-8") for name in server.SCRIPTS)
+
+
+def app_css() -> str:
+    """The web app's stylesheet as the server sends it (its parts joined in order)."""
+    from uninotifier.web import server
+    return server.read_static("app.css").decode("utf-8")

@@ -1,0 +1,57 @@
+/* ------------------------------------------------------------------ sheets */
+#sheet .scrim { position: fixed; inset: 0; z-index: 30; background: var(--scrim); animation: fade .2s ease both; }
+.sheet {
+  position: fixed; z-index: 31; left: 0; right: 0; bottom: 0; max-height: 88vh; overflow-y: auto;
+  overscroll-behavior: contain;                       /* scrolling a sheet never scrolls the screen behind it */
+  border-radius: 26px 26px 0 0; background: var(--surface); box-shadow: var(--shadow-lift);
+  padding: 10px 20px calc(env(safe-area-inset-bottom) + 24px); animation: up .28s cubic-bezier(.2, .8, .2, 1) both;
+}
+.grabber { display: block; width: 40px; height: 5px; border-radius: 3px; background: var(--line-2); margin: 0 auto 12px; }
+.sheet-body { display: flex; flex-direction: column; gap: 12px; max-width: 520px; margin: 0 auto; }
+.sheet-body h2 { font-size: 21px; font-weight: 600; letter-spacing: -0.01em; }
+.time-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.time-chip {
+  min-height: 54px; border-radius: 12px; border: 1px solid var(--line-2); background: transparent; color: var(--ink); cursor: pointer;
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px; padding: 6px;
+}
+.time-chip b { font-size: 14px; font-weight: 600; }
+.time-chip span { font-size: 11px; color: var(--muted); }
+.time-chip.on { background: var(--ink); border-color: var(--ink); color: var(--bg); }
+.time-chip.on span { color: var(--bg); opacity: .8; }
+.text-btn.on { text-decoration: underline; }
+@media (min-width: 960px) {
+  .sheet { left: 50%; right: auto; bottom: auto; top: 50%; width: 520px; border-radius: 24px; padding: 22px 24px 24px;
+    transform: translate(-50%, -50%); animation: pop .22s cubic-bezier(.2, .8, .2, 1) both; }
+  .grabber { display: none; }
+}
+
+/* ------------------------------------------------------------------ pairing, loading, toast */
+.pair { min-height: 70vh; display: flex; flex-direction: column; justify-content: center; gap: 16px; max-width: 520px; margin: 0 auto; }
+.pair h1 { font-size: 30px; font-weight: 600; letter-spacing: -0.02em; }
+.pair ol { margin: 0; padding-inline-start: 20px; color: var(--muted); line-height: 1.8; }
+.pair form { display: flex; }
+.pair .btn { align-self: flex-start; }
+.loading { min-height: 60vh; display: flex; align-items: center; justify-content: center; }
+.spinner { width: 28px; height: 28px; border-radius: 50%; border: 3px solid var(--line-2); border-top-color: var(--accent); animation: spin .8s linear infinite; }
+.spinner.small { width: 20px; height: 20px; border-width: 2px; flex: none; }
+.version-news ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
+.version-news li p { margin: 2px 0 0; white-space: pre-line; }
+.version-install p { flex: 1; margin: 0; }
+.version-install .btn { flex: none; }
+.toast {
+  position: fixed; z-index: 40; left: 16px; right: 16px; margin: 0 auto; width: fit-content; bottom: calc(env(safe-area-inset-bottom) + 92px);
+  max-width: 480px; padding: 12px 18px; border-radius: 16px; background: var(--ink); color: var(--bg);
+  font-size: 14px; font-weight: 500; box-shadow: var(--shadow-lift); animation: rise .3s cubic-bezier(.2, .8, .2, 1) both;
+}
+@media (min-width: 960px) { .toast { bottom: 32px; } }
+
+/* ------------------------------------------------------------------ motion */
+.enter { animation: rise .32s cubic-bezier(.2, .8, .2, 1) both; animation-delay: calc(var(--i, 0) * 35ms); }
+@keyframes rise { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
+@keyframes fade { from { opacity: 0; } }
+@keyframes up { from { transform: translateY(100%); } }
+@keyframes pop { from { opacity: 0; transform: translate(-50%, -46%) scale(.98); } }
+@keyframes spin { to { transform: rotate(360deg); } }
+@keyframes pulse { 0%, 100% { box-shadow: 0 0 0 0 var(--accent-soft); } 50% { box-shadow: 0 0 0 7px var(--accent-soft); } }
+[data-motion="reduce"] *, [data-motion="reduce"] *::before { animation: none !important; transition: none !important; }
+@media (prefers-reduced-motion: reduce) { *, *::before { animation: none !important; transition: none !important; } }
