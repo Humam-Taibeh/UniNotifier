@@ -16,9 +16,10 @@ import logging
 import tempfile
 import threading
 from dataclasses import replace
+from datetime import datetime
 from pathlib import Path
 
-from uninotifier import autoregister
+from uninotifier import autoregister, fileio
 from uninotifier import regplanner as rp
 from uninotifier import regsections as rs
 from uninotifier.regdriver import RegistrationRefused
@@ -37,19 +38,15 @@ class _Quiet(logging.Filter):
         return threading.get_ident() != self.thread
 
 SCENARIOS = (
-    ("empty", "Nothing registered yet", "The portal opens and your schedule is empty."),
-    ("replace", "A schedule is registered and you want yours instead",
-     "Some other courses are already registered; what your goal does with them depends on its mode."),
-    ("one_change", "Your schedule is almost right; one course is in a worse section",
-     "Everything you want is registered, but one course is in a section that is not your best."),
-    ("full", "A section you want is full, then a seat opens",
-     "The best section of your first course is full when registration opens, then someone drops it."),
-    ("missing", "A course you want is not offered",
-     "Your second course is not on the portal's list this term."),
-    ("closed", "Registration is not open yet", "The portal says registration is not allowed, then opens."),
-    ("password", "The portal does not accept the password",
-     "The confirming step is refused: the helper must stop at once and say so."),
-    ("hiccup", "The portal times out once", "One look fails with a timeout, the next one works."),
+    ("empty", "You have nothing registered", "Registration opens and your schedule is empty."),
+    ("replace", "You already registered other courses", "Some other courses are on your schedule. What happens to them depends on the setting you chose."),
+    ("one_change", "One of your courses is in a worse section", "Everything you want is registered, but one course is in a section that is not your best."),
+    ("full", "The section you want is full, then opens", "The best section of your first course is full when registration opens. A seat opens a bit later."),
+    ("missing", "One of your courses is not offered", "Your second course is not on the portal this term."),
+    ("bend", "Nothing fits your rules exactly", "Your rules cannot all be met. It asks you first and does nothing until you say yes."),
+    ("closed", "Registration is not open yet", "The portal says registration is closed, then it opens."),
+    ("password", "The portal refuses the password", "It must stop at once and tell you."),
+    ("hiccup", "The portal does not answer once", "One try fails, the next one works."),
 )
 _SLOT_STARTS = (570, 660, 750, 840, 930, 480)          # 9:30, 11:00, 12:30, 14:00, 15:30, 8:00
 _SAMPLE_NAMES = ("Sample course A", "Sample course B", "Sample course C")
@@ -199,6 +196,8 @@ def rehearse(goal_dict: dict, scenario: str, catalog: list | None = None) -> dic
     basis = "your last look at the portal" if catalog else "made-up sections (their times are invented)"
     best = rp.solve(replace(goal, mode="fill"), [o for o in offers if o.activities]).best
     sim = SimPortal(offers, hours=(12, max(18, goal.hours_max)))
+    if scenario != "bend":
+        goal = replace(goal, ask_first=False)
     flavour = ""
     if scenario == "replace":
         sim.rows = sim.hold = [_held(o, "1") for o in _others(goal, offers)]
@@ -239,6 +238,15 @@ def rehearse(goal_dict: dict, scenario: str, catalog: list | None = None) -> dic
                 rs.parse_section(["", "1", "[ 12:30_14:00 ] ن (و) ر (و)", "room", "t", "نظري", "مفتوحة", "20"]),
                 rs.parse_section(["", "2", "[ 14:00_15:30 ] ن (و) ر (و)", "room", "t", "نظري", "مفتوحة", "20"]))})
             sim.offers[extra.code] = extra
+    elif scenario == "bend":
+        goal = replace(goal, ask_first=True, prefs=replace(goal.prefs, max_days=1))
+        flavour = "Your rules ask for one day on campus, which no schedule can do."
+
+        def say_yes(page):
+            waiting = autoregister._read(autoregister.STATE_FILE).get("waiting") or {}
+            fileio.write_json_atomic(autoregister.APPROVAL_FILE, {"signature": waiting.get("signature")})
+            page.log.append("you pressed Approve in the app")
+        sim.after_looks[4] = say_yes
     elif scenario == "closed":
         sim.closed_looks = 3
         flavour = "The portal says registration is not allowed for the first three looks."
@@ -253,18 +261,21 @@ def rehearse(goal_dict: dict, scenario: str, catalog: list | None = None) -> dic
     def sleep(seconds: float) -> None:
         clock["t"] += seconds
 
-    raw = {"armed": True, "until": "2999-01-01T00:00:00"}
+    raw = {"armed": True, "until": datetime.fromtimestamp(1_000_000.0 + 6 * 3600).isoformat()}
     with LOCK, tempfile.TemporaryDirectory() as folder:
-        keep = (autoregister.GOAL_FILE, autoregister.STATE_FILE, autoregister.ALIASES_FILE, autoregister.STOP_FILE)
+        keep = (autoregister.GOAL_FILE, autoregister.STATE_FILE, autoregister.ALIASES_FILE, autoregister.STOP_FILE,
+                autoregister.APPROVAL_FILE)
         autoregister.GOAL_FILE, autoregister.STATE_FILE = Path(folder) / "goal.json", Path(folder) / "state.json"
         autoregister.ALIASES_FILE, autoregister.STOP_FILE = Path(folder) / "aliases.json", Path(folder) / "stop"
+        autoregister.APPROVAL_FILE = Path(folder) / "approved.json"
         quiet = _Quiet()
         autoregister.log.addFilter(quiet)
         try:
             ended = autoregister.run(sim, goal, raw, "rehearsal-password", messages.append, sleep=sleep, now=lambda: clock["t"])
         finally:
             autoregister.log.removeFilter(quiet)
-            autoregister.GOAL_FILE, autoregister.STATE_FILE, autoregister.ALIASES_FILE, autoregister.STOP_FILE = keep
+            (autoregister.GOAL_FILE, autoregister.STATE_FILE, autoregister.ALIASES_FILE, autoregister.STOP_FILE,
+             autoregister.APPROVAL_FILE) = keep
     final = [r for r in sim.rows]
     week = _week(final, offers)
     return {"id": scenario, "title": known[scenario][0], "about": known[scenario][1], "setup": flavour, "basis": basis,

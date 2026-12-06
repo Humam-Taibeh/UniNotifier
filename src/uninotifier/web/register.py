@@ -1,17 +1,18 @@
 """
-The app's Register page: your goal, a look at the portal, rehearsals, and the switch — all through the same code the
-bot's registration helper uses (autoregister.py, regplanner.py), never a second copy of the rules.
+The app's Register for me page, step by step: what you want, a look at the portal, and one yes. It uses the same code
+as the bot's registration helper (autoregister.py, regplanner.py), never a second copy of the rules.
 
-  screen()   what the page shows: the goal, whether the helper is armed or running, the last look, the rehearsals
-  act()      save | look | rehearse | arm | disarm | stop
+  screen()   what the page shows: your choices, whether it is on, the courses you may take, the last look, a question
+  act()      save | look | use | start | stop | approve | practice
 
-Nothing here confirms a schedule. A look only reads the page; a rehearsal runs the helper against a made-up page
-(regsim.py) and touches no real file and no portal. Only the bot, armed, ever changes the registration.
+Nothing here confirms a schedule. A look only reads the portal; practice plays the helper on a made-up page
+(regsim.py) and touches no real file. Only the bot, switched on by you, changes the registration.
 """
 
 import logging
 import threading
 import time
+from dataclasses import replace
 from datetime import datetime
 
 from uninotifier import autoregister, failsafe, fileio, notifier, paths, portal, regsim
@@ -22,74 +23,98 @@ log = logging.getLogger("uninotifier")
 
 LOOK_FILE = paths.DATA / "register_look.json"
 MAX_WANTS = 12
+PICK_FOR_ME = 8                     # courses the app weighs when it chooses for you (more would take too long to compare)
+LOOK_FRESH = 15 * 60                # seconds: a look older than this is not something to register from
+OPTIONS = 3
+PRETEND = {"wants": [{"code": "1000001", "name": "Course A", "must": True}, {"code": "1000002", "name": "Course B"},
+                     {"code": "1000003", "name": "Course C"}, {"code": "1000004", "name": "Course D"}],
+           "hours": [12, 18], "mode": "fill", "prefs": {}, "ask_first": True}      # for practice before you chose anything
 _state = {"looking": False}
 
+
+# ---------------------------------------------------------------- what the page shows
 
 def _goal_view(raw: dict) -> dict:
     """The goal as the page edits it: only the fields the page knows."""
     prefs = raw.get("prefs") if isinstance(raw.get("prefs"), dict) else {}
     hours = raw.get("hours") if isinstance(raw.get("hours"), list) and len(raw["hours"]) == 2 else [12, 18]
-    return {"wants": [{"code": str(w.get("code") or ""), "name": str(w.get("name") or ""), "must": bool(w.get("must"))}
+    return {"pick_for_me": bool(raw.get("pick_for_me")), "ask_first": raw.get("ask_first", True) is not False,
+            "wants": [{"code": str(w.get("code") or ""), "name": str(w.get("name") or ""), "must": bool(w.get("must"))}
                       for w in raw.get("wants") or [] if isinstance(w, dict)],
-            "hours": hours, "mode": raw.get("mode") or "fill", "substitutes": bool(raw.get("substitutes", False)),
-            "until": str(raw.get("until") or ""),
+            "hours": hours, "mode": raw.get("mode") or "fill", "until": str(raw.get("until") or ""),
+            "pinned": bool(raw.get("pins")),
             "prefs": {"earliest": str(prefs.get("earliest") or ""), "latest": str(prefs.get("latest") or ""),
                       "max_days": prefs.get("max_days") or None, "avoid_days": list(prefs.get("avoid_days") or []),
-                      "prefer_days": list(prefs.get("prefer_days") or []), "compact": bool(prefs.get("compact", True))}}
+                      "prefer_days": list(prefs.get("prefer_days") or [])}}
 
 
-def _look_view() -> dict | None:
-    saved = autoregister._read(LOOK_FILE)
-    if not saved:
-        return None
-    return {key: saved.get(key) for key in ("at", "state", "text", "options", "ideal", "missing", "notes", "courses")}
-
-
-def _courses() -> list:
-    """The courses the page offers to pick from: the study plan's open ones, then whatever the last look saw."""
-    seen: dict = {}
+def candidates() -> list:
+    """The courses you may register for now, by your study plan, the most important first. A course you have passed, one
+    that waits for another you have not passed, and one that needs an approval are not here: you cannot take them."""
+    out = []
     try:
         from uninotifier.web import data
-        plan = data.registration_plan()
-        for entry in plan.get("entries") or []:
-            if entry.get("state") == "open":
-                seen[entry["code"]] = {"code": entry["code"], "name": entry.get("name_en") or entry["name_ar"],
-                                       "name_ar": entry["name_ar"], "hours": entry["hours"]}
-    except Exception as e:                                  # a missing plan only means a shorter list
+        for entry in data.registration_plan().get("entries") or []:
+            if entry.get("state") == "open" and not entry.get("approval") and entry.get("kind") != "remedial_done":
+                out.append({"code": entry["code"], "name": entry.get("name_en") or entry["name_ar"], "name_ar": entry["name_ar"],
+                            "hours": entry["hours"], "kind": entry.get("kind")})
+    except Exception as e:                                  # no study plan yet: the page says so
         log.info("Register page: the study plan could not be read (%s)", type(e).__name__)
-    for item in autoregister._read(LOOK_FILE).get("catalog") or []:
-        if isinstance(item, dict) and item.get("code") and item["code"] not in seen:
-            seen[item["code"]] = {"code": item["code"], "name": item.get("name") or "", "name_ar": item.get("name") or "",
-                                  "hours": item.get("hours")}
-    return list(seen.values())
+    return out
+
+
+def _status(raw: dict, run: dict) -> str:
+    """off | waiting (registration is not open) | working | asks (it needs your yes) | done | stopped"""
+    if autoregister.armed(raw):
+        status = run.get("status")
+        return "waiting" if status in ("closed", "unavailable", None) else "asks" if status == "asks" else "working"
+    return "done" if run.get("status") == "done" else "off"
 
 
 def screen() -> dict:
     from uninotifier.bot import portal_flow
     raw = autoregister._read(autoregister.GOAL_FILE)
-    return {"goal": _goal_view(raw) if raw else None,
-            "armed": autoregister.armed(raw), "flagged": bool(raw.get("armed")), "allowed": autoregister.enabled(),
-            "run": autoregister._read(autoregister.STATE_FILE), "look": _look_view(), "looking": _state["looking"],
-            "busy": portal_flow._portal_lock.locked(), "login": portal.credentials() is not None,
-            "courses": _courses(), "scenarios": [{"id": k, "title": t, "about": a} for k, t, a in regsim.SCENARIOS],
-            "days": list(rs.WEEK)}
+    run = autoregister._read(autoregister.STATE_FILE)
+    look = autoregister._read(LOOK_FILE)
+    return {"goal": _goal_view(raw) if raw else None, "status": _status(raw, run), "armed": autoregister.armed(raw),
+            "run": {"status": run.get("status"), "at": run.get("at"), "waiting": run.get("waiting")},
+            "look": {k: look.get(k) for k in ("at", "state", "text", "options", "help", "missing")} if look else None,
+            "looking": _state["looking"], "busy": portal_flow._portal_lock.locked(),
+            "login": portal.credentials() is not None, "courses": candidates(),
+            "practice": [{"id": k, "title": t, "about": a} for k, t, a in regsim.SCENARIOS], "days": list(rs.WEEK)}
 
 
-def _clean_goal(request_goal) -> tuple:
+# ---------------------------------------------------------------- saving the goal
+
+def _clean_goal(sent) -> tuple:
     """(the goal as it will be stored, a problem): checked by the same rules the helper uses."""
-    if not isinstance(request_goal, dict):
-        return None, "Choose the courses you want first."
-    wants = request_goal.get("wants")
-    if not isinstance(wants, list) or not wants:
-        return None, "Choose at least one course."
-    if len(wants) > MAX_WANTS:
-        return None, f"Choose at most {MAX_WANTS} courses."
-    keep = {"wants": [{"code": str(w.get("code") or "")[:12], "name": str(w.get("name") or "")[:120], "must": bool(w.get("must"))}
-                      for w in wants if isinstance(w, dict) and (w.get("code") or w.get("name"))],
-            "hours": request_goal.get("hours"), "mode": request_goal.get("mode") or "fill",
-            "substitutes": request_goal.get("substitutes") is True,
-            "prefs": request_goal.get("prefs") if isinstance(request_goal.get("prefs"), dict) else {}}
-    until = str(request_goal.get("until") or "").strip()
+    if not isinstance(sent, dict):
+        return None, "Choose your courses first."
+    allowed = {c["code"]: c for c in candidates()}
+    pick = sent.get("pick_for_me") is True
+    if pick:
+        if not allowed:
+            return None, "I cannot see which courses you may take. Open the Degree plan page first."
+        wants = [{"code": c["code"], "name": c["name_ar"], "must": False} for c in list(allowed.values())[:PICK_FOR_ME]]
+    else:
+        chosen = sent.get("wants")
+        if not isinstance(chosen, list) or not chosen:
+            return None, "Choose at least one course."
+        if len(chosen) > MAX_WANTS:
+            return None, f"Choose at most {MAX_WANTS} courses."
+        wants = []
+        for w in chosen:
+            if not isinstance(w, dict) or not (w.get("code") or w.get("name")):
+                return None, "A course is missing its name."
+            code = str(w.get("code") or "")[:12]
+            if allowed and code not in allowed:
+                return None, f"{str(w.get('name') or code)[:60]} is not a course you can take now."
+            name = allowed[code]["name_ar"] if code in allowed else str(w.get("name") or "")[:120]     # the portal's own words
+            wants.append({"code": code, "name": name, "must": bool(w.get("must"))})
+    keep = {"wants": wants, "pick_for_me": pick, "hours": sent.get("hours"), "mode": sent.get("mode") or "fill",
+            "ask_first": sent.get("ask_first") is not False, "substitutes": False,
+            "prefs": sent.get("prefs") if isinstance(sent.get("prefs"), dict) else {}}
+    until = str(sent.get("until") or "").strip()
     if until:
         try:
             datetime.fromisoformat(until)
@@ -106,19 +131,69 @@ def _clean_goal(request_goal) -> tuple:
     try:
         rp.goal_from_dict(keep)
     except (ValueError, TypeError, KeyError) as e:
-        return None, f"The goal cannot be used: {e}"
+        return None, f"That does not work: {e}"
     return keep, ""
 
 
-def _save_goal(request: dict) -> tuple:
+def _store(goal: dict, armed: bool = False) -> None:
+    fileio.write_json_atomic(autoregister.GOAL_FILE, {**goal, "armed": armed})
+
+
+def _save(request: dict) -> tuple:
     if autoregister.armed():
-        return None, "It is armed now: switch it off first, then change the goal."
+        return None, "It is on now. Turn it off first, then change your choices."
     goal, problem = _clean_goal(request.get("goal"))
     if problem:
         return None, problem
-    goal["armed"] = False
-    fileio.write_json_atomic(autoregister.GOAL_FILE, goal)
+    _store(goal)
     return screen(), ""
+
+
+# ---------------------------------------------------------------- looking at the portal
+
+def _words(text: str) -> str:
+    return notifier.redact(text)
+
+
+def _option(snapshot: autoregister.Snapshot, schedule: rp.Schedule) -> dict:
+    """One schedule as the page shows it: the week, what it does to your registration, what it gives up."""
+    held = {p.code: p for p in snapshot.held}
+    mine = {p.code: p for p in schedule.picks}
+    adds = [f"{p.name} (section {', '.join(sorted({s.number for s in p.sections}))})" for c, p in mine.items()
+            if c not in held or held[c].key() != p.key()]
+    drops = [p.name for c, p in held.items() if c not in mine]
+    return {"summary": rp.describe(schedule).split("; gives up")[0], "grid": rp.grid(schedule), "hours": schedule.hours,
+            "adds": adds, "drops": drops, "gives_up": list(schedule.violations),
+            "courses": [p.name for p in schedule.picks]}
+
+
+def _suggestions(snapshot: autoregister.Snapshot, goal: rp.Goal) -> list:
+    """When nothing fits: the single rule that, if you let go of it, would give a schedule (tried one by one)."""
+    prefs = goal.prefs
+    tries = []
+    if prefs.earliest is not None:
+        tries.append((f"let a lecture start before {rs.clock(prefs.earliest)}", replace(goal, prefs=replace(prefs, earliest=None))))
+    if prefs.latest is not None:
+        tries.append((f"let a lecture end after {rs.clock(prefs.latest)}", replace(goal, prefs=replace(prefs, latest=None))))
+    if prefs.max_days is not None:
+        tries.append((f"come more than {prefs.max_days} days", replace(goal, prefs=replace(prefs, max_days=None))))
+    if prefs.avoid_days:
+        tries.append(("come on a day you would rather skip", replace(goal, prefs=replace(prefs, avoid_days=()))))
+    if goal.hours_min > 3:
+        tries.append(("take fewer hours", replace(goal, hours_min=3)))
+    if goal.pick_for_me is False:
+        tries.append(("take other courses when one is full", replace(goal, substitutes=True)))
+    out = []
+    for text, variant in tries:
+        try:
+            plan = rp.solve(variant, snapshot.offers, snapshot.held, locked=snapshot.locked)
+        except Exception as e:                              # a suggestion is a bonus: never the reason a look fails
+            log.info("Register page: a suggestion could not be tried (%s)", type(e).__name__)
+            continue
+        if plan.best is not None and any(p.kind != "locked" for p in plan.best.picks):
+            out.append({"text": f"If you {text}, this works: {rp.describe(plan.best).split('; gives up')[0]}",
+                        "grid": rp.grid(plan.best)})
+    return out
 
 
 def _look_thread(goal: rp.Goal, lock) -> None:
@@ -128,21 +203,20 @@ def _look_thread(goal: rp.Goal, lock) -> None:
         with regdriver.Session(armed=False) as driver:
             outcome = autoregister.cycle(driver, goal, None)
         snapshot = outcome.snapshot
-        result.update(state=outcome.kind, text=notifier.redact(outcome.text))
+        result.update(state=outcome.kind, text=_words(outcome.text))
         if snapshot is not None:
             plan = snapshot.plan
+            options = [(s, _option(snapshot, s)) for s in plan.schedules[:OPTIONS] if any(p.kind != "locked" for p in s.picks)]
             result.update(
-                options=[{"summary": rp.describe(s), "grid": rp.grid(s)} for s in plan.schedules],
-                ideal=({"summary": rp.describe(plan.ideal), "grid": rp.grid(plan.ideal)}
-                       if plan.ideal is not None and (plan.best is None or plan.ideal.signature() != plan.best.signature()) else None),
-                missing=[{"want": m.want, "reason": m.reason} for m in plan.missing],
-                notes=[notifier.redact(n) for n in snapshot.notes],
-                courses=[{"code": o.code, "name": o.name, "hours": o.hours, "allowed": o.allowed} for o in snapshot.offers],
+                options=[o for _, o in options],
+                pins=[{p.code: sorted({s.number for s in p.sections}) for p in s.picks if p.kind != "locked"} for s, _ in options],
+                help=[] if options else _suggestions(snapshot, snapshot.goal),
+                missing=[{"want": m.want, "reason": _words(m.reason)} for m in plan.missing],
                 catalog=regsim.catalog_to_dict([o for o in snapshot.offers if o.activities]))
     except Exception as e:
         log.exception("Register page: the look at the portal failed")
         failsafe.bug("bot:register-look", "The registration look failed", e, "Try the look again; nothing was changed.")
-        result.update(state="error", text=notifier.redact(f"The look failed: {type(e).__name__}"))
+        result.update(state="error", text=_words(f"The portal did not answer ({type(e).__name__}). Try again in a minute."))
     finally:
         try:
             fileio.write_json_atomic(LOOK_FILE, result)
@@ -151,18 +225,22 @@ def _look_thread(goal: rp.Goal, lock) -> None:
             lock.release()
 
 
-def _look() -> tuple:
+def _look(request: dict) -> tuple:
     from uninotifier.bot import portal_flow
     if autoregister.armed():
-        return None, "The helper is armed: it looks at the portal itself."
+        return None, "It is on: it looks at the portal by itself."
     if portal.credentials() is None:
-        return None, "The portal user name and password are not set."
+        return None, "The portal user name and password are not set up."
+    if "goal" in request:
+        saved, problem = _save(request)
+        if problem:
+            return None, problem
     try:
         goal, _ = autoregister.load_goal()
     except autoregister.GoalError as e:
-        return None, f"Save your goal first ({e})."
+        return None, f"Choose your courses first ({e})."
     if not portal_flow._portal_lock.acquire(blocking=False):
-        return None, "The portal is busy with another look: try again in a minute."
+        return None, "The portal is busy with something else. Try again in a minute."
     _state["looking"] = True
     try:
         threading.Thread(target=_look_thread, args=(goal, portal_flow._portal_lock), name="register-look", daemon=True).start()
@@ -173,73 +251,165 @@ def _look() -> tuple:
     return screen(), ""
 
 
-def _rehearse(request: dict) -> tuple:
-    from uninotifier.bot import portal_flow
-    if autoregister.armed() or portal_flow._portal_lock.locked():
-        return None, "Not while the helper is armed or the portal is being read: try again in a minute."
-    goal = request.get("goal")
-    if goal is None:
-        goal = autoregister._read(autoregister.GOAL_FILE)
-    cleaned, problem = _clean_goal(goal)
+# ---------------------------------------------------------------- switching it on and off
+
+def _enable_setting() -> str:
+    """AUTO_REGISTER=true in .env, as the switch in Settings does. "" when done, else why not."""
+    import os
+    from uninotifier import setup
+    from uninotifier.bot import settings_flow
+    if autoregister.enabled():
+        return ""
+    try:
+        with settings_flow._write_lock:
+            setup.write_env({"AUTO_REGISTER": "true"})
+    except (setup.SetupError, OSError):
+        return "The settings file could not be saved: nothing was changed."
+    os.environ["AUTO_REGISTER"] = "true"
+    log.info("Settings: AUTO_REGISTER turned on")
+    return ""
+
+
+def _switch_on(goal: dict) -> tuple:
+    if portal.credentials() is None:
+        return None, "The portal user name and password are not set up."
+    problem = _enable_setting()
     if problem:
         return None, problem
+    autoregister.STOP_FILE.unlink(missing_ok=True)
+    autoregister.APPROVAL_FILE.unlink(missing_ok=True)
+    _store(goal, armed=True)
+    log.info("Register page: auto-register was switched on")
+    return screen(), ""
+
+
+def _start(request: dict) -> tuple:
+    if "goal" in request:
+        saved, problem = _save(request)
+        if problem:
+            return None, problem
+    try:
+        autoregister.load_goal()
+    except autoregister.GoalError as e:
+        return None, f"Choose your courses first ({e})."
+    raw = autoregister._read(autoregister.GOAL_FILE)
+    raw.pop("armed", None)
+    return _switch_on(raw)
+
+
+def _use(request: dict) -> tuple:
+    """Register exactly one of the options of the last look (the sections it showed, nothing else)."""
+    look = autoregister._read(LOOK_FILE)
+    number = request.get("option")
+    if autoregister.armed():
+        return None, "It is on already."
+    if not look or look.get("state") not in ("would", "same") or time.time() - float(look.get("at") or 0) > LOOK_FRESH:
+        return None, "Check the portal again first: what I saw is too old."
+    if isinstance(number, bool) or not isinstance(number, int) or not 0 <= number < len(look.get("pins") or []):
+        return None, "That option is not known."
+    pins = look["pins"][number]
+    option = look["options"][number]
+    saved = autoregister._read(autoregister.GOAL_FILE)
+    goal = {"wants": [{"code": code, "name": name, "must": True} for (code, name) in
+                      ((c, next((x["name"] for x in look.get("catalog") or [] if x["code"] == c), c)) for c in pins)],
+            "hours": [option["hours"], option["hours"]], "mode": "improve", "substitutes": False, "ask_first": False,
+            "prefs": saved.get("prefs") if isinstance(saved.get("prefs"), dict) else {},
+            "pins": pins, "pick_for_me": False}
+    try:
+        rp.goal_from_dict(goal)
+    except (ValueError, TypeError, KeyError) as e:
+        return None, f"That does not work: {e}"
+    return _switch_on(goal)
+
+
+def _stop() -> tuple:
+    autoregister.STOP_FILE.write_text("stop", encoding="utf-8")
+    raw = autoregister._read(autoregister.GOAL_FILE)
+    if raw:
+        raw["armed"] = False
+        fileio.write_json_atomic(autoregister.GOAL_FILE, raw)
+    return screen(), ""
+
+
+def _approve() -> tuple:
+    waiting = (autoregister._read(autoregister.STATE_FILE).get("waiting") or {})
+    if not autoregister.armed() or not waiting.get("signature"):
+        return None, "There is nothing waiting for your yes."
+    fileio.write_json_atomic(autoregister.APPROVAL_FILE, {"signature": waiting["signature"]})
+    log.info("Register page: a schedule was approved")
+    return screen(), ""
+
+
+def _practice(request: dict) -> tuple:
+    from uninotifier.bot import portal_flow
+    if autoregister.armed() or portal_flow._portal_lock.locked():
+        return None, "Not while it is on or the portal is being read. Try again in a minute."
+    sent = request.get("goal")
+    if sent is None:
+        sent = autoregister._read(autoregister.GOAL_FILE)
+    goal, problem = _clean_goal(sent)
+    if problem:                                      # nothing chosen yet (or no study plan): practise with made-up courses
+        goal = dict(PRETEND)
     catalog = None
     if request.get("real") is True:
         catalog = autoregister._read(LOOK_FILE).get("catalog") or None
         if not catalog:
-            return None, "There is no look at the portal yet: press Look first."
+            return None, "Check the portal first: then I can practise on what it showed."
     try:
-        return regsim.rehearse(cleaned, str(request.get("scenario") or ""), catalog), ""
+        return regsim.rehearse(goal, str(request.get("scenario") or ""), catalog), ""
     except ValueError as e:
         return None, str(e)
-
-
-def _arm(on: bool) -> tuple:
-    raw = autoregister._read(autoregister.GOAL_FILE)
-    if not on:
-        raw["armed"] = False
-        if raw:
-            fileio.write_json_atomic(autoregister.GOAL_FILE, raw)
-        return screen(), ""
-    try:
-        autoregister.load_goal()
-    except autoregister.GoalError as e:
-        return None, f"Save your goal first ({e})."
-    if portal.credentials() is None:
-        return None, "The portal user name and password are not set."
-    if not autoregister.enabled():
-        from uninotifier import setup
-        from uninotifier.bot import settings_flow
-        try:
-            with settings_flow._write_lock:
-                setup.write_env({"AUTO_REGISTER": "true"})
-        except (setup.SetupError, OSError):
-            return None, "The settings file could not be saved: nothing was changed."
-        import os
-        os.environ["AUTO_REGISTER"] = "true"
-        log.info("Settings: AUTO_REGISTER turned on")
-    autoregister.STOP_FILE.unlink(missing_ok=True)
-    raw["armed"] = True
-    fileio.write_json_atomic(autoregister.GOAL_FILE, raw)
-    log.info("Register page: the helper was armed")
-    return screen(), ""
 
 
 def act(request: dict) -> tuple:
     """(answer, problem)"""
     action = request.get("action")
     if action == "save":
-        return _save_goal(request)
+        return _save(request)
     if action == "look":
-        return _look()
-    if action == "rehearse":
-        return _rehearse(request)
-    if action == "arm":
-        return _arm(True)
-    if action == "disarm":
-        return _arm(False)
+        return _look(request)
+    if action == "use":
+        return _use(request)
+    if action == "start":
+        return _start(request)
     if action == "stop":
-        autoregister.STOP_FILE.write_text("stop", encoding="utf-8")
-        _arm(False)
-        return screen(), ""
+        return _stop()
+    if action == "approve":
+        return _approve()
+    if action == "practice":
+        return _practice(request)
     return None, "Unknown action."
+
+
+# ---------------------------------------------------------------- a friend's registration, read only (Look up a friend)
+
+GUEST_COURSES = 6                   # courses whose sections are read for a friend: each one is a few clicks on the portal
+
+
+def guest_look(page, context, results: dict) -> dict:
+    """What a friend's registration page shows, read on the page already signed in as them: what they hold, and the
+    schedules their study plan and the open sections allow. The driver is a guest one: it never signs in by itself and
+    can never add, drop or confirm anything. Pressing the portal's own 'start' is the only click that is not a read."""
+    from uninotifier import regdriver
+    from uninotifier.web import data
+    record = results.get("transcript")
+    plan = (record.data or {}).get("plan") if record is not None else None
+    semesters = ((record.data or {}).get("semesters") or []) if record is not None else []
+    driver = regdriver.Driver(page, context, armed=False, guest=True)
+    status = driver.open()
+    if status.startswith("closed"):
+        return {"state": "closed"}
+    if status != "ready":
+        return {"state": "unavailable"}
+    rows = driver.schedule()
+    held = [{"name": r.name, "hours": r.hours, "section": r.section, "confirmed": r.confirmed} for r in rows]
+    advice = data.registration_of(plan, semesters, data.Names(plan, data._saved_state()))
+    entries = [e for e in advice.get("entries") or [] if e.get("state") == "open" and not e.get("approval")][:GUEST_COURSES]
+    options = []
+    if entries:
+        goal = rp.Goal(wants=[rp.Want(e["code"], e["name_ar"], False, []) for e in entries], hours_min=12, hours_max=18,
+                       mode="fill", ask_first=False)
+        snapshot = autoregister.gather(driver, goal)
+        options = [_option(snapshot, s) for s in snapshot.plan.schedules[:OPTIONS] if any(p.kind != "locked" for p in s.picks)]
+    return {"state": "ready", "held": held, "options": options,
+            "courses": [{"name_en": e.get("name_en"), "name_ar": e["name_ar"], "hours": e["hours"]} for e in entries]}

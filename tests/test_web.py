@@ -1376,7 +1376,7 @@ def test_a_friends_record_once_in_the_app():
                    {"code": "0101221", "name": "جبر خطي (1)", "section": "2", "time": "[ 09:30_11:00 ] ح (و) ث (ك)"}]})}
     calls, release = [], threading.Event()
 
-    def fake_fetch(sections, ask_code, creds=None, keep_debug=True):
+    def fake_fetch(sections, ask_code, creds=None, keep_debug=True, extra=None):
         calls.append({"sections": sections, "creds": creds, "keep_debug": keep_debug})
         first = ask_code(1, False)
         calls[-1]["codes"] = [first]

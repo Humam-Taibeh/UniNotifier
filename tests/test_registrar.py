@@ -34,7 +34,7 @@ def goal(**over):
     data = {"wants": [{"code": "1000001", "name": "تراكيب البيانات", "must": True}, {"code": "1000002", "name": "نظم الحوسبة"},
                       {"code": "1000003", "name": "الخوارزميات"}, {"code": "1000004", "name": "علم الادراك"},
                       {"code": "1000005", "name": "استرجاع المعلومات"}, {"code": "1000006", "name": "بحوث العمليات"}],
-            "hours": [18, 18], "prefs": {"earliest": "09:30", "max_days": 4}, "substitutes": True}
+            "hours": [18, 18], "prefs": {"earliest": "09:30", "max_days": 4}, "substitutes": True, "ask_first": False}
     data.update(over)
     return rp.goal_from_dict(data)
 
@@ -230,14 +230,17 @@ class FakePage:
 def sandbox():
     """Throw-away files for the helper's goal, state, aliases and stop file."""
     folder = Path(tempfile.mkdtemp())
-    keep = (autoregister.GOAL_FILE, autoregister.STATE_FILE, autoregister.ALIASES_FILE, autoregister.STOP_FILE)
+    keep = (autoregister.GOAL_FILE, autoregister.STATE_FILE, autoregister.ALIASES_FILE, autoregister.STOP_FILE,
+            autoregister.APPROVAL_FILE)
     autoregister.GOAL_FILE, autoregister.STATE_FILE = folder / "goal.json", folder / "state.json"
     autoregister.ALIASES_FILE, autoregister.STOP_FILE = folder / "aliases.json", folder / "stop"
+    autoregister.APPROVAL_FILE = folder / "approved.json"
     return keep
 
 
 def restore(keep):
-    autoregister.GOAL_FILE, autoregister.STATE_FILE, autoregister.ALIASES_FILE, autoregister.STOP_FILE = keep
+    (autoregister.GOAL_FILE, autoregister.STATE_FILE, autoregister.ALIASES_FILE, autoregister.STOP_FILE,
+     autoregister.APPROVAL_FILE) = keep
 
 
 def test_the_helper_registers_the_plan_confirms_it_and_checks_the_result():
@@ -490,7 +493,7 @@ def test_an_empty_read_or_a_hiccup_never_ends_the_run_and_a_wrong_password_does_
         bad = FakePage(term_offers(), confirm_fails=True)
         told.clear()
         assert autoregister.run(bad, goal(), raw, "wrong", told.append, sleep=lambda s: None) == "confirm failed"
-        assert bad.log.count(("confirm",)) == 1 and bad.discarded >= 1 and any("check the portal password" in t for t in told)
+        assert bad.log.count(("confirm",)) == 1 and bad.discarded >= 1 and any("check your portal password" in t for t in told)
         assert all("wrong" not in t.split() for t in told)
 
         # switching it off ends a run that is going on
@@ -587,19 +590,23 @@ def test_every_rehearsal_plays_out_and_touches_no_real_file():
     from uninotifier import regsim
     keep = sandbox()
     try:
-        files = (autoregister.GOAL_FILE, autoregister.STATE_FILE, autoregister.ALIASES_FILE, autoregister.STOP_FILE)
+        files = (autoregister.GOAL_FILE, autoregister.STATE_FILE, autoregister.ALIASES_FILE, autoregister.STOP_FILE,
+                 autoregister.APPROVAL_FILE)
         seen = {}
         for scenario, _, _ in regsim.SCENARIOS:
             result = regsim.rehearse(REHEARSAL_GOAL, scenario)
             seen[scenario] = result
             assert result["id"] == scenario and result["messages"] and result["ended"] and isinstance(result["did"], list)
             assert all("rehearsal-password" not in m for m in result["messages"]), "the password is never in a message"
-            assert (autoregister.GOAL_FILE, autoregister.STATE_FILE, autoregister.ALIASES_FILE, autoregister.STOP_FILE) == files, \
+            assert (autoregister.GOAL_FILE, autoregister.STATE_FILE, autoregister.ALIASES_FILE, autoregister.STOP_FILE,
+                    autoregister.APPROVAL_FILE) == files, \
                 "the real file names are put back"
             assert not any(f.exists() for f in files), "a rehearsal writes nothing where the helper keeps its real files"
         assert any(x.startswith("dropped") for x in seen["one_change"]["did"]), "one section is swapped, the rest stay"
         assert "Not in it" in " ".join(seen["missing"]["messages"]) and seen["missing"]["setup"]
         assert "password" in " ".join(seen["password"]["messages"]) and seen["password"]["kept"] == []
+        assert "Nothing fits exactly" in seen["bend"]["messages"][1] and "you pressed Approve in the app" in seen["bend"]["did"] \
+            and seen["bend"]["kept"], "it asks, waits, and registers only after the yes"
         assert len(seen["replace"]["kept"]) > len(seen["empty"]["kept"]) - 1 and "Courses already registered" in seen["replace"]["setup"]
         assert seen["empty"]["week"] and seen["empty"]["week"][0].startswith("| Time")
         try:
@@ -630,43 +637,146 @@ def test_a_rehearsal_can_use_the_sections_of_a_real_look():
         restore(keep)
 
 
-def test_the_register_page_saves_checks_and_switches_the_helper():
+def test_a_schedule_that_gives_up_something_waits_for_your_yes():
+    keep = sandbox()
+    try:
+        bending = goal(ask_first=True, prefs={"max_days": 1})
+        page = FakePage(term_offers())
+        out = autoregister.cycle(page, bending, "pw")
+        assert out.kind == "asks" and "days on campus" in out.text
+        assert not any(step[0] in ("add", "remove", "confirm") for step in page.log), "it did nothing while it waited for you"
+        signature = autoregister.plan_signature(out.snapshot.plan.best)
+        out = autoregister.cycle(FakePage(term_offers()), bending, "pw", "another-schedule")
+        assert out.kind == "asks", "a yes to another schedule is not a yes to this one"
+        out = autoregister.cycle(page, bending, "pw", signature)
+        assert out.kind == "registered", "once you said yes to exactly this schedule, it is registered"
+        exact = goal(ask_first=True, prefs={}, hours=[3, 3], wants=[{"code": "1000001", "name": "تراكيب البيانات", "must": True}])
+        assert autoregister.cycle(FakePage(term_offers()), exact, "pw").kind == "registered", "a schedule that is exactly what you asked is not asked about"
+    finally:
+        restore(keep)
+
+
+def test_a_chosen_option_pins_its_sections_and_the_goal_keeps_the_new_fields():
+    offers = term_offers()
+    data = {"wants": goal_dict_wants(), "hours": [6, 6], "pins": {"1000001": ["2"], "1000002": ["1"]}, "ask_first": False, "pick_for_me": True}
+    parsed = rp.goal_from_dict(data)
+    assert parsed.pins == {"1000001": ("2",), "1000002": ("1",)} and parsed.ask_first is False and parsed.pick_for_me is True
+    assert rp.goal_from_dict({"wants": [{"code": "1"}]}).ask_first is True, "asking first is the default"
+    best = rp.solve(parsed, offers).best
+    assert chosen(best)["تراكيب البيانات"] == "2" and chosen(best)["نظم الحوسبة"] == "1", "only the pinned sections are taken"
+    try:
+        rp.goal_from_dict({"wants": [{"code": "1"}], "pins": {"1": "2"}})
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("pins that are not lists were accepted")
+
+
+def test_the_register_page_walks_from_a_goal_to_a_yes():
     import os
     from uninotifier import portal, setup
     from uninotifier.web import register, server
     keep = sandbox()
-    kept = (register.LOOK_FILE, portal.credentials, setup.write_env, os.environ.get("AUTO_REGISTER"))
+    kept = (register.LOOK_FILE, register.candidates, portal.credentials, setup.write_env, os.environ.get("AUTO_REGISTER"))
     register.LOOK_FILE = autoregister.GOAL_FILE.parent / "look.json"
+    register.candidates = lambda: [{"code": "1000001", "name": "Data Structures", "name_ar": "x", "hours": 3, "kind": "compulsory"},
+                                   {"code": "1000002", "name": "Computing Systems", "name_ar": "y", "hours": 3, "kind": "compulsory"}]
     written = []
     setup.write_env = lambda values: written.append(values)
     try:
         assert "/api/register" in server.SCREENS and "/api/register" in server.ACTIONS
         screen = register.screen()
-        assert screen["goal"] is None and not screen["armed"] and {s["id"] for s in screen["scenarios"]} >= {"empty", "replace", "one_change"}
-        for bad in ({}, {"goal": {"wants": []}}, {"goal": {"wants": [{"name": "x"}], "hours": [20, 10]}},
-                    {"goal": {"wants": [{"name": "x"}], "prefs": {"earliest": "late"}}}, {"goal": {"wants": [{"name": "x"}], "until": "soon"}},
-                    {"goal": {"wants": [{"name": str(n)} for n in range(40)]}}):
+        assert screen["goal"] is None and screen["status"] == "off" and len(screen["courses"]) == 2
+        assert {s["id"] for s in screen["practice"]} >= {"empty", "replace", "one_change", "bend"}
+        for bad in ({}, {"goal": {"wants": []}}, {"goal": {"wants": [{"code": "9999999", "name": "Not allowed"}]}},
+                    {"goal": {"wants": [{"code": "1000001"}], "hours": [20, 10]}},
+                    {"goal": {"wants": [{"code": "1000001"}], "prefs": {"earliest": "late"}}},
+                    {"goal": {"wants": [{"code": "1000001"}], "until": "soon"}}):
             answer, problem = register.act({"action": "save", **bad})
             assert answer is None and problem, f"a goal that cannot be used was saved: {bad}"
-        answer, problem = register.act({"action": "save", "goal": {**REHEARSAL_GOAL, "armed": True, "evil": "x"}})
-        assert not problem and answer["goal"]["wants"][0]["must"] is True and answer["goal"]["mode"] == "improve"
+        answer, problem = register.act({"action": "save", "goal": {"pick_for_me": True, "hours": [12, 18], "evil": "x", "armed": True,
+                                                                   "wants": [{"code": "9999999", "name": "ignored"}]}})
+        assert not problem and [w["code"] for w in answer["goal"]["wants"]] == ["1000001", "1000002"], "the app chooses from what you may take"
         saved = autoregister._read(autoregister.GOAL_FILE)
-        assert saved["armed"] is False and "evil" not in saved, "saving never arms, and keeps only what the helper knows"
+        assert saved["armed"] is False and "evil" not in saved and saved["pick_for_me"] is True
         portal.credentials = lambda: None
-        assert register.act({"action": "arm"})[0] is None and not written, "no portal login: it is not armed"
+        assert register.act({"action": "start"})[0] is None and not written, "no portal login: nothing starts"
         portal.credentials = lambda: ("user", "secret")
-        answer, problem = register.act({"action": "arm"})
-        assert not problem and answer["armed"] and written == [{"AUTO_REGISTER": "true"}] and os.environ["AUTO_REGISTER"] == "true"
-        assert register.act({"action": "save", "goal": REHEARSAL_GOAL})[0] is None, "the goal is locked while armed"
-        assert register.act({"action": "rehearse", "scenario": "empty"})[0] is None, "no rehearsal while armed"
-        assert register.act({"action": "look"})[0] is None, "no look while armed"
+        assert register.act({"action": "use", "option": 0})[0] is None, "no look yet: nothing to register"
+        assert register.act({"action": "approve"})[0] is None, "nothing is waiting for a yes"
+        answer, problem = register.act({"action": "start"})
+        assert not problem and answer["armed"] and answer["status"] == "waiting" and written == [{"AUTO_REGISTER": "true"}]
+        assert register.act({"action": "save", "goal": {"pick_for_me": True}})[0] is None, "the choices are locked while it is on"
+        assert register.act({"action": "practice", "scenario": "empty"})[0] is None and register.act({"action": "look"})[0] is None
+        autoregister.save_state(status="asks", waiting={"signature": "abc", "why": "x", "summary": "s", "grid": []})
+        assert register.screen()["status"] == "asks"
+        answer, problem = register.act({"action": "approve"})
+        assert not problem and autoregister._read(autoregister.APPROVAL_FILE) == {"signature": "abc"}
         answer, problem = register.act({"action": "stop"})
         assert not problem and not answer["armed"] and autoregister.STOP_FILE.exists()
-        answer, problem = register.act({"action": "rehearse", "scenario": "empty"})
+        answer, problem = register.act({"action": "practice", "scenario": "empty"})
         assert not problem and answer["messages"], "the goal saved before is used when none is sent"
-        assert register.act({"action": "rehearse", "scenario": "empty", "real": True})[0] is None, "no look yet to play on"
+        assert register.act({"action": "practice", "scenario": "empty", "real": True})[0] is None, "no look yet to practise on"
+        # a look that showed two options: one is registered exactly, only while the look is fresh
+        import time
+        register.fileio.write_json_atomic(register.LOOK_FILE, {
+            "at": time.time(), "state": "would", "options": [{"hours": 3, "adds": [], "drops": []}, {"hours": 6, "adds": [], "drops": []}],
+            "pins": [{"1000001": ["1"]}, {"1000001": ["2"], "1000002": ["1"]}], "catalog": [{"code": "1000001", "name": "Data Structures"}]})
+        autoregister.STOP_FILE.unlink(missing_ok=True)
+        assert register.act({"action": "use", "option": 5})[0] is None and register.act({"action": "use", "option": True})[0] is None
+        answer, problem = register.act({"action": "use", "option": 1})
+        assert not problem and answer["armed"]
+        goal_saved = autoregister._read(autoregister.GOAL_FILE)
+        assert goal_saved["pins"] == {"1000001": ["2"], "1000002": ["1"]} and goal_saved["ask_first"] is False
+        register.act({"action": "stop"})
+        register.fileio.write_json_atomic(register.LOOK_FILE, {"at": time.time() - 3600, "state": "would", "pins": [{"1000001": ["1"]}], "options": [{"hours": 3}]})
+        assert register.act({"action": "use", "option": 0})[0] is None, "a look an hour old is not something to register from"
         assert register.act({"action": "nonsense"})[0] is None
     finally:
-        register.LOOK_FILE, portal.credentials, setup.write_env = kept[:3]
-        os.environ.pop("AUTO_REGISTER", None) if kept[3] is None else os.environ.update(AUTO_REGISTER=kept[3])
+        register.LOOK_FILE, register.candidates, portal.credentials, setup.write_env = kept[:4]
+        os.environ.pop("AUTO_REGISTER", None) if kept[4] is None else os.environ.update(AUTO_REGISTER=kept[4])
+        restore(keep)
+
+
+def test_a_friends_registration_is_only_ever_read():
+    from types import SimpleNamespace
+    from uninotifier.web import data, register
+    # a driver for a friend can never be armed, and never signs in with your login when their sign-in has ended
+    try:
+        regdriver.Driver(None, None, armed=True, guest=True)
+    except regdriver.NotArmed:
+        pass
+    else:
+        raise AssertionError("a friend's driver was armed")
+    login_page = SimpleNamespace(locator=lambda selector: SimpleNamespace(count=lambda: 1))
+    try:
+        regdriver.Driver(login_page, None, guest=True).open()
+    except regdriver.RegistrationRefused:
+        pass
+    else:
+        raise AssertionError("a friend's driver signed in by itself")
+    keep = sandbox()
+    kept = (regdriver.Driver, data.registration_of, data.Names, data._saved_state)
+    held = rs.Registered("1000001", "تراكيب البيانات", 3.0, "1", "نظري", True, rs.parse_slots("[ 09:30_11:00 ] ح (و) ث (و)"), "r")
+    page = FakePage(term_offers(), before=[held])
+    seen = []
+    regdriver.Driver = lambda p, c, armed=False, guest=False: (seen.append((armed, guest)), page)[1]
+    data.registration_of = lambda plan, semesters, names: {"entries": [
+        {"code": "1000002", "name_en": "Computing Systems", "name_ar": "نظم الحوسبة", "hours": 3, "state": "open", "approval": False},
+        {"code": "1000003", "name_en": "Algorithms", "name_ar": "الخوارزميات", "hours": 3, "state": "open", "approval": False},
+        {"code": "1000004", "name_en": "Cognition", "name_ar": "علم الادراك", "hours": 3, "state": "open", "approval": True},
+        {"code": "1000005", "name_en": "Retrieval", "name_ar": "x", "hours": 3, "state": "blocked", "approval": False}]}
+    data.Names = lambda plan, state: None
+    data._saved_state = lambda: {}
+    try:
+        results = {"transcript": SimpleNamespace(data={"plan": {}, "semesters": []})}
+        out = register.guest_look(None, None, results)
+        assert seen == [(False, True)], "the driver was a read-only guest one"
+        assert out["state"] == "ready" and out["held"] == [{"name": "تراكيب البيانات", "hours": 3.0, "section": "1", "confirmed": True}]
+        assert out["options"] and [c["name_ar"] for c in out["courses"]] == ["نظم الحوسبة", "الخوارزميات"], "no course that needs approval or is blocked"
+        assert not any(step[0] in ("add", "remove", "confirm") for step in page.log), "nothing was changed on their page"
+        page.closed_for = 1
+        assert register.guest_look(None, None, results) == {"state": "closed"}
+    finally:
+        regdriver.Driver, data.registration_of, data.Names, data._saved_state = kept
         restore(keep)

@@ -24,6 +24,7 @@ added (data/register_aliases.json) and matched by that from then on. If somethin
 schedule it throws the staging away and confirms nothing: a half-made schedule is never confirmed.
 """
 
+import hashlib
 import json
 import logging
 import time
@@ -41,6 +42,7 @@ GOAL_FILE = paths.DATA / "register_goal.json"
 STATE_FILE = paths.DATA / "register_state.json"
 ALIASES_FILE = paths.DATA / "register_aliases.json"
 STOP_FILE = paths.DATA / "register_stop"
+APPROVAL_FILE = paths.DATA / "register_approved.json"     # {"signature": ...}: the schedule you said yes to
 POLL_GAP = 30                 # seconds between two looks while it waits for registration or for a closed section
 DEFAULT_HOURS = 8             # how long an armed goal keeps trying when it has no "until"
 MAX_ERRORS = 5                # in a row, then it stops and says so
@@ -350,8 +352,27 @@ class Outcome:
     snapshot: Snapshot | None = None
 
 
-def cycle(driver, goal: rp.Goal, password: str | None) -> Outcome:
-    """One look at the page, and the changes when there are any (password None = look only)."""
+def plan_signature(schedule: rp.Schedule) -> str:
+    """A short text for 'this exact schedule': what you approve is bound to it, so a different one asks again."""
+    keys = sorted(f"{code}:{','.join(f'{a}{n}' for a, n in sections)}" for code, sections in (p.key() for p in schedule.picks))
+    return hashlib.sha1("|".join(keys).encode("utf-8")).hexdigest()[:16]
+
+
+def bends(snapshot: Snapshot) -> list:
+    """In plain words, what the best schedule gives up compared with what you asked for. Empty = it is exactly that."""
+    best, goal = snapshot.plan.best, snapshot.goal
+    if best is None:
+        return []
+    why = list(best.violations)
+    why += [f"{p.name} is taken instead of a course you chose" for p in best.picks if p.kind == "sub"]
+    if not goal.pick_for_me:
+        why += [f"{m.want} is not in it ({m.reason})" for m in snapshot.plan.missing]
+    return why
+
+
+def cycle(driver, goal: rp.Goal, password: str | None, approved: str | None = None) -> Outcome:
+    """One look at the page, and the changes when there are any (password None = look only). A schedule that gives up
+    something you asked for is registered only when `approved` is its signature (goal.ask_first)."""
     status = driver.open()
     if status.startswith("closed"):
         return Outcome("closed", status)
@@ -370,6 +391,10 @@ def cycle(driver, goal: rp.Goal, password: str | None) -> Outcome:
         return Outcome("same", "", snapshot)
     if password is None:
         return Outcome("would", "", snapshot)
+    if goal.ask_first:
+        why = bends(snapshot)
+        if why and approved != plan_signature(snapshot.plan.best):
+            return Outcome("asks", "; ".join(why), snapshot)
     return Outcome(apply(driver, snapshot, password), "", snapshot)
 
 
@@ -389,25 +414,25 @@ def run(driver, goal: rp.Goal, raw: dict, password: str, notify, sleep=time.slee
     """Keep trying until it is done, the deadline passes, errors repeat, you switch it off or data/register_stop appears.
     Returns why it ended."""
     stop_at = deadline(raw, now())
-    errors, told_open, last_text, changed = 0, False, "", False
+    errors, told_open, last_text, changed, asked = 0, False, "", False, None
     while True:
         if STOP_FILE.exists() or not still_armed():
             save_state(status="stopped by you")
             return "stopped by you"
         if now() >= stop_at:
             save_state(status="deadline reached")
-            notify("Registration helper: the time limit passed. " + ("It did register a schedule; look at the app."
-                                                                       if changed else "Nothing was registered."))
+            notify("Auto-register: the watching time ended. " + ("I did register a schedule; look at the app."
+                                                                       if changed else "I registered nothing."))
             return "deadline reached"
         try:
-            outcome = cycle(driver, goal, password)
+            outcome = cycle(driver, goal, password, _read(APPROVAL_FILE).get("signature"))
             errors = 0
         except ConfirmFailed as e:
             text = notifier.redact(str(e))
             log.warning("Registration helper: confirming failed: %s", text)
             save_state(status="confirm failed")
-            notify(f"Registration helper: stopped, the confirming step failed ({text}). It will not try again by itself: "
-                   "look at your schedule in the portal, and check the portal password.")
+            notify(f"Auto-register: I stopped because confirming failed ({text}). I will not try again by myself: "
+                   "look at your schedule on the portal and check your portal password.")
             return "confirm failed"
         except Exception as e:                                # a refusal, a timeout, a page that changed: try again
             errors += 1
@@ -417,23 +442,34 @@ def run(driver, goal: rp.Goal, raw: dict, password: str, notify, sleep=time.slee
             if reset:
                 reset()                                       # open the page from the start next time
             if text != last_text:
-                notify(f"Registration helper: it did not work this time ({type(e).__name__}: {text}). "
-                       "Nothing unconfirmed was kept.")
+                notify(f"Auto-register: it did not work this time ({type(e).__name__}: {text}). "
+                       "Nothing half-done was kept.")
                 last_text = text
             if errors >= MAX_ERRORS:
                 save_state(status="stopped after errors")
-                notify("Registration helper: stopped after repeated errors. Register by hand or start it again.")
+                notify("Auto-register: I stopped after repeated errors. Register by hand, or start me again.")
                 return "errors"
             sleep(POLL_GAP)
             continue
-        save_state(status=outcome.kind)
+        save_state(status=outcome.kind, waiting=None)
         if outcome.kind in ("closed", "unavailable"):
             sleep(POLL_GAP)
             continue
         if not told_open:
             told_open = True
-            notify("Registration is open: the helper is working on your schedule.")
+            notify("Registration is open. I am working on your schedule now.")
         snapshot = outcome.snapshot
+        if outcome.kind == "asks":
+            signature = plan_signature(snapshot.plan.best)
+            save_state(status="asks", waiting={"signature": signature, "why": outcome.text,
+                                               "summary": rp.describe(snapshot.plan.best), "grid": rp.grid(snapshot.plan.best)})
+            if asked != signature:
+                asked = signature
+                notify(report(snapshot, "Nothing fits exactly, so I did NOT register anything. The closest schedule gives up: "
+                              + outcome.text + ".\nOpen the app, Register for me, and say yes if you want it. "
+                              "If you do not answer I do nothing."))
+            sleep(POLL_GAP)
+            continue
         if outcome.kind == "registered":
             changed = True
             notify(report(snapshot, "Registered and confirmed:"))

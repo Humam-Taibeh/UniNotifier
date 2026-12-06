@@ -65,8 +65,12 @@ def _need_code():
 class Driver:
     """One browser, one session. Read methods are free; the ones that change something need armed=True."""
 
-    def __init__(self, page, context, armed: bool = False):
-        self.page, self.context, self.armed = page, context, armed
+    def __init__(self, page, context, armed: bool = False, guest: bool = False):
+        """`guest`: the page is signed in as somebody else (a friend's look-up). Such a driver only reads, never signs in
+        itself (it has no login to use: yours is not theirs), and can never be armed."""
+        if guest and armed:
+            raise NotArmed("a friend's registration is only ever read")
+        self.page, self.context, self.armed, self.guest = page, context, armed, guest
         self._last = 0.0
         self._ready_at = -1e9
 
@@ -133,7 +137,10 @@ class Driver:
         page = self.page
         if not fresh and time.monotonic() - self._ready_at < REUSE and self._list_visible() and not page.locator("#lognForm").count():
             return "ready"
-        if not portal.resume(page):
+        if self.guest:
+            if page.locator("#lognForm").count():
+                raise RegistrationRefused("their sign-in ended before the registration page was reached")
+        elif not portal.resume(page):
             creds = portal.credentials()
             if not creds:
                 raise RegistrationRefused("The portal user name and password are not set in .env.")
@@ -143,6 +150,8 @@ class Driver:
             page.goto(portal.SITE + REGISTRATION_PATH, wait_until="domcontentloaded", timeout=45000)
             time.sleep(2)
             if page.locator("#lognForm").count():                 # the session ended on the way
+                if self.guest:
+                    raise RegistrationRefused("their sign-in ended before the registration page was reached")
                 creds = portal.credentials()
                 portal.login(page, creds[0], creds[1], lambda a, r: _need_code())
                 self._settle()

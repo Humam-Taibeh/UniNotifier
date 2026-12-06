@@ -36,12 +36,14 @@ def run_armed() -> str:
     if creds is None:
         raise autoregister.GoalError("the portal user name and password are not set in .env")
     autoregister.STOP_FILE.unlink(missing_ok=True)            # a stop asked for an earlier run is not for this one
+    autoregister.APPROVAL_FILE.unlink(missing_ok=True)        # nor is a yes given to an earlier one
     try:
         with regdriver.Session(armed=True) as driver:
             return autoregister.run(driver, goal, raw, creds[1], _tell, still_armed=autoregister.armed)
     finally:
         disarm()
         autoregister.STOP_FILE.unlink(missing_ok=True)
+        autoregister.APPROVAL_FILE.unlink(missing_ok=True)
 
 
 def disarm() -> None:
@@ -61,7 +63,7 @@ def loop() -> None:
                         log.info("Registration helper: ended (%s)", run_armed())
         except autoregister.GoalError as e:
             disarm()
-            _tell(f"Registration helper: it did not start: {e}.")
+            _tell(f"Auto-register: it did not start: {e}.")
         except Exception as e:
             log.exception("The registration helper failed")
             disarm()
