@@ -4,6 +4,12 @@ What is new, in plain words, for the people who use UniNotifier. The bot shows t
 does not have yet when it tells its owner that a new version is ready (newest first; one entry is
 `## YYYY-MM-DD — Title`, then the text). The full list of changes is in [CHANGELOG.md](CHANGELOG.md).
 
+## 2026-12-07 — A calmer app, looking at everything every minute
+- 👀 **Courses, Marks and Absences are one place**, with a switch at the top. Reminders are under Today; Me holds your GPA, plan, tools and settings, once.
+- ⏱️ **Everything is looked at every minute**, so there are no check buttons any more. Every task and reminder shows the exact time left.
+- 🎓 **Your GPA also shows out of 4**, in small writing under the number.
+- 🧾 **Registration**: a banner on Today while it is open, and only courses you can take are offered (the others are folded away with the portal's reason). Today says when the term is finished.
+
 ## 2026-12-06 — Registration, done for you (opt-in)
 - 🗓️ **Choose how your week looks, let it register**: tell it which courses you want, the earliest and latest
   lecture you accept and how many days you will come, and it picks the best sections that are open, registers

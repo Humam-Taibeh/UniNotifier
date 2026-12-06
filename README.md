@@ -23,6 +23,18 @@
 ## Screenshots
 
 <p align="center">
+  <img src="docs/images/preview-app-phone.png" width="100%" alt="The web app on a phone: Today with the day's lectures and what is due, Courses with the Marks and Absences switch, Register for me with a course and its sections, and Me with the GPA also shown out of 4">
+</p>
+
+**The app on your phone:** what is next today, your courses with their marks and absences, registration help, and your degree and settings, all in one place. It looks at Moodle and the portal every minute by itself.
+
+<p align="center">
+  <img src="docs/images/preview-app-desktop.png" width="100%" alt="The web app on a wide screen: the sidebar, today's lectures and tasks, and the attendance question beside them">
+</p>
+
+**On a computer:** the same app with a sidebar and two columns.
+
+<p align="center">
   <img src="docs/images/preview-alerts.png" width="100%" alt="New assignment and final reminder, an instructor's announcement, a new file saved to the course folder, marks found in a spreadsheet and a released grade">
 </p>
 
@@ -40,8 +52,8 @@
 
 **Lectures, sign-in and reminders:** a Join button for Teams lectures, attendance, Microsoft 2FA answered from your phone, your own reminders.
 
-*Previews drawn with the bot's real message texts and invented sample data — the people, courses and
-marks are made up. In Slack they are cards with tappable buttons; in Telegram they read the same.*
+*The chat previews are drawn with the bot's real message texts and invented sample data — the people, courses and
+marks are made up, and so are the app's. In Slack they are cards with tappable buttons; in Telegram they read the same.*
 
 ## Overview
 
