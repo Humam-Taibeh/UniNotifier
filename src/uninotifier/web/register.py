@@ -146,6 +146,7 @@ def _save(request: dict) -> tuple:
     if problem:
         return None, problem
     _store(goal)
+    autoregister.STATE_FILE.unlink(missing_ok=True)           # the old run's "Done" is about the old choices
     return screen(), ""
 
 

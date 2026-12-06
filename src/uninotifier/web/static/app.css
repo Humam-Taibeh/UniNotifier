@@ -805,3 +805,4 @@ details.term[open] { background: var(--bg); padding-bottom: 10px; }
 .feed .week-wrap { margin-top: 6px; }
 .stale-bar { display: flex; align-items: center; gap: 10px; margin: 0 0 12px; padding: 10px 14px; border-radius: 14px; background: var(--amber-soft); color: var(--amber-ink); font-size: 13px; }
 .stale-bar .spinner { width: 14px; height: 14px; flex: none; }
+.danger-text { color: var(--danger); }

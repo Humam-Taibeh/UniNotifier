@@ -238,6 +238,8 @@ def _view(results: dict) -> tuple[dict | None, list]:
     figures = record.figures or {}
     finance = results.get("balance")
     major = portal_pages.parse_major(finance.tables) if finance is not None and finance.found else None
+    owed_now = (finance.figures or {}).get("balance") if finance is not None and finance.found else None
+    fees = {"due": owed_now} if owed_now is not None else None        # positive: owed to the university; negative: in credit
     raw_status = (record.data or {}).get("status")
     overlay = finals.marks_overlay(results.get("grades"), semesters)
     in_progress = any(c.get("passed") is None for c in semesters[0]["courses"])
@@ -251,7 +253,7 @@ def _view(results: dict) -> tuple[dict | None, list]:
             "passed_hours": figures.get("passed_hours"), "record_hours": figures.get("record_hours"),
             "status": portal_pages.english_status(raw_status) if raw_status else None, "status_ar": raw_status,
             "major": major, "terms": data.terms_of(semesters, names, overlay), "owed": owed,
-            "pass_mark": gpa.PASS_MARK, "together": None, "degree": None, "registration": None, "register": None}
+            "pass_mark": gpa.PASS_MARK, "together": None, "degree": None, "registration": None, "register": None, "fees": fees}
     plan = (record.data or {}).get("plan")
     parts = {"together": lambda: _together(results.get("home"), names),     # each on its own: one that fails
              "degree": lambda: _degree(plan, semesters, names),             # leaves the rest of the record
