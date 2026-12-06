@@ -7,6 +7,8 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Changed
+- **Updates: long messages open in place.** A card shows at most four lines; when the text is longer, *Read more*
+  shows all of it and *Show less* folds it back. A short text has no button.
 - **Register for me looks and works like the rest of the app**: even spacing, the Back and Next buttons stay at the
   bottom of the screen, and a short note behind an (i) replaces the grey explanation lines under each item. A saved
   choice now shows *Your choices* with **Change my choices** (when it is watching, that turns it off first, so nothing

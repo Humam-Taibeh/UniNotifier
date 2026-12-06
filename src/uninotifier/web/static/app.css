@@ -494,6 +494,9 @@ button.row-btn .body > span { text-align: match-parent; }       /* an English na
   font-size: 13px; line-height: 1.55; color: var(--muted); white-space: pre-line;
   display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden;
 }
+.feed-text.open { display: block; -webkit-line-clamp: unset; overflow: visible; }
+.feed-more { align-self: flex-start; min-height: 30px; padding: 0; font-size: 13px; font-weight: 600; color: var(--accent); }
+.feed-more[hidden] { display: none; }
 .feed .row-actions { margin-top: 4px; }
 .feed-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; margin: 0 0 -6px; min-height: 8px; }
 .feed-actions .text-btn { min-height: 34px; font-size: 13px; }

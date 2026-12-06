@@ -190,6 +190,7 @@ def _walk_saved_file(page, where: str, problems: list, shots: Path | None, name:
         except Exception:
             problems.append(f"{where}: a saved lecture file shows no Open file button in Updates")
             return
+        _walk_read_more(page, where, problems, shots, name)
         if shots:
             page.screenshot(path=str(shots / f"{name}-updates-file.png"))
         try:
@@ -205,6 +206,32 @@ def _walk_saved_file(page, where: str, problems: list, shots: Path | None, name:
             problems.append(f"{where}: Mark as done did not reach Moodle or the card did not say so ({told})")
     finally:
         archive.ARCHIVE_ROOT, archive._ARCHIVE_ROOT_RESOLVED, moodle.http_set_completion, bot_app.set_item_done = keep
+
+
+def _walk_read_more(page, where: str, problems: list, shots: Path | None, name: str) -> None:
+    """Updates: a long text is cut at four lines with Read more; opened it shows everything and Show less folds it back;
+    a short text has no such button."""
+    page.wait_for_timeout(400)
+    cards = page.locator(".feed", has_text="A long notice")
+    button = cards.locator(".feed-more")
+    if not button.is_visible():
+        problems.append(f"{where}: a long update has no Read more button")
+        return
+    cut = cards.locator(".feed-text").evaluate("e => e.clientHeight")
+    button.click()
+    page.wait_for_timeout(200)
+    full = cards.locator(".feed-text").evaluate("e => e.clientHeight")
+    if full <= cut or "Line 10" not in cards.locator(".feed-text").inner_text():
+        problems.append(f"{where}: Read more did not show the whole update ({cut}px then {full}px)")
+    if shots:
+        page.screenshot(path=str(shots / f"{name}-updates-open.png"))
+    cards.locator(".feed-more").click()
+    page.wait_for_timeout(200)
+    if cards.locator(".feed-text").evaluate("e => e.clientHeight") != cut:
+        problems.append(f"{where}: Show less did not fold the update back")
+    short = page.locator(".feed", has_text="The lab moves to Thursday")
+    if short.locator(".feed-more").is_visible():
+        problems.append(f"{where}: a short update has a Read more button")
 
 
 def _walk_version(page, where: str, problems: list, shots: Path | None, name: str) -> None:
@@ -595,7 +622,9 @@ def _home() -> Path:
     (data / "attendance.json").write_text(json.dumps({"absences": {COURSE: [yesterday]}}), encoding="utf-8")
     (data / "web_feed.json").write_text(json.dumps([
         {"id": "1", "at": now - 7200, "kind": "moodle", "title": f"New file in {COURSE}: Lecture 9", "text": "", "url": "https://moodle.example.invalid/f"},
-        {"id": "2", "at": now - 600, "kind": "message", "title": "A message from your instructor", "text": "The lab moves to Thursday.", "url": None}]),
+        {"id": "2", "at": now - 600, "kind": "message", "title": "A message from your instructor", "text": "The lab moves to Thursday.", "url": None},
+        {"id": "3", "at": now - 900, "kind": "other", "title": "A long notice",
+         "text": "\n".join(f"Line {n} of a long invented notice." for n in range(1, 11)), "url": None}]),
         encoding="utf-8")
     return home
 

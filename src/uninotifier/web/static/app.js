@@ -54,7 +54,7 @@ const STRINGS = {
     chatPausedSub: "On: alerts come here only. Error alerts still reach Slack.",
     chatPausedNow: "Slack notifications paused. Everything comes here.", chatBackNow: "Slack gets its notifications again.",
     yourReminders: "Your reminders", remindMe: "Remind me", clearMarks: "Clear mine", open: "Open", courseMissing: "That course is not in this term's list.",
-    nOfTotal: "{n} new since you last looked", allCaught: "All caught up", markAllRead: "Mark all read",
+    nOfTotal: "{n} new since you last looked", allCaught: "All caught up", markAllRead: "Mark all read", readMore: "Read more", showLess: "Show less",
     all: "All", messages: "Messages", moodle: "Moodle", marksFilter: "Marks", other: "Other",
     groupNew: "New", groupToday: "Today", groupEarlier: "Earlier",
     inboxEmpty: "Nothing here yet. New files, posts and doctors' messages appear here as they arrive.",
@@ -304,7 +304,7 @@ const STRINGS = {
     chatPausedSub: "شغّال: التنبيهات بتوصل هون بس. تنبيهات الأعطال بتضل توصل Slack.",
     chatPausedNow: "وقّفت إشعارات Slack. كل إشي بيوصل هون.", chatBackNow: "رجعت إشعارات Slack.",
     yourReminders: "تذكيراتك", remindMe: "ذكّرني", clearMarks: "امسح يلي كتبته", open: "افتح", courseMissing: "هالمادة مش من مواد هالفصل.",
-    nOfTotal: "{n} جديد من آخر مرة فتحت", allCaught: "ما في إشي جديد", markAllRead: "علّم الكل مقروء",
+    nOfTotal: "{n} جديد من آخر مرة فتحت", allCaught: "ما في إشي جديد", markAllRead: "علّم الكل مقروء", readMore: "اقرأ المزيد", showLess: "اعرض أقل",
     all: "الكل", messages: "الرسائل", moodle: "Moodle", marksFilter: "العلامات", other: "غيره",
     groupNew: "جديد", groupToday: "اليوم", groupEarlier: "قبل",
     inboxEmpty: "لسا ما في إشي. الملفات والمنشورات ورسائل الدكاترة بتطلع هون أول ما توصل.",
@@ -1867,13 +1867,27 @@ const FEED_TONE = { message: "info", notification: "amber", moodle: "olive", gra
 const FILTERS = [["all", () => true], ["messages", (e) => e.kind === "message"], ["moodle", (e) => e.kind === "moodle"],
                  ["marksFilter", (e) => e.kind === "grade"], ["other", (e) => !["message", "moodle", "grade"].includes(e.kind)]];
 
+const feedOpen = new Set();                 // the cards opened with "Read more": kept across redraws, forgotten on reload
+
+function feedText(e) {
+  /* The text, at most four lines. When it is longer, "Read more" opens all of it and "Show less" folds it back. The
+     button appears only if the text really is cut (measured once the card is on the screen), so a short text never has one. */
+  const key = e.at + "|" + feedTitle(e), open = feedOpen.has(key);
+  const p = h("p", { class: "feed-text" + (open ? " open" : ""), dir: "auto", text: e.text });
+  const more = h("button", { type: "button", class: "text-btn feed-more", hidden: !open || null, "aria-expanded": String(open),
+    text: open ? t("showLess") : t("readMore"),
+    onClick: () => { if (feedOpen.has(key)) feedOpen.delete(key); else feedOpen.add(key); render(); } });
+  if (!open) requestAnimationFrame(() => { if (p.isConnected && p.scrollHeight > p.clientHeight + 1) more.hidden = false; });
+  return [p, more];
+}
+
 function feedCard(e, now, fresh) {
   const url = safeUrl(e.url);
   return h("article", { class: "card feed" + (fresh ? " fresh" : "") },
     h("span", { class: "tile " + (FEED_TONE[e.kind] || "") }, icon(FEED_ICON[e.kind] || "bell", 18)),
     h("div", { class: "feed-body" },
       h("div", { class: "feed-top" }, h("strong", { dir: "auto", text: feedTitle(e) }), h("span", { class: "time", text: fmtSpan(e.at - now) })),
-      e.text ? h("p", { class: "feed-text", dir: "auto", text: e.text }) : null,
+      e.text ? feedText(e) : null,
       h("div", { class: "feed-actions" },
         e.file_name ? h("button", { type: "button", class: "text-btn feed-file", title: e.file_name,
           "aria-label": t("openFile") + ": " + e.file_name, onClick: () => openSaved(e) }, icon("file", 15), t("openFile")) : null,
