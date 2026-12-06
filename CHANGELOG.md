@@ -7,6 +7,18 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Changed
+- **Courses: a barred course is red.** Over the absence limit now shows a red bar, a red note and a *Barred* tag
+  (amber stays for "none left"). A course page lists everything about the course in one card: instructor, section,
+  credit hours and each lecture's day, time and place.
+- **Marks: only what is real is shown as the mark.** A final mark typed by hand no longer hides the midterm or the
+  coursework in the Courses list; it shows after them, labelled *typed by you*.
+- **Today lists every reminder to come** with the tasks under *Coming up*, not only today's.
+- **Open file hands the file to the phone from the tap itself** (share sheet, else a download) and changes only its own
+  label meanwhile; it no longer redraws the page. If the phone wants a fresh tap, the button says *Tap to open*.
+- **A sheet no longer opens the keyboard by itself** (Edit marks and the others).
+- **Screens slide in from the side they belong to** (deeper and later tabs from the end side, back from the start side;
+  mirrored in Arabic) instead of a plain fade.
+- The explaining lines under the Courses list, Updates, Attendance, the grade calculator and the week are gone.
 - **Register for me: how to arrange the week.** A new wish in step 3: *Let the app choose* (the default, usually the
   fewest days), *Fewest days* or *Lighter days* (more days, none long). It only breaks ties: your courses and the
   times you set come first. The hours are now worded as a ceiling ("up to"). `prefs.style` in the goal.

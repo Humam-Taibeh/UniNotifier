@@ -28,9 +28,9 @@ const STRINGS = {
     attendNone: "None", attendPick: "Tap the ones you missed", attendSave: "Save", attendSaved: "Attendance saved.",
     comingUp: "Coming up", allTasks: "All tasks", noTasks: "Nothing due. Enjoy it.",
     left: "{x} left", overdue: "Overdue, still accepted", opens: "Opens {x}",
-    yourWeek: "Your week", termLine: "{n} courses", onCampusDays: "On campus: {d}", noTimetable: "No timetable yet. With the portal login set, it is read by itself.",
+    yourWeek: "Your week", termLine: "{n} courses", noTimetable: "No timetable yet. With the portal login set, it is read by itself.",
     noClassesDay: "No lectures this day.", section: "Section {s}",
-    yourCourses: "Your courses", coursesHint: "The colour on the left says how a course is going: olive is fine, amber needs you soon.",
+    yourCourses: "Your courses",
     noCourses: "No courses yet. They appear once the timetable is read.",
     nextOn: "Next: {x}", todayAt: "Today {x}", nothingDue: "Nothing due", soFar: "so far", midterm: "midterm",
     finalMark: "final mark", yourMark: "your mark", noMarks: "no marks yet",
@@ -59,7 +59,7 @@ const STRINGS = {
     all: "All", messages: "Messages", moodle: "Moodle", marksFilter: "Marks", other: "Other",
     groupNew: "New", groupToday: "Today", groupEarlier: "Earlier",
     inboxEmpty: "Nothing here yet. New files, posts and doctors' messages appear here as they arrive.",
-    updatesNote: "Everything here also arrived as a phone notification when they are on.",
+   
     meSub: "Your degree, grades and settings", gpaNow: "GPA", hoursDone: "hours done · {n} left",
     gradesSub: "Midterms, finals, GPA", needSub: "Plan a mark or a GPA", planSub: "{n} hours left · next term",
     remindersSub: "{n} coming up", attendanceSub: "Every course at once", recordSub: "Every term, fees and payments",
@@ -77,7 +77,7 @@ const STRINGS = {
     needPct: "That is {p}% of the final.", secured: "Already secured, whatever the final.",
     outOfReach: "Out of reach: the final is only {w}.", typeMarks: "Type your marks before the final to see it.",
     atGlance: "Every mark at a glance", needs: "needs {x}", hard: "hard", stretch: "stretch", reachable: "reachable", safe: "safe",
-    needNote: "ZUJ marks are out of 100 and 50 passes. The final is the rest of the 100.",
+   
     thisTermScope: "This term", cumulativeScope: "Cumulative", targetGpa: "Target", calculate: "Calculate",
     st_secured: "Already secured.", st_reachable: "Reachable.", st_out_of_reach: "Out of reach this term.",
     st_done: "Every course has its mark already.", st_no_base: "Needs your cumulative GPA: open Transcript once in Slack.",
@@ -124,6 +124,7 @@ const STRINGS = {
     regRuleFew: "Fewest days on campus, even if the days are long.", regRuleLight: "Lighter days, even if there are more of them.",
     regStyleInfo: "Let the app choose: I pick what suits your other answers, usually the fewest days. Fewest days: all your lectures on as few days as possible. Lighter days: lectures spread over more days, so no day is a long one. This is a wish, not a rule: your courses and the times you set come first.",
     gFees: "Fees", gFeesDue: "{n} JD due", gFeesCredit: "{n} JD in credit", gFeesClear: "Nothing due",
+    barred: "Barred", tapToOpen: "Tap to open", instructor: "Instructor", sectionRow: "Section", hoursRow: "Credit hours", lecturesRow: "Lectures", courseInfo: "Course details", typedMark: "typed by you", reminderWord: "Reminder",
     regOf: "Step {n} of {total}", regBack: "Back", regNext: "Next",
     reg1Title: "Which courses?",
     reg2Title: "Which days do you like to come?",
@@ -197,7 +198,7 @@ const STRINGS = {
     attendanceSum: "{n} absences this term", attendanceSum1: "1 absence this term", attendanceClose: "{n} absences this term · a course is close",
     recordDay: "Record a whole day", recordDayHint: "Tap a lecture you missed. One save for the whole day.",
     saveAbsences: "Save {n} absences", saveAbsence: "Save 1 absence", attendedAll: "I attended them all",
-    everyCourse: "Every course", noAbsences: "No counted courses yet.", attendanceNote: "Each course allows absences in proportion to its hours. Today also asks after your last lecture.",
+    everyCourse: "Every course", noAbsences: "No counted courses yet.",
     answered_all: "attended all", answered_some: "missed some", answered_none: "missed all",
     balance: "Balance", balanceUpdated: "updated {x}", nothingDue: "Nothing due.", amountDue: "{x} JD due",
     credit: "{x} JD in credit", everyTerm: "Every term", termGpa: "term · total", failedNote: "Failed and not retaken yet: {x}.",
@@ -289,9 +290,9 @@ const STRINGS = {
     attendNone: "ولا وحدة", attendPick: "اكبس عالمحاضرات يلي غبت عنها", attendSave: "احفظ", attendSaved: "انحفظ الحضور.",
     comingUp: "الجاي", allTasks: "كل المهام", noTasks: "ما في إشي مطلوب. استمتع.",
     left: "باقي {x}", overdue: "متأخر، بس لسا بينقبل", opens: "بيفتح {x}",
-    yourWeek: "أسبوعك", termLine: "{n} مواد", onCampusDays: "دوام بالجامعة: {d}", noTimetable: "لسا ما في جدول. لما يكون باسورد البوابة محطوط، البوت بيقرأه لحاله.",
+    yourWeek: "أسبوعك", termLine: "{n} مواد", noTimetable: "لسا ما في جدول. لما يكون باسورد البوابة محطوط، البوت بيقرأه لحاله.",
     noClassesDay: "ما في محاضرات هاليوم.", section: "شعبة {s}",
-    yourCourses: "موادك", coursesHint: "اللون عاليسار بيحكيلك وضع المادة: الزيتي تمام، والبرتقالي بدها انتباهك قريب.",
+    yourCourses: "موادك",
     noCourses: "لسا ما في مواد. بتطلع لما ينقرأ الجدول.",
     nextOn: "الجاية: {x}", todayAt: "اليوم {x}", nothingDue: "ما في إشي مطلوب", soFar: "لحد هسا", midterm: "ميد",
     finalMark: "العلامة النهائية", yourMark: "علامتك", noMarks: "لسا ما في علامات",
@@ -320,7 +321,7 @@ const STRINGS = {
     all: "الكل", messages: "الرسائل", moodle: "Moodle", marksFilter: "العلامات", other: "غيره",
     groupNew: "جديد", groupToday: "اليوم", groupEarlier: "قبل",
     inboxEmpty: "لسا ما في إشي. الملفات والمنشورات ورسائل الدكاترة بتطلع هون أول ما توصل.",
-    updatesNote: "كل إشي هون وصلك كمان كإشعار عالتلفون إذا الإشعارات شغّالة.",
+   
     meSub: "خطتك وعلاماتك وإعداداتك", gpaNow: "المعدل", hoursDone: "ساعة خلصت · باقي {n}",
     gradesSub: "الميد والفاينل والمعدل", needSub: "خطط لعلامة أو معدل", planSub: "باقي {n} ساعة · الفصل الجاي",
     remindersSub: "{n} جايين", attendanceSub: "كل المواد مع بعض", recordSub: "كل فصل، والرسوم والدفعات",
@@ -338,7 +339,7 @@ const STRINGS = {
     needPct: "يعني {p}% من الفاينل.", secured: "مضمونة، مهما جبت بالفاينل.",
     outOfReach: "مش ممكنة: الفاينل كله {w} بس.", typeMarks: "اكتب علاماتك قبل الفاينل عشان تشوف.",
     atGlance: "كل العلامات بنظرة", needs: "بدها {x}", hard: "صعبة", stretch: "بدها جهد", reachable: "ممكنة", safe: "مضمونة تقريباً",
-    needNote: "علامات الزيتونة من 100 والنجاح 50. الفاينل هو الباقي من الـ100.",
+   
     thisTermScope: "هالفصل", cumulativeScope: "التراكمي", targetGpa: "الهدف", calculate: "احسب",
     st_secured: "مضمون.", st_reachable: "ممكن.", st_out_of_reach: "مش ممكن هالفصل.",
     st_done: "كل المواد إلها علامة أصلاً.", st_no_base: "بدها معدلك التراكمي: افتح Transcript مرة بـ Slack.",
@@ -385,6 +386,7 @@ const STRINGS = {
     regRuleFew: "أقل أيام دوام، حتى لو كانت الأيام طويلة.", regRuleLight: "أيام أخف، حتى لو صارت أكثر.",
     regStyleInfo: "خلي التطبيق يختار: بختار يلي بناسب باقي أجوبتك، وغالباً أقل أيام. أقل أيام: كل محاضراتك بأقل عدد أيام ممكن. أيام أخف: المحاضرات موزعة على أيام أكثر فما يكون في يوم طويل. هاي رغبة مش شرط: موادك والأوقات يلي حددتها بتيجي أول.",
     gFees: "الرسوم", gFeesDue: "عليه {n} دينار", gFeesCredit: "له {n} دينار", gFeesClear: "ما عليه اشي",
+    barred: "محروم", tapToOpen: "اكبس لتفتح", instructor: "الدكتور", sectionRow: "الشعبة", hoursRow: "الساعات", lecturesRow: "المحاضرات", courseInfo: "تفاصيل المادة", typedMark: "كتبتها انت", reminderWord: "تذكير",
     regOf: "الخطوة {n} من {total}", regBack: "رجوع", regNext: "التالي",
     reg1Title: "أي مواد؟",
     reg2Title: "أي أيام بتحب تداوم؟",
@@ -458,7 +460,7 @@ const STRINGS = {
     attendanceSum: "{n} غيابات هالفصل", attendanceSum1: "غياب واحد هالفصل", attendanceClose: "{n} غيابات هالفصل · في مادة قربت",
     recordDay: "سجّل يوم كامل", recordDayHint: "اكبس عالمحاضرة يلي غبت عنها. حفظة وحدة لليوم كله.",
     saveAbsences: "احفظ {n} غيابات", saveAbsence: "احفظ غياب واحد", attendedAll: "حضرتهم كلهم",
-    everyCourse: "كل المواد", noAbsences: "لسا ما في مواد بينحسبلها غياب.", attendanceNote: "كل مادة إلها غيابات مسموحة حسب ساعاتها. وصفحة اليوم بتسألك بعد آخر محاضرة.",
+    everyCourse: "كل المواد", noAbsences: "لسا ما في مواد بينحسبلها غياب.",
     answered_all: "حضرت الكل", answered_some: "غبت عن بعضها", answered_none: "غبت عن الكل",
     balance: "الرصيد", balanceUpdated: "تحدّث {x}", nothingDue: "ما عليك إشي.", amountDue: "عليك {x} دينار",
     credit: "إلك {x} دينار", everyTerm: "كل الفصول", termGpa: "الفصل · التراكمي", failedNote: "راسب ولسا ما أعدتها: {x}.",
@@ -1204,7 +1206,7 @@ async function signOut() {
 function openSheet(sheet) {
   app.sheet = sheet;
   renderSheet();
-  const first = document.querySelector("#sheet textarea, #sheet input, #sheet button");
+  const first = document.querySelector("#sheet button");            // never a field: that would open the phone's keyboard
   if (first) first.focus({ preventScroll: true });
 }
 
@@ -1610,9 +1612,10 @@ function stepper(course, a) {
 
 function marksSummary(m) {
   if (!m) return ["—", t("noMarks")];
-  if (m.grade !== null && m.grade !== undefined) return [num(m.grade), m.official ? t("finalMark") : t("yourMark")];
+  if (m.grade !== null && m.grade !== undefined && !m.typed) return [num(m.grade), m.official ? t("finalMark") : t("yourMark")];
   if (m.coursework) return [`${num(m.coursework.got)}/${num(m.coursework.out_of)}`, t("soFar")];
   if (m.midterm) return [`${num(m.midterm.got)}/${num(m.midterm.out_of)}`, t("midterm")];
+  if (m.grade !== null && m.grade !== undefined) return [num(m.grade), t("typedMark")];
   return ["—", t("noMarks")];
 }
 
@@ -1732,6 +1735,13 @@ function topActions() {
   return [plusButton()];
 }
 
+function reminderLine(r) {
+  const [title, ...rest] = String(r.note || "").split("\n");
+  return row({ href: "#reminders" }, h("span", { class: "tile" }, icon("clock", 18)),
+    rowText(title, rest.join(" ") || t("reminderWord")),
+    h("span", { class: "end", text: r.due ? `${fmtWeekday(r.due)} ${fmtTime(r.due)}` : "" }));
+}
+
 function viewToday(d) {
   let i = 0;
   const unread = unreadCount();
@@ -1742,6 +1752,8 @@ function viewToday(d) {
     const endOfDay = new Date(d.now * 1000); endOfDay.setHours(24, 0, 0, 0);
     return !task.due || task.due >= endOfDay.getTime() / 1000 || task.late;
   });
+  const coming = [...later.map((task) => ({ at: task.due || Infinity, task })), ...(d.reminders_later || []).map((r) => ({ at: r.due || Infinity, r }))]
+    .sort((x, y) => x.at - y.at).slice(0, 8);
   const main = h("div", { class: "col" },
     unread ? enter(h("a", { href: "#updates", class: "banner" }, h("span", { class: "dot", "aria-hidden": "true" }),
       h("span", { class: "grow", text: unread === 1 ? t("newUpdate") : t("newUpdates", { n: unread }) }), icon("chevron", 16)), i++) : null,
@@ -1749,7 +1761,7 @@ function viewToday(d) {
   const side = h("div", { class: "col" },
     enter(attendCard(d.attend, d.now), i++),
     enter(h("section", { class: "stack" }, sectionTitle(t("comingUp"), link("#reminders", t("allTasks"))),
-      card({ class: "card list" }, later.length ? later.slice(0, 5).map((task) => taskRow(task, d.now)) : h("p", { class: "empty", text: t("noTasks") }))), i++));
+      card({ class: "card list" }, coming.length ? coming.map((x) => x.task ? taskRow(x.task, d.now) : reminderLine(x.r)) : h("p", { class: "empty", text: t("noTasks") }))), i++));
   return h("div", { class: "page" }, head, h("div", { class: "cols" }, main, side));
 }
 
@@ -1761,7 +1773,6 @@ function viewWeek(w) {
   const shownDays = days.map((day, n) => ({ day, n })).filter(({ day }) => day.lectures.length || day.today);
   if (app.weekDay === null || !days[app.weekDay]) app.weekDay = todayIndex >= 0 ? todayIndex : (shownDays[0] || { n: 0 }).n;
   const chosen = days[app.weekDay];
-  const campus = days.map((day, n) => ({ day, n })).filter(({ day }) => day.lectures.some((l) => modeClass(l.mode) === "campus")).map(({ n }) => dayName(n));
   const courseCount = new Set(days.flatMap((day) => day.lectures.map((l) => l.course))).size;
   const head = enter(h("header", { class: "page-head" },
     h("div", { class: "head-line" }, todayWeekSwitch(), h("div", { class: "head-actions" },
@@ -1780,14 +1791,14 @@ function viewWeek(w) {
       h("span", { class: "muted", text: [modeText(lec.mode, lec.place), lec.section ? t("section", { s: lec.section }) : ""].filter(Boolean).join(" · ") }))), n + 2));
   return h("div", { class: "page" }, head, picker,
     h("h2", { class: "day-title", text: dayName(app.weekDay) }),
-    lectures.length ? h("div", { class: "slots" }, lectures) : emptyCard(t("noClassesDay")),
-    campus.length ? h("p", { class: "foot", text: t("onCampusDays", { d: joinNames(campus) }) }) : null);
+    lectures.length ? h("div", { class: "slots" }, lectures) : emptyCard(t("noClassesDay")));
 }
 
 // ------------------------------------------------------------------ Courses and one course
 
 function courseTone(c, now) {
   const a = c.absences;
+  if (a && a.state === "deprived") return "danger";
   if (a && a.state !== "ok") return "amber";
   if ((c.tasks || []).some((task) => task.late || (task.due && task.due - now < 24 * 3600))) return "amber";
   return "olive";
@@ -1795,7 +1806,7 @@ function courseTone(c, now) {
 
 function courseNote(c, now) {
   const a = c.absences;
-  if (a && a.state !== "ok") return [`${t("absOf", { n: a.count, m: a.allowed })}: ${absenceText(a)}`, "amber"];
+  if (a && a.state !== "ok") return [`${t("absOf", { n: a.count, m: a.allowed })}: ${absenceText(a)}`, a.state === "deprived" ? "danger" : "amber"];
   const task = (c.tasks || [])[0];
   if (task) {
     const seconds = task.due ? task.due - now : null;
@@ -1819,13 +1830,13 @@ function viewCourses(cs) {
     return h("a", { href: courseHref(c.name), class: "course-row tone-" + courseTone(c, now) },
       h("span", { class: "tone-bar", "aria-hidden": "true" }),
       h("span", { class: "body" },
-        h("span", { class: "title", dir: "auto", text: inLang(c.name, c.name_ar) }),
+        h("span", { class: "title", dir: "auto" }, inLang(c.name, c.name_ar),
+          c.absences && c.absences.state === "deprived" ? h("span", { class: "barred", text: t("barred") }) : null),
         c.next ? h("span", { class: "sub", text: nextText(c.next, now) }) : null,
         h("span", { class: "cnote " + noteTone, dir: "auto", text: note })),
       h("span", { class: "mark" }, h("b", { text: mark }), h("span", { text: markLabel })));
   });
-  return h("div", { class: "page" }, head, enter(card({ class: "card list courses-list" }, rows), 1),
-    enter(h("p", { class: "foot", text: t("coursesHint") }), 2));
+  return h("div", { class: "page" }, head, enter(card({ class: "card list courses-list" }, rows), 1));
 }
 
 function viewCourse(cs, name) {
@@ -1845,6 +1856,18 @@ function viewCourse(cs, name) {
         h("span", { class: "muted", text: modeText(c.next.mode, c.next.place) })),
       h("div", { class: "row-actions" }, joinButton(c.next.join, "mini-btn strong"), h("a", { href: "#week", class: "mini-btn", text: t("week") }))), i++));
   }
+  const infoRows = [];
+  if ((c.teachers || []).length) infoRows.push([t("instructor"), c.teachers.join(" / ")]);
+  if (section) infoRows.push([t("sectionRow"), section]);
+  if (c.marks && c.marks.hours) infoRows.push([t("hoursRow"), hours(c.marks.hours)]);
+  for (const slot of slots) {
+    const when = `${dayName(["sun", "mon", "tue", "wed", "thu", "fri", "sat"].indexOf(slot.day))} ${clock(slot.start)} – ${clock(slot.end)}`;
+    infoRows.push([infoRows.some((r) => r[2]) ? "" : t("lecturesRow"), [when, modeText(slot.mode, slot.place)].filter(Boolean).join(" · "), true]);
+  }
+  if (infoRows.length) {
+    parts.push(enter(card({ class: "card info-card", "aria-label": t("courseInfo") },
+      infoRows.map(([k, v]) => h("div", { class: "line kv" }, h("span", { text: k }), h("span", { dir: "auto", text: v })))), i++));
+  }
   const a = c.absences;
   if (a) {
     parts.push(enter(card({ class: "card absence-card state-" + a.state, "aria-label": t("absences") },
@@ -1858,7 +1881,7 @@ function viewCourse(cs, name) {
     const lines = [];
     if (m.midterm) lines.push([t("midtermRow"), `${num(m.midterm.got)} / ${num(m.midterm.out_of)}`]);
     if (m.coursework) lines.push([t("courseworkRow"), `${num(m.coursework.got)} / ${num(m.coursework.out_of)}`]);
-    if (m.grade !== null && m.grade !== undefined) lines.push([m.official ? t("officialRow") : t("yourMark"), `${num(m.grade)} / 100`]);
+    if (m.grade !== null && m.grade !== undefined) lines.push([m.official ? t("officialRow") : m.typed ? t("typedMark") : t("yourMark"), `${num(m.grade)} / 100`]);
     parts.push(enter(card({ class: "card marks-card", "aria-label": t("marksSoFar") },
       h("div", { class: "line head" }, h("strong", { text: t("marksSoFar") }),
         h("button", { type: "button", class: "text-btn", onClick: () => openMarks(m.key), text: t("changeMarks") })),
@@ -1922,28 +1945,61 @@ function feedCard(e, now, fresh) {
       e.text ? feedText(e) : null,
       h("div", { class: "feed-actions" },
         e.file_name ? h("button", { type: "button", class: "text-btn feed-file", title: e.file_name,
-          "aria-label": t("openFile") + ": " + e.file_name, onClick: () => openSaved(e) }, icon("file", 15), t("openFile")) : null,
+          "aria-label": t("openFile") + ": " + e.file_name, onClick: (ev) => openSaved(e, ev.currentTarget) }, icon("file", 15), t("openFile")) : null,
         url ? h("a", { class: "text-btn", href: url, target: "_blank", rel: "noopener noreferrer" }, icon("out", 15), t(e.file_name ? "onMoodle" : "open")) : null,
         "done" in e ? doneButton(e) : null,
         h("button", { type: "button", class: "icon-btn small feed-remind", "aria-label": t("remindMe"), title: t("remindMe"),
           onClick: () => remindSheet(feedTitle(e)) }, icon("reminders", 18)))));
 }
 
-async function openSaved(e) {
-  /* A lecture file the bot saved on the PC: fetched with this device's session and handed to the phone (its preview,
-     share and save), the way the timetable's PDF is — a plain link would leave a Home Screen app without its session. */
-  if (e.opening) return;
-  e.opening = true;
-  notify(t("openingFile"));
-  try {
-    const url = await fileAsDataUrl("/api/file/" + encodeURIComponent(e.id));
-    if (url) h("a", { href: url, download: e.file_name }).click();
-    else if (app.paired !== false) notify(t("fileGone"));          // not paired any more: the pairing screen says so
-  } catch (err) {
-    notify(String(err.message).includes("413") ? t("fileTooBig") : t("fileGone"));
-  } finally {
-    e.opening = false;
+const savedFiles = new Map();                 // a lecture file already fetched, so the next tap hands it over inside that tap
+
+async function handOver(file) {
+  /* The phone's own share sheet (Save to Files, Open in...), else a download. "again": the phone wants a fresh tap. */
+  if (navigator.canShare && navigator.canShare({ files: [file] })) {
+    try { await navigator.share({ files: [file], title: file.name }); return "ok"; }
+    catch (err) {
+      if (err && err.name === "AbortError") return "ok";               // closed by the person: nothing wrong
+      if (err && err.name === "NotAllowedError") return "again";
+    }
   }
+  const url = URL.createObjectURL(file);
+  const link = h("a", { href: url, download: file.name });
+  document.body.append(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 60000);
+  return "ok";
+}
+
+async function openSaved(e, button) {
+  /* A lecture file the bot saved on the PC: fetched with this device's session and handed to the phone. Only the
+     button's own words change meanwhile: the page is not redrawn and never leaves the screen it is on. */
+  const say = (text) => { if (button && button.isConnected && button.lastChild) button.lastChild.textContent = text; };
+  let file = savedFiles.get(e.id);
+  if (!file) {
+    if (e.opening) return;
+    e.opening = true;
+    if (button) button.disabled = true;
+    say(t("openingFile"));
+    try {
+      const response = await fetch("/api/file/" + encodeURIComponent(e.id), { credentials: "same-origin" });
+      if (response.status === 401) { app.paired = false; render(); return; }
+      if (response.status === 413) { notify(t("fileTooBig")); return; }
+      if (!response.ok) { notify(t("fileGone")); return; }
+      const blob = await response.blob();
+      file = new File([blob], e.file_name || "file", { type: blob.type || "application/octet-stream" });
+      savedFiles.set(e.id, file);
+    } catch (err) {
+      notify(t("fileGone"));
+      return;
+    } finally {
+      e.opening = false;
+      if (button) button.disabled = false;
+      say(t("openFile"));
+    }
+  }
+  if ((await handOver(file)) === "again") say(t("tapToOpen"));
 }
 
 function doneButton(e) {
@@ -1990,7 +2046,7 @@ function viewUpdates(d) {
     h("div", { class: "feed-list" }, list.map((e) => feedCard(e, now, e.at > since)))), i++));
   return h("div", { class: "page narrow" }, head, filters,
     blocks.length ? blocks : enter(emptyCard(t("inboxEmpty")), i),
-    h("p", { class: "foot", text: t("updatesNote") }));
+    null);
 }
 
 // ------------------------------------------------------------------ Me and its places
@@ -2164,7 +2220,6 @@ function viewNeed(gr, wanted) {
         each.length ? card({ class: "card padded table" }, each) : null), 3));
     }
   }
-  parts.push(h("p", { class: "foot", text: t("needNote") }));
   return h("div", { class: "page narrow" }, parts);
 }
 
@@ -2445,7 +2500,6 @@ function viewAttendance(w) {
           h("span", { class: "count", text: `${a.count} / ${a.allowed}` })),
         absenceCells(a), h("span", { class: "sub", text: absenceText(a) })),
       stepper(a.course, a))) : h("p", { class: "empty", text: t("noAbsences") }))), i++));
-  parts.push(h("p", { class: "foot", text: t("attendanceNote") }));
   return h("div", { class: "page narrow" }, parts);
 }
 
@@ -3745,6 +3799,17 @@ function parseHash() {
   return ROUTES[name] ? { name, arg } : { name: "today", arg: "" };
 }
 
+function slideFor(before, name) {
+  /* Which way the new screen enters: deeper and later tabs from the end side, going back and earlier tabs from the
+     start side (mirrored in Arabic). 0: the same place, only a fade. */
+  const from = ROUTES[before], to = ROUTES[name];
+  if (!from || !to || before === name) return 0;
+  let way = 1;
+  if (from.place !== to.place) way = PLACES.indexOf(to.place) > PLACES.indexOf(from.place) ? 1 : -1;
+  else if (from.back === name || (from.back && !to.back)) way = -1;
+  return document.documentElement.dir === "rtl" ? -way : way;
+}
+
 function route() {
   const { name, arg } = parseHash();
   const before = app.tab;
@@ -3756,6 +3821,7 @@ function route() {
   app.lastArg = arg;
   if (app.sheet) closeSheet();
   if (app.wantCode && app.paired) refresh();          // the code notification tapped in an open app: look now
+  document.documentElement.style.setProperty("--vt-x", slideFor(before, name) * 28 + "px");
   moveTo(render);                                     // what it has, at once; then fresh data behind it
   Promise.all(needsOf(name).map(loadTab)).then(() => { if (typing()) app.stale = true; else render(); });
   document.getElementById("main").focus({ preventScroll: true });

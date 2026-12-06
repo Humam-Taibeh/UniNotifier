@@ -707,6 +707,17 @@ def test_reminders_from_the_app_use_the_bots_own_store():
             assert sorted(r["note"] for r in reminders.pending()) == [f"note {n}" for n in range(4)]
             assert len({r["id"] for r in reminders.pending()}) == 4, "each its own id"
             assert data.tasks_screen()["note_limit"] == reminders.NOTE_LIMIT
+
+            # Today lists every reminder still to come, not only the ones of today: a reminder set for another day
+            # is on the screen too, so nothing the owner set is hidden
+            for r in reminders.pending():
+                reminders.remove(r["id"])
+            moment = datetime(2026, 12, 1, 12, 0)
+            reminders.add("Later one", moment.timestamp() + 3 * 86400)
+            reminders.add("Same day", moment.timestamp() + 3600)
+            today = data.today(moment)
+            assert [r["note"] for r in today["reminders_today"]] == ["Same day"]
+            assert [r["note"] for r in today["reminders_later"]] == ["Later one"]
         finally:
             srv.close()
             reminders.STATE_FILE = keep_file
@@ -940,7 +951,7 @@ def test_courses_grades_and_the_record_in_the_app():
             state = gpa.load()
             state.update(cgpa=75.0, passed_hours=90)
             state["courses"] = {name: {**gpa.new_course(), "midterm": {"got": 20.0, "out_of": 30.0}},
-                                "Course Not On The Timetable": gpa.new_course()}
+                                "Course Not On The Timetable": {**gpa.new_course(), "grade": 50.0}}
             gpa.save(state)
             data.STATE_FILE.write_text(json.dumps({"deadlines": {"assign-1": {
                 "type": "assign", "name": "Invented Report", "course": name,
@@ -956,6 +967,8 @@ def test_courses_grades_and_the_record_in_the_app():
             course = found[name]
             assert course["marks"]["midterm"] == {"got": 20.0, "out_of": 30.0} and course["marks"]["ceiling"] == 90.0
             assert course["marks"]["grade"] is None and course["marks"]["official"] is False
+            assert course["marks"]["typed"] is False and found["Course Not On The Timetable"]["marks"]["typed"] is True,                 "a final mark typed by hand is told apart from the portal's"
+            assert isinstance(course["teachers"], list), "the instructors are on the course"
             assert [t["name"] for t in course["tasks"]] == ["Invented Report"]
             assert [u["title"] for u in course["updates"]] == [f"New file in {name}"]
             assert course["next"] and course["next"]["starts"] > now.timestamp() and course["slots"]

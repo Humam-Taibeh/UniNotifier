@@ -22,6 +22,7 @@ STATE_FILE = paths.DATA / "saved_items.json"      # what the scheduled check las
 TRANSCRIPT_FILE = paths.DATA / "portal_cache" / "transcript.json"   # the last transcript read (portal_flow keeps it)
 DAY_KEYS = ("mon", "tue", "wed", "thu", "fri", "sat", "sun")      # datetime.weekday() order
 TASKS_SHOWN = 8
+REMINDERS_SHOWN = 8
 
 
 def _saved_state() -> dict:
@@ -423,6 +424,8 @@ def today(now: datetime | None = None) -> dict:
             "reminders": len(waiting),
             "reminders_today": [{"id": r["id"], "note": r.get("note", ""), "due": r.get("due")} for r in waiting
                                 if r.get("due") and r["due"] < end_of_day],
+            "reminders_later": [{"id": r["id"], "note": r.get("note", ""), "due": r.get("due")} for r in waiting
+                                if not r.get("due") or r["due"] >= end_of_day][:REMINDERS_SHOWN],
             "code": portal_code()["waiting"],
             "signin": microsoft_signin()["waiting"],
             "generated": time.time()}
@@ -453,6 +456,7 @@ def _marks(course: dict | None) -> dict | None:
     mid = course.get("midterm") if isinstance(course.get("midterm"), dict) else None
     return {"hours": course.get("hours"), "grade": gpa.course_grade(course),
             "official": course.get("portal_grade") is not None,
+            "typed": course.get("portal_grade") is None and course.get("grade") is not None,     # a final mark typed by hand
             "midterm": {"got": mid.get("got"), "out_of": mid.get("out_of")} if mid else None,
             "coursework": {"got": work[0], "out_of": work[1]} if work else None,
             "ceiling": gpa.ceiling(course), "retake": bool(course.get("retake"))}
@@ -497,6 +501,15 @@ def _same(a: str, b: str) -> bool:
     return a.strip().casefold() == b.strip().casefold()
 
 
+def _teachers(name: str, slots: list[dict], by_course: dict, courses: dict) -> list[str]:
+    """The instructors of one course (the user's section when the portal tags them), as the chat's course list shows."""
+    section = next((s["section"] for s in slots if s.get("section")), None)
+    try:
+        return schedule.teachers_for(name, section, by_course, courses)
+    except (KeyError, TypeError, AttributeError):          # a saved state of an older shape: no names, not a broken screen
+        return []
+
+
 def courses_screen(now: datetime | None = None) -> dict:
     """Courses: each course of this term with everything about it in one place — the next lecture, the absences,
     the marks, what is open in it, and the latest updates that name it."""
@@ -513,6 +526,8 @@ def courses_screen(now: datetime | None = None) -> dict:
     term = _course_names(sched, marks)
     owners = {e.get("id"): _owner(e, term) for e in recent}
     links = _join_links()
+    by_course = (saved.get("teachers") or {}).get("by_course") or {}
+    moodle_courses = saved.get("courses") or {}
     courses = []
     for name in term:
         upcoming = None
@@ -530,6 +545,7 @@ def courses_screen(now: datetime | None = None) -> dict:
             "name": name, "name_ar": names.ar_by_en.get(name, ""),
             "next": {**upcoming, "join": links.get(name) if "online" in upcoming["mode"].lower() else None} if upcoming else None,
             "slots": week_slots,
+            "teachers": _teachers(name, week_slots, by_course, moodle_courses),
             "absences": {**attendance.status(name, kinds[name], record), "kind": kinds[name]} if name in kinds else None,
             "marks": {**_marks(marks[key]), "key": key} if (key := _marks_key(name, marks)) else None,
             "tasks": [{**_task(t), "course_ar": names.ar_by_en.get(name, "")} for t in open_now if _same(str(t["course"]), name)],
