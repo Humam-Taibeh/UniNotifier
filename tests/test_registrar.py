@@ -824,3 +824,66 @@ def test_the_settings_switch_turns_the_helper_off_and_stops_a_run():
         setup.write_env = kept[0]
         os.environ.pop("AUTO_REGISTER", None) if kept[1] is None else os.environ.update(AUTO_REGISTER=kept[1])
         restore(keep)
+
+
+def test_a_deep_look_reads_every_course_you_may_take_and_a_section_can_be_chosen_from_it():
+    """A deep look reads the sections of all the courses you may take (not only the wanted ones). A section chosen from
+    it becomes an option (checked for the seat, clashes and hours; a full one is watched), registered only through the
+    same switch as any option: choosing changes nothing on the portal."""
+    import time
+    from uninotifier import regsim
+    from uninotifier.web import register
+    keep = sandbox()
+    kept = register.LOOK_FILE
+    register.LOOK_FILE = autoregister.GOAL_FILE.parent / "look.json"
+    try:
+        offers = term_offers() + [
+            offer("1000007", "مادة تتعارض", sec("1", "[ 11:00_12:30 ] ن (و) ر (و)")),
+            offer("1000008", "مادة ممتلئة", sec("1", "[ 15:30_17:00 ] ح (و) ث (و)", seats=0)),
+            offer("1000009", "مادة ممنوعة", sec("1", "[ 15:30_17:00 ] ن (و) ر (و)"), allowed=False, reason="هناك متطلبات سابقة"),
+            offer("1000010", "مادة لا شعب لها")]
+        held_row = rs.Registered("1000001", "تراكيب البيانات", 3.0, "2", "نظري", True, sec("2", "[ 11:00_12:30 ] ن (و) ر (و)").slots, "room")
+        page = FakePage(offers, before=(held_row,))
+        narrow = goal(wants=[{"code": "1000001", "name": "تراكيب البيانات"}], hours=[3, 18])
+        assert {o.code for o in autoregister.gather(page, narrow).offers} == {"1000001"}, "an ordinary look reads what you want"
+        deep = autoregister.gather(page, narrow, deep=True)
+        assert {o.code for o in deep.offers} >= {"1000002", "1000003", "1000007", "1000008"}, "a deep look reads every course you may take"
+        assert "1000009" not in {o.code for o in deep.offers}, "one the portal does not allow is not opened"
+        assert len(deep.courses) == len(offers) and deep.limits == (12, 18)
+
+        def write(**more):
+            register.fileio.write_json_atomic(register.LOOK_FILE, {
+                "at": time.time(), "state": "same", "options": [], "pins": [], "catalog": regsim.catalog_to_dict(offers),
+                "rows": [register._row_to_dict(held_row)], "limits": [3, 9],
+                "courses": [{"code": "1000009", "reason": "هناك متطلبات سابقة"}], **more})
+
+        def choose(code, number):
+            return register.act({"action": "choose", "code": code, "section": number})
+        write()
+        assert regsim.catalog_to_dict(regsim.catalog_from_dict(regsim.catalog_to_dict(offers)))[0]["sections"][0]["teacher"] == "teacher"
+        answer, problem = choose("1000001", "1")                                    # the same course, its other section
+        assert not problem
+        first = autoregister._read(register.LOOK_FILE)
+        assert first["state"] == "would" and first["options"][0]["custom"] and not first["options"][0]["waits"]
+        assert first["pins"][0] == {"1000001": ["1"]} and first["options"][0]["adds"] and first["options"][0]["drops"] == []
+        assert answer["look"]["options"][0]["label"].endswith("section 1")
+        choose("1000003", "1")                                                      # a second choice replaces the first, not adds to it
+        assert [o["custom"] for o in autoregister._read(register.LOOK_FILE)["options"]] == [True]
+        assert choose("1000001", "2")[1] == "You already have this section."
+        assert "clashes with" in choose("1000007", "1")[1]
+        assert "does not let you" in choose("1000009", "1")[1] and "متطلبات" in choose("1000009", "1")[1]
+        assert "more than" not in choose("1000010", "1")[1] and choose("1000010", "1")[0] is None, "a course with no sections is not known"
+        assert choose("1000001", "9")[1] == "That section is not known." and choose(7, "1")[1] == "That section is not known."
+        write(limits=[3, 3])
+        assert "allows up to 3" in choose("1000003", "1")[1], "the portal's own hour limit is kept"
+        write()
+        answer, problem = choose("1000008", "1")                                    # full: watched until a seat opens
+        assert not problem and autoregister._read(register.LOOK_FILE)["options"][0]["waits"] is True
+        write(at=time.time() - 3600)
+        assert choose("1000003", "1")[1].startswith("Check the portal again"), "an old look is not something to choose from"
+        write(state="closed")
+        assert choose("1000003", "1")[0] is None
+        assert page.log == [], "choosing never touches the portal"
+    finally:
+        register.LOOK_FILE = kept
+        restore(keep)

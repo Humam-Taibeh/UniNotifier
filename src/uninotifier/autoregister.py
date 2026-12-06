@@ -123,6 +123,8 @@ class Snapshot:
     plan: rp.Plan
     goal: rp.Goal                                # with the hours the page allows
     notes: list = field(default_factory=list)
+    courses: list = field(default_factory=list)  # every course the page lists, as CourseRows
+    limits: tuple = (None, None)                 # (least, most) hours the page allows
 
 
 def _offer(row: rs.CourseRow, sections: list) -> rp.Offer:
@@ -183,8 +185,12 @@ def _split_held(rows: list, offers: list, aliases: dict) -> tuple:
             [rp.Pick(r.code, r.name, hours, tuple(sections), "locked") for r, hours, sections in locked.values()])
 
 
-def gather(driver, goal: rp.Goal) -> Snapshot:
-    """Read what is needed from the open registration page and choose. Changes nothing."""
+DEEP_MAX = 30                       # courses whose sections a deep look reads (each is a few clicks, paced)
+
+
+def gather(driver, goal: rp.Goal, deep: bool = False) -> Snapshot:
+    """Read what is needed from the open registration page and choose. Changes nothing. A deep look also reads the
+    sections of every course you may take (up to DEEP_MAX), so they can all be shown."""
     aliases = _read(ALIASES_FILE)
     courses = _by_code(driver.courses())
     rows = driver.schedule()
@@ -208,6 +214,9 @@ def gather(driver, goal: rp.Goal) -> Snapshot:
         if row.code not in read and any(row.code == r.code or aliases.get(row.code, {}).get("code") == r.code
                                         or rp.same_course(r.code, r.name, row.code, row.name) for r in rows):
             offer_of(row)
+    if deep:
+        for row in [c for c in courses if c.allowed and c.has_sections and not c.done and not c.taken][:DEEP_MAX]:
+            offer_of(row)
     offers = list(read.values())
     held, locked = _split_held(rows, offers, aliases)
     plan = rp.solve(replace(goal, substitutes=False), offers, held, locked=locked)
@@ -225,7 +234,7 @@ def gather(driver, goal: rp.Goal) -> Snapshot:
     notes = []
     if locked:
         notes.append("Kept as they are (not tied to a course of the list): " + ", ".join(p.name for p in locked) + ".")
-    return Snapshot(offers, rows, held, locked, plan, goal, notes)
+    return Snapshot(offers, rows, held, locked, plan, goal, notes, courses, (least, most))
 
 
 # ---------------------------------------------------------------- making the changes
@@ -370,7 +379,7 @@ def bends(snapshot: Snapshot) -> list:
     return why
 
 
-def cycle(driver, goal: rp.Goal, password: str | None, approved: str | None = None) -> Outcome:
+def cycle(driver, goal: rp.Goal, password: str | None, approved: str | None = None, deep: bool = False) -> Outcome:
     """One look at the page, and the changes when there are any (password None = look only). A schedule that gives up
     something you asked for is registered only when `approved` is its signature (goal.ask_first)."""
     status = driver.open()
@@ -378,7 +387,7 @@ def cycle(driver, goal: rp.Goal, password: str | None, approved: str | None = No
         return Outcome("closed", status)
     if status != "ready":
         return Outcome("unavailable", status)
-    snapshot = gather(driver, goal)
+    snapshot = gather(driver, goal, deep)
     if any(not r.confirmed for r in snapshot.rows):
         driver.discard()
         raise RegistrationRefused("the page still held unconfirmed changes: starting over")

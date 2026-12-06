@@ -107,6 +107,12 @@ def absence(request: dict) -> tuple[bool, str]:
     course, delta = request.get("course"), request.get("delta")
     if not isinstance(course, str) or course not in attendance.kinds():
         return False, "That course is not one whose absences are counted."
+    if "limit" in request:                  # how many this course allows (your instructor may allow more or fewer); null: the rule's
+        limit = request.get("limit")
+        if limit is not None and (isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 12):
+            return False, "Choose between 1 and 12 absences."
+        attendance.set_limit(course, limit)
+        return True, ""
     if isinstance(delta, bool) or delta not in (1, -1):
         return False, "Add or remove one absence at a time."
     attendance.adjust(course, delta)
@@ -151,7 +157,9 @@ def marks(request: dict) -> tuple[bool, str]:
         found = state["courses"].get(course) if isinstance(course, str) else None
         if found is None:
             return False, "That course is not one of this term's."
-        if request.get("clear") is True:
+        if request.get("clear_grade") is True:                    # a final mark typed by hand, taken back (the portal's is never touched)
+            found["grade"] = None
+        elif request.get("clear") is True:
             gpa.clear_coursework(found)
         else:
             got, out_of = request.get("got"), request.get("out_of")

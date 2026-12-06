@@ -546,7 +546,8 @@ def courses_screen(now: datetime | None = None) -> dict:
             "next": {**upcoming, "join": links.get(name) if "online" in upcoming["mode"].lower() else None} if upcoming else None,
             "slots": week_slots,
             "teachers": _teachers(name, week_slots, by_course, moodle_courses),
-            "absences": {**attendance.status(name, kinds[name], record), "kind": kinds[name]} if name in kinds else None,
+            "absences": {**attendance.status(name, kinds[name], record), "kind": kinds[name], "rule": attendance.ALLOWED[kinds[name]]}
+            if name in kinds else None,
             "marks": {**_marks(marks[key]), "key": key} if (key := _marks_key(name, marks)) else None,
             "tasks": [{**_task(t), "course_ar": names.ar_by_en.get(name, "")} for t in open_now if _same(str(t["course"]), name)],
             "updates": [e for e in recent if owners.get(e.get("id")) == name][:4]})

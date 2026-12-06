@@ -555,7 +555,11 @@ university's system (`regdriver.py` is the only place that does), so it is off u
   you want to leave; what to do when nothing fits exactly (ask you first, the default, or take the closest and tell
   you); then check and start. *Check the portal now* only reads: it shows up to three schedules as a week table, what
   each one drops and adds, what it gives up, and, when nothing fits, which single rule you could let go of to get a
-  schedule. *Register this one* pins exactly those sections (`pins` in the goal) and needs a second press. If
+  schedule. Under the options, *Courses on the portal* lists every course the portal shows you and, for the ones read,
+  each section with its instructor, times, room and seats; *Read every course* (a deep look, up to 30 courses, paced,
+  read only) reads them all. *Choose* turns one section into an option (`choose`: checked from the look for the seat,
+  clashes and the portal's hour limit, never asking the portal); a full or closed one is *watched* and swapped to
+  when a seat opens. *Register this one* pins exactly those sections (`pins` in the goal) and needs a second press. If
   registration is closed, *Start watching* waits for it (every 30 s) and starts the moment it opens. A schedule
   that gives up something you asked for is never registered without your yes (`ask_first`): it tells you, shows the
   schedule, and waits in the app (*Yes, register it*); a yes is bound to that exact schedule (`autoregister.plan_signature`).
