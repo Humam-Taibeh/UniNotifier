@@ -229,6 +229,13 @@ def _walk_read_more(page, where: str, problems: list, shots: Path | None, name: 
     page.wait_for_timeout(200)
     if cards.locator(".feed-text").evaluate("e => e.clientHeight") != cut:
         problems.append(f"{where}: Show less did not fold the update back")
+    if not page.locator(".feed .week-table td").count():
+        problems.append(f"{where}: a timetable inside an update is not drawn as a table")
+    wide = page.evaluate("document.documentElement.scrollWidth - window.innerWidth")
+    if wide > 1:
+        problems.append(f"{where}: an update with a timetable is {wide}px wider than the screen")
+    if shots:
+        page.screenshot(path=str(shots / f"{name}-updates-table.png"), full_page=True)
     short = page.locator(".feed", has_text="The lab moves to Thursday")
     if short.locator(".feed-more").is_visible():
         problems.append(f"{where}: a short update has a Read more button")
@@ -623,7 +630,11 @@ def _home() -> Path:
         {"id": "1", "at": now - 7200, "kind": "moodle", "title": f"New file in {COURSE}: Lecture 9", "text": "", "url": "https://moodle.example.invalid/f"},
         {"id": "2", "at": now - 600, "kind": "message", "title": "A message from your instructor", "text": "The lab moves to Thursday.", "url": None},
         {"id": "3", "at": now - 900, "kind": "other", "title": "A long notice",
-         "text": "\n".join(f"Line {n} of a long invented notice." for n in range(1, 11)), "url": None}]),
+         "text": "\n".join(f"Line {n} of a long invented notice." for n in range(1, 11)), "url": None},
+        {"id": "4", "at": now - 1200, "kind": "other", "title": "Your schedule is already the best one possible:",
+         "text": "\n".join(["18 hours, on campus Sun, Mon", "", "| Time | Sun | Mon |", "|---|---|---|",
+                            "| 9:30-11:00 | علم البيانات والذكاء الاصطناعي | X |", "| 11:00-12:30 | X | تراكيب البيانات (online) |"]),
+         "url": None}]),
         encoding="utf-8")
     return home
 
