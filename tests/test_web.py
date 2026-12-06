@@ -1754,6 +1754,28 @@ def test_time_left_is_exact_days_hours_minutes():
     assert "fmtLeft(r.due - now)" in script and "remaining(r.due - Date.now() / 1000)" in script, "reminders show it too"
 
 
+def test_every_average_has_its_out_of_four_line():
+    """The 100-point figure stays as it is; a small line under it says the same on the 4-point scale (value / 25), on
+    Me, Courses, the target result, the transcript's terms and the guest's page. The app's own function runs in node."""
+    import json
+    import shutil
+    import subprocess
+    from uninotifier.web import server
+    script = (server.STATIC_DIR / "app.js").read_text(encoding="utf-8")
+    source = re.search(r"function ofFour\(value\) \{.*?\n\}\n", script, re.S).group(0)
+    node = shutil.which("node")
+    assert node, "node is needed to run the app's own functions in the offline suite"
+    program = ("const h = (tag, props) => props;\n" + source + "console.log(JSON.stringify([ofFour(100), ofFour(80), ofFour(66.6),"
+               " ofFour(0), ofFour(null), ofFour(undefined)]));\n")
+    done = subprocess.run([node, "-"], input=program, capture_output=True, text=True, encoding="utf-8", timeout=180)
+    assert done.returncode == 0, done.stderr
+    got = [None if x is None else x["text"] for x in json.loads(done.stdout)]
+    assert got == ["≈ 4.00 / 4", "≈ 3.20 / 4", "≈ 2.66 / 4", "≈ 0.00 / 4", None, None], got
+    for place in ("ofFour(g.cumulative)", "ofFour(gr.cumulative)", "ofFour(r.cgpa)", "ofFour(term.average)",
+                  "ofFour(term.cumulative)", "(Number(gr.projected) / 25)", "(Number(r.semester) / 25)", "(avg / 25)"):
+        assert place in script, place
+
+
 def test_today_says_registration_is_open_only_while_the_watch_has_just_seen_it_open():
     """The Today banner follows registration_watch: shown while the last look (under ten minutes old) saw it open, gone
     when it closes or when the watch has gone quiet."""

@@ -838,3 +838,6 @@ details.term[open] { background: var(--bg); padding-bottom: 10px; }
 .reg-save { position: sticky; bottom: calc(env(safe-area-inset-bottom) + 100px); padding-top: 8px; }
 .reg-check { display: flex; flex-direction: column; gap: 6px; align-items: stretch; }
 .reg-check .muted { text-align: center; }
+
+.four { display: block; font-size: 12px; font-weight: 400; color: var(--muted); line-height: 1.3; }
+.stack-tight { display: flex; flex-direction: column; align-items: flex-end; gap: 0; }

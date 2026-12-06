@@ -7,6 +7,7 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Added
+- **Every average also shows its out-of-4 value**: the 100-point figure stays as it is, and a small line under it says the same on the 4-point scale (the figure divided by 25), on Me, Courses, the target result, the transcript's terms and a guest's page.
 - **Registration banner on Today**, only while registration is open (the watch looked within ten minutes and saw it open); it leads to Register for me and disappears when registration closes.
 - **Register for me: the portal's courses, with every section.** After a check, a list shows each course the portal
   lists for you; open one to see its sections: instructor, days and times, room and seats left (*Open*, *Full*,

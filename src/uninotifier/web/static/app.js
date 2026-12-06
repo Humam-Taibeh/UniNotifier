@@ -863,6 +863,12 @@ function fmtNumber(value, digits) {
   return value === null || value === undefined ? "—" : Number(value).toFixed(digits === undefined ? 1 : digits);
 }
 
+/* The same average on the 4-point scale, a small line under the 100-point figure: value / 100 * 4. */
+function ofFour(value) {
+  if (value === null || value === undefined) return null;
+  return h("small", { class: "four num", text: "≈ " + (Number(value) / 25).toFixed(2) + " / 4" });
+}
+
 function num(value) {
   if (value === null || value === undefined) return "—";
   const n = Number(value);
@@ -2127,7 +2133,7 @@ function viewMe(d) {
   const left = deg ? Math.max(deg.term > 0 ? deg.after : deg.remaining, 0) : null;
   const head = pageHead(t("me"), t("meSub"));
   const stats = enter(card({ class: "card stats" },
-    h("div", { class: "stat" }, h("b", { class: "num", text: fmtNumber(g.cumulative, 2) }), h("span", { text: t("gpaNow") })),
+    h("div", { class: "stat" }, h("b", { class: "num", text: fmtNumber(g.cumulative, 2) }), ofFour(g.cumulative), h("span", { text: t("gpaNow") })),
     h("div", { class: "stat" }, h("b", { class: "num" }, deg ? String(deg.passed) : "—", deg ? h("small", { text: ` / ${deg.degree}` }) : null),
       h("span", { text: deg ? t("hoursDone", { n: left }) : t("notYet") }))), 1);
   const list = (items) => card({ class: "card list" }, items.map(([name, sub]) =>
@@ -2144,8 +2150,8 @@ function viewGrades(gr) {
   const f = gr.finals;
   const parts = [pageHead(t("grades"), t("gradesSub")), coursesSwitch()];
   parts.push(enter(card({ class: "card summary" },
-    h("div", { class: "grow" }, h("span", { class: "label", text: t("gpaNow") }), h("b", { class: "big num", text: fmtNumber(gr.cumulative, 2) }),
-      h("span", { class: "muted", text: t("gpaWith", { x: fmtNumber(gr.projected, 2) }) })),
+    h("div", { class: "grow" }, h("span", { class: "label", text: t("gpaNow") }), h("b", { class: "big num", text: fmtNumber(gr.cumulative, 2) }), ofFour(gr.cumulative),
+      h("span", { class: "muted", text: t("gpaWith", { x: fmtNumber(gr.projected, 2) + " (≈ " + (Number(gr.projected) / 25).toFixed(2) + " / 4)" }) })),
     h("a", { href: "#need", class: "btn primary inline", text: t("need") })), 1));
   const rows = gr.courses.map((c) => {
     const [mark] = marksSummary(c);
@@ -2286,7 +2292,7 @@ function viewNeed(gr, wanted) {
         h("div", { class: "result" + (r.status === "out_of_reach" ? " bad" : "") },
           h("strong", { text: t("st_" + r.status) }),
           r.needed !== null && r.needed !== undefined && r.status !== "secured" ? h("p", { text: t("eachNeeds", { x: num(Math.ceil(r.needed)) }) }) : null,
-          r.semester !== null && r.semester !== undefined ? h("p", { class: "muted", text: t("endsAt", { s: fmtNumber(r.semester, 1), c: fmtNumber(r.cgpa, 2) }) }) : null),
+          r.semester !== null && r.semester !== undefined ? h("p", { class: "muted", text: t("endsAt", { s: fmtNumber(r.semester, 1) + " (≈ " + (Number(r.semester) / 25).toFixed(2) + " / 4)", c: fmtNumber(r.cgpa, 2) + " (≈ " + (Number(r.cgpa) / 25).toFixed(2) + " / 4)" }) }) : null),
         each.length ? card({ class: "card padded table" }, each) : null), 3));
     }
   }
@@ -2600,7 +2606,8 @@ function termsSection(terms) {
   const rows = terms.map((term, n) => h("details", { class: "term", open: n === 0 || null },
     h("summary", {}, h("span", { class: "grow", dir: "auto", text: termName(term.term) }),
       term.in_progress ? h("span", { class: "muted small", text: t("inProgress") })
-        : [h("b", { class: "num", text: fmtNumber(term.average, 1) }), h("span", { class: "muted num", text: fmtNumber(term.cumulative, 2) })],
+        : [h("span", { class: "stack-tight" }, h("b", { class: "num", text: fmtNumber(term.average, 1) }), ofFour(term.average)),
+          h("span", { class: "stack-tight" }, h("span", { class: "muted num", text: fmtNumber(term.cumulative, 2) }), ofFour(term.cumulative))],
       icon("down", 14)),
     term.courses.map((c) => h("div", { class: "line kv" }, h("span", { class: "grow", dir: "auto", text: inLang(c.name_en, c.name_ar) }),
       h("b", { class: "num" + (c.passed === false ? " danger" : ""), text: c.mark === null || c.mark === undefined ? "—" : num(c.mark) })))));
@@ -2800,7 +2807,7 @@ function thisTermCard(r) {
   return h("section", { class: "stack" },
     sectionTitle(t("termMarksTitle")),
     h("p", { class: "muted small together-facts", text: t("publishedOf", { a: out.length, b: term.courses.length })
-      + (avg !== null ? " · " + t("avgSoFar", { x: fmtNumber(avg, 1) }) : "") }),
+      + (avg !== null ? " · " + t("avgSoFar", { x: fmtNumber(avg, 1) + " (≈ " + (avg / 25).toFixed(2) + " / 4)" }) : "") }),
     card({ class: "card list" }, term.courses.map((c) => {
       const has = c.mark !== null && c.mark !== undefined;
       const low = has && Number(c.mark) < (r.pass_mark || 50);
@@ -2817,7 +2824,7 @@ function guestSummary(g) {
   return card({ class: "card padded wide" },
     h("div", { class: "line" }, h("span", { class: "tile olive" }, icon("guest", 18)), h("strong", { class: "grow", dir: "auto", text: t("guestOf", { u: g.user }) })),
     h("div", { class: "stats inline-stats" },
-      h("div", { class: "stat" }, h("b", { class: "num", text: fmtNumber(r.cgpa, 2) }), h("span", { text: t("cgpaNow") })),
+      h("div", { class: "stat" }, h("b", { class: "num", text: fmtNumber(r.cgpa, 2) }), ofFour(r.cgpa), h("span", { text: t("cgpaNow") })),
       h("div", { class: "stat" }, h("b", { class: "num" }, num(deg ? deg.passed : r.passed_hours), deg ? h("small", { text: ` / ${num(deg.degree)}` }) : null),
         h("span", { text: t("passedHours") }))),
     r.portal_cgpa !== null && r.portal_cgpa !== undefined && r.cgpa !== r.portal_cgpa
