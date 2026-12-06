@@ -1371,7 +1371,7 @@ def test_a_friends_record_once_in_the_app():
                                                                           "record_cgpa": 52.4, "record_hours": 12.0},
                                            [], [], {"semesters": semesters, "status": "منتظم"}),
                "grades": portal.Result("grades", True, data={"results": [{"code": "0101221", "mark": 64.0}]}),
-               "balance": portal.Result("balance", True, None, [finance]),
+               "balance": portal.Result("balance", True, None, [finance], {"balance": 225.0}),
                "home": portal.Result("home", True, data={"timetable": [
                    {"code": "0101221", "name": "جبر خطي (1)", "section": "2", "time": "[ 09:30_11:00 ] ح (و) ث (ك)"}]})}
     calls, release = [], threading.Event()
@@ -1431,6 +1431,7 @@ def test_a_friends_record_once_in_the_app():
         assert secret not in json.dumps(shown, ensure_ascii=False) and secret not in repr(web_guest._session)
         assert r["cgpa"] == 52.4 and r["portal_cgpa"] == 52.0 and r["passed_hours"] == 6.0 and r["major"] == "نظم المعلومات"
         assert r["status"] == "Regular / Good Standing" and r["status_ar"] == "منتظم"
+        assert r["fees"] == {"due": 225.0}, "what a friend owes is shown with their registration"
         assert [t["in_progress"] for t in r["terms"]] == [True, False, False]
         assert r["terms"][0]["courses"][0]["mark"] == 64.0, "this term's published mark fills in"
         assert r["terms"][2]["courses"][0]["repeated"] is True, "Databases is being retaken: the old attempt is replaced"

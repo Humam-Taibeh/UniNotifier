@@ -91,7 +91,7 @@ const STRINGS = {
     gRegHeld: "Registered now", gRegEmpty: "They have not registered any course yet.", gRegUnconfirmed: "not confirmed",
     gRegCould: "What they could register", gRegNoOptions: "Nothing fits their open courses right now.",
     gRegNote: "Read only. I never register or change anything for a friend.",
-    regInfo: "How this works", regStatus: "What this means", regChoices: "Your choices", regCheckAgain: "Check the portal again",
+    regInfo: "How this works", regChoices: "Your choices", regCheckAgain: "Check the portal again",
     regCheckStart: "Check and start", regChange: "Change my choices",
     regIntroInfo: "You answer a few short questions: which courses, which days, what time of day. Then I read the portal and show you the schedules I could make. Nothing changes on the portal until you press a button and confirm.",
     reg1TitleInfo: "Only courses your study plan lets you take now are shown. Choose them yourself, or let me choose the ones that fit your answers best.",
@@ -123,6 +123,7 @@ const STRINGS = {
     regStyle: "How to arrange my week", regStyleFew: "Fewest days", regStyleLight: "Lighter days",
     regRuleFew: "Fewest days on campus, even if the days are long.", regRuleLight: "Lighter days, even if there are more of them.",
     regStyleInfo: "Let the app choose: I pick what suits your other answers, usually the fewest days. Fewest days: all your lectures on as few days as possible. Lighter days: lectures spread over more days, so no day is a long one. This is a wish, not a rule: your courses and the times you set come first.",
+    gFees: "Fees", gFeesDue: "{n} JD due", gFeesCredit: "{n} JD in credit", gFeesClear: "Nothing due",
     regOf: "Step {n} of {total}", regBack: "Back", regNext: "Next",
     reg1Title: "Which courses?",
     reg2Title: "Which days do you like to come?",
@@ -134,7 +135,7 @@ const STRINGS = {
     regMine: "I will choose",
     regMust: "must have", regHoursTitle: "How many hours?", regHoursUnit: "{n} hours",
     regNoCourses: "I cannot see which courses you may take yet. Open Degree plan first.",
-    regMaxDays: "Days on campus", regAny: "Any", regNoPref: "No preference",
+    regMaxDays: "Days on campus",
     regFirst: "First lecture not before", regLast: "I want to leave by",
     regAsk: "Ask me first",
     regGo: "Go ahead",
@@ -351,7 +352,7 @@ const STRINGS = {
     gRegHeld: "مسجّل هلأ", gRegEmpty: "لسا ما سجّل ولا مادة.", gRegUnconfirmed: "مش مثبّت",
     gRegCould: "شو ممكن يسجّل", gRegNoOptions: "ما في اشي مناسب من موادهم المفتوحة هلأ.",
     gRegNote: "قراءة بس. ما بسجّل ولا بغيّر اشي لأي صديق.",
-    regInfo: "كيف بيشتغل", regStatus: "شو يعني هاد", regChoices: "اختياراتك", regCheckAgain: "افحص البوابة مرة ثانية",
+    regInfo: "كيف بيشتغل", regChoices: "اختياراتك", regCheckAgain: "افحص البوابة مرة ثانية",
     regCheckStart: "افحص وابدأ", regChange: "غيّر اختياراتي",
     regIntroInfo: "بتجاوب كم سؤال قصير: أي مواد، أي أيام، أي وقت. بعدين بقرأ البوابة وبرجيك الجداول يلي ممكن أعملها. ما بتغيّر اشي على البوابة لحد ما تكبس زر وتأكّد.",
     reg1TitleInfo: "بتظهر بس المواد يلي خطتك الدراسية بتسمحلك تاخدها هسا. اختارها بنفسك، أو خلّيني أختار يلي بتناسب أجوبتك أكثر.",
@@ -383,6 +384,7 @@ const STRINGS = {
     regStyle: "كيف أرتب أسبوعي", regStyleFew: "أقل أيام", regStyleLight: "أيام أخف",
     regRuleFew: "أقل أيام دوام، حتى لو كانت الأيام طويلة.", regRuleLight: "أيام أخف، حتى لو صارت أكثر.",
     regStyleInfo: "خلي التطبيق يختار: بختار يلي بناسب باقي أجوبتك، وغالباً أقل أيام. أقل أيام: كل محاضراتك بأقل عدد أيام ممكن. أيام أخف: المحاضرات موزعة على أيام أكثر فما يكون في يوم طويل. هاي رغبة مش شرط: موادك والأوقات يلي حددتها بتيجي أول.",
+    gFees: "الرسوم", gFeesDue: "عليه {n} دينار", gFeesCredit: "له {n} دينار", gFeesClear: "ما عليه اشي",
     regOf: "الخطوة {n} من {total}", regBack: "رجوع", regNext: "التالي",
     reg1Title: "أي مواد؟",
     reg2Title: "أي أيام بتحب تداوم؟",
@@ -394,7 +396,7 @@ const STRINGS = {
     regMine: "أنا بختار",
     regMust: "لازم", regHoursTitle: "كم ساعة؟", regHoursUnit: "{n} ساعات",
     regNoCourses: "لسا ما بشوف المواد يلي بتسمحلك. افتح الخطة الدراسية أول.",
-    regMaxDays: "أيام الدوام", regAny: "أي عدد", regNoPref: "ما يفرق",
+    regMaxDays: "أيام الدوام",
     regFirst: "أول محاضرة مش قبل", regLast: "بدي أروح قبل",
     regAsk: "اسألني أول",
     regGo: "كمّل",
@@ -2727,7 +2729,7 @@ function guestRecord(g) {
   } else if (tab === "together") {
     parts.push(enter(h("section", { class: "stack" }, togetherSection(g)), i++));
   } else if (tab === "register") {
-    parts.push(enter(guestRegister(r.register), i++));
+    parts.push(enter(guestRegister(r.register, r.fees), i++));
   } else {
     const term = thisTermCard(r);
     if (term) parts.push(enter(term, i++));
@@ -2740,11 +2742,20 @@ function guestRecord(g) {
   return parts;
 }
 
-function guestRegister(x) {
+function guestFees(fees) {
+  /* Whether they owe the university anything: a student with fees due can be stopped at registration. */
+  if (!fees || typeof fees.due !== "number") return null;
+  const due = fees.due, text = due > 0 ? t("gFeesDue", { n: Math.round(due * 100) / 100 }) : due < 0 ? t("gFeesCredit", { n: Math.round(-due * 100) / 100 }) : t("gFeesClear");
+  return card({ class: "card padded" }, h("div", { class: "reg-line" }, h("span", { text: t("gFees") }),
+    h("strong", { class: due > 0 ? "danger-text" : "", dir: "auto", text })));
+}
+
+function guestRegister(x, fees) {
   /* A friend's registration, read only: what they hold now, and what their open courses would allow. */
   const note = h("p", { class: "foot", text: t("gRegNote") });
-  if (!x || x.error || !["closed", "unavailable", "ready"].includes(x.state)) return h("div", { class: "stack" }, emptyCard(t("gRegNone")), note);
-  if (x.state !== "ready") return h("div", { class: "stack" }, emptyCard(x.state === "closed" ? t("gRegClosed") : t("gRegNone")), note);
+  const money = guestFees(fees);
+  if (!x || x.error || !["closed", "unavailable", "ready"].includes(x.state)) return h("div", { class: "stack" }, money, emptyCard(t("gRegNone")), note);
+  if (x.state !== "ready") return h("div", { class: "stack" }, money, emptyCard(x.state === "closed" ? t("gRegClosed") : t("gRegNone")), note);
   const held = (x.held || []).length
     ? card({ class: "card list" }, x.held.map((c) => h("div", { class: "row slim" },
       rowText(c.name, `${t("regHoursUnit", { n: c.hours })} · ${c.confirmed ? "" : t("gRegUnconfirmed")}`.replace(/ · $/, "")))))
@@ -2754,7 +2765,7 @@ function guestRegister(x) {
       h("span", { class: "muted small", text: o.summary }), regGrid(o.grid),
       o.drops.length || o.adds.length ? h("ul", { class: "reg-rules" }, [...o.adds.map((v) => h("li", { dir: "auto", text: t("regAdd", { x: v }) }))]) : null))
     : [emptyCard(t("gRegNoOptions"))];
-  return h("div", { class: "stack" }, h("h2", { class: "group-title", text: t("gRegHeld") }), held,
+  return h("div", { class: "stack" }, money, h("h2", { class: "group-title", text: t("gRegHeld") }), held,
     h("h2", { class: "group-title", text: t("gRegCould") }), options, note);
 }
 

@@ -717,6 +717,9 @@ def test_the_register_page_walks_from_a_goal_to_a_yes():
         assert not problem and [w["code"] for w in answer["goal"]["wants"]] == ["1000001", "1000002"], "the app chooses from what you may take"
         saved = autoregister._read(autoregister.GOAL_FILE)
         assert saved["armed"] is False and "evil" not in saved and saved["pick_for_me"] is True
+        autoregister.STATE_FILE.write_text('{"status": "done"}', encoding="utf-8")
+        assert register.act({"action": "save", "goal": {"pick_for_me": True, "hours": [12, 18]}})[0]["status"] == "off", \
+            "new choices: an old run's Done is not shown for them"
         portal.credentials = lambda: None
         assert register.act({"action": "start"})[0] is None and not written, "no portal login: nothing starts"
         portal.credentials = lambda: ("user", "secret")

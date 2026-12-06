@@ -27,6 +27,8 @@ All notable changes to this project are documented here. The format follows
   gone; *Check now* stays in Settings.
 
 ### Added
+- **A friend's fees** show first in Look up a friend, tab Registration (nothing due, an amount due, or in credit),
+  read from the financial page already read for their record.
 - **Settings: Register for me** switch. Off, nothing watches the portal and a run that is going on stops; it is also what
   *Start watching* turns on. Watching only ever runs between pressing Start and its end time (8 hours to 1 week), and
   ends by itself when done.
@@ -276,6 +278,7 @@ All notable changes to this project are documented here. The format follows
 - `SECURITY.md` says what is kept, where, and who can see it.
 
 ### Fixed
+- **Register for me showed an old run's "Done" for new choices**: saving new choices now clears the old run's state.
 - **The app's bottom bar vanished when the PC could not be reached at the start** (a phone waking up, a weak
   connection): the last data showed but the bar was hidden until a first answer came. The bar now stays whenever a
   screen is shown, a bar above says the PC cannot be reached and the app tries again every few seconds, and it looks
