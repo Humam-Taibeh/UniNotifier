@@ -111,13 +111,14 @@ const STRINGS = {
     regWatchInfo: "From now until the end of this time I look at the portal every 30 seconds while registration is closed, and start the moment it opens. After that time it stops by itself. You can turn it off at any time.",
     regChoicesInfo: "These are the answers I act on. Change them whenever you like. If it is watching, changing turns it off first, so nothing happens while you edit.",
     regLetApp: "Let the app choose", regTagRules: "Rules: I always follow these", regTagWishes: "Wishes: I try, and may bend them",
-    regTagNeeded: "Needed", regTagOptional: "Optional: skip it and the app chooses", regNoWishes: "None. The app chooses.",
+    regNoWishes: "None. The app chooses.",
     regWishesInfo: "Rules are what I always keep: the courses, the hours, and asking you first. Wishes are days and times you prefer. I try to meet them, but if they cannot all be met I take the closest schedule and tell you what I gave up. Leave a wish empty and the app chooses the best for you.",
     regSt_waiting: "Registration is not open yet. I look at the portal every 30 seconds and start the moment it opens. You can turn me off at any time.",
     regSt_working: "Registration is open. I am looking at the courses and sections now and I will message you when I am done.",
     regSt_asks: "Nothing fits all your choices. Below is the closest schedule and what it gives up. I register nothing until you say yes.",
     regSt_done: "I finished. Your schedule is the closest one I could make to your choices. Change your choices to look again.",
     regSt_off: "Nothing is running. I do nothing until you press Check and start.",
+    onlineTag: "online", regOpenNow: "Registration is open now",
     regOf: "Step {n} of {total}", regBack: "Back", regNext: "Next",
     reg1Title: "Which courses?",
     reg2Title: "Which days do you like to come?",
@@ -366,13 +367,14 @@ const STRINGS = {
     regWatchInfo: "من هسا لحد نهاية هالمدة بشيك البوابة كل 30 ثانية وهي مسكّرة، وببلش أول ما تفتح. بعدها بيوقف لحاله. بتقدر تطفيه بأي وقت.",
     regChoicesInfo: "هاي الأجوبة يلي بشتغل عليها. غيّرها وقت ما بدك. إذا كان عم يراقب، التغيير بيطفيه أول، فما بيصير اشي وانت عم تعدّل.",
     regLetApp: "خلي التطبيق يختار", regTagRules: "قواعد: بلتزم فيها دايماً", regTagWishes: "رغبات: بحاول، وممكن أتنازل عنها",
-    regTagNeeded: "لازم", regTagOptional: "اختياري: إذا تركته بختار التطبيق", regNoWishes: "ولا وحدة. التطبيق بيختار.",
+    regNoWishes: "ولا وحدة. التطبيق بيختار.",
     regWishesInfo: "القواعد هي يلي بلتزم فيها دايماً: المواد والساعات وإني أسألك أول. الرغبات هي أيام وأوقات بتفضلها. بحاول أحققها، وإذا ما ضبطت كلها بآخذ أقرب جدول وبقلك شو تنازلت عنه. اترك أي رغبة فاضية وبيختار التطبيق الأنسب إلك.",
     regSt_waiting: "التسجيل لسا ما فتح. بشيك البوابة كل 30 ثانية وببلش أول ما يفتح. بتقدر تطفيني بأي وقت.",
     regSt_working: "التسجيل مفتوح. عم أشوف المواد والشعب هسا وببعتلك رسالة لما أخلص.",
     regSt_asks: "ما في جدول بناسب كل اختياراتك. تحت أقرب جدول وشو بيتنازل عنه. ما بسجّل اشي لحد ما تقول أيوا.",
     regSt_done: "خلصت. جدولك هو أقرب واحد قدرت أعمله لاختياراتك. غيّر اختياراتك إذا بدك أشوف من جديد.",
     regSt_off: "ما في اشي شغّال. ما بعمل اشي لحد ما تكبس افحص وابدأ.",
+    onlineTag: "أونلاين", regOpenNow: "التسجيل مفتوح هسا",
     regOf: "الخطوة {n} من {total}", regBack: "رجوع", regNext: "التالي",
     reg1Title: "أي مواد؟",
     reg2Title: "أي أيام بتحب تداوم؟",
@@ -1883,12 +1885,14 @@ function feedText(e) {
   /* The text, at most four lines. When it is longer, "Read more" opens all of it and "Show less" folds it back. The
      button appears only if the text really is cut (measured once the card is on the screen), so a short text never has one. */
   const key = e.at + "|" + feedTitle(e), open = feedOpen.has(key);
-  const p = h("p", { class: "feed-text" + (open ? " open" : ""), dir: "auto", text: e.text });
+  const lines = e.text.split("\n"), table = weekTable(lines);            // a timetable in the text is drawn, not typed
+  const words = table ? lines.filter((l) => !l.trim().startsWith("|")).join("\n").trim() : e.text;
+  const p = h("p", { class: "feed-text" + (open ? " open" : ""), dir: "auto", text: words, hidden: !words || null });
   const more = h("button", { type: "button", class: "text-btn feed-more", hidden: !open || null, "aria-expanded": String(open),
     text: open ? t("showLess") : t("readMore"),
     onClick: () => { if (feedOpen.has(key)) feedOpen.delete(key); else feedOpen.add(key); render(); } });
   if (!open) requestAnimationFrame(() => { if (p.isConnected && p.scrollHeight > p.clientHeight + 1) more.hidden = false; });
-  return [p, more];
+  return [p, more, table];
 }
 
 function feedCard(e, now, fresh) {
@@ -3215,8 +3219,24 @@ function regWatch() {
   reg.timer = setTimeout(async () => { await loadTab("register"); if (app.tab === "register" && !typing()) render(); }, d.looking ? 3000 : 10000);
 }
 
+function weekTable(lines) {
+  /* A week written as a text table (| Time | Sun | ... |) drawn as a real table: a row per time, a column per day. */
+  const rows = (lines || []).filter((l) => l.trim().startsWith("|")).map((l) => l.trim().replace(/^\||\|$/g, "").split("|").map((c) => c.trim()));
+  const body = rows.filter((r) => !r.every((c) => /^:?-{2,}:?$/.test(c)));
+  if (body.length < 2) return null;
+  const days = REG_DAYS[prefs.lang] || REG_DAYS.en;
+  const cell = (c) => {
+    if (c === "X" || c === "") return h("td", { class: "none", text: "·" });
+    const online = c.endsWith("(online)");
+    return h("td", { dir: "auto" }, online ? c.slice(0, -8).trim() : c, online ? h("span", { class: "wk-online", text: t("onlineTag") }) : null);
+  };
+  return h("div", { class: "week-wrap" }, h("table", { class: "week-table" },
+    h("thead", {}, h("tr", {}, body[0].map((c, i) => h("th", { text: i === 0 ? "" : days[c] || c })))),
+    h("tbody", {}, body.slice(1).map((r) => h("tr", {}, r.map((c, i) => i === 0 ? h("th", { class: "time", dir: "ltr", text: c }) : cell(c)))))));
+}
+
 function regGrid(lines) {
-  return h("pre", { class: "reg-grid", dir: "ltr", text: (lines || []).join("\n") });
+  return weekTable(lines) || h("p", { class: "muted small", text: (lines || []).join(" ") });
 }
 
 function regLine(title, key, end) {
@@ -3315,8 +3335,6 @@ function regSteps(d) {
   return h("div", { class: "reg-wrap" },
     h("div", { class: "reg-top" }, h("span", { class: "muted small", text: t("regOf", { n: reg.step, total: REG_STEPS }) }), dots),
     h("div", { class: "reg-head" }, h("h2", { class: "reg-title", dir: "auto", text: t("reg" + reg.step + "Title") }), infoButton("reg" + reg.step + "Title")),
-    reg.step < REG_STEPS ? h("span", { class: "reg-tag" + (reg.step === 1 || reg.step === 5 ? " firm" : ""),
-      text: reg.step === 1 || reg.step === 5 ? t("regTagNeeded") : t("regTagOptional") }) : null,
     h("div", { class: "reg-body" }, body), nav);
 }
 
@@ -3340,11 +3358,12 @@ function regOptionCard(o, i) {
 
 function regReview(d) {
   const g = regDraft(d), look = d.look, kids = [card({ class: "card padded" }, regRules(g, d))];
-  kids.push(h("button", { type: "button", class: "btn soft", disabled: d.busy || d.looking || !!reg.busy || !d.login || null,
+  kids.push(h("button", { type: "button", class: "btn " + (look ? "soft" : "primary"), disabled: d.busy || d.looking || !!reg.busy || !d.login || null,
     onClick: async () => { reg.sure = -1; regTake(await regAct({ action: "look", goal: g }, "look")); render(); },
     text: d.looking ? t("regChecking") : t("regCheck") }));
   if (!d.login) kids.push(h("p", { class: "foot", text: t("regLogin") }));
   if (look && !d.looking) {
+    if (look.state !== "closed" && look.state !== "unavailable" && look.state !== "error") kids.push(h("span", { class: "reg-tag firm", text: t("regOpenNow") }));
     if (look.state === "closed" || look.state === "unavailable" || look.state === "error") {
       kids.push(card({ class: "card padded" }, h("strong", { text: look.state === "error" ? t("regNoAnswer") : t("regClosed") }),
         look.state === "error" && look.text ? h("p", { class: "muted", text: look.text }) : null));
@@ -3356,14 +3375,17 @@ function regReview(d) {
         (look.missing || []).map((m) => h("p", { class: "muted small", dir: "auto", text: `${m.want}: ${m.reason}` }))));
     }
   }
-  kids.push(card({ class: "card padded" }, regLine(t("regWatch"), "regWatch"),
-      segmented(t("regWatch"), [[8, t("regH8")], [24, t("regD1")], [72, t("regD3")], [168, t("regD7")]], reg.watch, (v) => { reg.watch = v; render(); })),
-    h("button", { type: "button", class: "btn primary", disabled: !!reg.busy || !d.login || !(g.pick_for_me || g.wants.length) || null,
-      onClick: async () => {
-        const end = new Date(Date.now() + reg.watch * 3600 * 1000), pad = (n) => String(n).padStart(2, "0");
-        g.until = `${end.getFullYear()}-${pad(end.getMonth() + 1)}-${pad(end.getDate())}T${pad(end.getHours())}:${pad(end.getMinutes())}:00`;
-        const a = await regAct({ action: "start", goal: g }, "start"); regTake(a); if (a) { reg.step = 0; reg.draft = null; notify(t("regOn")); } render();
-      }, text: reg.busy === "start" ? "…" : t("regStart") }));
+  const shut = look && !d.looking && (look.state === "closed" || look.state === "unavailable" || look.state === "error");
+  if (shut) {
+    kids.push(card({ class: "card padded" }, regLine(t("regWatch"), "regWatch"),
+        segmented(t("regWatch"), [[8, t("regH8")], [24, t("regD1")], [72, t("regD3")], [168, t("regD7")]], reg.watch, (v) => { reg.watch = v; render(); })),
+      h("button", { type: "button", class: "btn primary", disabled: !!reg.busy || !d.login || !(g.pick_for_me || g.wants.length) || null,
+        onClick: async () => {
+          const end = new Date(Date.now() + reg.watch * 3600 * 1000), pad = (n) => String(n).padStart(2, "0");
+          g.until = `${end.getFullYear()}-${pad(end.getMonth() + 1)}-${pad(end.getDate())}T${pad(end.getHours())}:${pad(end.getMinutes())}:00`;
+          const a = await regAct({ action: "start", goal: g }, "start"); regTake(a); if (a) { reg.step = 0; reg.draft = null; notify(t("regOn")); } render();
+        }, text: reg.busy === "start" ? "…" : t("regStart") }));
+  }
   return h("div", { class: "reg-body" }, kids);
 }
 

@@ -7,6 +7,9 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Changed
+- **A timetable is drawn as a table**, in Register for me and in Updates (it was typed text that ran off the screen).
+  Register for me offers *Keep watching* only while registration is closed; when it is open it says so and shows the
+  schedules to register. The *Optional* / *Needed* tags on the steps are gone: *Let the app choose* says it already.
 - **Register for me, clearer**: your choices are split into *Rules* (courses, hours, asking you first) and *Wishes*
   (days and times, which it may bend). Each step says whether it is needed or optional, every optional answer has
   *Let the app choose*, and the status note explains only the state you are in. *Practice on a pretend portal* is
