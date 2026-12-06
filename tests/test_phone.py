@@ -11,6 +11,11 @@ from pathlib import Path
 from test_web import _Server, _isolated_auth, _isolated_feed
 
 
+def app_css() -> str:
+    from support import app_css as joined
+    return joined()
+
+
 def app_js() -> str:
     from support import app_js as joined
     return joined()
@@ -889,7 +894,7 @@ def test_the_app_behaves_like_an_app_not_a_web_page():
     import re
     static = Path(__file__).resolve().parent.parent / "src" / "uninotifier" / "web" / "static"
     page = (static / "index.html").read_text(encoding="utf-8")
-    css = (static / "app.css").read_text(encoding="utf-8")
+    css = app_css()
     js = app_js()
     manifest = json.loads((static / "manifest.webmanifest").read_text(encoding="utf-8"))
     viewport = re.search(r'<meta name="viewport" content="([^"]+)"', page).group(1)

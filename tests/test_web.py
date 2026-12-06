@@ -335,7 +335,7 @@ def test_the_app_files_are_safe_and_complete():
     from uninotifier.web import server
     static = server.STATIC_DIR
     for name, _ in server.STATIC.values():
-        assert (static / name).is_file(), name
+        assert name == "app.css" or (static / name).is_file(), name
     for page in ((static / "index.html").read_text(encoding="utf-8"), server.PAIR_PAGE):
         assert not re.search(r"<script(?![^>]*\bsrc=)", page) and "<style" not in page and " style=" not in page
     assert server.PAIR_PAGE.count("{code}") == 1
@@ -1849,6 +1849,8 @@ def test_the_app_is_split_into_small_scripts_in_the_order_the_page_runs_them():
         assert count <= (600 if name != "js/10-strings.js" else 700), (name, count)
     assert sorted(p.name for p in (static / "js").glob("*.js")) == sorted(n.split("/")[1] for n in server.SCRIPTS), "every script is listed"
     assert not (static / "app.js").exists()
+    assert [p.name for p in sorted((static / "css").glob("*.css"))] == [n.split("/")[1] for n in server.STYLES], "every style part is listed"
+    assert not (static / "app.css").exists() and server.read_static("app.css").count(b"@font-face") == 1
 
 
 def test_today_says_registration_is_open_only_while_the_watch_has_just_seen_it_open():
