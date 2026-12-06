@@ -494,8 +494,8 @@ def _walk_register(page, where: str, problems: list, shots: Path | None, name: s
     for _ in range(5):                                                # steps 2..6
         page.locator(".reg-nav .btn.primary").click()
         page.wait_for_timeout(150)
-        if shots and _ == 0:
-            page.screenshot(path=str(shots / f"{name}-register-step2.png"), full_page=True)
+        if shots and _ in (0, 1):
+            page.screenshot(path=str(shots / f"{name}-register-step{_ + 2}.png"), full_page=True)
         if _ == 0 and not page.locator(".reg-days .chip.app.on").count():
             problems.append(f"{where}: the days step does not say the app chooses when nothing is picked")
         wide = page.evaluate("document.documentElement.scrollWidth - window.innerWidth")

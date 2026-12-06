@@ -86,7 +86,8 @@ class Prefs:
     max_days: int | None = None
     avoid_days: tuple = ()
     prefer_days: tuple = ()
-    compact: bool = True
+    compact: bool = True            # few days on campus, little waiting between lectures
+    spread: bool = False            # the other way round: light days, however many, instead of few long ones
 
 
 @dataclass
@@ -124,6 +125,11 @@ def goal_from_dict(data: dict) -> Goal:
                   rs.parse_clock(p["latest"]) if p.get("latest") else None,
                   int(p["max_days"]) if p.get("max_days") else None,
                   tuple(p.get("avoid_days") or ()), tuple(p.get("prefer_days") or ()), bool(p.get("compact", True)))
+    style = p.get("style") or ""
+    if style not in ("", "few", "light"):
+        raise ValueError("style must be empty, 'few' or 'light'")
+    if style == "light":
+        prefs.compact, prefs.spread = False, True
     for day in prefs.avoid_days + prefs.prefer_days:
         if day not in rs.WEEK:
             raise ValueError(f"unknown day {day!r}: use {', '.join(rs.WEEK)}")
@@ -256,11 +262,19 @@ def _score(picks: list, goal: Goal, wants_weight: dict, measured: tuple, hours: 
     must = sum(1 for p in picks if p.kind == "must")
     weight = sum(wants_weight.get(p.code, 0) for p in picks)
     preferred = sum(1 for d in days if d in goal.prefs.prefer_days)
-    compact = goal.prefs.compact
+    compact, spread = goal.prefs.compact, goal.prefs.spread
+    heavy = 0
+    if spread:                                                      # the longest day you would have, in minutes
+        per_day: dict = {}
+        for p in picks:
+            for slot in p.slots():
+                for day in slot.attends():
+                    per_day[day] = per_day.get(day, 0) + slot.end - slot.start
+        heavy = max(per_day.values(), default=0)
     stays = sum(1 for p in picks if p.code in holding
                 and {(sec.activity, sec.number) for sec in p.sections} <= holding[p.code])      # a tie keeps what you hold
     return (must, hours >= goal.hours_min, hours, -len(violations), weight,
-            -len(days) if compact else 0, -gap if compact else 0, preferred, -span if compact else 0, stays)
+            -len(days) if compact else -heavy, -gap if compact or spread else 0, preferred, -span if compact else 0, stays)
 
 
 def _search(items: list, fixed: list, goal: Goal, wants_weight: dict, keep: int, ignore_closed: bool,

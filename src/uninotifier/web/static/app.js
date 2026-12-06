@@ -119,6 +119,9 @@ const STRINGS = {
     regSt_done: "I finished. Your schedule is the closest one I could make to your choices. Change your choices to look again.",
     regSt_off: "Nothing is running. I do nothing until you press Check and start.",
     onlineTag: "online", regOpenNow: "Registration is open now",
+    regStyle: "How to arrange my week", regStyleFew: "Fewest days", regStyleLight: "Lighter days",
+    regRuleFew: "Fewest days on campus, even if the days are long.", regRuleLight: "Lighter days, even if there are more of them.",
+    regStyleInfo: "Let the app choose: I pick what suits your other answers, usually the fewest days. Fewest days: all your lectures on as few days as possible. Lighter days: lectures spread over more days, so no day is a long one. This is a wish, not a rule: your courses and the times you set come first.",
     regOf: "Step {n} of {total}", regBack: "Back", regNext: "Next",
     reg1Title: "Which courses?",
     reg2Title: "Which days do you like to come?",
@@ -146,7 +149,7 @@ const STRINGS = {
     regAsks: "I need your yes",
     regYes: "Yes, register it", regNo: "No, stop", regDone: "Done",
     regOff: "Switched off", regTurnOff: "Turn off",
-    regRuleAuto: "I choose the courses for you, {n} hours.", regRuleMine: "{n} hours from: {x}.", regRulePrefer: "You like to come on {x}.",
+    regRuleAuto: "I choose your courses, up to {n} hours.", regRuleMine: "Up to {n} hours from: {x}.", regRulePrefer: "You like to come on {x}.",
     regRuleAvoid: "You would rather skip {x}.", regRuleMax: "At most {n} days on campus.", regRuleFirst: "No lecture before {x}.",
     regRuleLast: "Leave by {x}.", regRuleAsk: "If nothing fits exactly, I ask you first.", regRuleGo: "If nothing fits exactly, I take the closest.", regIntro: "Answer a few questions. I show you what I would do before I do anything.",
     regBegin: "Begin", regLogin: "The portal user name and password are not set up.",
@@ -375,6 +378,9 @@ const STRINGS = {
     regSt_done: "خلصت. جدولك هو أقرب واحد قدرت أعمله لاختياراتك. غيّر اختياراتك إذا بدك أشوف من جديد.",
     regSt_off: "ما في اشي شغّال. ما بعمل اشي لحد ما تكبس افحص وابدأ.",
     onlineTag: "أونلاين", regOpenNow: "التسجيل مفتوح هسا",
+    regStyle: "كيف أرتب أسبوعي", regStyleFew: "أقل أيام", regStyleLight: "أيام أخف",
+    regRuleFew: "أقل أيام دوام، حتى لو كانت الأيام طويلة.", regRuleLight: "أيام أخف، حتى لو صارت أكثر.",
+    regStyleInfo: "خلي التطبيق يختار: بختار يلي بناسب باقي أجوبتك، وغالباً أقل أيام. أقل أيام: كل محاضراتك بأقل عدد أيام ممكن. أيام أخف: المحاضرات موزعة على أيام أكثر فما يكون في يوم طويل. هاي رغبة مش شرط: موادك والأوقات يلي حددتها بتيجي أول.",
     regOf: "الخطوة {n} من {total}", regBack: "رجوع", regNext: "التالي",
     reg1Title: "أي مواد؟",
     reg2Title: "أي أيام بتحب تداوم؟",
@@ -402,7 +408,7 @@ const STRINGS = {
     regAsks: "بدي موافقتك",
     regYes: "أيوا، سجّله", regNo: "لا، وقّف", regDone: "خلص",
     regOff: "مطفي", regTurnOff: "طفّيه",
-    regRuleAuto: "أنا بختار المواد عنك، {n} ساعات.", regRuleMine: "{n} ساعات من: {x}.", regRulePrefer: "بتحب تداوم {x}.",
+    regRuleAuto: "أنا بختار موادك، لحد {n} ساعات.", regRuleMine: "لحد {n} ساعات من: {x}.", regRulePrefer: "بتحب تداوم {x}.",
     regRuleAvoid: "بتفضل ما تداوم {x}.", regRuleMax: "على الأكثر {n} أيام دوام.", regRuleFirst: "ولا محاضرة قبل {x}.",
     regRuleLast: "بتروح قبل {x}.", regRuleAsk: "إذا ما في اشي مناسب بالضبط، بسألك أول.", regRuleGo: "إذا ما في اشي مناسب بالضبط، بآخذ الأقرب.", regIntro: "جاوب كم سؤال. برجيك شو رح أعمل قبل ما أعمل أي اشي.",
     regBegin: "ابدأ", regLogin: "اسم المستخدم وكلمة سر البوابة مش مضبوطين.",
@@ -3185,7 +3191,7 @@ function regDraft(d) {
   if (!reg.draft) {
     const g = d && d.goal;
     reg.draft = g ? JSON.parse(JSON.stringify(g)) : { pick_for_me: true, ask_first: true, wants: [], hours: [12, 18], mode: "fill", until: "",
-      prefs: { earliest: "", latest: "", max_days: null, avoid_days: [], prefer_days: [] } };
+      prefs: { earliest: "", latest: "", max_days: null, style: "", avoid_days: [], prefer_days: [] } };
   }
   return reg.draft;
 }
@@ -3285,6 +3291,7 @@ function regRules(g, d) {
   if (p.prefer_days.length) wishes.push(t("regRulePrefer", { x: list(p.prefer_days) }));
   if (p.avoid_days.length) wishes.push(t("regRuleAvoid", { x: list(p.avoid_days) }));
   if (p.max_days) wishes.push(t("regRuleMax", { n: p.max_days }));
+  if (p.style) wishes.push(t(p.style === "few" ? "regRuleFew" : "regRuleLight"));
   if (p.earliest) wishes.push(t("regRuleFirst", { x: p.earliest }));
   if (p.latest) wishes.push(t("regRuleLast", { x: p.latest }));
   const ul = (xs) => h("ul", { class: "reg-rules" }, xs.map((x) => h("li", { dir: "auto", text: x })));
@@ -3318,8 +3325,11 @@ function regSteps(d) {
     },
     2: () => [card({ class: "card padded" }, regChips("prefer_days", p))],
     3: () => [card({ class: "card padded" }, regChips("avoid_days", p)),
-      card({ class: "card padded" }, regLine(t("regMaxDays"), "regMaxDays",
-        regStepper(p.max_days || 6, 1, 6, (v) => { p.max_days = v >= 6 ? null : v; }, t("regMaxDays"), p.max_days ? String(p.max_days) : t("regLetApp"))))],
+      card({ class: "card padded reg-lines" },
+        regLine(t("regMaxDays"), "regMaxDays",
+          regStepper(p.max_days || 6, 1, 6, (v) => { p.max_days = v >= 6 ? null : v; }, t("regMaxDays"), p.max_days ? String(p.max_days) : t("regLetApp"))),
+        regLine(t("regStyle"), "regStyle"),
+        segmented(t("regStyle"), [["", t("regLetApp")], ["few", t("regStyleFew")], ["light", t("regStyleLight")]], p.style || "", (v) => { p.style = v; render(); }))],
     4: () => [card({ class: "card padded reg-lines" }, regTimeSelect(p, "earliest", t("regFirst"), "regFirst"), regTimeSelect(p, "latest", t("regLast"), "regLast"))],
     5: () => [h("div", { class: "stack", role: "radiogroup" },
       regChoice(t("regAsk"), "regAsk", g.ask_first, () => { g.ask_first = true; render(); }),
