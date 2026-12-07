@@ -4,6 +4,9 @@ What is new, in plain words, for the people who use UniNotifier. The bot shows t
 does not have yet when it tells its owner that a new version is ready (newest first; one entry is
 `## YYYY-MM-DD — Title`, then the text). The full list of changes is in [CHANGELOG.md](CHANGELOG.md).
 
+## 2026-12-07 — Your attendance, day by day
+- **Absences now has two tables**: every lecture of a course with its date and day and whether you were there, and each week with its days.
+
 ## 2026-12-07 — Updates you read yourself
 - **Unread stays unread until you tap it** (or press Mark all read), and unread updates stand out.
 - **Pictures**: an update that came with a screenshot has a Picture button. A problem of the bot shows in red.

@@ -385,7 +385,68 @@ function viewAttendance(w) {
           h("span", { class: "count", text: `${a.count} / ${a.allowed}` })),
         absenceCells(a), h("span", { class: "sub", text: absenceText(a) })),
       stepper(a.course, a))) : h("p", { class: "empty", text: t("noAbsences") }))), i++));
+  if ((w.history || []).length) {
+    parts.push(enter(attendByCourse(w), i++));
+    parts.push(enter(attendByWeek(w), i++));
+  }
   return h("div", { class: "page narrow" }, parts);
+}
+
+const ATTEND_MARK = { present: "✓", absent: "✗", unknown: "?" };
+
+function attendMark(state) {
+  return h("span", { class: "att-mark " + state, role: "img", "aria-label": t("att_" + state), text: ATTEND_MARK[state] || "?" });
+}
+
+function attendShortDate(stamp) {
+  return new Intl.DateTimeFormat(locale(), { day: "numeric", month: "short" }).format(new Date(isoDay(stamp) * 1000));
+}
+
+function attendByCourse(w) {
+  /* Each course, lecture by lecture: the date, the day and whether you were there (as you answered the bot). */
+  const name = new Map(w.attendance.map((a) => [a.course, inLang(a.course, a.course_ar)]));
+  const courses = w.attendance.map((a) => a.course);
+  return h("section", { class: "stack" }, sectionTitle(t("attByCourse"), infoButton("attByCourse")),
+    card({ class: "card list" }, courses.map((course) => {
+      const days = w.history.map((d) => [d.day, (d.courses.find((c) => c.course === course) || {}).state]).filter(([, s]) => s);
+      const missed = days.filter(([, s]) => s === "absent").length;
+      return h("details", { class: "term att-course" },
+        h("summary", {}, h("span", { class: "grow", dir: "auto", text: name.get(course) || course }),
+          h("span", { class: "muted small", text: t("attLectures", { n: days.length, m: missed }) }), icon("down", 14)),
+        days.length ? h("table", { class: "att-table" },
+          h("thead", {}, h("tr", {}, h("th", { text: t("attDate") }), h("th", { text: t("attDay") }), h("th", { text: t("attHere") }))),
+          h("tbody", {}, days.map(([day, state]) => h("tr", { class: state },
+            h("td", { class: "num", text: attendShortDate(day) }), h("td", { text: fmtWeekday(isoDay(day)) }), h("td", {}, attendMark(state))))))
+          : h("p", { class: "muted small", text: t("attNone") }));
+    })));
+}
+
+function attendByWeek(w) {
+  /* Week by week (Sunday first), newest open: each day with its courses and whether you were there. */
+  const name = new Map(w.attendance.map((a) => [a.course, inLang(a.course, a.course_ar)]));
+  const weeks = [];
+  for (const d of w.history) {
+    const at = new Date(isoDay(d.day) * 1000);
+    const sunday = new Date(at.getFullYear(), at.getMonth(), at.getDate() - at.getDay()).getTime() / 1000;
+    if (!weeks.length || weeks[weeks.length - 1].start !== sunday) weeks.push({ start: sunday, days: [] });
+    weeks[weeks.length - 1].days.push(d);
+  }
+  return h("section", { class: "stack" }, sectionTitle(t("attByWeek")),
+    card({ class: "card list terms" }, weeks.map((wk, n) => {
+      const all = wk.days.flatMap((d) => d.courses), here = all.filter((c) => c.state === "present").length;
+      return h("details", { class: "term", open: n === 0 || null },
+        h("summary", {}, h("span", { class: "grow", text: t("attWeekOf", { x: attendShortDate(localStamp(wk.start)) }) }),
+          h("span", { class: "muted small", text: t("attHereOf", { n: here, m: all.length }) }), icon("down", 14)),
+        h("table", { class: "att-table week" }, h("tbody", {}, wk.days.slice().reverse().map((d) => h("tr", {},
+          h("td", { class: "att-day" }, h("strong", { text: fmtWeekday(isoDay(d.day)) }), h("span", { class: "muted small num", text: attendShortDate(d.day) })),
+          h("td", {}, h("div", { class: "att-chips" }, d.courses.map((c) => h("span", { class: "att-chip " + c.state },
+            attendMark(c.state), h("span", { dir: "auto", text: name.get(c.course) || c.course }))))))))));
+    })));
+}
+
+function localStamp(ts) {
+  const d = new Date(ts * 1000), pad = (x) => String(x).padStart(2, "0");
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 }
 
 function viewRecord(r) {

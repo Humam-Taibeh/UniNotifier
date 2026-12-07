@@ -991,9 +991,11 @@ browser has them; never with Reduce motion). Each thing has one home:
   new time is a new delivery, the same time keeps its notices — snooze an hour, delete), + New reminder in a sheet with quick times (in an
   hour, tonight, tomorrow, before it is due, the next campus day, before the next lecture, or one you pick), kept
   in the bot's own `reminders.json` through `reminders.py`; and every open task with Remind me.
-- **Attendance**: Did you attend? when it is due; Record a whole day (any day of the last 14 with counted
-  lectures: tap the ones you missed, save once; answering a day again replaces its answer); every course's
-  absences with one more / one fewer.
+- **Attendance**: Did you attend? when it is due; every course's absences with one more / one fewer; then
+  *Lecture by lecture* (each course's lectures with date, day and present, absent or not answered) and *Week by
+  week* (Sunday first, newest open), both from `data.attendance_history`: every day with counted lectures since the
+  first answer kept (at most `HISTORY_DAYS` back), up to the last one that is over, absent where you said so,
+  present on an answered day, not answered otherwise.
 - **Transcript & balance**: the tuition balance and every term (its average and the cumulative, each course's
   mark) from the portal answers the bot keeps (`portal_cache/`, the same saved copies Slack answers from) —
   nothing is read from the portal here.

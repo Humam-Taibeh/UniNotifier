@@ -13,7 +13,7 @@ signs in or reads Moodle or the portal: a screen never costs a request to the un
 
 import re
 import time
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 
 from uninotifier import attendance, autoschedule, degreeplan, feed, fileio, finals, gpa, paths, registration, registration_watch, reminders, schedule, tasks
 
@@ -189,7 +189,8 @@ def week(now: datetime | None = None) -> dict:
     counted = [{"course": course, "course_ar": names.ar_by_en.get(course, ""), "kind": kinds[course],
                 **attendance.status(course, kinds[course], record)} for course in attendance.ordered(sched)]
     return {"now": now.timestamp(), "days": days, "attendance": counted,
-            "question": attend_question(now, sched, record, names), "recent": recent_days(now, sched, record, names)}
+            "question": attend_question(now, sched, record, names), "recent": recent_days(now, sched, record, names),
+            "history": attendance_history(now, sched, record)}
 
 
 def settings() -> dict:
@@ -386,6 +387,34 @@ def attend_question(now: datetime, sched: dict, record: dict, names: Names) -> d
             continue
         return _attend_day(day, sched, record, names)
     return None
+
+
+HISTORY_DAYS = 140                # the attendance tables go back this far at most (a term and its exams)
+
+
+def attendance_history(now: datetime, sched: dict, record: dict) -> list[dict]:
+    """Every day with counted lectures since the first day the bot kept an answer, up to the last one that is over,
+    newest first: each course of that day as present, absent or not answered. What the attendance tables show, per
+    course and per week."""
+    stamps = [d for d in record["answered"]] + [d for days in record["absences"].values() for d in days]
+    try:
+        first = min(date.fromisoformat(d) for d in stamps) if stamps else None
+    except ValueError:
+        first = None
+    if first is None:
+        return []
+    first = max(first, (now - timedelta(days=HISTORY_DAYS)).date())
+    out, day = [], now.date()
+    while day >= first:
+        over = attendance.day_over_at(day, sched)
+        courses = attendance.courses_on(day, sched)
+        if courses and over is not None and over <= now:
+            answered = record["answered"].get(day.isoformat())
+            out.append({"day": day.isoformat(), "courses": [
+                {"course": c, "state": "absent" if day.isoformat() in record["absences"].get(c, [])
+                 else "present" if answered else "unknown"} for c in courses]})
+        day -= timedelta(days=1)
+    return out
 
 
 def recent_days(now: datetime, sched: dict, record: dict, names: Names) -> list[dict]:

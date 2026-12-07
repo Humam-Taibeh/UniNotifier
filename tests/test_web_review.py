@@ -211,3 +211,23 @@ def test_register_names_courses_in_the_apps_language_and_puts_your_choices_next(
     assert "regNames = d.names_en || {}" in js and 'dir: regNameDir(regName(c.code, c.name))' in js
     assert 'wanted.has(c.code) ? 1' in js and 't("regInChoices")' in js
     assert "e.name, online(e)" not in js and 'text: c.name })' not in js, "no portal name drawn as it is where an English one may exist"
+
+
+def test_attendance_is_shown_lecture_by_lecture_and_week_by_week():
+    """Every day with counted lectures since the first answer, up to the last that is over, newest first: absent where
+    you said so, present on an answered day, not answered otherwise; the page draws it per course and per week."""
+    from datetime import datetime
+    from uninotifier.web import data
+    lecture = {"start": "08:00", "end": "09:30", "course": "Course A", "course_ar": "مادة أ", "section": "1",
+               "mode": "In-Person", "place": "Room 1"}
+    sched = {"days": {"sun": [lecture], "tue": [lecture]}}
+    record = {"absences": {"Course A": ["2026-11-29"]}, "answered": {"2026-11-29": "none", "2026-12-01": "all"}}
+    got = data.attendance_history(datetime(2026, 12, 8, 12, 0), sched, record)
+    assert [(d["day"], d["courses"][0]["state"]) for d in got] == [
+        ("2026-12-08", "unknown"), ("2026-12-06", "unknown"), ("2026-12-01", "present"), ("2026-11-29", "absent")]
+    assert [d["day"] for d in data.attendance_history(datetime(2026, 12, 8, 8, 30), sched, record)][0] == "2026-12-06", \
+        "a lecture not over yet is not in the table"
+    assert data.attendance_history(datetime(2026, 12, 8), sched, {"absences": {}, "answered": {}}) == [], "nothing answered yet"
+    js = app_js()
+    assert "attendByCourse(w)" in js and "attendByWeek(w)" in js and 'infoButton("attByCourse")' in js
+    assert "recordDayTitle" not in js and "recent.map" not in js, "no Record a whole day card"

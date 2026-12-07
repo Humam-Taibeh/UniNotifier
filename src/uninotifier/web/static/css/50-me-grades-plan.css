@@ -6,6 +6,23 @@
 .card.stats small { font-size: 14px; color: var(--muted); font-weight: 400; }
 .card.stats span { font-size: 12px; color: var(--muted); }
 .card.stats .cap .four { display: inline; font-size: 12px; }
+/* Attendance tables: lecture by lecture, week by week. */
+.att-table { width: 100%; border-collapse: collapse; font-size: 13px; margin: 4px 0 10px; }
+.att-table th { text-align: start; font-weight: 600; color: var(--muted); font-size: 12px; padding: 6px 8px; border-bottom: 1px solid var(--line); }
+.att-table td { padding: 7px 8px; border-bottom: 1px solid var(--line); vertical-align: middle; }
+.att-table tr:last-child td { border-bottom: none; }
+.att-table tr.absent td { background: var(--danger-soft); }
+.att-mark { display: inline-grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; font-weight: 700; font-size: 13px; }
+.att-mark.present { background: var(--accent); color: var(--accent-ink); }
+.att-mark.absent { background: var(--danger); color: var(--surface); }
+.att-mark.unknown { background: var(--line); color: var(--muted); }
+.att-day { width: 30%; }
+.att-day strong, .att-day span { display: block; }
+.att-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.att-chip { display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px 3px 3px; border-radius: 999px; background: var(--surface-2, var(--line)); font-size: 12px; max-width: 100%; }
+[dir="rtl"] .att-chip { padding: 3px 3px 3px 10px; }
+.att-chip span[dir] { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.att-course summary { display: flex; align-items: center; gap: 10px; }
 .me-card { display: flex; align-items: center; gap: 14px; padding: 16px; }
 .me-photo { width: 64px; height: 64px; border-radius: 50%; object-fit: cover; flex-shrink: 0; background: var(--accent); }
 .me-photo.initials { display: grid; place-items: center; color: var(--accent-ink); font-weight: 700; font-size: 22px; }
