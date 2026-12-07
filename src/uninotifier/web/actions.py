@@ -163,6 +163,16 @@ def marks(request: dict) -> tuple[bool, str]:
             found["grade"] = None
         elif request.get("clear") is True:
             gpa.clear_coursework(found)
+        elif "quiz" in request:                                   # "is the quiz you typed this e-learning one?"
+            from uninotifier.web import data
+            quiz = request.get("quiz")
+            known = {q["key"] for q in data.online_quizzes(data._saved_state(), course)}
+            if not isinstance(quiz, dict) or not isinstance(quiz.get("key"), str) or quiz["key"] not in known:
+                return False, "That quiz is not one the e-learning site marked in this course."
+            try:
+                gpa.set_link(found, quiz["key"], quiz.get("answer"))
+            except gpa.InputError as e:
+                return False, str(e)
         elif "parts" in request and "got" not in request:
             pass
         else:

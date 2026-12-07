@@ -5,6 +5,7 @@ does not have yet when it tells its owner that a new version is ready (newest fi
 `## YYYY-MM-DD — Title`, then the text). The full list of changes is in [CHANGELOG.md](CHANGELOG.md).
 
 ## 2026-12-07 — Your attendance, day by day
+- **Your e-learning quizzes in the course**: their marks appear by themselves. If one has the same mark as a quiz you typed, the app asks whether it is the same quiz.
 - **Your marks, part by part**: open a course to see the midterm, participation and the final exam. No midterm in a course? Say so under Change marks and type your quizzes.
 - **Course names in one language**: your transcript and plan no longer mix English and Arabic names in one list.
 - **No lectures during the finals**: Today says it is the finals season, and the next term's timetable appears only after your last final mark is out.

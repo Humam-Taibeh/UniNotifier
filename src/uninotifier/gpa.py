@@ -312,17 +312,45 @@ def set_parts(course: dict, no_midterm: bool, quizzes: list) -> None:
     course["no_midterm"], course["quizzes"] = no_midterm, kept
 
 
-def breakdown(course: dict) -> dict:
+LINK_ANSWERS = ("same", "separate")
+
+
+def set_link(course: dict, key: str, answer: str) -> None:
+    """Your answer to "is the quiz you typed the same as this e-learning one?": "same" (it is counted once, as you
+    typed it) or "separate" (both count)."""
+    if answer not in LINK_ANSWERS:
+        raise InputError("Answer same or separate.")
+    course.setdefault("quiz_links", {})[key] = answer
+
+
+def _same_mark(a: dict, b: dict) -> bool:
+    return abs(a["got"] - b["got"]) <= 1e-9 and abs(a["out_of"] - b["out_of"]) <= 1e-9
+
+
+def breakdown(course: dict, online: list[dict] | None = None) -> dict:
     """A course's marks part by part, as the university gives them: the midterm (or, without one, the quizzes you
-    typed), participation (the rest of the coursework), the final (the official mark less the coursework). The
-    coursework total you copied from the site is the truth: when your own parts add up to more than it,
-    `mismatch` says so ({"own": got, "site": got}) and participation is not guessed."""
+    typed), the quizzes the e-learning site marked (`online`: {"key", "name", "got", "out_of"}, read by the check),
+    participation (the rest of the coursework), the final (the official mark less the coursework). The coursework
+    total you copied from the site is the truth: when your own parts add up to more than it, `mismatch` says so
+    and participation is not guessed. An e-learning quiz with the same mark as one you typed is asked about
+    (`ask`) and not counted until you answer; one you called the same is not counted twice."""
     work = coursework(course)
     no_mid = bool(course.get("no_midterm"))
     mid = course.get("midterm") if isinstance(course.get("midterm"), dict) and not no_mid else None
     quizzes = [q for q in course.get("quizzes") or [] if isinstance(q, dict)]
+    links = course.get("quiz_links") if isinstance(course.get("quiz_links"), dict) else {}
+    counted, ask = [], []
+    for quiz in online or []:
+        twin = next((q for q in quizzes if _same_mark(q, quiz)), None)
+        answer = links.get(quiz["key"])
+        if answer == "same" and twin:
+            continue
+        if twin and answer != "separate":
+            ask.append({**quiz, "typed": twin["name"]})
+            continue
+        counted.append(quiz)
     own = [(mid["got"], mid["out_of"])] if mid else []
-    own += [(q["got"], q["out_of"]) for q in quizzes]
+    own += [(q["got"], q["out_of"]) for q in quizzes + counted]
     own_got, own_out = sum(g for g, _ in own), sum(o for _, o in own)
     participation = mismatch = final = None
     eps = 1e-9
@@ -339,11 +367,14 @@ def breakdown(course: dict) -> dict:
     if complete and isinstance(official, (int, float)) and -eps <= official - work[0] <= 100.0 - work[1] + eps:
         final = {"got": float(official) - work[0], "out_of": 100.0 - work[1]}
     return {"no_midterm": no_mid, "midterm": {"got": mid["got"], "out_of": mid["out_of"]} if mid else None,
-            "quizzes": quizzes, "participation": participation, "final": final, "mismatch": mismatch}
+            "quizzes": quizzes, "online": counted, "ask": ask, "participation": participation, "final": final, "mismatch": mismatch}
 
 
 def clear_coursework(course: dict) -> None:
+    """Clear marks: the coursework and the quizzes you typed go (the e-learning site's stay, they are its own)."""
     course["syllabus"], course["marks"] = None, {}
+    if course.get("quizzes"):
+        course["quizzes"] = []
 
 
 def coursework(course: dict) -> tuple[float, float] | None:

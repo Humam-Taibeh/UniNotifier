@@ -551,7 +551,30 @@ def microsoft_signin() -> dict:
 
 # ---------------------------------------------------------------- courses, grades, the record
 
-def _marks(course: dict | None) -> dict | None:
+def online_quizzes(saved: dict, course: str) -> list[dict]:
+    """The quizzes of one course the e-learning site has marked, as the check read them from each quiz's page
+    (saved_items.json: "content" for the quiz, "grades" for its mark, e.g. "8/10"); nothing new is read here.
+    Each {"key", "name", "got", "out_of"}, in the order of the course page."""
+    found = []
+    grades = saved.get("grades") if isinstance(saved.get("grades"), dict) else {}
+    for item in (saved.get("content") or {}).values():
+        if not isinstance(item, dict) or item.get("type") != "quiz" or not _same(str(item.get("course") or ""), course):
+            continue
+        key = f'quiz-{moodle_cmid(str(item.get("url") or ""))}'
+        mark = (grades.get(key) or {}).get("grade") if isinstance(grades.get(key), dict) else None
+        numbers = re.fullmatch(r"(\d+(?:\.\d+)?)/(\d+(?:\.\d+)?)", str(mark or ""))
+        if numbers and 0 < float(numbers.group(2)) <= 100 and float(numbers.group(1)) <= float(numbers.group(2)):
+            found.append({"key": key, "name": str(item.get("name") or "Quiz")[:80],
+                          "got": float(numbers.group(1)), "out_of": float(numbers.group(2))})
+    return found
+
+
+def moodle_cmid(url: str) -> str:
+    from uninotifier import moodle
+    return moodle.extract_cmid(url) or ""
+
+
+def _marks(course: dict | None, online: list[dict] | None = None) -> dict | None:
     """One course of gpa.json as the app shows it: the official mark (portal) or the one typed, the midterm the
     Midterm Watch read, the coursework before the final, and the best the course can still end on."""
     if not course:
@@ -564,7 +587,7 @@ def _marks(course: dict | None) -> dict | None:
             "midterm": {"got": mid.get("got"), "out_of": mid.get("out_of")} if mid else None,
             "coursework": {"got": work[0], "out_of": work[1]} if work else None,
             "ceiling": gpa.ceiling(course), "retake": bool(course.get("retake")),
-            "parts": gpa.breakdown(course)}                          # midterm or quizzes, participation, final
+            "parts": gpa.breakdown(course, online)}                          # midterm or quizzes, participation, final
 
 
 def _timetable_names(sched: dict) -> set[str]:
@@ -653,7 +676,8 @@ def courses_screen(now: datetime | None = None) -> dict:
             "teachers": _teachers(name, week_slots, by_course, moodle_courses),
             "absences": {**attendance.status(name, kinds[name], record), "kind": kinds[name], "rule": attendance.ALLOWED[kinds[name]]}
             if name in kinds else None,
-            "marks": {**_marks(marks[key]), "key": key} if (key := _marks_key(name, marks)) else None,
+            "marks": {**_marks(marks[key], online_quizzes(saved, key)), "key": key}
+            if (key := _marks_key(name, marks)) else None,
             "tasks": [{**_task(t), "course_ar": names.ar_by_en.get(name, "")} for t in open_now if _same(str(t["course"]), name)],
             "updates": [e for e in recent if owners.get(e.get("id")) == name][:4]})
     return {"now": now.timestamp(), "courses": courses}
@@ -666,12 +690,13 @@ def grades_screen() -> dict:
     courses = state.get("courses") or {}
     names = Names(_transcript_plan()[0], _saved_state())
     found = _timetable_names(schedule.load_schedule())
+    saved = _saved_state()
     return {"cumulative": state.get("cgpa"), "passed_hours": state.get("passed_hours"),
             "semester": gpa.semester_average(courses),
             "projected": gpa.cumulative(courses, state.get("cgpa"), state.get("passed_hours")),
             "pass_mark": gpa.PASS_MARK,
             "courses": [{"name": name, "page": (page := _page_name(name, found)),
-                         "name_ar": names.ar_by_en.get(name) or names.ar_by_en.get(page, ""), **_marks(c)}
+                         "name_ar": names.ar_by_en.get(name) or names.ar_by_en.get(page, ""), **_marks(c, online_quizzes(saved, name))}
                         for name, c in courses.items()],
             "finals": finals_screen()}
 

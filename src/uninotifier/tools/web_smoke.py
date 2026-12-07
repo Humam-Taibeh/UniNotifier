@@ -495,6 +495,16 @@ def _walk_quizzes(page, where: str, problems: list, shots: Path | None, name: st
         page.screenshot(path=str(shots / f"{name}-sheet-quizzes.png"))
     page.click("#sheet .btn.primary")
     page.wait_for_timeout(900)
+    first = page.locator("#main .quiz-ask").count()
+    if where.startswith("390px en light") and not first:
+        problems.append(f"{where}: a typed quiz with the same mark as an e-learning one was not asked about")
+    if first:
+        if shots:
+            page.screenshot(path=str(shots / f"{name}-course-quiz-ask.png"))
+        page.locator("#main .quiz-ask .mini-btn.strong").first.click()
+        page.wait_for_timeout(900)
+        if page.locator("#main .quiz-ask").count():
+            problems.append(f"{where}: answering Same quiz did not close the question")
     lines = " | ".join(page.locator("#main .marks-card .line.kv").all_inner_texts())
     if "Invented quiz" not in lines or "8 / 10" not in lines or "22 / 30" in lines:
         problems.append(f"{where}: the quiz typed for a course without a midterm is not shown in its place ({lines})")
@@ -831,7 +841,11 @@ def _home() -> Path:
     days["sun"] = days["tue"] = [early, middle, late]            # a campus gap with the guest's timetable (Free together)
     (home / "schedule.json").write_text(json.dumps({"days": days, "course_codes": {"0900101": COURSE}}), encoding="utf-8")
     now = time.time()
-    (data / "saved_items.json").write_text(json.dumps({"deadlines": {
+    (data / "saved_items.json").write_text(json.dumps({
+        "content": {"7-21": {"type": "quiz", "name": "Invented e-learning quiz", "course": COURSE,
+                             "url": "https://moodle.example.invalid/mod/quiz/view.php?id=21"}},
+        "grades": {"quiz-21": {"grade": "8/10"}},                   # the same mark as the quiz _walk_quizzes types
+        "deadlines": {
         "assign-1": {"type": "assign", "name": "Invented Assignment", "course": COURSE,
                      "url": "https://moodle.example.invalid/1", "timestamp": now + 3 * 3600},
         "assign-2": {"type": "assign", "name": "Invented Report", "course": "Another Course",
