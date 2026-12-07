@@ -172,17 +172,21 @@ def _tie(row: rs.Registered, offers: list, aliases: dict) -> tuple:
 def _split_held(rows: list, offers: list, aliases: dict) -> tuple:
     """(held Picks tied to a course of the list, locked Picks that are not): what you hold, as the chooser sees it. A
     course with a lab has one row per section: they become one Pick. A row whose times are unknown is locked: it is
-    never changed, because nothing could be said about it."""
+    never changed, because nothing could be said about it, and neither is the rest of its course (a course is never
+    half held and half locked: the chooser would add it a second time beside the locked part)."""
+    ties = [(row, *_tie(row, offers, aliases)) for row in rows]
+    broken = {row.code for row, offer, section in ties if offer is None or not row.slots or not section.slots}
     held: dict = {}
     locked: dict = {}
-    for row in rows:
-        offer, section = _tie(row, offers, aliases)
-        if offer is not None and row.slots and section.slots:
+    for row, offer, section in ties:
+        if row.code not in broken:
             held.setdefault(offer.code, [offer, row.hours or offer.hours, []])[2].append(section)
         else:
-            locked.setdefault(row.code, [row, row.hours, []])[2].append(_as_section(row))
+            entry = locked.setdefault(row.code, [row, row.hours, [], ""])
+            entry[2].append(_as_section(row))
+            entry[3] = entry[3] or (offer.code if offer is not None else "")
     return ([rp.Pick(o.code, o.name, hours, tuple(sections), "held") for o, hours, sections in held.values()],
-            [rp.Pick(r.code, r.name, hours, tuple(sections), "locked") for r, hours, sections in locked.values()])
+            [rp.Pick(r.code, r.name, hours, tuple(sections), "locked", also) for r, hours, sections, also in locked.values()])
 
 
 DEEP_MAX = 30                       # courses whose sections a deep look reads (each is a few clicks, paced)

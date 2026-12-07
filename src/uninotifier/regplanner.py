@@ -99,7 +99,8 @@ class Goal:
     prefs: Prefs = field(default_factory=Prefs)
     substitutes: bool = False
     mode: str = "fill"
-    pins: dict = field(default_factory=dict)       # course code -> the section numbers allowed (a schedule you picked)
+    pins: dict = field(default_factory=dict)       # course code -> the sections allowed, "activity|number" (a schedule
+                                                    # you picked); a plain number, saved by an older version, allows any part
     ask_first: bool = True                          # a schedule that bends your rules is only registered after you say yes
     pick_for_me: bool = False                       # the wanted list is every course you may take: take what fits best
 
@@ -163,10 +164,16 @@ class Pick:
     name: str
     hours: float
     sections: tuple                     # one Section per activity
-    kind: str                           # must / want / sub / held
+    kind: str                           # must / want / sub / held / locked
+    also: str = ""                      # a locked course: the code of the list's course it stands for, when known
 
     def slots(self) -> tuple:
         return tuple(s for sec in self.sections for s in sec.slots)
+
+    def attended(self) -> tuple:
+        """The slots you come for: a lab part is registered and checked for clashes, but students do not go to it (it
+        sits alone on a Saturday or a Thursday), so it never counts as a day you come or against your times."""
+        return tuple(s for sec in self.sections if not rs.is_lab(sec.activity) for s in sec.slots)
 
     def key(self) -> tuple:
         return (self.code, tuple(sorted((sec.activity, sec.number) for sec in self.sections)))
@@ -218,7 +225,7 @@ def _combos(offer: Offer, ignore_closed: bool, keep: frozenset = frozenset(), pi
     groups = []
     for activity, sections in sorted(offer.activities.items()):
         usable = [s for s in sections if s.slots and (ignore_closed or s.usable() or (s.activity, s.number) in keep)
-                  and (pin is None or s.number in pin)]
+                  and (pin is None or s.number in pin or f"{s.activity}|{s.number}" in pin)]
         if not usable:
             return []
         groups.append(usable)
@@ -235,7 +242,7 @@ def _measure(picks: list, goal: Goal) -> tuple:
     prefs = goal.prefs
     by_day: dict = {}
     for pick in picks:
-        for slot in pick.slots():
+        for slot in pick.attended():
             for day in slot.attends():
                 by_day.setdefault(day, []).append((slot.start, slot.end))
     violations, gap = [], 0
@@ -267,7 +274,7 @@ def _score(picks: list, goal: Goal, wants_weight: dict, measured: tuple, hours: 
     if spread:                                                      # the longest day you would have, in minutes
         per_day: dict = {}
         for p in picks:
-            for slot in p.slots():
+            for slot in p.attended():
                 for day in slot.attends():
                     per_day[day] = per_day.get(day, 0) + slot.end - slot.start
         heavy = max(per_day.values(), default=0)
@@ -334,7 +341,7 @@ def solve(goal: Goal, offers: list, held: list | None = None, keep: int = 5, loc
     for something better. `locked` are held sections of courses we cannot tie to the list: they never change, they
     only take their hours and their times."""
     held, locked = list(held or []), list(locked or [])
-    taken_codes = {p.code for p in held}
+    taken_codes = {p.code for p in held} | {c for p in locked for c in (p.code, p.also) if c}     # a locked course is held too
     fixed = locked + (held if goal.mode == "fill" else [])
     holding: dict = {}
     for p in held:
@@ -356,6 +363,7 @@ def solve(goal: Goal, offers: list, held: list | None = None, keep: int = 5, loc
         extra = [(o, "sub") for o in offers if o.allowed and o.code not in matched and o.code not in taken_codes
                  and o.activities and not _is_excluded(goal, o.code, o.name)]
         items += extra[:SUBSTITUTES_TRIED]
+    items = [it for it in items if it[0].code not in {c for p in locked for c in (p.code, p.also) if c}]   # never beside itself
     if goal.mode == "improve":
         for p in held:                              # what you hold competes like anything else, a little ahead
             offer = next((o for o in offers if o.code == p.code), None)

@@ -665,7 +665,7 @@ def _walk_register(page, where: str, problems: list, shots: Path | None, name: s
     days, first, last, gap, _v, _s = regplanner._measure([moved], regplanner.Goal())
     swap = register._option([held], regplanner.Schedule((moved,), 3.0, (), (), days, first, last, gap))
     register.fileio.write_json_atomic(register.LOOK_FILE, {      # a look the page can show: one course, an open and a full section
-        "at": time.time(), "state": "would", "text": "", "options": [swap], "pins": [{"1000001": ["2"]}], "help": [], "missing": [], "deep": False,
+        "at": time.time(), "state": "would", "text": "", "options": [swap], "pins": [{"1000001": ["نظري|2"]}], "help": [], "missing": [], "deep": False,
         "catalog": regsim.catalog_to_dict([regplanner.Offer("1000001", "Course A", 3.0, True, "", {"نظري": tuple(taught)})]),
         "courses": [], "rows": [], "held": [], "limits": [3, 18]})
     saved = page.evaluate("""fetch('/api/register', {method: 'POST', credentials: 'same-origin', headers: {'Content-Type': 'application/json'},

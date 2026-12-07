@@ -594,6 +594,15 @@ university's system (`regdriver.py` is the only place that does), so it is off u
   must never be tried again). It refuses to act on a search that hit its limit. It ends when the plan equals the ideal
   one (and holds at least one course), at `until` (8 hours when absent), after 5 errors in a row, when you disarm it
   or when `data/register_stop` exists. While it runs it holds the portal lock, so the bot's other portal looks wait.
+- **A course with a lab**: both parts are registered (the portal asks for them) and both are checked for clashes,
+  but a lab part (`regsections.is_lab`: عملي, مختبر) never counts as a day you come or against your earliest and
+  latest times, a day you would rather skip or the most days (`Pick.attended`): students do not go to the lab that sits
+  alone on a Saturday or a Thursday. A picked option pins each part by itself (`"activity|number"`; a plain number
+  saved by an older version allows any part). A course whose rows cannot all be tied to the list is kept whole and
+  locked (`Pick.also` names the list's course), so it is never half held and added a second time. Choosing a lecture
+  of a new two-part course in the app picks a lab that fits too (an open one with the most seats first, else a full
+  one that is then watched); none fitting is said. `notes` in the screen marks each section of the last look with the
+  courses you hold it clashes with, the rules of yours it would break that your week keeps, and whether it is a lab.
 - **Names**: the portal's schedule can show a course under another code and name than its list; the first time it
   adds such a course it learns that (`data/register_aliases.json`). A held course it cannot match is kept, warned
   about, and its hours are taken off the limits.

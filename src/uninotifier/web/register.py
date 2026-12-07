@@ -108,7 +108,41 @@ def screen() -> dict:
             "looking": _state["looking"], "busy": portal_flow._portal_lock.locked(),
             "login": portal.credentials() is not None, "courses": candidates(), "watch": registration_watch.summary(),
             "passed_hours": _passed_hours(), "names_en": _names_en(look) if look else {},
-            "practice": [{"id": k, "title": t, "about": a} for k, t, a in regsim.SCENARIOS], "days": list(rs.WEEK)}
+            "practice": [{"id": k, "title": t, "about": a} for k, t, a in regsim.SCENARIOS], "days": list(rs.WEEK),
+            "notes": _notes(look, raw) if look and look.get("catalog") else {}}
+
+
+def _notes(look: dict, raw: dict) -> dict:
+    """What each section of the last look would do to the week you hold, read from that look only (nothing is asked of
+    the portal): the courses it clashes with, the rules it would break that the week you hold keeps, whether it is a
+    lab. Keyed "code|activity|number". Empty when the look cannot be read: the page then shows the sections bare."""
+    try:
+        offers = regsim.catalog_from_dict(look.get("catalog"))
+        rows = [_row_from_dict(r) for r in look.get("rows") or [] if isinstance(r, dict)]
+        held, locked = autoregister._split_held(rows, offers, autoregister._read(autoregister.ALIASES_FILE))
+        try:
+            goal = rp.goal_from_dict(raw) if raw else rp.Goal()
+        except (ValueError, TypeError, KeyError):
+            goal = rp.Goal()
+        base = held + locked
+        before = set(rp._measure(base, goal)[4])
+        out = {}
+        for offer in offers:
+            mine = next((p for p in held if p.code == offer.code), None)
+            others = [p for p in base if p.code != offer.code and p.also != offer.code]
+            for group in offer.activities.values():
+                for s in group:
+                    alone = rp.Pick(offer.code, offer.name, offer.hours, (s,), "must")
+                    kept = tuple(x for x in (mine.sections if mine else ()) if x.activity != s.activity)
+                    week = others + [rp.Pick(offer.code, offer.name, offer.hours, kept + (s,), "must")]
+                    out[f"{offer.code}|{s.activity}|{s.number}"] = {
+                        "clash": [{"code": p.code, "name": p.name} for p in others if _clash(alone, p)],
+                        "breaks": [v for v in rp._measure(week, goal)[4] if v not in before],
+                        "lab": rs.is_lab(s.activity)}
+        return out
+    except Exception as e:                                   # a note is a help: never the reason the page fails
+        log.info("Register page: the section notes could not be worked out (%s)", type(e).__name__)
+        return {}
 
 
 # ---------------------------------------------------------------- saving the goal
@@ -194,14 +228,15 @@ def _week(picks) -> list:
             for slot in sec.slots:
                 for day, held in slot.days:
                     out.append({"code": p.code, "name": p.name, "section": sec.number, "day": day, "start": slot.start,
-                                "end": slot.end, "held": HELD_WORD.get(held, "campus")})
+                                "end": slot.end, "held": HELD_WORD.get(held, "campus"), "lab": rs.is_lab(sec.activity)})
     order = {d: i for i, d in enumerate(rs.WEEK)}
     return sorted(out, key=lambda e: (order.get(e["day"], len(order)), e["start"], e["name"]))
 
 
 def _times(pick) -> dict:
     """Which sections of a course and when they meet: one side of a change."""
-    return {"sections": sorted({s.number for s in pick.sections}),
+    return {"sections": sorted({s.number for s in pick.sections if not rs.is_lab(s.activity)}),
+            "labs": sorted({s.number for s in pick.sections if rs.is_lab(s.activity)}),
             "slots": [{"days": [[d, HELD_WORD.get(h, "campus")] for d, h in slot.days], "start": slot.start, "end": slot.end}
                       for s in pick.sections for slot in s.slots]}
 
@@ -275,7 +310,7 @@ def _look_thread(goal: rp.Goal, lock, deep: bool = False) -> None:
             options = [(s, _option(snapshot.held, s)) for s in plan.schedules[:OPTIONS] if any(p.kind != "locked" for p in s.picks)]
             result.update(
                 options=[o for _, o in options],
-                pins=[{p.code: sorted({s.number for s in p.sections}) for p in s.picks if p.kind != "locked"} for s, _ in options],
+                pins=[_pins(s.picks) for s, _ in options],
                 help=[] if options else _suggestions(snapshot, snapshot.goal),
                 missing=[{"want": m.want, "reason": _words(m.reason)} for m in plan.missing],
                 catalog=regsim.catalog_to_dict([o for o in snapshot.offers if o.activities]), deep=deep,
@@ -463,13 +498,17 @@ def _choose(request: dict) -> tuple:
     rows = [_row_from_dict(r) for r in look.get("rows") or [] if isinstance(r, dict)]
     held, locked = autoregister._split_held(rows, offers, autoregister._read(autoregister.ALIASES_FILE))
     mine = next((p for p in held if p.code == code), None)
+    if mine is None and any(code in (p.code, p.also) for p in locked):
+        return None, f"You hold {offer.name}, but the app could not read all of it: change it on the portal."
     if mine is not None and any(s.number == number and s.activity == section.activity for s in mine.sections):
         return None, "You already have this section."
     if mine is None and not offer.allowed:
         return None, f"The portal does not let you take {offer.name}: {look_reason(look, code)}"
-    if mine is None and len(offer.activities) > 1:
-        return None, f"{offer.name} has more than one part (lecture and lab): choose it on the portal."
     kept = [s for s in (mine.sections if mine else ()) if s.activity != section.activity]
+    if mine is None and len(offer.activities) > 1:                   # a new course in two parts: the other part is chosen too
+        kept, problem = _other_parts(offer, section, [p for p in held if p.code != code] + list(locked))
+        if problem:
+            return None, problem
     chosen = rp.Pick(code, offer.name, mine.hours if mine else offer.hours, tuple(kept) + (section,), "must")
     picks = [p for p in held if p.code != code] + [chosen] + list(locked)
     picks, problem = _settle(request.get("resolve"), picks, chosen, offers)
@@ -494,9 +533,10 @@ def _choose(request: dict) -> tuple:
         goal = rp.Goal()
     days, first, last, gap, violations, _span = rp._measure(picks, goal)
     schedule = rp.Schedule(tuple(picks), hours, (), violations, days, first, last, gap)
-    option = {**_option(held, schedule), "custom": True, "waits": not section.usable(),
+    new = [s for s in chosen.sections if not (mine and any(s == x for x in mine.sections))]
+    option = {**_option(held, schedule), "custom": True, "waits": not all(s.usable() for s in new),
               "label": f"{offer.name}, section {section.number}", "choice": {"code": code, "name": offer.name, "section": number}}
-    pins = {p.code: sorted({s.number for s in p.sections}) for p in picks if p.kind != "locked"}
+    pins = _pins(picks)
     options, all_pins = list(look.get("options") or []), list(look.get("pins") or [])
     keep = [i for i, o in enumerate(options) if not o.get("custom")]
     look["options"] = [option] + [options[i] for i in keep if i < len(all_pins)]
@@ -504,6 +544,29 @@ def _choose(request: dict) -> tuple:
     look["state"] = "would"
     fileio.write_json_atomic(LOOK_FILE, look)
     return screen(), ""
+
+
+def _pins(picks) -> dict:
+    """The exact sections of an option, each part by itself ("activity|number"): what registering it may take."""
+    return {p.code: sorted(f"{s.activity}|{s.number}" for s in p.sections) for p in picks if p.kind != "locked"}
+
+
+def _other_parts(offer: rp.Offer, section: rs.Section, others: list) -> tuple:
+    """The other parts of a course in two parts (its lab for a lecture, or the other way round), one section each, that
+    clash with nothing you hold nor with the section you chose: an open one with the most seats first, else a full one
+    that fits (the option then waits for its seat). (sections, problem)"""
+    taken = [section]
+    for activity, group in sorted(offer.activities.items()):
+        if activity == section.activity:
+            continue
+        busy = [sl for p in others for sl in p.slots()] + [sl for s in taken for sl in s.slots]
+        fits = [s for s in group if s.slots and not any(rs.overlaps(a, b) for a in s.slots for b in busy)]
+        fits.sort(key=lambda s: (not s.usable(), -(s.seats if s.seats is not None else 0), s.number))
+        if not fits:
+            part = "lab" if rs.is_lab(activity) else "lecture"
+            return None, f"No {part} section of {offer.name} fits with section {section.number} and the courses you hold."
+        taken.append(fits[0])
+    return taken[1:], ""
 
 
 def _clash(a: rp.Pick, b: rp.Pick) -> bool:
