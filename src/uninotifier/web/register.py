@@ -169,9 +169,10 @@ def _words(text: str) -> str:
 
 
 def _option(held_picks: list, schedule: rp.Schedule) -> dict:
-    """One schedule as the page shows it: the week, what it does to your registration, what it gives up."""
+    """One schedule as the page shows it: the week, what it does to your registration, what it gives up. A locked pick
+    is a course you hold that could not be tied to the portal's list: it never changes, so it is never an add."""
     held = {p.code: p for p in held_picks}
-    mine = {p.code: p for p in schedule.picks}
+    mine = {p.code: p for p in schedule.picks if p.kind != "locked"}
     adds = [f"{p.name} (section {', '.join(sorted({s.number for s in p.sections}))})" for c, p in mine.items()
             if c not in held or held[c].key() != p.key()]
     drops = [p.name for c, p in held.items() if c not in mine]

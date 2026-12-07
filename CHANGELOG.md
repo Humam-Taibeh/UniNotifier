@@ -7,6 +7,7 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Fixed
+- **Register no longer calls a course you already hold an add**: a course you hold that the portal's course list does not show is kept as it is, and an option used to list it as "Add: <course>" although the week was identical. Only the screen was wrong: the step that registers already left such a course alone.
 - **Register shows the open courses again while registration is open**: the page reads every course and its sections by itself (also when no choices are saved yet; nothing is saved by that), and says it is reading. Graduation project, field training, project method and military science need 90 passed hours: under 90 they are always under Can't take, with the reason and your hours.
 
 ### Changed

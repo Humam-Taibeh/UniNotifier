@@ -690,6 +690,26 @@ def test_a_chosen_option_pins_its_sections_and_the_goal_keeps_the_new_fields():
         raise AssertionError("pins that are not lists were accepted")
 
 
+def test_an_option_never_lists_a_course_you_already_hold_as_an_add():
+    """A course you hold that the portal's list does not show (so it cannot be tied to a course there) is locked: it
+    never changes. The option must not call it an add: the week was identical, yet the page said 'Add: <it>'."""
+    from uninotifier.web import register
+    offers = term_offers()[:5]
+    rows = [rs.Registered("2000001", "تراكيب البيانات", 3.0, "2", "نظري", True, rs.parse_slots("[ 11:00_12:30 ] ن (و) ر (و)")),
+            rs.Registered("2000002", "نظم الحوسبة", 3.0, "2", "نظري", True, rs.parse_slots("[ 09:30_11:00 ] ن (ن) ر (م)")),
+            rs.Registered("2000003", "الخوارزميات", 3.0, "1", "نظري", True, rs.parse_slots("[ 09:30_11:00 ] ح (و) ث (و)")),
+            rs.Registered("2000004", "علم الادراك", 3.0, "1", "نظري", True, rs.parse_slots("[ 12:30_14:00 ] ح (و) ث (و)")),
+            rs.Registered("2000005", "استرجاع المعلومات", 3.0, "1", "نظري", True, rs.parse_slots("[ 14:00_15:30 ] ن (م) ر (ن)")),
+            rs.Registered("2000006", "النماذج التحسينية", 3.0, "1", "نظري", True, rs.parse_slots("[ 14:00_15:30 ] ح (م) ث (ن)"))]
+    held, locked = autoregister._split_held(rows, offers, {})
+    assert len(held) == 5 and [p.name for p in locked] == ["النماذج التحسينية"], "the course missing from the list is locked"
+    wants = [{"code": o.code, "name": o.name} for o in offers]
+    best = rp.solve(rp.goal_from_dict({"wants": wants, "hours": [18, 18]}), offers, held, locked=locked).best
+    option = register._option(held, best)
+    assert option["adds"] == [] and option["drops"] == [], f"an unchanged week was shown as a change: {option['adds']} {option['drops']}"
+    assert "النماذج التحسينية" in option["courses"], "the locked course is still part of the week shown"
+
+
 def test_the_register_page_walks_from_a_goal_to_a_yes():
     import os
     from uninotifier import portal, setup
