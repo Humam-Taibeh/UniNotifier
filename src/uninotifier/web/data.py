@@ -558,7 +558,7 @@ def online_quizzes(saved: dict, course: str) -> list[dict]:
     found = []
     grades = saved.get("grades") if isinstance(saved.get("grades"), dict) else {}
     for item in (saved.get("content") or {}).values():
-        if not isinstance(item, dict) or item.get("type") != "quiz" or not _same(str(item.get("course") or ""), course):
+        if not isinstance(item, dict) or item.get("type") != "quiz" or not _course_matches(str(item.get("course") or ""), course):
             continue
         key = f'quiz-{moodle_cmid(str(item.get("url") or ""))}'
         mark = (grades.get(key) or {}).get("grade") if isinstance(grades.get(key), dict) else None
@@ -567,6 +567,19 @@ def online_quizzes(saved: dict, course: str) -> list[dict]:
             found.append({"key": key, "name": str(item.get("name") or "Quiz")[:80],
                           "got": float(numbers.group(1)), "out_of": float(numbers.group(2))})
     return found
+
+
+def _course_matches(moodle_name: str, course: str) -> bool:
+    """A Moodle course ('20261-Big Data-AllSec-3-', or its Arabic title) is the app's course ('Big Data', the
+    timetable's or the GPA store's name): the name the archive gives its folder, as schedule.json knows it."""
+    if _same(moodle_name, course):
+        return True
+    from uninotifier import media
+    try:
+        clean = media.clean_course_name(moodle_name)
+        return _same(clean, course) or _same(clean, schedule.canonical_course(course))
+    except (OSError, ValueError, KeyError, TypeError):   # an unreadable schedule.json: the plain comparison stands
+        return False
 
 
 def moodle_cmid(url: str) -> str:
@@ -688,9 +701,9 @@ def grades_screen() -> dict:
     Watch and what you typed), and Finals Watch as finals_screen() has it."""
     state = gpa.load()
     courses = state.get("courses") or {}
-    names = Names(_transcript_plan()[0], _saved_state())
-    found = _timetable_names(schedule.load_schedule())
     saved = _saved_state()
+    names = Names(_transcript_plan()[0], saved)
+    found = _timetable_names(schedule.load_schedule())
     return {"cumulative": state.get("cgpa"), "passed_hours": state.get("passed_hours"),
             "semester": gpa.semester_average(courses),
             "projected": gpa.cumulative(courses, state.get("cgpa"), state.get("passed_hours")),

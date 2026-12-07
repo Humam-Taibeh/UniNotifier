@@ -315,16 +315,21 @@ def set_parts(course: dict, no_midterm: bool, quizzes: list) -> None:
 LINK_ANSWERS = ("same", "separate")
 
 
-def set_link(course: dict, key: str, answer: str) -> None:
-    """Your answer to "is the quiz you typed the same as this e-learning one?": "same" (it is counted once, as you
-    typed it) or "separate" (both count)."""
+def set_link(course: dict, asked: dict, answer: str) -> None:
+    """Your answer to the question breakdown() asked (`asked`, one of its "ask"): "same" (counted once, as you typed
+    it) or "separate" (both count). The answer remembers which typed quiz and which marks it was about: when either
+    changes, the question comes back instead of a stale answer counting a quiz twice or not at all."""
     if answer not in LINK_ANSWERS:
         raise InputError("Answer same or separate.")
-    course.setdefault("quiz_links", {})[key] = answer
+    course.setdefault("quiz_links", {})[asked["key"]] = {
+        "answer": answer, "typed": asked["typed"], "online": {"got": asked["got"], "out_of": asked["out_of"]}}
 
 
-def _same_mark(a: dict, b: dict) -> bool:
-    return abs(a["got"] - b["got"]) <= 1e-9 and abs(a["out_of"] - b["out_of"]) <= 1e-9
+def _same_mark(a, b) -> bool:
+    try:
+        return abs(float(a["got"]) - float(b["got"])) <= 1e-9 and abs(float(a["out_of"]) - float(b["out_of"])) <= 1e-9
+    except (KeyError, TypeError, ValueError):
+        return False
 
 
 def breakdown(course: dict, online: list[dict] | None = None) -> dict:
@@ -340,13 +345,21 @@ def breakdown(course: dict, online: list[dict] | None = None) -> dict:
     quizzes = [q for q in course.get("quizzes") or [] if isinstance(q, dict)]
     links = course.get("quiz_links") if isinstance(course.get("quiz_links"), dict) else {}
     counted, ask = [], []
+    free = list(range(len(quizzes)))                 # typed quizzes not yet paired with an e-learning one (one to one)
     for quiz in online or []:
-        twin = next((q for q in quizzes if _same_mark(q, quiz)), None)
-        answer = links.get(quiz["key"])
-        if answer == "same" and twin:
-            continue
-        if twin and answer != "separate":
-            ask.append({**quiz, "typed": twin["name"]})
+        link = links.get(quiz["key"])
+        if not (isinstance(link, dict) and link.get("answer") in LINK_ANSWERS and _same_mark(link.get("online"), quiz)):
+            link = None                              # never answered, or the e-learning mark changed since
+        if link and link["answer"] == "same":
+            at = next((i for i in free if quizzes[i]["name"] == link["typed"] and _same_mark(quizzes[i], quiz)), None)
+            if at is not None:
+                free.remove(at)
+                continue
+        rejected = link["typed"] if link and link["answer"] == "separate" else None
+        candidates = [i for i in free if _same_mark(quizzes[i], quiz) and quizzes[i]["name"] != rejected]
+        if candidates:
+            free.remove(candidates[0])
+            ask.append({**quiz, "typed": quizzes[candidates[0]]["name"]})
             continue
         counted.append(quiz)
     own = [(mid["got"], mid["out_of"])] if mid else []
@@ -373,8 +386,8 @@ def breakdown(course: dict, online: list[dict] | None = None) -> dict:
 def clear_coursework(course: dict) -> None:
     """Clear marks: the coursework and the quizzes you typed go (the e-learning site's stay, they are its own)."""
     course["syllabus"], course["marks"] = None, {}
-    if course.get("quizzes"):
-        course["quizzes"] = []
+    if course.get("quizzes") or course.get("quiz_links"):
+        course["quizzes"], course["quiz_links"] = [], {}
 
 
 def coursework(course: dict) -> tuple[float, float] | None:

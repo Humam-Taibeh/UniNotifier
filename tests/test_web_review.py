@@ -447,7 +447,7 @@ def test_e_learning_quizzes_count_once_and_a_twin_is_asked_about():
     from uninotifier.web import actions, data
     saved = {"content": {
         "7-11": {"type": "quiz", "name": "Quiz 1", "course": "Invented Course", "url": "https://moodle.example.invalid/mod/quiz/view.php?id=11"},
-        "7-12": {"type": "quiz", "name": "Quiz 2", "course": "invented course ", "url": "https://moodle.example.invalid/mod/quiz/view.php?id=12"},
+        "7-12": {"type": "quiz", "name": "Quiz 2", "course": "20261-Invented Course-AllSec-3-", "url": "https://moodle.example.invalid/mod/quiz/view.php?id=12"},
         "7-13": {"type": "quiz", "name": "Not marked", "course": "Invented Course", "url": "https://moodle.example.invalid/mod/quiz/view.php?id=13"},
         "8-14": {"type": "quiz", "name": "Other course", "course": "Another Course", "url": "https://moodle.example.invalid/mod/quiz/view.php?id=14"},
         "7-15": {"type": "assign", "name": "Report", "course": "Invented Course", "url": "https://moodle.example.invalid/mod/assign/view.php?id=15"},
@@ -465,12 +465,30 @@ def test_e_learning_quizzes_count_once_and_a_twin_is_asked_about():
     assert [q["key"] for q in parts["ask"]] == ["quiz-11"] and parts["ask"][0]["typed"] == "In class"
     assert [q["key"] for q in parts["online"]] == ["quiz-12"]
     assert parts["participation"] == {"got": 12.5, "out_of": 15.0}, "the asked one is not counted yet"
-    gpa.set_link(course, "quiz-11", "same")
+    gpa.set_link(course, parts["ask"][0], "same")
     assert not gpa.breakdown(course, online)["ask"] and gpa.breakdown(course, online)["participation"] == {"got": 12.5, "out_of": 15.0}
-    gpa.set_link(course, "quiz-11", "separate")
+    course["quizzes"][0]["got"] = 7.0                         # you corrected your typed mark: the old answer no longer holds
+    parts = gpa.breakdown(course, online)
+    assert [q["key"] for q in parts["online"]] == ["quiz-11", "quiz-12"] and not parts["ask"]
+    course["quizzes"][0]["got"] = 8.0
+    gpa.set_link(course, {"key": "quiz-11", "typed": "In class", "got": 8.0, "out_of": 10.0}, "separate")
     parts = gpa.breakdown(course, online)
     assert not parts["ask"] and [q["key"] for q in parts["online"]] == ["quiz-11", "quiz-12"]
     assert parts["participation"] == {"got": 4.5, "out_of": 5.0}
+    assert gpa.breakdown(course, [{**online[0], "got": 9.0}])["online"][0]["got"] == 9.0, "a regraded quiz is counted anew"
+
+    twins = gpa.new_course()                                  # two typed quizzes with one mark: paired one to one
+    gpa.set_parts(twins, True, [{"name": "A", "got": 8, "out_of": 10}, {"name": "B", "got": 8, "out_of": 10}])
+    asked = gpa.breakdown(twins, online[:1])["ask"]
+    assert [q["typed"] for q in asked] == ["A"]
+    gpa.set_link(twins, asked[0], "separate")                 # not A: then is it B?
+    assert [q["typed"] for q in gpa.breakdown(twins, online[:1])["ask"]] == ["B"]
+    gpa.set_link(twins, gpa.breakdown(twins, online[:1])["ask"][0], "same")
+    assert not gpa.breakdown(twins, online[:1])["ask"] and not gpa.breakdown(twins, online[:1])["online"]
+    one = gpa.new_course()                                    # one typed quiz cannot stand for two e-learning ones
+    gpa.set_parts(one, True, [{"name": "A", "got": 8, "out_of": 10}])
+    pair = [online[0], {**online[0], "key": "quiz-99", "name": "Quiz 9"}]
+    assert len(gpa.breakdown(one, pair)["ask"]) == 1 and len(gpa.breakdown(one, pair)["online"]) == 1
 
     from test_web import _isolated_auth, _isolated_term
     with tempfile.TemporaryDirectory() as tmp:
@@ -482,18 +500,20 @@ def test_e_learning_quizzes_count_once_and_a_twin_is_asked_about():
         real = data._saved_state
         data._saved_state = lambda: saved
         try:
+            assert actions.marks({"course": "Invented Course", "quiz": {"key": "quiz-11", "answer": "same"}})[0] is False,                 "nothing to answer: no typed quiz has that mark"
+            actions.marks({"course": "Invented Course", "parts": {"no_midterm": True, "quizzes": [{"name": "Mine", "got": 8, "out_of": 10}]}})
             assert actions.marks({"course": "Invented Course", "quiz": {"key": "quiz-11", "answer": "same"}}) == (True, "")
-            assert gpa.load()["courses"]["Invented Course"]["quiz_links"] == {"quiz-11": "same"}
+            assert gpa.load()["courses"]["Invented Course"]["quiz_links"]["quiz-11"]["typed"] == "Mine"
             for bad in ({"key": "quiz-14", "answer": "same"}, {"key": "quiz-13", "answer": "same"}, {"key": "quiz-11", "answer": "maybe"},
                         {"key": ["quiz-11"], "answer": "same"}, "quiz-11", None):
                 done, problem = actions.marks({"course": "Invented Course", "quiz": bad})
                 assert not done and problem, bad
         finally:
             data._saved_state = real
-        assert gpa.load()["courses"]["Invented Course"]["quiz_links"] == {"quiz-11": "same"}
+        assert gpa.load()["courses"]["Invented Course"]["quiz_links"]["quiz-11"]["answer"] == "same"
         actions.marks({"course": "Invented Course", "got": 40, "out_of": 60, "parts": {"no_midterm": True, "quizzes": [{"got": 5, "out_of": 10}]}})
         assert actions.marks({"course": "Invented Course", "clear": True}) == (True, "")
         cleared = gpa.load()["courses"]["Invented Course"]
-        assert cleared["quizzes"] == [] and gpa.coursework(cleared) is None, "Clear marks takes the typed quizzes too"
+        assert cleared["quizzes"] == [] and cleared["quiz_links"] == {} and gpa.coursework(cleared) is None,             "Clear marks takes the typed quizzes and their answers too"
     js = app_js()
     assert "function answerQuiz(course, key, answer)" in js and 'class: "note quiz-ask"' in js and "partsOnline" in js

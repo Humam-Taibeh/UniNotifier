@@ -154,6 +154,10 @@ def marks(request: dict) -> tuple[bool, str]:
     parts are saved too, or alone when no coursework is sent."""
     from uninotifier import gpa
     course = request.get("course")
+    online = []
+    if "quiz" in request and isinstance(course, str):            # read before the lock: saved_items.json is big
+        from uninotifier.web import data
+        online = data.online_quizzes(data._saved_state(), course)
     with gpa.lock:
         state = gpa.load()
         found = state["courses"].get(course) if isinstance(course, str) else None
@@ -164,13 +168,12 @@ def marks(request: dict) -> tuple[bool, str]:
         elif request.get("clear") is True:
             gpa.clear_coursework(found)
         elif "quiz" in request:                                   # "is the quiz you typed this e-learning one?"
-            from uninotifier.web import data
             quiz = request.get("quiz")
-            known = {q["key"] for q in data.online_quizzes(data._saved_state(), course)}
-            if not isinstance(quiz, dict) or not isinstance(quiz.get("key"), str) or quiz["key"] not in known:
-                return False, "That quiz is not one the e-learning site marked in this course."
+            asked = {q["key"]: q for q in gpa.breakdown(found, online)["ask"]}
+            if not isinstance(quiz, dict) or not isinstance(quiz.get("key"), str) or quiz["key"] not in asked:
+                return False, "That quiz is not waiting for an answer."
             try:
-                gpa.set_link(found, quiz["key"], quiz.get("answer"))
+                gpa.set_link(found, asked[quiz["key"]], quiz.get("answer"))
             except gpa.InputError as e:
                 return False, str(e)
         elif "parts" in request and "got" not in request:
