@@ -39,7 +39,7 @@ function initials(name) {
 function viewGrades(gr) {
   const parts = [pageHead(t("grades"), t("gradesSub")), coursesSwitch()];
   parts.push(enter(card({ class: "card summary" },
-    h("div", { class: "grow" }, h("span", { class: "label", text: t("gpaNow") }), h("b", { class: "big num", text: fmtNumber(gr.cumulative, 2) }), ofFour(gr.cumulative)),
+    h("div", { class: "grow" }, h("span", { class: "label" }, t("gpaNow"), infoButton("gpaNow")), h("b", { class: "big num", text: fmtNumber(gr.cumulative, 2) }), ofFour(gr.cumulative)),
     h("a", { href: "#need", class: "btn primary inline", text: t("need") })), 1));
   const rows = gr.courses.map((c) => {
     const [mark] = marksSummary(c);
@@ -52,7 +52,7 @@ function viewGrades(gr) {
         h("span", { class: "bar" + (low ? " amber" : "") }, h("i", { style: `width:${pct.toFixed(0)}%` }))),
       h("span", { class: "end num" + (base === null ? " muted" : low ? " amber" : ""), text: base === null ? t("notYet") : mark }));
   });
-  parts.push(enter(h("section", { class: "stack" }, sectionTitle(t("termMarks")),
+  parts.push(enter(h("section", { class: "stack" }, sectionTitle(t("termMarks"), infoButton("termMarks")),
     card({ class: "card list" }, rows.length ? rows : h("p", { class: "empty", text: t("noMarks") }))), 2));
   return h("div", { class: "page narrow" }, parts);
 }
@@ -176,11 +176,11 @@ function reasonText(e) {
   return waits.length ? t("reason_prereq", { x: joined }) : "";
 }
 
-function courseRow(c, choice) {
+function courseRow(c, choice, nm) {
   const failed = c.status === "failed";
   return h("div", { class: "row slim" },
     failed ? h("span", { class: "tag", text: choice ? t("failedBefore") : t("retake") }) : h("span", { class: "bullet", "aria-hidden": "true" }),
-    h("span", { class: "title grow", dir: "auto", text: inLang(c.name_en, c.name_ar || c.name) }),
+    h("span", { class: "title grow", dir: "auto", text: nm ? nm(c) : inLang(c.name_en, c.name_ar || c.name) }),
     h("span", { class: "end num", text: hours(c.hours) }));
 }
 
@@ -322,11 +322,12 @@ function planParts(d, p, hoursKey) {
     d.read_at ? h("span", { class: "muted small", text: t("readOn", { x: fmtSpan(d.read_at - Date.now() / 1000) }) }) : null), i++));
   if (d.graduation) parts.push(enter(gradPlanner(d.graduation, hoursKey) || graduationCard(d.graduation), i++));
 
+  const nm = oneLang([...d.this_term, ...d.groups.flatMap((g) => g.courses)], (c) => c.name_en, (c) => c.name_ar || c.name);
   if (d.this_term.length) {
     parts.push(h("details", { class: "more", open: "open" }, h("summary", {}, t("thisTermTitle"), icon("down", 16)),
       h("p", { class: "foot", text: t("thisTermNote") }),
       card({ class: "card list" }, d.this_term.map((c) => h("div", { class: "row slim" }, h("span", { class: "bullet now", "aria-hidden": "true" }),
-        rowText(inLang(c.name_en, c.name_ar || c.name), prefs.lang === "ar" ? c.group_ar : c.group), h("span", { class: "end num", text: hours(c.hours) })))),
+        rowText(nm(c), prefs.lang === "ar" ? c.group_ar : c.group), h("span", { class: "end num", text: hours(c.hours) })))),
       d.completes.length ? h("p", { class: "foot", text: `${t("completes")}: ${d.completes.map((c) => (prefs.lang === "ar" ? c.title_ar : c.title)).join(" · ")}` }) : null));
   }
   if (d.groups.length) {
@@ -335,7 +336,7 @@ function planParts(d, p, hoursKey) {
         const label = grp.choice ? (grp.pick === 1 ? t("pickOne") : grp.pick ? t("pickN", { n: grp.pick }) : t("pickH", { h: grp.left })) : hours(grp.left);
         return card({ class: "card list group" },
           h("div", { class: "group-head" }, h("strong", { dir: "auto", text: prefs.lang === "ar" ? grp.title_ar : grp.title }), h("span", { class: "muted small", text: label })),
-          grp.courses.map((c) => courseRow(c, grp.choice)));
+          grp.courses.map((c) => courseRow(c, grp.choice, nm)));
       })));
   }
   if (d.placement) {
@@ -378,14 +379,75 @@ function viewAttendance(w) {
   const parts = [pageHead(t("attendance"), close ? t("attendanceClose", { n: total }) : total === 1 ? t("attendanceSum1") : t("attendanceSum", { n: total })), coursesSwitch()];
   let i = 1;
   if (w.question) parts.push(enter(attendCard(w.question, w.now), i++));
-  parts.push(enter(h("section", { class: "stack" }, sectionTitle(t("everyCourse")),
+  parts.push(enter(h("section", { class: "stack" }, sectionTitle(t("everyCourse"), infoButton("everyCourse")),
     card({ class: "card list" }, w.attendance.length ? w.attendance.map((a) => h("div", { class: "row abs-row state-" + a.state },
       h("span", { class: "body" },
         h("span", { class: "line" }, h("span", { class: "title", dir: "auto", text: inLang(a.course, a.course_ar) }),
           h("span", { class: "count", text: `${a.count} / ${a.allowed}` })),
         absenceCells(a), h("span", { class: "sub", text: absenceText(a) })),
       stepper(a.course, a))) : h("p", { class: "empty", text: t("noAbsences") }))), i++));
+  if ((w.history || []).length) {
+    parts.push(enter(attendByCourse(w), i++));
+    parts.push(enter(attendByWeek(w), i++));
+  }
   return h("div", { class: "page narrow" }, parts);
+}
+
+const ATTEND_MARK = { present: "✓", absent: "✗", unknown: "?" };
+
+function attendMark(state) {
+  return h("span", { class: "att-mark " + state, role: "img", "aria-label": t("att_" + state), text: ATTEND_MARK[state] || "?" });
+}
+
+function attendShortDate(stamp) {
+  return new Intl.DateTimeFormat(locale(), { day: "numeric", month: "short" }).format(new Date(isoDay(stamp) * 1000));
+}
+
+function attendByCourse(w) {
+  /* Each course, lecture by lecture: the date, the day and whether you were there (as you answered the bot). */
+  const name = new Map(w.attendance.map((a) => [a.course, inLang(a.course, a.course_ar)]));
+  const courses = w.attendance.map((a) => a.course);
+  return h("section", { class: "stack" }, sectionTitle(t("attByCourse"), infoButton("attByCourse")),
+    card({ class: "card list" }, courses.map((course) => {
+      const days = w.history.map((d) => [d.day, (d.courses.find((c) => c.course === course) || {}).state]).filter(([, s]) => s);
+      const missed = days.filter(([, s]) => s === "absent").length;
+      return h("details", { class: "term att-course" },
+        h("summary", {}, h("span", { class: "grow", dir: "auto", text: name.get(course) || course }),
+          h("span", { class: "muted small", text: t("attLectures", { n: days.length, m: missed }) }), icon("down", 14)),
+        days.length ? h("table", { class: "att-table" },
+          h("thead", {}, h("tr", {}, h("th", { text: t("attDate") }), h("th", { text: t("attDay") }), h("th", { text: t("attHere") }))),
+          h("tbody", {}, days.map(([day, state]) => h("tr", { class: state },
+            h("td", { class: "num", text: attendShortDate(day) }), h("td", { text: fmtWeekday(isoDay(day)) }), h("td", {}, attendMark(state))))))
+          : h("p", { class: "muted small", text: t("attNone") }));
+    })));
+}
+
+function attendByWeek(w) {
+  /* Week by week (Sunday first), newest open: each day with its courses and whether you were there. */
+  const name = new Map(w.attendance.map((a) => [a.course, inLang(a.course, a.course_ar)]));
+  const weeks = [];
+  for (const d of w.history) {
+    const at = new Date(isoDay(d.day) * 1000);
+    const sunday = new Date(at.getFullYear(), at.getMonth(), at.getDate() - at.getDay()).getTime() / 1000;
+    if (!weeks.length || weeks[weeks.length - 1].start !== sunday) weeks.push({ start: sunday, days: [] });
+    weeks[weeks.length - 1].days.push(d);
+  }
+  return h("section", { class: "stack" }, sectionTitle(t("attByWeek")),
+    card({ class: "card list terms" }, weeks.map((wk, n) => {
+      const all = wk.days.flatMap((d) => d.courses), here = all.filter((c) => c.state === "present").length;
+      return h("details", { class: "term", open: n === 0 || null },
+        h("summary", {}, h("span", { class: "grow", text: t("attWeekOf", { x: attendShortDate(localStamp(wk.start)) }) }),
+          h("span", { class: "muted small", text: t("attHereOf", { n: here, m: all.length }) }), icon("down", 14)),
+        h("table", { class: "att-table week" }, h("tbody", {}, wk.days.slice().reverse().map((d) => h("tr", {},
+          h("td", { class: "att-day" }, h("strong", { text: fmtWeekday(isoDay(d.day)) }), h("span", { class: "muted small num", text: attendShortDate(d.day) })),
+          h("td", {}, h("div", { class: "att-chips" }, d.courses.map((c) => h("span", { class: "att-chip " + c.state },
+            attendMark(c.state), h("span", { dir: "auto", text: name.get(c.course) || c.course }))))))))));
+    })));
+}
+
+function localStamp(ts) {
+  const d = new Date(ts * 1000), pad = (x) => String(x).padStart(2, "0");
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 }
 
 function viewRecord(r) {
@@ -402,7 +464,7 @@ function viewRecord(r) {
   if (r.transcript) {
     const failed = [];
     for (const term of r.transcript.terms) {
-      for (const c of term.courses) if (c.passed === false && !c.repeated) failed.push(inLang(c.name_en, c.name_ar));
+      for (const c of term.courses) if (c.passed === false && !c.repeated) failed.push(termNames(r.transcript.terms)(c));
     }
     parts.push(enter(termsSection(r.transcript.terms), i++));
     if (failed.length) parts.push(enter(h("div", { class: "note amber", text: t("failedNote", { x: joinNames(Array.from(new Set(failed))) }) }), i++));
@@ -410,8 +472,14 @@ function viewRecord(r) {
   return h("div", { class: "page narrow" }, parts);
 }
 
+function termNames(terms) {
+  return oneLang(terms.flatMap((term) => term.courses), (c) => c.name_en, (c) => c.name_ar);
+}
+
 function termsSection(terms) {
-  /* Every term of a transcript, newest open: each course with its mark (a fail in red). Yours and a guest's. */
+  /* Every term of a transcript, newest open: each course with its mark (a fail in red). Yours and a guest's. Its
+     names in one language: English only when every course has an English name. */
+  const nm = termNames(terms);
   const rows = terms.map((term, n) => h("details", { class: "term", open: n === 0 || null },
     h("summary", {}, h("span", { class: "grow", dir: "auto", text: termName(term.term) }),
       term.postponed ? h("span", { class: "pill", text: t("postponed") })
@@ -419,8 +487,8 @@ function termsSection(terms) {
         : [h("span", { class: "stack-tight" }, h("b", { class: "num", text: fmtNumber(term.average, 1) }), ofFour(term.average)),
           h("span", { class: "stack-tight" }, h("span", { class: "muted num", text: fmtNumber(term.cumulative, 2) }), ofFour(term.cumulative))],
       icon("down", 14)),
-    term.courses.map((c) => h("div", { class: "line kv" }, h("span", { class: "grow", dir: "auto", text: inLang(c.name_en, c.name_ar) }),
+    term.courses.map((c) => h("div", { class: "line kv" }, h("span", { class: "grow", dir: "auto", text: nm(c) }),
       h("b", { class: "num" + (c.passed === false ? " danger" : ""), text: c.mark === null || c.mark === undefined ? "—" : num(c.mark) })))));
-  return h("section", { class: "stack" }, sectionTitle(t("everyTerm"), h("span", { class: "muted small", text: t("termGpa") })),
+  return h("section", { class: "stack" }, sectionTitle(t("everyTerm"), h("span", { class: "muted small" }, t("termGpa"), infoButton("everyTerm"))),
     card({ class: "card list terms" }, rows));
 }

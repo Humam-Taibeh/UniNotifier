@@ -13,7 +13,7 @@ signs in or reads Moodle or the portal: a screen never costs a request to the un
 
 import re
 import time
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 
 from uninotifier import attendance, autoschedule, degreeplan, feed, fileio, finals, gpa, paths, registration, registration_watch, reminders, schedule, tasks
 
@@ -189,7 +189,8 @@ def week(now: datetime | None = None) -> dict:
     counted = [{"course": course, "course_ar": names.ar_by_en.get(course, ""), "kind": kinds[course],
                 **attendance.status(course, kinds[course], record)} for course in attendance.ordered(sched)]
     return {"now": now.timestamp(), "days": days, "attendance": counted,
-            "question": attend_question(now, sched, record, names), "recent": recent_days(now, sched, record, names)}
+            "question": attend_question(now, sched, record, names), "recent": recent_days(now, sched, record, names),
+            "history": attendance_history(now, sched, record)}
 
 
 def settings() -> dict:
@@ -388,6 +389,34 @@ def attend_question(now: datetime, sched: dict, record: dict, names: Names) -> d
     return None
 
 
+HISTORY_DAYS = 140                # the attendance tables go back this far at most (a term and its exams)
+
+
+def attendance_history(now: datetime, sched: dict, record: dict) -> list[dict]:
+    """Every day with counted lectures since the first day the bot kept an answer, up to the last one that is over,
+    newest first: each course of that day as present, absent or not answered. What the attendance tables show, per
+    course and per week."""
+    stamps = [d for d in record["answered"]] + [d for days in record["absences"].values() for d in days]
+    try:
+        first = min(date.fromisoformat(d) for d in stamps) if stamps else None
+    except ValueError:
+        first = None
+    if first is None:
+        return []
+    first = max(first, (now - timedelta(days=HISTORY_DAYS)).date())
+    out, day = [], now.date()
+    while day >= first:
+        over = attendance.day_over_at(day, sched)
+        courses = attendance.courses_on(day, sched)
+        if courses and over is not None and over <= now:
+            answered = record["answered"].get(day.isoformat())
+            out.append({"day": day.isoformat(), "courses": [
+                {"course": c, "state": "absent" if day.isoformat() in record["absences"].get(c, [])
+                 else "present" if answered else "unknown"} for c in courses]})
+        day -= timedelta(days=1)
+    return out
+
+
 def recent_days(now: datetime, sched: dict, record: dict, names: Names) -> list[dict]:
     """The days of the last RECORD_DAYS with counted lectures that have begun, newest first: a whole day can be
     recorded at once (attendance.record_day), or corrected."""
@@ -409,6 +438,9 @@ def today(now: datetime | None = None) -> dict:
     names = Names(_transcript_plan()[0], saved)
     open_now = tasks.open_tasks(saved, now.timestamp())
     links = _join_links()
+    off = lectures_off(now, sched)
+    if off:
+        days = {}                                      # the term's lectures are over: none on Today
     nxt = next_lecture(days, now)
     if nxt:
         nxt["course_ar"] = nxt["course_ar"] or names.ar_by_en.get(nxt["course"], "")
@@ -426,7 +458,8 @@ def today(now: datetime | None = None) -> dict:
             "task_count": len(open_now),
             "gpa": _gpa(),
             "me": _me(),
-            "attend": attend_question(now, sched, attendance.load(), names),
+            "attend": None if off else attend_question(now, sched, attendance.load(), names),
+            "lectures_off": off,
             "reminders": len(waiting),
             "reminders_today": [{"id": r["id"], "note": r.get("note", ""), "due": r.get("due")} for r in waiting
                                 if r.get("due") and r["due"] < end_of_day],
@@ -437,6 +470,51 @@ def today(now: datetime | None = None) -> dict:
             "registration_open": registration_is_open(now.timestamp()),
             "term_done": _term_done(),
             "generated": time.time()}
+
+
+TERM_END_FILE = paths.DATA / "term_end.json"    # the timetable in force when the term's last final mark came out
+
+
+def _timetable_key(sched: dict) -> str:
+    import hashlib
+    import json
+    shown = {"semester": sched.get("semester"), "days": sched.get("days")}
+    return hashlib.sha1(json.dumps(shown, sort_keys=True, ensure_ascii=False).encode("utf-8")).hexdigest()
+
+
+def lectures_off(now: datetime, sched: dict) -> str | None:
+    """Why Today shows no lectures, or None when it shows them. "exams": the finals season (Finals Watch is on, or
+    some final marks are out but not all); "done": every final mark is out and the timetable is still the one in force
+    when the season began. The timetable of that moment is kept (TERM_END_FILE), so a new term's timetable published
+    during the exams waits until every final is out, and shows from then on."""
+    state = finals.load()
+    key = _timetable_key(sched)
+    try:
+        kept = fileio.read_json_cached(TERM_END_FILE) if TERM_END_FILE.is_file() else {}
+    except (OSError, ValueError):
+        kept = {}
+    kept = kept if isinstance(kept, dict) else {}
+
+    def keep(value: dict) -> None:
+        try:
+            fileio.write_json_atomic(TERM_END_FILE, value)
+        except OSError:
+            import logging
+            logging.getLogger("uninotifier").warning("Today: the end of the term could not be kept")
+    season = finals.active(now, state, sched) or (state.get("published") and not state.get("complete"))
+    if season:
+        if not kept or kept.get("closed"):                # a season begins: the timetable of this moment is the old one
+            keep({"timetable": key, "closed": False})
+        return "exams"
+    if not state.get("complete"):
+        return None
+    if not kept:                                          # every mark was out before this was ever kept
+        kept = {"timetable": key, "closed": True}
+        keep(kept)
+    elif not kept.get("closed"):
+        kept = {**kept, "closed": True}
+        keep(kept)
+    return "done" if kept.get("timetable") == key else None
 
 
 def _term_done() -> dict | None:
@@ -485,7 +563,8 @@ def _marks(course: dict | None) -> dict | None:
             "typed": course.get("portal_grade") is None and course.get("grade") is not None,     # a final mark typed by hand
             "midterm": {"got": mid.get("got"), "out_of": mid.get("out_of")} if mid else None,
             "coursework": {"got": work[0], "out_of": work[1]} if work else None,
-            "ceiling": gpa.ceiling(course), "retake": bool(course.get("retake"))}
+            "ceiling": gpa.ceiling(course), "retake": bool(course.get("retake")),
+            "parts": gpa.breakdown(course)}                          # midterm or quizzes, participation, final
 
 
 def _timetable_names(sched: dict) -> set[str]:

@@ -229,6 +229,13 @@ function inLang(en, ar) {
   return prefs.lang === "ar" ? (ar || en || "") : (en || ar || "");
 }
 
+function oneLang(items, en, ar) {
+  /* Names of one list in one language, never mixed: English on the English app when every one of them has an English
+     name; otherwise the Arabic of each (what the portal calls them). */
+  const english = prefs.lang !== "ar" && items.length > 0 && items.every((x) => en(x));
+  return (x) => (english ? en(x) : (ar(x) || en(x) || ""));
+}
+
 function courseName(item) {
   return inLang(item.course, item.course_ar);
 }

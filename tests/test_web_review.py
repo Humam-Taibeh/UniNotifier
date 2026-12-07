@@ -211,3 +211,228 @@ def test_register_names_courses_in_the_apps_language_and_puts_your_choices_next(
     assert "regNames = d.names_en || {}" in js and 'dir: regNameDir(regName(c.code, c.name))' in js
     assert 'wanted.has(c.code) ? 1' in js and 't("regInChoices")' in js
     assert "e.name, online(e)" not in js and 'text: c.name })' not in js, "no portal name drawn as it is where an English one may exist"
+
+
+def test_attendance_is_shown_lecture_by_lecture_and_week_by_week():
+    """Every day with counted lectures since the first answer, up to the last that is over, newest first: absent where
+    you said so, present on an answered day, not answered otherwise; the page draws it per course and per week."""
+    from datetime import datetime
+    from uninotifier.web import data
+    lecture = {"start": "08:00", "end": "09:30", "course": "Course A", "course_ar": "مادة أ", "section": "1",
+               "mode": "In-Person", "place": "Room 1"}
+    sched = {"days": {"sun": [lecture], "tue": [lecture]}}
+    record = {"absences": {"Course A": ["2026-11-29"]}, "answered": {"2026-11-29": "none", "2026-12-01": "all"}}
+    got = data.attendance_history(datetime(2026, 12, 8, 12, 0), sched, record)
+    assert [(d["day"], d["courses"][0]["state"]) for d in got] == [
+        ("2026-12-08", "unknown"), ("2026-12-06", "unknown"), ("2026-12-01", "present"), ("2026-11-29", "absent")]
+    assert [d["day"] for d in data.attendance_history(datetime(2026, 12, 8, 8, 30), sched, record)][0] == "2026-12-06", \
+        "a lecture not over yet is not in the table"
+    assert data.attendance_history(datetime(2026, 12, 8), sched, {"absences": {}, "answered": {}}) == [], "nothing answered yet"
+    js = app_js()
+    assert "attendByCourse(w)" in js and "attendByWeek(w)" in js and 'infoButton("attByCourse")' in js
+    assert "recordDayTitle" not in js and "recent.map" not in js, "no Record a whole day card"
+
+
+def test_today_stops_the_lectures_for_the_finals_and_waits_for_every_final_before_a_new_timetable():
+    """Finals season (Finals Watch on, or some marks out): no lectures on Today. Every mark out: still none while the
+    timetable is that term's, even when the next term's was published during the exams; a timetable different from
+    the one in force when the last mark came out is the new term's, and its lectures show."""
+    from datetime import datetime
+    from uninotifier.web import data
+    keep = (data.finals.load, data.finals.active, data.TERM_END_FILE)
+    with tempfile.TemporaryDirectory() as tmp:
+        data.TERM_END_FILE = Path(tmp) / "term_end.json"
+        state = {"complete": False, "published": 0, "term": "First 2026"}
+        on = {"v": False}
+        data.finals.load, data.finals.active = (lambda: dict(state)), (lambda now, st, sch: on["v"])
+        try:
+            now = datetime(2027, 1, 20, 10, 0)
+            old = {"days": {"sun": [{"course": "Course A", "start": "08:00", "end": "09:30"}]}}
+            new = {"days": {"mon": [{"course": "Course B", "start": "10:00", "end": "11:30"}]}}
+            assert data.lectures_off(now, old) is None, "an ordinary week"
+            on["v"] = True
+            assert data.lectures_off(now, old) == "exams", "Finals Watch on"
+            on["v"], state["published"] = False, 2
+            assert data.lectures_off(now, new) == "exams", "a new timetable published during the exams waits"
+            state["complete"] = True
+            assert data.lectures_off(now, new) is None, "every mark out: the timetable published meanwhile shows"
+            assert data.lectures_off(now, old) == "done", "every mark out, the old timetable still in force: none"
+            on["v"] = True
+            assert data.lectures_off(now, new) == "exams", "the next finals season"
+            on["v"] = False
+            assert data.lectures_off(now, new) == "done", "its marks all out, that term's timetable still in force"
+            data.TERM_END_FILE.unlink()
+            assert data.lectures_off(now, old) == "done", "the marks were out before anything was kept: as it is now"
+        finally:
+            data.finals.load, data.finals.active, data.TERM_END_FILE = keep
+    js = app_js()
+    assert 'd.lectures_off === "exams"' in js and 't("examsTitle")' in js
+
+
+def test_a_list_of_course_names_is_never_half_english_half_arabic():
+    """English on the English app only when every course of the list has an English name; else the Arabic of each.
+    The transcript, the degree plan and a friend's record use it. The app's own function runs in node."""
+    import json
+    import re
+    import shutil
+    import subprocess
+    js = app_js()
+    source = re.search(r"function oneLang\(items, en, ar\) \{.*?\n\}\n", js.replace("\r\n", "\n"), re.S).group(0)
+    node = shutil.which("node")
+    assert node, "node is needed to run the app's own functions in the offline suite"
+    program = ("let prefs = { lang: 'en' };\n" + source + """
+const both = [{ en: "Data Structures", ar: "تراكيب البيانات" }, { en: "Algorithms", ar: "الخوارزميات" }];
+const half = [{ en: "Data Structures", ar: "تراكيب البيانات" }, { en: null, ar: "العلوم العسكرية" }];
+const out = [both.map(oneLang(both, (x) => x.en, (x) => x.ar)), half.map(oneLang(half, (x) => x.en, (x) => x.ar))];
+prefs.lang = 'ar';
+out.push(both.map(oneLang(both, (x) => x.en, (x) => x.ar)));
+console.log(JSON.stringify(out));
+""")
+    done = subprocess.run([node, "-"], input=program, capture_output=True, text=True, encoding="utf-8", timeout=180)
+    assert done.returncode == 0, done.stderr
+    assert json.loads(done.stdout) == [["Data Structures", "Algorithms"], ["تراكيب البيانات", "العلوم العسكرية"],
+                                       ["تراكيب البيانات", "الخوارزميات"]]
+    assert "const nm = termNames(terms)" in js and "courseRow(c, grp.choice, nm)" in js and js.count("oneLang(") >= 6
+
+
+def test_a_course_shows_its_marks_part_by_part_and_the_site_coursework_wins():
+    """Midterm /30, participation (the rest of the coursework), final /40 (the course mark less the coursework);
+    a course without a midterm takes quizzes you type; when your own parts add up to more than the site's
+    coursework, the app says so and does not guess. Bad quizzes are refused and change nothing."""
+    import json
+    import tempfile
+    from uninotifier import gpa
+    from uninotifier.web import actions
+    course = gpa.new_course()
+    gpa.set_coursework(course, 48.0, 60.0)
+    course["midterm"] = {"got": 24.0, "out_of": 30.0}
+    parts = gpa.breakdown(course)
+    assert parts["midterm"] == {"got": 24.0, "out_of": 30.0} and parts["participation"] == {"got": 24.0, "out_of": 30.0}
+    assert parts["final"] is None and parts["mismatch"] is None
+    course["portal_grade"] = 81.0
+    assert gpa.breakdown(course)["final"] == {"got": 33.0, "out_of": 40.0}
+    gpa.set_parts(course, True, [{"name": "  Quiz   one ", "got": 9, "out_of": 10}, {"got": 8, "out_of": 10}])
+    parts = gpa.breakdown(course)
+    assert parts["midterm"] is None and parts["no_midterm"], "without a midterm the exams site's mark is not used"
+    assert [q["name"] for q in parts["quizzes"]] == ["Quiz one", "Quiz 2"]
+    assert parts["participation"] == {"got": 31.0, "out_of": 40.0}
+    gpa.set_parts(course, True, [{"got": 30, "out_of": 30}, {"got": 25, "out_of": 30}])
+    parts = gpa.breakdown(course)
+    assert parts["mismatch"] == {"own": 55.0, "own_out": 60.0, "site": 48.0, "site_out": 60.0} and parts["participation"] is None
+
+    def one(work, mid=None, official=None, syllabus=None):
+        c = gpa.new_course()
+        if syllabus:
+            c["syllabus"], c["marks"] = syllabus, work
+        else:
+            gpa.set_coursework(c, *work)
+        if mid:
+            c["midterm"] = {"got": mid[0], "out_of": mid[1]}
+        c["portal_grade"] = official
+        return gpa.breakdown(c)
+    found = one((50.0, 60.0), (10.0, 30.0))                 # the rest would be 40 of 30: never shown
+    assert found["participation"] is None and found["mismatch"]
+    found = one((25.0, 30.0), (20.0, 30.0))                 # same out-of, different marks: said, not hidden
+    assert found["participation"] is None and found["mismatch"]
+    assert one((20.0, 60.0), official=95.0)["final"] is None, "a final of 75 / 40 is never shown"
+    partial = one({"Midterm": 24.0}, official=80.0, syllabus=[["Midterm", 30.0], ["Assign", 30.0], ["Final", 40.0]])
+    assert partial["final"] is None, "the final is worked out only when every part before it has its mark"
+    plain = gpa.new_course()
+    plain.update(midterm={"got": 10.0, "out_of": 30.0}, no_midterm=True)
+    assert gpa.ceiling(plain) == 100.0, "a course without a midterm is not lowered by one"
+
+    from test_web import _isolated_auth, _isolated_term
+    with tempfile.TemporaryDirectory() as tmp:
+        _isolated_auth(tmp)
+        _isolated_term(tmp)
+        state = gpa.load()
+        state["courses"] = {"Invented Course": gpa.new_course()}
+        gpa.save(state)
+        assert actions.marks({"course": "Invented Course", "parts": {"no_midterm": True, "quizzes": [{"name": "Q", "got": 5, "out_of": 10}]}}) == (True, "")
+        saved = gpa.load()["courses"]["Invented Course"]
+        assert saved["no_midterm"] is True and saved["quizzes"] == [{"name": "Q", "got": 5.0, "out_of": 10.0}]
+        assert gpa.coursework(saved) is None, "parts alone leave the coursework as it was"
+        before = json.dumps(gpa.load(), sort_keys=True)
+        for bad in ({"no_midterm": "yes", "quizzes": []}, {"no_midterm": True, "quizzes": [{"got": 11, "out_of": 10}]},
+                    {"no_midterm": True, "quizzes": [{"got": True, "out_of": 10}]}, {"no_midterm": True, "quizzes": [{"got": 1, "out_of": 0}]},
+                    {"no_midterm": True, "quizzes": [{"got": 1, "out_of": 10}] * 11}, {"no_midterm": True, "quizzes": "x"}, "parts"):
+            done, problem = actions.marks({"course": "Invented Course", "parts": bad})
+            assert not done and problem, bad
+        done, problem = actions.marks({"course": "Invented Course", "got": 70, "out_of": 60, "parts": {"no_midterm": False, "quizzes": []}})
+        assert not done and problem
+        assert json.dumps(gpa.load(), sort_keys=True) == before, "a refused change saves nothing"
+
+    js = app_js()
+    assert "function marksLines(m)" in js and 'infoButton("marksSoFar")' in js and "partsMismatch" in js
+    assert "function quizFields(s)" in js and "s.no_midterm ? quizFields(s) : null" in js
+
+
+def test_the_marks_sheet_never_offers_the_midterm_as_the_coursework():
+    """Opening Change marks filled "Before the final" with the midterm (22 / 30); saving then made it the whole
+    coursework. Only the coursework itself fills it (What do I need? may start from the midterm: it saves nothing)."""
+    js = app_js()
+    sheet = js[js.index("function sheetMarks(s)"):js.index("function quizFields(s)")]
+    opener = js[js.index("function openMarks(key)"):js.index("// ------------------------------------------------------------------ Updates")]
+    assert "c.midterm" not in sheet and "c.midterm" not in opener and js.count('post("/api/marks"') == 2
+    # half a coursework is asked again, and an unchanged one is not sent (quizzes alone keep a detailed syllabus)
+    assert "empty(s.got) !== empty(s.out_of)" in sheet and "String(s.got) !== String(s.got0)" in sheet and "got0:" in opener
+    assert "const base = c.coursework;" in js and "const base = c && c.coursework;" in js
+
+
+def test_every_text_the_app_asks_for_exists_in_both_languages():
+    """A key missing from the strings shows as itself ("needNote" under Change marks did, in both languages).
+    Every t("key") and infoButton("key") of the app has its English and Arabic text."""
+    import re
+    import shutil
+    import subprocess
+    js = app_js().replace("\r\n", "\n")
+    start = js.index("const STRINGS = ") + len("const STRINGS = ")
+    table = js[start:js.index("\n};\n", start) + 2]
+    used = set(re.findall(r'\bt\("([A-Za-z0-9_]+)"[),]', js)) | {k + "Info" for k in re.findall(r'infoButton\("([A-Za-z0-9_]+)"\)', js)}
+    node = shutil.which("node")
+    assert node, "node is needed to read the app's strings"
+    program = f"const S = ({table});\nconst want = {sorted(used)!r};\n" + \
+        'console.log(JSON.stringify(want.flatMap((k) => ["en", "ar"].filter((l) => !(k in S[l])).map((l) => l + ":" + k))));'
+    done = subprocess.run([node, "-"], input=program, capture_output=True, text=True, encoding="utf-8", timeout=180)
+    assert done.returncode == 0, done.stderr
+    assert done.stdout.strip() == "[]", done.stdout
+
+
+def test_the_complicated_places_explain_themselves():
+    """An "i" next to the parts a student has to work out: the GPA, this term's marks, a course's marks, absences,
+    the record's terms, the attendance tables (each text in both languages: the key-scan test above)."""
+    js = app_js()
+    for key in ("gpaNow", "termMarks", "marksSoFar", "everyCourse", "everyTerm", "attByCourse"):
+        assert f'infoButton("{key}")' in js, key
+
+
+def test_the_picture_tools_never_open_your_own_data():
+    """readme_shots once imported the project's folders before the browser check's throw-away home was set, so the
+    pictures showed the owner's own data and a test browser was paired as one of his devices. The tools import no
+    project folder at their top, and the throw-away home refuses to start when the folders were already loaded."""
+    import ast
+    import subprocess
+    import sys
+    root = Path(__file__).resolve().parents[1] / "src" / "uninotifier" / "tools"
+    for name in ("readme_shots.py", "web_smoke.py"):
+        tree = ast.parse((root / name).read_text(encoding="utf-8"))
+        top = [n for n in tree.body if isinstance(n, (ast.Import, ast.ImportFrom))]
+        mods = [a.name for n in top for a in n.names if isinstance(n, ast.Import)] + \
+               [f"{n.module}.{a.name}" for n in top if isinstance(n, ast.ImportFrom) for a in n.names]
+        assert all(m in ("uninotifier.tools.web_smoke",) or not m.startswith("uninotifier") for m in mods), (name, mods)
+    probe = ("import os, sys, tempfile\nos.environ['UNINOTIFIER_DATA'] = tempfile.mkdtemp()\n"
+             "import uninotifier.paths\nfrom uninotifier.tools import web_smoke\n"
+             "try:\n    web_smoke._home()\nexcept SystemExit as e:\n    print('refused', e)\n")
+    done = subprocess.run([sys.executable, "-c", probe], capture_output=True, text=True, timeout=120,
+                          cwd=str(root.parents[2]), env={**os.environ, "PYTHONPATH": str(root.parents[1])})
+    assert "refused" in done.stdout, done.stdout + done.stderr
+
+
+def test_the_readme_phone_frame_shows_twelve_full_signal_and_a_full_battery():
+    """The README's phone pictures: each screen in an iPhone frame with 12:00, the Dynamic Island, full signal and
+    battery 100, as the owner asked."""
+    from uninotifier.tools import readme_shots
+    html = readme_shots.page_html([b"\x89PNG", b"\x89PNG"])
+    assert html.count('class="phone"') == 2 and html.count("12:00") == 2 and html.count('class="island"') == 2
+    assert html.count(">100</text>") == 2 and html.count("<rect x=\"15\" y=\"0\"") == 2
+    assert "{phones}" not in html and "{w}" not in html
