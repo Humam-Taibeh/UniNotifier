@@ -7,6 +7,8 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Added
+- **Quizzes for every course, each opening on Moodle**: quizzes from the lecture can be typed for any course (part of participation), not only one without a midterm; a course lists every quiz it has on e-learning, marked or not, and a tap opens it.
+- **The course list adds the parts up**: without the site's coursework, a course shows every part known so far together (midterm 28/30 and a quiz 2/5 read 30/35).
 - **E-learning quizzes on the course page**: the quiz marks the check already reads from each quiz's page (nothing new is asked of Moodle) show under Marks so far and count in the course's parts. One with the same mark as a quiz you typed asks "same quiz?" and is not counted until you answer: Same counts it once, Different counts both.
 - **The README shows the app in iPhone frames**: 12:00, full signal, battery 100 and the Dynamic Island, drawn by `tools/readme_shots.py` on invented data.
 - **More explanations**: an "i" next to the GPA, this term's marks, a course's marks, the absences and the record's terms says in plain words how each figure is worked out.
@@ -28,6 +30,7 @@ All notable changes to this project are documented here. The format follows
 - **Register compares the week you hold with the new one**: each option shows hours, days on campus and first and last lecture now and after, the week as Now, New or Changes (a new class filled with what was there before, a class that leaves struck through), and each change in words, a section swap as one change from and to (it used to read as an add). A week identical to yours says Same as now and has nothing to press. Time ranges read left to right in Arabic too, and the totals and the week fit a phone.
 
 ### Fixed
+- **Best you can still reach counts every quiz**: a quiz lost on e-learning or typed by you lowers it (28/30 and 2/5 leave 95), where it stayed at 100. A coursework that is exactly the midterm, saved by the old Change marks, is pointed out; "Before the final" reads "Coursework (site)".
 - **A course's To do shows its Moodle tasks**: Moodle names a course "20261-Big Data-AllSec-3-" where the timetable says "Big Data"; the course page compared the two as they were and listed no task. E-learning quizzes are matched the same way.
 - **An answer to "same quiz?" remembers which quiz it was about**: when your typed mark or the e-learning mark changes the question comes back, and two quizzes with one mark are paired one to one, so no quiz counts twice.
 - **A course's parts never show impossible figures**: participation larger than what it is out of, or a final above 40, is no longer shown; any disagreement with the site's coursework is said (with both figures out of their totals), the final is worked out only when every part before it has its mark, saving quizzes alone no longer rewrites a detailed syllabus, and half a coursework typed is asked again instead of saved.

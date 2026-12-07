@@ -93,12 +93,19 @@ function viewCourse(cs, name) {
         h("div", { class: "btn-row" },
           h("button", { type: "button", class: "mini-btn strong", onClick: () => answerQuiz(m.key, q.key, "same"), text: t("partsSame") }),
           h("button", { type: "button", class: "mini-btn", onClick: () => answerQuiz(m.key, q.key, "separate"), text: t("partsSeparate") })))),
+      m.parts && m.parts.suspect && m.coursework ? h("p", { class: "note amber", text: t("partsSuspect", { x: `${num(m.coursework.got)} / ${num(m.coursework.out_of)}` }) }) : null,
       mismatch ? h("p", { class: "note amber", text: t("partsMismatch", { own: `${num(mismatch.own)} / ${num(mismatch.own_out)}`, site: `${num(mismatch.site)} / ${num(mismatch.site_out)}` }) }) : null,
       lines.length ? lines.map(([k, v], n) => h("div", { class: "line kv" }, h("span", { text: k }), h("span", { class: "num", text: v }),
         m.typed && n === lines.length - 1 ? h("button", { type: "button", class: "text-btn", onClick: () => removeTyped(m.key), text: t("removeTyped") }) : null))
         : h("p", { class: "muted", text: t("noMarks") }),
       h("div", { class: "line foot-line" }, h("span", {}, `${t("bestReach")}: `, h("b", { text: num(m.ceiling) })),
         link("#need/" + encodeURIComponent(m.key), t("need")))), i++));
+  }
+  if (c.quizzes && c.quizzes.length) {
+    parts.push(enter(h("section", { class: "stack" }, sectionTitle(t("quizzesTitle"), infoButton("quizzesTitle")),
+      card({ class: "card list quiz-list" }, c.quizzes.map((q) => row({ href: safeUrl(q.url) },
+        h("span", { class: "tile " + (q.got === null ? "" : "olive") }, icon("check", 18)),
+        rowText(q.name, q.got === null ? t("quizNotMarked") : `${num(q.got)} / ${num(q.out_of)}`))))), i++));
   }
   parts.push(enter(h("section", { class: "stack" }, sectionTitle(t("toDo")),
     card({ class: "card list" }, c.tasks.length ? c.tasks.map((task) => h("div", { class: "row-wrap" }, taskRow(task, now),

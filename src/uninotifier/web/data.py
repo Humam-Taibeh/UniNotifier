@@ -551,6 +551,28 @@ def microsoft_signin() -> dict:
 
 # ---------------------------------------------------------------- courses, grades, the record
 
+def course_quizzes(saved: dict, course: str) -> list[dict]:
+    """Every quiz of one course on the e-learning site, marked or not ({"name", "url", "got", "out_of"}, the marks
+    None while there is none), as the check last read them: the course page lists them, each opening on Moodle."""
+    found = []
+    grades = saved.get("grades") if isinstance(saved.get("grades"), dict) else {}
+    for item in (saved.get("content") or {}).values():
+        if not isinstance(item, dict) or item.get("type") != "quiz" or not _course_matches(str(item.get("course") or ""), course):
+            continue
+        url = str(item.get("url") or "")
+        mark = _quiz_mark((grades.get(f"quiz-{moodle_cmid(url)}") or {}) if isinstance(grades.get(f"quiz-{moodle_cmid(url)}"), dict) else {})
+        found.append({"name": str(item.get("name") or "Quiz")[:80], "url": url if url.startswith("https://") else None,
+                      "got": mark[0] if mark else None, "out_of": mark[1] if mark else None})
+    return found
+
+
+def _quiz_mark(record: dict) -> tuple[float, float] | None:
+    numbers = re.fullmatch(r"(\d+(?:\.\d+)?)/(\d+(?:\.\d+)?)", str(record.get("grade") or ""))
+    if numbers and 0 < float(numbers.group(2)) <= 100 and float(numbers.group(1)) <= float(numbers.group(2)):
+        return float(numbers.group(1)), float(numbers.group(2))
+    return None
+
+
 def online_quizzes(saved: dict, course: str) -> list[dict]:
     """The quizzes of one course the e-learning site has marked, as the check read them from each quiz's page
     (saved_items.json: "content" for the quiz, "grades" for its mark, e.g. "8/10"); nothing new is read here.
@@ -599,7 +621,7 @@ def _marks(course: dict | None, online: list[dict] | None = None) -> dict | None
             "typed": course.get("portal_grade") is None and course.get("grade") is not None,     # a final mark typed by hand
             "midterm": {"got": mid.get("got"), "out_of": mid.get("out_of")} if mid else None,
             "coursework": {"got": work[0], "out_of": work[1]} if work else None,
-            "ceiling": gpa.ceiling(course), "retake": bool(course.get("retake")),
+            "ceiling": gpa.ceiling(course, online), "retake": bool(course.get("retake")),
             "parts": gpa.breakdown(course, online)}                          # midterm or quizzes, participation, final
 
 
@@ -691,6 +713,7 @@ def courses_screen(now: datetime | None = None) -> dict:
             if name in kinds else None,
             "marks": {**_marks(marks[key], online_quizzes(saved, key)), "key": key}
             if (key := _marks_key(name, marks)) else None,
+            "quizzes": course_quizzes(saved, name),
             "tasks": [{**_task(t), "course_ar": names.ar_by_en.get(name, "")} for t in open_now if _course_matches(str(t["course"]), name)],
             "updates": [e for e in recent if owners.get(e.get("id")) == name][:4]})
     return {"now": now.timestamp(), "courses": courses}
