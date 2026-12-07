@@ -943,7 +943,16 @@ browser has them; never with Reduce motion). Each thing has one home:
   Watch, your marks before the final, the official mark) with the best it can still reach (`gpa.ceiling`) and
   Change marks, its open tasks (each with Remind me), and the latest updates that name it.
 - **Updates**: what the bot told you lately (the feed below), grouped New / Today / Earlier, filtered by Messages,
-  Moodle, Marks or Other; each with Open and Remind me; Mark all read. What was seen is remembered on the device.
+  Moodle, Marks or Other. New holds what is unread: an update is read when you tap it (`markOneRead`, the ids kept on
+  the device as `readUpdates`) or with Mark all read (`seenUpdates`, shown only while something is unread); opening
+  Updates never marks anything. Buttons by kind: a problem of the bot (`alert`, from `failsafe` and the check's error
+  alerts, `danger` in the entry) is red with its Picture only; a lecture about to start (`lecture`) has Join and
+  Attendance record; notices, messages, Moodle items and marks have Picture, Open and Remind me, and a reminder from
+  a message or a notice carries all its words. Pictures: `notifier._request` hands the picture a call sends (a photo,
+  a file, an album's first) to the feed when it keeps the words for the app (`_for_app`, `held`); a picture sent alone
+  joins the entry kept in the last `ATTACH_WINDOW` seconds. Kept in `data/feed_pictures/<entry id>.png|jpg`, only
+  when the bytes are a PNG or JPEG under `PICTURE_MAX`, pruned with their entries, served at
+  `GET /api/picture/<entry id>` by the entry (never a path from the request) as the type the bytes say.
   A Moodle item the check saved also has **Open file** and, when the activity has Moodle's own toggle, **Mark as
   done**. The feed keeps the file relative to the archive and the activity's id (`notify.app_extra`, checked again by
   `feed._extra`: never absolute, never climbing out); the app sees only the file's name and whether it is done.

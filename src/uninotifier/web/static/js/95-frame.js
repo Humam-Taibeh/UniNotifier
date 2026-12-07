@@ -283,7 +283,7 @@ function route() {
   const before = app.tab;
   app.tab = name;
   app.arg = arg;
-  if (name === "updates" && before !== "updates") { app.updatesSince = app.seenAt; markRead(); }
+  // opening Updates marks nothing read: a tap on an update does, or Mark all read
   if (name !== before || arg !== app.lastArg) app.need = null;            // the calculator starts afresh each visit
   if (before === "guest" && name !== "guest") guestLeave();               // a typed password never waits on another screen
   app.lastArg = arg;
@@ -352,8 +352,10 @@ if ("serviceWorker" in navigator) {
 ({ name: app.tab, arg: app.arg } = parseHash());
 app.lastArg = app.arg;
 refresh();                                            // the PC at once; what this device keeps, read alongside
-Promise.all([store.get("prefs", STORE_WAIT), store.get("seenUpdates", STORE_WAIT), store.get(SAVED_KEY, STORE_WAIT)])
-  .then(([savedPrefs, seen, saved]) => {
+Promise.all([store.get("prefs", STORE_WAIT), store.get("seenUpdates", STORE_WAIT), store.get(SAVED_KEY, STORE_WAIT),
+  store.get("readUpdates", STORE_WAIT)])
+  .then(([savedPrefs, seen, saved, readOnes]) => {
+    if (Array.isArray(readOnes)) app.readIds = new Set(readOnes.filter((x) => typeof x === "string"));
     opening.stored = performance.now();
     if (savedPrefs) { prefs = loadPrefs(savedPrefs); applyPrefs(); }
     else store.read("prefs").then((late) => {        // slower than STORE_WAIT: still taken, unless changed meanwhile
@@ -374,8 +376,7 @@ Promise.all([store.get("prefs", STORE_WAIT), store.get("seenUpdates", STORE_WAIT
       legacyWiped = done === true;
       document.addEventListener("visibilitychange", wipeLegacy);
     });
-    if (app.tab === "updates") { app.updatesSince = app.seenAt; markRead(); }
-    loadSaved(saved);                                 // the last screens seen: on the screen at once ...
+    loadSaved(saved);                                 // (opening on Updates marks nothing read either)                                 // the last screens seen: on the screen at once ...
     if (app.data && app.paired) saveScreens();        // fresh data came first: kept now, merged with the rest
     booted = true;
     render();                                         // ... and the fresh data replaces them as it arrives

@@ -93,6 +93,7 @@ a.row:hover { background: var(--sunk); }
 .tile.olive { background: var(--accent-soft); color: var(--accent); }
 .tile.amber { background: var(--amber-soft); color: var(--amber-ink); }
 .tile.info { background: var(--info-soft); color: var(--info); }
+.tile.danger { background: var(--danger-soft); color: var(--danger); }
 .tile.on { background: var(--accent); color: var(--accent-ink); }
 .row .sub.accent { color: var(--accent); font-weight: 600; }
 button.row-btn { width: 100%; border: none; background: none; color: inherit; text-align: start; cursor: pointer; transition: background .15s ease; }

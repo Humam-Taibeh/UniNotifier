@@ -130,8 +130,11 @@ function openMarks(key) {
 
 // ------------------------------------------------------------------ Updates
 
-const FEED_ICON = { message: "chat", notification: "bell", moodle: "file", grade: "grades", reminder: "clock", signin: "lock", other: "bell" };
-const FEED_TONE = { message: "info", notification: "amber", moodle: "olive", grade: "amber", reminder: "", signin: "amber", other: "" };
+const FEED_ICON = { message: "chat", notification: "bell", moodle: "file", grade: "grades", reminder: "clock", lecture: "clock", alert: "lock", signin: "lock", other: "bell" };
+const FEED_TONE = { message: "info", notification: "amber", moodle: "olive", grade: "amber", reminder: "", lecture: "info", alert: "danger", signin: "amber", other: "" };
+/* What each kind of update offers. A reminder: from a university notification, a doctor's message or a Moodle item,
+   never from a problem of the bot, a lecture about to start, or a reminder itself. */
+const FEED_REMIND = new Set(["message", "notification", "moodle", "grade", "other"]);
 const FILTERS = [["all", () => true], ["messages", (e) => e.kind === "message"], ["moodle", (e) => e.kind === "moodle"],
                  ["marksFilter", (e) => e.kind === "grade"], ["other", (e) => !["message", "moodle", "grade"].includes(e.kind)]];
 
@@ -151,9 +154,18 @@ function feedText(e) {
   return [p, more, table];
 }
 
+function feedReminderNote(e) {
+  /* A reminder made from a doctor's message or a university notification carries all of its words. */
+  const limit = (app.tasks && app.tasks.note_limit) || 500;
+  const full = ["message", "notification"].includes(e.kind) && e.text ? feedTitle(e) + "\n" + e.text : feedTitle(e);
+  return full.length > limit ? full.slice(0, limit - 1) + "…" : full;
+}
+
 function feedCard(e, now, fresh) {
   const url = safeUrl(e.url);
-  return h("article", { class: "card feed" + (fresh ? " fresh" : "") },
+  const lecture = e.kind === "lecture", alert = e.kind === "alert";
+  return h("article", { class: "card feed" + (fresh ? " fresh unread" : "") + (alert && e.danger ? " danger" : ""),
+    onClick: () => markOneRead(e) },                         // a tap on an update reads it (opening Updates does not)
     h("span", { class: "tile " + (FEED_TONE[e.kind] || "") }, icon(FEED_ICON[e.kind] || "bell", 18)),
     h("div", { class: "feed-body" },
       h("div", { class: "feed-top" }, h("strong", { dir: "auto", text: feedTitle(e) }), h("span", { class: "time", text: fmtSpan(e.at - now) })),
@@ -161,10 +173,14 @@ function feedCard(e, now, fresh) {
       h("div", { class: "feed-actions" },
         e.file_name ? h("button", { type: "button", class: "text-btn feed-file", title: e.file_name,
           "aria-label": t("openFile") + ": " + e.file_name, onClick: (ev) => openSaved(e, ev.currentTarget) }, icon("file", 15), t("openFile")) : null,
-        url ? h("a", { class: "text-btn", href: url, target: "_blank", rel: "noopener noreferrer" }, icon("out", 15), t(e.file_name ? "onMoodle" : "open")) : null,
+        e.picture && !lecture ? h("button", { type: "button", class: "text-btn feed-picture",
+          onClick: () => openSheet({ kind: "feedpic", id: e.id, title: feedTitle(e) }) }, icon("file", 15), t("showPicture")) : null,
+        url && !alert ? h("a", { class: "text-btn" + (lecture ? " feed-join" : ""), href: url, target: "_blank", rel: "noopener noreferrer" },
+          icon("out", 15), t(lecture ? "join" : e.file_name ? "onMoodle" : "open")) : null,
+        lecture ? h("a", { class: "text-btn", href: "#attendance" }, icon("check", 15), t("attendanceRecord")) : null,
         "done" in e ? doneButton(e) : null,
-        h("button", { type: "button", class: "icon-btn small feed-remind", "aria-label": t("remindMe"), title: t("remindMe"),
-          onClick: () => remindSheet(feedTitle(e)) }, icon("reminders", 18)))));
+        FEED_REMIND.has(e.kind) ? h("button", { type: "button", class: "icon-btn small feed-remind", "aria-label": t("remindMe"), title: t("remindMe"),
+          onClick: () => remindSheet(feedReminderNote(e)) }, icon("reminders", 18)) : null)));
 }
 
 const savedFiles = new Map();                 // a lecture file already fetched, so the next tap hands it over inside that tap
@@ -244,21 +260,20 @@ function viewUpdates(d) {
   const pass = (FILTERS.find(([name]) => name === app.filter) || FILTERS[0])[1];
   const all = (d && Array.isArray(d.items) ? d.items : []);
   const items = all.filter(pass);
-  const since = app.updatesSince;
-  const fresh = all.filter((e) => e.at > since).length;
+  const fresh = all.filter(isUnread).length;
   const startOfDay = new Date(); startOfDay.setHours(0, 0, 0, 0);
-  const groups = [[t("groupNew"), items.filter((e) => e.at > since)],
-    [t("groupToday"), items.filter((e) => e.at <= since && e.at >= startOfDay.getTime() / 1000)],
-    [t("groupEarlier"), items.filter((e) => e.at <= since && e.at < startOfDay.getTime() / 1000)]];
+  const groups = [[t("groupNew"), items.filter(isUnread)],
+    [t("groupToday"), items.filter((e) => !isUnread(e) && e.at >= startOfDay.getTime() / 1000)],
+    [t("groupEarlier"), items.filter((e) => !isUnread(e) && e.at < startOfDay.getTime() / 1000)]];
   let i = 2;
   const head = pageHead(t("updates"), fresh ? t("nOfTotal", { n: fresh }) : t("allCaught"),
-    [h("button", { type: "button", class: "mini-btn", onClick: () => { markRead(); app.updatesSince = app.seenAt; render(); }, text: t("markAllRead") })]);
+    fresh ? [h("button", { type: "button", class: "mini-btn", onClick: () => { markRead(); render(); }, text: t("markAllRead") })] : []);
   const filters = enter(h("div", { class: "chips filters", role: "tablist", "aria-label": t("updates") },
     FILTERS.map(([name]) => h("button", { type: "button", role: "tab", "aria-selected": String(app.filter === name),
       class: "chip" + (app.filter === name ? " on" : ""), onClick: () => { app.filter = name; render(); }, text: t(name) }))), 1);
   const blocks = groups.filter(([, list]) => list.length).map(([title, list]) => enter(h("section", { class: "stack" },
     h("h2", { class: "group-title", text: title }),
-    h("div", { class: "feed-list" }, list.map((e) => feedCard(e, now, e.at > since)))), i++));
+    h("div", { class: "feed-list" }, list.map((e) => feedCard(e, now, isUnread(e))))), i++));
   return h("div", { class: "page narrow" }, head, filters,
     blocks.length ? blocks : enter(emptyCard(t("inboxEmpty")), i),
     null);

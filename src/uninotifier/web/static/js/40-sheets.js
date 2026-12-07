@@ -22,7 +22,7 @@ function renderSheet() {
   if (!app.sheet) { holder.replaceChildren(); return; }
   const s = app.sheet;
   const body = s.kind === "marks" ? sheetMarks(s) : s.kind === "picture" ? sheetPicture(s)
-    : s.kind === "code" ? sheetCode(s) : s.kind === "signin" ? sheetSignin(s) : s.kind === "device" ? sheetDevice(s) : s.kind === "info" ? sheetInfo(s) : s.kind === "regclash" ? sheetRegClash(s) : s.kind === "regconfirm" ? sheetRegConfirm(s) : s.kind === "limit" ? sheetLimit(s) : sheetReminder(s);
+    : s.kind === "code" ? sheetCode(s) : s.kind === "signin" ? sheetSignin(s) : s.kind === "device" ? sheetDevice(s) : s.kind === "info" ? sheetInfo(s) : s.kind === "regclash" ? sheetRegClash(s) : s.kind === "feedpic" ? sheetFeedPicture(s) : s.kind === "regconfirm" ? sheetRegConfirm(s) : s.kind === "limit" ? sheetLimit(s) : sheetReminder(s);
   holder.replaceChildren(
     h("div", { class: "scrim", onClick: closeSheet }),
     h("section", { class: "sheet", role: "dialog", "aria-modal": "true", "aria-label": body.label },
@@ -280,6 +280,21 @@ function sheetPicture(s) {
     h("div", { class: "btn-row" },
       s.url ? h("button", { type: "button", class: "btn primary", onClick: savePdf }, icon("file", 18), t("savePdf")) : null,
       h("button", { type: "button", class: "btn", onClick: closeSheet, text: t("close") }))) };
+}
+
+function sheetFeedPicture(s) {
+  /* The picture an update was sent with, as the bot saw it (press and hold to save it on a phone). */
+  if (!s.started) {
+    s.started = true;
+    fileAsDataUrl("/api/picture/" + encodeURIComponent(s.id)).then((url) => { s.url = url; s.failed = !url; })
+      .catch(() => { s.failed = true; }).finally(() => { if (app.sheet === s) renderSheet(); });
+  }
+  return { label: t("showPicture"), el: h("div", { class: "sheet-body" },
+    h("h2", { dir: "auto", text: s.title }),
+    s.url ? h("img", { class: "timetable-img", src: s.url, alt: s.title })
+      : s.failed ? h("p", { class: "muted", text: t("pictureGone") }) : h("div", { class: "loading" }, h("span", { class: "spinner" })),
+    s.url ? h("p", { class: "muted small", text: t("holdToSave") }) : null,
+    h("button", { type: "button", class: "btn", onClick: closeSheet, text: t("close") })) };
 }
 
 function sheetLimit(s) {
