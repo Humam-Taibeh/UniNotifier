@@ -4,6 +4,9 @@ What is new, in plain words, for the people who use UniNotifier. The bot shows t
 does not have yet when it tells its owner that a new version is ready (newest first; one entry is
 `## YYYY-MM-DD — Title`, then the text). The full list of changes is in [CHANGELOG.md](CHANGELOG.md).
 
+## 2026-12-07 — Your name and photo on Me
+- **Me shows your name and photo** as Moodle has them (initials when there is no photo), the GPA reads in two tidy lines, and a postponed term says Postponed.
+
 ## 2026-12-07 — Register asks first
 - **Course names in your language**: on the English app, Register shows the English name of a course wherever it is known, and an Arabic-only name reads right to left. Your courses come first, then your choices, then the rest.
 - **A clash is now a question**: if the section you want clashes with a course you have, the app offers to move that course to another section that fits, to drop it, or to cancel.

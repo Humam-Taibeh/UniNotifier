@@ -248,7 +248,7 @@ function fmtNumber(value, digits) {
 /* The same average on the 4-point scale, a small line under the 100-point figure: value / 100 * 4. */
 function ofFour(value) {
   if (value === null || value === undefined) return null;
-  return h("small", { class: "four num", text: "≈ " + (Number(value) / 25).toFixed(2) + " / 4" });
+  return h("small", { class: "four num", dir: "ltr", text: "≈ " + (Number(value) / 25).toFixed(2) + " / 4" });   // reads left to right in Arabic too
 }
 
 function num(value) {

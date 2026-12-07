@@ -8,18 +8,32 @@ function viewMe(d) {
   const deg = app.degree && app.degree.available ? app.degree.progress : null;
   const left = deg ? Math.max(deg.term > 0 ? deg.after : deg.remaining, 0) : null;
   const head = pageHead(t("me"), t("meSub"));
+  const me = d.me || {};
+  const who = me.name ? enter(card({ class: "card me-card" },
+    me.photo ? h("img", { class: "me-photo", src: `/api/photo?v=${me.v}`, alt: "", width: 64, height: 64 })
+      : h("span", { class: "me-photo initials", "aria-hidden": "true", text: initials(me.name) }),
+    h("div", { class: "grow" }, h("strong", { class: "me-name", dir: "auto", text: me.name }),
+      h("span", { class: "muted small", text: t("meUni") }))), 1) : null;
+  const gpaKnown = g.cumulative !== null && g.cumulative !== undefined;
   const stats = enter(card({ class: "card stats" },
-    h("div", { class: "stat" }, h("b", { class: "num", text: fmtNumber(g.cumulative, 2) }), ofFour(g.cumulative), h("span", { text: t("gpaNow") })),
+    h("div", { class: "stat" }, h("b", { class: "num", text: fmtNumber(g.cumulative, 2) }),     // two lines, like its neighbour
+      h("span", { class: "cap" }, t("gpaNow"), gpaKnown ? " · " : "", ofFour(g.cumulative))),
     h("div", { class: "stat" }, h("b", { class: "num" }, deg ? String(deg.passed) : "—", deg ? h("small", { text: ` / ${deg.degree}` }) : null),
       h("span", { text: deg ? t("hoursDone", { n: left }) : t("notYet") }))), 1);
   const list = (items) => card({ class: "card list" }, items.map(([name, sub]) =>
     row({ href: "#" + name }, h("span", { class: "tile" }, icon(name, 18)), rowText(t(name), sub), chevron())));
-  return h("div", { class: "page narrow" }, head, stats,
+  return h("div", { class: "page narrow" }, head, who, stats,
     enter(h("section", { class: "stack" }, h("h2", { class: "group-title", text: t("meAcademic") }),
       list([["plan", left !== null ? t("planSub", { n: left }) : t("notYet")], ["record", t("recordSub")]])), 2),
     enter(h("section", { class: "stack" }, h("h2", { class: "group-title", text: t("meTools") }),
       list([["register", t("registerSub")], ["guest", t("guestSub")]])), 3),
     enter(list([["settings", t("settingsSub")]]), 4));
+}
+
+function initials(name) {
+  /* The first letters of the first and last word of a name: what stands in for a photo there is none of. */
+  const words = String(name || "").trim().split(/\s+/).filter(Boolean);
+  return words.length ? (words[0][0] + (words.length > 1 ? words[words.length - 1][0] : "")).toUpperCase() : "";
 }
 
 function viewGrades(gr) {
@@ -400,7 +414,8 @@ function termsSection(terms) {
   /* Every term of a transcript, newest open: each course with its mark (a fail in red). Yours and a guest's. */
   const rows = terms.map((term, n) => h("details", { class: "term", open: n === 0 || null },
     h("summary", {}, h("span", { class: "grow", dir: "auto", text: termName(term.term) }),
-      term.in_progress ? h("span", { class: "muted small", text: t("inProgress") })
+      term.postponed ? h("span", { class: "pill", text: t("postponed") })
+        : term.in_progress ? h("span", { class: "muted small", text: t("inProgress") })
         : [h("span", { class: "stack-tight" }, h("b", { class: "num", text: fmtNumber(term.average, 1) }), ofFour(term.average)),
           h("span", { class: "stack-tight" }, h("span", { class: "muted num", text: fmtNumber(term.cumulative, 2) }), ofFour(term.cumulative))],
       icon("down", 14)),

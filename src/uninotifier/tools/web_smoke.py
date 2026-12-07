@@ -754,6 +754,8 @@ def _home() -> Path:
         "url": "https://teams.microsoft.com/l/meetup-join/invented"}}), encoding="utf-8")
     yesterday = (datetime.now() - timedelta(days=1)).date().isoformat()
     (data / "attendance.json").write_text(json.dumps({"absences": {COURSE: [yesterday]}}), encoding="utf-8")
+    (data / "profile.json").write_text(json.dumps({"name": "سامي المخترع", "picture": "invented"}), encoding="utf-8")
+    (data / "profile_photo").write_bytes(_big_png())                 # a huge photo must still sit in its circle
     (data / "web_feed.json").write_text(json.dumps([
         {"id": "1", "at": now - 7200, "kind": "moodle", "title": f"New file in {COURSE}: Lecture 9", "text": "", "url": "https://moodle.example.invalid/f"},
         {"id": "2", "at": now - 600, "kind": "message", "title": "A message from your instructor", "text": "The lab moves to Thursday.", "url": None},
@@ -812,6 +814,11 @@ def main(argv: list[str] | None = None) -> int:
                     if shots:
                         shots.mkdir(parents=True, exist_ok=True)
                         page.screenshot(path=str(shots / f"{width}-{lang}-{theme}-{route.split('/')[0]}.png"), full_page=True)
+                page.evaluate("location.hash = '#me'")
+                page.wait_for_timeout(500)
+                size = page.evaluate("(() => { const i = document.querySelector('.me-card .me-photo'); return i && i.complete ? [i.clientWidth, i.clientHeight, i.naturalWidth] : null; })()")
+                if not size or size[0] != 64 or size[1] != 64 or not size[2] or "سامي المخترع" not in page.locator(".me-card").inner_text():
+                    problems.append(f"{where}: Me does not show the name and the photo in its circle ({size})")
                 for route, button in (("today", ".head-actions .icon-btn.ink"),):
                     page.evaluate(f"location.hash = '#{route}'")
                     page.wait_for_timeout(400)

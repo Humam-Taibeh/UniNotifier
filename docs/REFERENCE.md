@@ -956,8 +956,11 @@ browser has them; never with Reduce motion). Each thing has one home:
   stay in step); a refusal, Moodle out of reach (502) or an
   expired session (409) is told and changes nothing. It is your press, never automatic: Auto Mark as done stays its own
   setting.
-- **Me**: the GPA and the hours done, then Grades, What do I need?, Degree plan, Reminders, Attendance,
-  Transcript & balance, Look up a friend and Settings.
+- **Me**: your name and photo (`profile.py`: read from the Moodle dashboard the check opens for its session key, the
+  picture linked to your own profile only, downloaded again only when its address changes, from Moodle's own site,
+  kept only when its bytes are a picture under 2 MB, served at `/api/photo` with the type its bytes say; initials
+  when there is none), the GPA and the hours done, then Degree plan, Transcript & balance, Register for me, Look up a
+  friend and Settings. A transcript term with no courses (postponed) says Postponed instead of a GPA.
 - **Grades**: the GPA and with this term so far; this term's marks as bars (each opens its course); + Add or change
   a mark yourself (your marks before the final and what they are out of — the final is the rest of the 100 —
   `gpa.set_coursework`, as Slack's Coursework); 🏁 Finals Watch (on/off as `/finals on|off`, this term's grades as

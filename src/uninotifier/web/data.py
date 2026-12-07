@@ -82,6 +82,12 @@ def _gpa() -> dict:
             "semester": gpa.semester_average(courses)}
 
 
+def _me() -> dict:
+    """Your name and photo for the top of Me (profile.py); empty until the bot has read Moodle's dashboard once."""
+    from uninotifier import profile
+    return profile.summary()
+
+
 def tasks_screen(now: datetime | None = None) -> dict:
     """Tasks & Reminders: every open task (closest first), the reminders still to come, and the two quick times a
     new reminder can take — the next campus day, the next lecture — as on Slack."""
@@ -419,6 +425,7 @@ def today(now: datetime | None = None) -> dict:
             "tasks": [{**_task(t), "course_ar": names.ar_by_en.get(str(t["course"]), "")} for t in open_now[:TASKS_SHOWN]],
             "task_count": len(open_now),
             "gpa": _gpa(),
+            "me": _me(),
             "attend": attend_question(now, sched, attendance.load(), names),
             "reminders": len(waiting),
             "reminders_today": [{"id": r["id"], "note": r.get("note", ""), "due": r.get("due")} for r in waiting
@@ -610,6 +617,8 @@ def terms_of(semesters, names: Names, overlay: dict | None = None) -> list[dict]
         current = index == 0 and any(c.get("passed") is None for c in term["courses"])
         terms.append({"term": str(term.get("term") or ""), "average": term.get("average"),
                       "cumulative": term.get("cumulative"), "in_progress": current,
+                      # a term you postponed has no courses: the portal repeats the GPA of the term before, the app says Postponed
+                      "postponed": not term["courses"],
                       "courses": [{"code": (code := str(c.get("code") or "")), "name_ar": str(c.get("name") or ""),
                                    "name_en": names.en.get(code), "hours": c.get("hours"),
                                    "mark": (overlay or {}).get(code, c.get("mark")) if current else c.get("mark"),
@@ -624,6 +633,9 @@ def timetable_file(kind: str):
     else the one the bot draws from the schedule in force (timetable_image.ensure: drawn again only when the schedule
     changed). kind: "png" | "pdf". None when there is none."""
     from uninotifier import paths
+    if kind == "photo":                               # your photo as Moodle shows it (profile.py)
+        from uninotifier import profile
+        return profile.PHOTO_FILE if profile.PHOTO_FILE.is_file() else None
     if kind == "registration":                        # the registration page as the watch last saw it
         return registration_watch.PICTURE_FILE if registration_watch.PICTURE_FILE.is_file() else None
     own = {"png": paths.SCHEDULE_IMAGE, "pdf": paths.SCHEDULE_PDF}[kind]

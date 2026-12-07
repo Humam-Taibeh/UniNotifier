@@ -68,6 +68,7 @@ ACTIONS = ("/api/settings", "/api/check", "/api/reminders", "/api/absences", "/a
            "/api/push/subscribe", "/api/push/unsubscribe", "/api/push/test", "/api/push/quiet",
            "/api/push/chat", "/api/register")   # POST: web/actions.py
 FILES = {"/api/registration.png": ("registration", "image/png"),     # the registration page as the last look saw it
+         "/api/photo": ("photo", ""),                               # your photo (its type read from its bytes)
          "/api/timetable.png": ("png", "image/png"),                # the weekly timetable (data.timetable_file)
          "/api/timetable.pdf": ("pdf", "application/pdf")}
 SAVED_TYPES = {".pdf": ("application/pdf", "inline"), ".png": ("image/png", "inline"),   # a saved lecture file: how
@@ -480,6 +481,12 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(500, {"error": "unavailable"})
         if body is None:
             return self._json(404, {"error": "no timetable"})
+        if kind == "photo":
+            from uninotifier import profile
+            media = profile.kind(body)
+            if media is None:
+                return self._json(404, {"error": "no photo"})
+            return self._send(200, body, media, extra=[("Content-Disposition", 'inline; filename="Photo"'), *extra])
         return self._send(200, body, media, extra=[("Content-Disposition", f'inline; filename="{"Registration.png" if kind == "registration" else "Weekly Timetable." + kind}"'), *extra])
 
     def _saved_file(self, entry_id: str, extra: list) -> None:
