@@ -17,6 +17,58 @@ function infoButton(key) {
     onClick: (e) => { e.stopPropagation(); openSheet({ kind: "info", title: t(key), text: t(key + "Info") }); }, text: "i" });
 }
 
+async function regChooseSection(req) {
+  /* Make a section your choice. When it clashes with a course you hold, ask what to do with that course (move it to
+     another of its sections, drop it, or cancel), one course at a time; nothing is registered here: the choice becomes
+     an option, and its button asks once more before anything starts. */
+  const a = await regAct(req, "choose");
+  if (!a) { render(); return; }
+  if (a.clash) { openSheet({ kind: "regclash", req, clash: a.clash }); render(); return; }
+  if (app.sheet && app.sheet.kind === "regclash") closeSheet();
+  regTake(a); render();
+  setTimeout(() => { const el = document.querySelector(".reg-option.custom"); if (el) el.scrollIntoView({ behavior: "smooth", block: "center" }); }, 60);
+}
+
+function sheetRegClash(s) {
+  const c = s.clash, other = c.with[0];
+  const pick = (answer) => regChooseSection({ ...s.req, resolve: [...(s.req.resolve || []), { code: other.code, ...answer }] });
+  const busy = !!reg.busy || null;
+  return { label: t("regClashTitle", { y: other.name }), el: h("div", { class: "sheet-body reg-clash" },
+    h("h2", { dir: "auto", text: t("regClashTitle", { y: other.name }) }),
+    h("p", { class: "info-text", dir: "auto", text: t("regClashText", { x: c.name, s: c.section, y: other.name }) }),
+    h("p", { class: "muted small", dir: "auto" }, h("strong", { text: other.name + " · " }), regWhen(other.now)),
+    other.moves.length ? h("span", { class: "label", text: t("regClashMove") }) : null,
+    other.moves.map((m) => h("button", { type: "button", class: "btn reg-move", disabled: busy, onClick: () => pick({ do: "move", section: m.section }) },
+      h("strong", { dir: "auto", text: regWhen({ sections: [m.section], slots: m.slots }) }),
+      h("span", { class: "muted small", dir: "auto", text: [m.teacher, m.seats === null || m.seats === undefined ? "" : t("regSeats", { n: m.seats })].filter(Boolean).join(" · ") }))),
+    other.moves.length ? null : h("p", { class: "muted small", dir: "auto", text: t("regClashNoMove", { y: other.name }) }),
+    h("button", { type: "button", class: "btn danger-btn", disabled: busy, onClick: () => pick({ do: "drop" }),
+      text: t("regClashDrop", { y: other.name, n: other.hours }) }),
+    h("button", { type: "button", class: "btn", onClick: closeSheet, text: t("cancel") })) };
+}
+
+function sheetRegConfirm(s) {
+  /* The last step before anything reaches the portal: every change in words, what happens to a full seat, how long to
+     watch, and Yes or Cancel. */
+  const o = s.option;
+  const go = async () => {
+    const a = await regAct({ action: "use", option: s.index, hours: reg.watch }, "use");
+    if (a) { closeSheet(); regTake(a); notify(o.waits ? t("regWatching") : t("regOn")); }
+    render(); renderSheet();
+  };
+  const title = o.waits ? t("regConfirmWatch") : t("regConfirmNow");
+  return { label: title, el: h("div", { class: "sheet-body reg-confirm" },
+    h("h2", { text: title }),
+    regChangeList(o),
+    h("p", { class: "info-text", dir: "auto", text: o.waits ? t("regSeatHow") : t("regNowHow") }),
+    o.waits ? h("span", { class: "label", text: t("regWatch") }) : null,
+    o.waits ? segmented(t("regWatch"), [[8, t("regH8")], [24, t("regD1")], [72, t("regD3")], [168, t("regD7")]], reg.watch,
+      (v) => { reg.watch = v; renderSheet(); }) : null,
+    h("button", { type: "button", class: "btn primary", disabled: !!reg.busy || null, onClick: go,
+      text: reg.busy === "use" ? "…" : o.waits ? t("regYesWatch") : t("regSure") }),
+    h("button", { type: "button", class: "btn", onClick: closeSheet, text: t("cancel") })) };
+}
+
 function sheetInfo(s) {
   return { label: s.title, el: h("div", { class: "sheet-body" }, h("h2", { dir: "auto", text: s.title }),
     h("p", { class: "info-text", dir: "auto", text: s.text }), h("button", { type: "button", class: "btn primary", onClick: closeSheet, text: t("close") })) };
@@ -218,11 +270,8 @@ function regSectionRow(c, sec, held) {
     h("div", { class: "reg-sec-side" },
       h("span", { class: "reg-seat" + (mine ? " yours" : sec.open ? " open" : " shut"), text: tag }),
       mine ? null : h("button", { type: "button", class: "mini-btn", disabled: busy || null,
-        onClick: async () => {
-          const a = await regAct({ action: "choose", code: c.code, section: sec.number, activity: sec.activity }, "choose");
-          regTake(a); reg.sure = -1; render();
-          if (a) setTimeout(() => { const el = document.querySelector(".reg-option.custom"); if (el) el.scrollIntoView({ behavior: "smooth", block: "center" }); }, 60);
-        }, text: sec.open ? t("regChoose") : t("regWatchIt") })));
+        onClick: () => regChooseSection({ action: "choose", code: c.code, section: sec.number, activity: sec.activity, resolve: [] }),
+        text: sec.open ? t("regChoose") : t("regWatchIt") })));
 }
 
 const NO_TIMETABLE = /مشروع التخرج|تدريب ميداني|منهجية بناء مشروع|العلوم العسكرية|graduation project|field training|military science/i;
@@ -332,7 +381,7 @@ function regOptionCard(o, i) {
   /* One schedule: its totals now and new, the week (now / new / changes), each change in words, the rules it keeps or
      breaks, and the one button. A week identical to yours says so and has nothing to press. */
   if (!o.now || !o.new || !o.stats || !o.changes) return regOptionCardOld(o, i);         // a look saved by an older version
-  const sure = reg.sure === i, view = o.same ? "new" : (reg.view[i] || "diff"), n = o.changes.length;
+  const view = o.same ? "new" : (reg.view[i] || "diff"), n = o.changes.length;
   return card({ class: "card padded reg-option" + (o.custom ? " custom" : "") },
     h("div", { class: "reg-head" }, h("strong", { class: "grow", dir: "auto", text: o.custom ? t("regYourChoice", { x: o.label }) : t("regOption", { n: i + 1 }) }),
       h("span", { class: "reg-seat" + (o.same ? "" : " open"), text: o.same ? t("regSame") : n === 1 ? t("regOneChange") : t("regNChanges", { n }) }),
@@ -347,12 +396,8 @@ function regOptionCard(o, i) {
     o.gives_up.length ? h("ul", { class: "reg-rules broken" }, o.gives_up.map((x) => h("li", { dir: "auto", text: t("regBreaks", { x }) })))
       : h("p", { class: "reg-ok small", text: t("regRulesHold") }),
     o.same ? h("button", { type: "button", class: "btn", disabled: true, text: t("regNothingToDo") })
-      : h("button", { type: "button", class: "btn danger-btn" + (sure ? " sure" : ""), disabled: !!reg.busy || null,
-        onClick: async () => {
-          if (!sure) { reg.sure = i; render(); return; }
-          reg.sure = -1;
-          const a = await regAct({ action: "use", option: i }, "use"); regTake(a); if (a) notify(t("regOn")); render();
-        }, text: sure ? t("regSure") : o.waits ? t("regWatchSwap") : t("regUse") }));
+      : h("button", { type: "button", class: "btn primary", disabled: !!reg.busy || null,
+        onClick: () => openSheet({ kind: "regconfirm", option: o, index: i }), text: o.waits ? t("regWatchSwap") : t("regUse") }));
 }
 
 function regOptionCardOld(o, i) {

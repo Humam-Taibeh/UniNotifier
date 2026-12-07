@@ -153,3 +153,35 @@ def test_a_look_without_saved_choices_reads_every_course_you_may_take_and_saves_
                 portal_flow._portal_lock.release()
     script = app_js()
     assert "regNeed90" in script and "passed < 90" in script and "regReading" in script
+
+
+def test_nothing_starts_on_the_portal_without_a_confirm_sheet_and_a_clash_offers_move_drop_or_cancel():
+    """The option's button only opens a sheet that lists every change, says what happens to a full seat and how long
+    the watch runs, with Yes and Cancel: the "use" action is sent from that sheet alone. A clash opens a sheet with a
+    button per open section to move the other course to, one to drop it, and Cancel."""
+    js = app_js()
+    option = js[js.index("function regOptionCard("):js.index("function regOptionCardOld(")]
+    assert 'kind: "regconfirm"' in option and 'action: "use"' not in option
+    confirm = js[js.index("function sheetRegConfirm("):js.index("function sheetInfo(")]
+    assert 'action: "use"' in confirm and 'hours: reg.watch' in confirm and 't("cancel")' in confirm and 'regSeatHow' in confirm
+    clash = js[js.index("function sheetRegClash("):js.index("function sheetRegConfirm(")]
+    assert 'do: "move"' in clash and 'do: "drop"' in clash and 't("cancel")' in clash
+    assert 'kind === "regclash"' in js and 'kind === "regconfirm"' in js
+
+
+def test_a_word_used_twice_in_a_sentence_is_filled_in_both_places():
+    """"What should happen to {y}?" after "the same time as {y}": every place a name appears is filled, never a bare
+    {y} on the screen. The app's own t() runs here, in node."""
+    import json
+    import re
+    import shutil
+    import subprocess
+    source = re.search(r"function t\(key, vars\) \{.*?\n\}\n", app_js(), re.S).group(0)
+    node = shutil.which("node")
+    assert node, "node is needed to run the app's own functions in the offline suite"
+    program = ("const prefs = { lang: 'en' }, voice = '';\n"
+               "const STRINGS = { en: { k: 'Same time as {y}. What about {y}?' } };\n" + source
+               + "console.log(JSON.stringify(t('k', { y: 'Course B' })));\n")
+    done = subprocess.run([node, "-"], input=program, capture_output=True, text=True, encoding="utf-8", timeout=180)
+    assert done.returncode == 0, done.stderr
+    assert json.loads(done.stdout) == "Same time as Course B. What about Course B?"

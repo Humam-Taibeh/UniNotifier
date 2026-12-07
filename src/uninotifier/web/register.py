@@ -392,6 +392,9 @@ def _start(request: dict) -> tuple:
     return _switch_on(raw)
 
 
+WATCH_HOURS = (8, 24, 72, 168)      # how long "Watch" may keep trying: 8 hours, a day, three days, a week
+
+
 def _use(request: dict) -> tuple:
     """Register exactly one of the options of the last look (the sections it showed, nothing else)."""
     look = autoregister._read(LOOK_FILE)
@@ -405,11 +408,18 @@ def _use(request: dict) -> tuple:
     pins = look["pins"][number]
     option = look["options"][number]
     saved = autoregister._read(autoregister.GOAL_FILE)
+    watch = request.get("hours", autoregister.DEFAULT_HOURS)
+    if watch not in WATCH_HOURS:
+        return None, "That length of time is not known."
+    now = ((option.get("stats") or {}).get("now") or {}).get("hours", option["hours"])
     goal = {"wants": [{"code": code, "name": name, "must": True} for (code, name) in
                       ((c, next((x["name"] for x in look.get("catalog") or [] if x["code"] == c), c)) for c in pins)],
-            "hours": [option["hours"], option["hours"]], "mode": "improve", "substitutes": False, "ask_first": False,
-            "prefs": saved.get("prefs") if isinstance(saved.get("prefs"), dict) else {},
-            "pins": pins, "pick_for_me": False}
+            # between the hours you hold and the new ones: while a full section waits, the week you hold stays possible,
+            # so nothing is dropped before the seat is really there
+            "hours": [min(now, option["hours"]), max(now, option["hours"])], "mode": "improve", "substitutes": False,
+            "ask_first": False, "prefs": saved.get("prefs") if isinstance(saved.get("prefs"), dict) else {},
+            "pins": pins, "pick_for_me": False,
+            "until": datetime.fromtimestamp(time.time() + watch * 3600).isoformat(timespec="seconds")}
     try:
         rp.goal_from_dict(goal)
     except (ValueError, TypeError, KeyError) as e:
@@ -447,16 +457,22 @@ def _choose(request: dict) -> tuple:
     kept = [s for s in (mine.sections if mine else ()) if s.activity != section.activity]
     chosen = rp.Pick(code, offer.name, mine.hours if mine else offer.hours, tuple(kept) + (section,), "must")
     picks = [p for p in held if p.code != code] + [chosen] + list(locked)
-    for other in picks:
-        if other is not chosen:
-            for a in chosen.slots():
-                for b in other.slots():
-                    if rs.overlaps(a, b):
-                        return None, f"It clashes with {other.name}."
+    picks, problem = _settle(request.get("resolve"), picks, chosen, offers)
+    if problem:
+        return None, problem
+    clashing = [p for p in picks if p is not chosen and _clash(chosen, p)]
+    if clashing:
+        if any(p.kind == "locked" for p in clashing):
+            return None, f"It clashes with {next(p.name for p in clashing if p.kind == 'locked')}, which cannot be changed from here."
+        return {**screen(), "clash": {"code": code, "section": number, "activity": section.activity, "name": offer.name,
+                                       "full": not section.usable(),
+                                       "with": [_clash_choices(p, picks, offers) for p in clashing]}}, ""
     hours = sum(p.hours for p in picks)
-    most = (look.get("limits") or [None, None])[1]
+    least, most = (list(look.get("limits") or []) + [None, None])[:2]
     if most is not None and hours > float(most):
         return None, f"That would be {hours:g} hours; the portal allows up to {float(most):g}."
+    if least is not None and hours < float(least) and hours < sum(p.hours for p in held) + sum(p.hours for p in locked):
+        return None, f"That would be {hours:g} hours; the portal asks for at least {float(least):g}."
     try:
         goal, _ = autoregister.load_goal()
     except autoregister.GoalError:
@@ -473,6 +489,52 @@ def _choose(request: dict) -> tuple:
     look["state"] = "would"
     fileio.write_json_atomic(LOOK_FILE, look)
     return screen(), ""
+
+
+def _clash(a: rp.Pick, b: rp.Pick) -> bool:
+    return any(rs.overlaps(x, y) for x in a.slots() for y in b.slots())
+
+
+def _clash_choices(other: rp.Pick, picks: list, offers: list) -> dict:
+    """A course that clashes with the section you chose: what you may do with it. Drop it, or move it to one of its own
+    sections that is open and fits everything else (a course in two parts is only dropped: move it on the portal)."""
+    offer = next((o for o in offers if o.code == other.code), None)
+    moves = []
+    if offer is not None and len(offer.activities) == 1:
+        rest = [p for p in picks if p is not other]
+        for sec in next(iter(offer.activities.values())):
+            if sec.usable() and all(sec.number != s.number for s in other.sections):
+                moved = replace(other, sections=(sec,))
+                if not any(_clash(moved, p) for p in rest):
+                    moves.append({"section": sec.number, "seats": sec.seats, "teacher": sec.teacher,
+                                  "slots": _times(moved)["slots"]})
+    return {"code": other.code, "name": other.name, "hours": other.hours, "now": _times(other), "moves": moves}
+
+
+def _settle(resolve, picks: list, chosen: rp.Pick, offers: list) -> tuple:
+    """Apply what you answered about the courses that clash: [{"code", "do": "drop"}] or [{"code", "do": "move",
+    "section"}]. Only a course you hold that clashes with your choice can be dropped or moved, and only to an open section
+    of its own; anything else is refused. (picks, problem)"""
+    if resolve is None:
+        return picks, ""
+    if not isinstance(resolve, list) or len(resolve) > 6:
+        return picks, "That answer is not known."
+    for answer in resolve:
+        if not isinstance(answer, dict) or not isinstance(answer.get("code"), str) or answer.get("do") not in ("drop", "move"):
+            return picks, "That answer is not known."
+        other = next((p for p in picks if p.code == answer["code"] and p is not chosen and p.kind != "locked"), None)
+        if other is None or not _clash(chosen, other):
+            return picks, "That course does not clash with your choice."
+        if answer["do"] == "drop":
+            picks = [p for p in picks if p is not other]
+            continue
+        move = next((m for m in _clash_choices(other, picks, offers)["moves"] if m["section"] == answer.get("section")), None)
+        if move is None:
+            return picks, f"That section of {other.name} cannot be taken now."
+        offer = next(o for o in offers if o.code == other.code)
+        sec = next(s for s in next(iter(offer.activities.values())) if s.number == move["section"])
+        picks = [replace(p, sections=(sec,)) if p is other else p for p in picks]
+    return picks, ""
 
 
 def look_reason(look: dict, code: str) -> str:

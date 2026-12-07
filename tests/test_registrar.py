@@ -921,7 +921,7 @@ def test_a_deep_look_reads_every_course_you_may_take_and_a_section_can_be_chosen
         choose("1000003", "1")                                                      # a second choice replaces the first, not adds to it
         assert [o["custom"] for o in autoregister._read(register.LOOK_FILE)["options"]] == [True]
         assert choose("1000001", "2")[1] == "You already have this section."
-        assert "clashes with" in choose("1000007", "1")[1]
+        assert choose("1000007", "1")[0]["clash"]["with"][0]["code"] == "1000001", "a clash is a question, not a refusal"
         assert "does not let you" in choose("1000009", "1")[1] and "متطلبات" in choose("1000009", "1")[1]
         assert "more than" not in choose("1000010", "1")[1] and choose("1000010", "1")[0] is None, "a course with no sections is not known"
         assert choose("1000001", "9")[1] == "That section is not known." and choose(7, "1")[1] == "That section is not known."
@@ -937,4 +937,69 @@ def test_a_deep_look_reads_every_course_you_may_take_and_a_section_can_be_chosen
         assert page.log == [], "choosing never touches the portal"
     finally:
         register.LOOK_FILE = kept
+        restore(keep)
+
+
+def test_a_clash_asks_to_move_or_drop_and_a_watch_never_drops_before_the_seat_is_yours():
+    """Choosing a section that clashes with a course you hold does not fail: it says which course and offers to move it
+    to one of its own open sections that fits, or to drop it (or cancel, on the page). The answer is checked: only a
+    course that really clashes, only an open section of its own. A full section chosen that way is watched with the
+    hours of the week you hold still allowed, so nothing is dropped while the seat is not free, and taken once it is."""
+    import time
+    from uninotifier import regsim
+    from uninotifier.web import register
+    keep = sandbox()
+    from datetime import datetime
+    kept = (register.LOOK_FILE, register._switch_on)
+    register.LOOK_FILE = autoregister.GOAL_FILE.parent / "look.json"
+    started = []
+    register._switch_on = lambda g: (started.append(g) or ({"ok": True}, ""))
+    try:
+        offers = term_offers() + [offer("1000007", "مادة تتعارض", sec("1", "[ 11:00_12:30 ] ن (و) ر (و)")),
+                                  offer("1000011", "مادة ممتلئة", sec("1", "[ 11:00_12:30 ] ن (و) ر (و)", seats=0), hours=2.0)]
+        held_row = rs.Registered("1000001", "تراكيب البيانات", 3.0, "2", "نظري", True, sec("2", "[ 11:00_12:30 ] ن (و) ر (و)").slots, "room")
+        register.fileio.write_json_atomic(register.LOOK_FILE, {
+            "at": time.time(), "state": "same", "options": [], "pins": [], "catalog": regsim.catalog_to_dict(offers),
+            "rows": [register._row_to_dict(held_row)], "limits": [2, 9], "courses": []})
+
+        def choose(code, resolve=None):
+            return register.act({"action": "choose", "code": code, "section": "1", **({"resolve": resolve} if resolve is not None else {})})
+        answer, problem = choose("1000007")
+        clash = answer["clash"]
+        assert not problem and clash["code"] == "1000007" and clash["full"] is False
+        assert [w["code"] for w in clash["with"]] == ["1000001"] and [m["section"] for m in clash["with"][0]["moves"]] == ["1"]
+        assert not autoregister._read(register.LOOK_FILE)["options"], "a clash is a question: nothing is chosen yet"
+        _, problem = choose("1000007", [{"code": "1000001", "do": "move", "section": "1"}])
+        option = autoregister._read(register.LOOK_FILE)["options"][0]
+        assert not problem and sorted(c["kind"] for c in option["changes"]) == ["add", "swap"]
+        _, problem = choose("1000007", [{"code": "1000001", "do": "drop"}])
+        option = autoregister._read(register.LOOK_FILE)["options"][0]
+        assert not problem and sorted(c["kind"] for c in option["changes"]) == ["add", "drop"]
+        assert choose("1000007", [{"code": "1000001", "do": "move", "section": "2"}])[1].startswith("That section of"), "not the one you hold"
+        assert choose("1000007", [{"code": "1000003", "do": "drop"}])[1] == "That course does not clash with your choice."
+        assert choose("1000007", [{"code": "1000001", "do": "burn"}])[1] == "That answer is not known."
+        assert choose("1000007", "drop")[1] == "That answer is not known."
+
+        answer, problem = choose("1000011")                                        # full, and it clashes
+        assert answer["clash"]["full"] is True
+        _, problem = choose("1000011", [{"code": "1000001", "do": "drop"}])
+        look = autoregister._read(register.LOOK_FILE)
+        assert not problem and look["options"][0]["waits"] is True
+        look["state"] = "would"
+        register.fileio.write_json_atomic(register.LOOK_FILE, look)
+        assert register.act({"action": "use", "option": 0, "hours": 5})[1] == "That length of time is not known."
+        _, problem = register.act({"action": "use", "option": 0, "hours": 72})
+        assert not problem and started
+        watched = started[-1]
+        assert watched["hours"] == [2, 3], "the week you hold (3 hours) stays possible next to the new one (2)"
+        assert 71 * 3600 < datetime.fromisoformat(watched["until"]).timestamp() - time.time() <= 72 * 3600
+        rows = [held_row]
+        held, locked = autoregister._split_held(rows, offers, {})
+        plan = rp.solve(rp.goal_from_dict(watched), offers, held, locked=locked)
+        assert [p.code for p in plan.best.picks] == ["1000001"], "while the seat is full, nothing is dropped"
+        opened = [o if o.code != "1000011" else offer("1000011", "مادة ممتلئة", sec("1", "[ 11:00_12:30 ] ن (و) ر (و)"), hours=2.0) for o in offers]
+        plan = rp.solve(rp.goal_from_dict(watched), opened, held, locked=locked)
+        assert [p.code for p in plan.best.picks] == ["1000011"], "once a seat is free it is taken, and the clash dropped"
+    finally:
+        register.LOOK_FILE, register._switch_on = kept
         restore(keep)

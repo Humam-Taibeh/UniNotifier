@@ -7,9 +7,11 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Changed
+- **Register asks before it starts, and a clash is a question**: choosing a section that clashes with a course you hold offers to move that course to one of its open sections that fits, to drop it, or to cancel, instead of refusing. *Register this one* and *Watch and swap* open a sheet with every change, what happens to a full seat (checked every 30 seconds, taken at once, your week kept until then) and how long to watch, with Yes or Cancel. A watch on a full section never drops a course before the new seat is yours: the hours of the week you hold stay allowed while it waits.
 - **Register compares the week you hold with the new one**: each option shows hours, days on campus and first and last lecture now and after, the week as Now, New or Changes (a new class filled with what was there before, a class that leaves struck through), and each change in words, a section swap as one change from and to (it used to read as an add). A week identical to yours says Same as now and has nothing to press. Time ranges read left to right in Arabic too, and the totals and the week fit a phone.
 
 ### Fixed
+- **A sentence that names something twice fills both places**: "What should happen to {y}?" no longer shows a bare {y}.
 - **Register no longer calls a course you already hold an add**: a course you hold that the portal's course list does not show is kept as it is, and an option used to list it as "Add: <course>" although the week was identical. Only the screen was wrong: the step that registers already left such a course alone.
 - **Register shows the open courses again while registration is open**: the page reads every course and its sections by itself (also when no choices are saved yet; nothing is saved by that), and says it is reading. Graduation project, field training, project method and military science need 90 passed hours: under 90 they are always under Can't take, with the reason and your hours.
 
