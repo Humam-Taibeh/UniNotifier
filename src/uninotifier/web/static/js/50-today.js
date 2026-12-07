@@ -62,6 +62,8 @@ function stepper(course, a) {
 function marksSummary(m) {
   if (!m) return ["—", t("noMarks")];
   if (m.grade !== null && m.grade !== undefined && !m.typed) return [num(m.grade), m.official ? t("finalMark") : t("yourMark")];
+  const sofar = m.parts && m.parts.sofar;                // the site's coursework, else every part known added up
+  if (sofar) return [`${num(sofar.got)}/${num(sofar.out_of)}`, t("soFar")];
   if (m.coursework) return [`${num(m.coursework.got)}/${num(m.coursework.out_of)}`, t("soFar")];
   if (m.midterm) return [`${num(m.midterm.got)}/${num(m.midterm.out_of)}`, t("midterm")];
   if (m.grade !== null && m.grade !== undefined) return [num(m.grade), t("typedMark")];

@@ -341,8 +341,8 @@ function sheetMarks(s) {
   const save = async (clear) => {
     if (app.busy.marks) return;
     const quizzes = (s.quizzes || []).map((q) => ({ name: q.name || "", got: Number(q.got), out_of: Number(q.out_of) }));
-    if (!clear && s.no_midterm && (s.quizzes || []).some((q) => String(q.got).trim() === "" || String(q.out_of).trim() === "")) { notify(t("typeMarks")); return; }
-    const own = { no_midterm: !!s.no_midterm, quizzes: s.no_midterm ? quizzes : [] };
+    if (!clear && (s.quizzes || []).some((q) => String(q.got).trim() === "" || String(q.out_of).trim() === "")) { notify(t("typeMarks")); return; }
+    const own = { no_midterm: !!s.no_midterm, quizzes };          // quizzes in any course: part of participation
     const empty = (v) => String(v === undefined || v === null ? "" : v).trim() === "";
     if (!clear && empty(s.got) !== empty(s.out_of)) { notify(t("typeMarks")); return; }
     // the coursework goes only when you changed it: saving quizzes alone keeps a detailed syllabus as it is
@@ -373,7 +373,7 @@ function sheetMarks(s) {
     h("div", { class: "pair-fields" }, got, h("span", { class: "muted", text: t("outOf") }), outOf),
     h("p", { class: "muted", text: t("needNote") }),
     segmented(t("partsMidterm"), [[false, t("partsHasMid")], [true, t("partsNoMid")]], !!s.no_midterm, (v) => { s.no_midterm = v; renderSheet(); }),
-    s.no_midterm ? quizFields(s) : null,
+    quizFields(s),
     h("div", { class: "btn-row" },
       h("button", { type: "button", class: "btn primary", onClick: () => save(false), text: t("attendSave") }),
       h("button", { type: "button", class: "btn", onClick: () => save(true), text: t("clearMarks") }))) };
@@ -389,6 +389,7 @@ function quizFields(s) {
     return input;
   };
   return h("div", { class: "stack quiz-fields" }, h("span", { class: "label", text: t("partsQuizzes") }),
+    h("p", { class: "muted small", text: t("partsQuizzesNote") }),
     s.quizzes.map((q, n) => h("div", { class: "pair-fields" },
       field(q, "name", { type: "text", maxlength: 40, "aria-label": t("partsQuizName"), placeholder: `${t("partsQuizName")} ${n + 1}` }),
       field(q, "got", { type: "number", inputmode: "decimal", min: 0, max: 100, step: "0.5", "aria-label": t("beforeFinal") }),

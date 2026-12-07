@@ -43,8 +43,9 @@ function viewGrades(gr) {
     h("a", { href: "#need", class: "btn primary inline", text: t("need") })), 1));
   const rows = gr.courses.map((c) => {
     const [mark] = marksSummary(c);
-    const base = c.grade !== null && c.grade !== undefined ? c.grade : c.coursework ? c.coursework.got : c.midterm ? c.midterm.got : null;
-    const outOf = c.grade !== null && c.grade !== undefined ? 100 : c.coursework ? c.coursework.out_of : c.midterm ? c.midterm.out_of : null;
+    const sofar = c.parts && c.parts.sofar;                // the site's coursework, else every part known added up
+    const base = c.grade !== null && c.grade !== undefined ? c.grade : sofar ? sofar.got : c.midterm ? c.midterm.got : null;
+    const outOf = c.grade !== null && c.grade !== undefined ? 100 : sofar ? sofar.out_of : c.midterm ? c.midterm.out_of : null;
     const pct = base !== null && outOf ? Math.max(0, Math.min(100, (base / outOf) * 100)) : 0;
     const low = base !== null && outOf && base / outOf < 0.5;
     return h("a", { href: courseHref(c.page || c.name), class: "row bar-row" },

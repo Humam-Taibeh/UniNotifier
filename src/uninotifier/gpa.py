@@ -325,6 +325,12 @@ def set_link(course: dict, asked: dict, answer: str) -> None:
         "answer": answer, "typed": asked["typed"], "online": {"got": asked["got"], "out_of": asked["out_of"]}}
 
 
+def _own(course: dict, parts: dict) -> list[tuple[float, float]]:
+    """(got, out of) of every part you have a mark in outside the coursework total: the midterm and the quizzes."""
+    mid = parts["midterm"]
+    return ([(mid["got"], mid["out_of"])] if mid else []) + [(q["got"], q["out_of"]) for q in parts["quizzes"] + parts["online"]]
+
+
 def _same_mark(a, b) -> bool:
     try:
         return abs(float(a["got"]) - float(b["got"])) <= 1e-9 and abs(float(a["out_of"]) - float(b["out_of"])) <= 1e-9
@@ -365,6 +371,8 @@ def breakdown(course: dict, online: list[dict] | None = None) -> dict:
     own = [(mid["got"], mid["out_of"])] if mid else []
     own += [(q["got"], q["out_of"]) for q in quizzes + counted]
     own_got, own_out = sum(g for g, _ in own), sum(o for _, o in own)
+    # what the course list shows: the site's coursework, else every part known so far added up (28/30 + 2/5 = 30/35)
+    sofar = {"got": work[0], "out_of": work[1]} if work else {"got": own_got, "out_of": own_out} if own else None
     participation = mismatch = final = None
     eps = 1e-9
     if work and own:
@@ -380,7 +388,9 @@ def breakdown(course: dict, online: list[dict] | None = None) -> dict:
     if complete and isinstance(official, (int, float)) and -eps <= official - work[0] <= 100.0 - work[1] + eps:
         final = {"got": float(official) - work[0], "out_of": 100.0 - work[1]}
     return {"no_midterm": no_mid, "midterm": {"got": mid["got"], "out_of": mid["out_of"]} if mid else None,
-            "quizzes": quizzes, "online": counted, "ask": ask, "participation": participation, "final": final, "mismatch": mismatch}
+            "quizzes": quizzes, "online": counted, "ask": ask, "sofar": sofar,
+            # the coursework is exactly the midterm: saved by mistake (Change marks once filled it with the midterm)
+            "suspect": bool(work and mid and _same_mark({"got": work[0], "out_of": work[1]}, mid)), "participation": participation, "final": final, "mismatch": mismatch}
 
 
 def clear_coursework(course: dict) -> None:
@@ -400,13 +410,15 @@ def coursework(course: dict) -> tuple[float, float] | None:
     return sum(marks.get(n, 0) for n, _ in others), sum(w for n, w in others if n in marks)
 
 
-def ceiling(course: dict) -> float:
+def ceiling(course: dict, online: list[dict] | None = None) -> float:
     """The highest mark the course can still end on: 100 minus what was already lost in the
-    parts that have a mark (coursework 30 of 50 leaves 80 at best). 100 without a syllabus."""
+    parts that have a mark (coursework 30 of 50 leaves 80 at best). Without the coursework from the site, what was
+    lost in the midterm and every quiz known (typed, or marked on e-learning: `online`) counts: 28/30 and 2/5
+    leave 95 at best."""
     syllabus = course.get("syllabus")
     if not syllabus:
-        mid = course.get("midterm") if not course.get("no_midterm") else None   # the midterm alone, until the coursework takes over
-        return float(max(0.0, 100.0 - max(mid["out_of"] - mid["got"], 0.0))) if mid else 100.0
+        lost = sum(max(o - g, 0.0) for g, o in _own(course, breakdown(course, online)))
+        return float(max(0.0, 100.0 - lost))
     marks = course.get("marks") or {}
     return float(sum(min(marks.get(name, weight), weight) for name, weight in syllabus))
 

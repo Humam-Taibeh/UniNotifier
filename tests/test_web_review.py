@@ -364,7 +364,7 @@ def test_a_course_shows_its_marks_part_by_part_and_the_site_coursework_wins():
 
     js = app_js()
     assert "function marksLines(m)" in js and 'infoButton("marksSoFar")' in js and "partsMismatch" in js
-    assert "function quizFields(s)" in js and "s.no_midterm ? quizFields(s) : null" in js
+    assert "function quizFields(s)" in js
 
 
 def test_the_marks_sheet_never_offers_the_midterm_as_the_coursework():
@@ -528,3 +528,46 @@ def test_a_course_page_lists_the_tasks_moodle_names_under_its_long_course_name()
     assert not data._course_matches("20261-Another Course-AllSec-3-", "Invented Course")
     source = Path(data.__file__).read_text(encoding="utf-8")
     assert 'for t in open_now if _course_matches(str(t["course"]), name)' in source
+
+
+def test_quizzes_in_any_course_and_every_e_learning_quiz_opens():
+    """Quizzes from the lecture can be typed for any course (part of participation), not only one without a
+    midterm. Every quiz of the course on e-learning is listed, marked or not, and opens on Moodle. A coursework that
+    is exactly the midterm (saved by the old Change marks) is pointed out."""
+    from uninotifier import gpa
+    from uninotifier.web import data
+    saved = {"content": {
+        "7-11": {"type": "quiz", "name": "Quiz 1", "course": "20261-Invented Course-AllSec-3-", "url": "https://moodle.example.invalid/mod/quiz/view.php?id=11"},
+        "7-12": {"type": "quiz", "name": "Quiz 2", "course": "Invented Course", "url": "javascript:alert(1)"}},
+        "grades": {"quiz-11": {"grade": "8/10"}}}
+    listed = data.course_quizzes(saved, "Invented Course")
+    assert listed == [{"name": "Quiz 1", "url": "https://moodle.example.invalid/mod/quiz/view.php?id=11", "got": 8.0, "out_of": 10.0},
+                      {"name": "Quiz 2", "url": None, "got": None, "out_of": None}], "never a link that is not https"
+    course = gpa.new_course()
+    gpa.set_coursework(course, 26.0, 30.0)
+    course["midterm"] = {"got": 8.0, "out_of": 30.0}
+    assert not gpa.breakdown(course)["suspect"]
+    gpa.set_coursework(course, 8.0, 30.0)
+    assert gpa.breakdown(course)["suspect"]
+    js = app_js()
+    assert "    quizFields(s)," in js and "s.no_midterm ? quizFields(s)" not in js and "quizzes };" in js
+    assert 'sectionTitle(t("quizzesTitle"), infoButton("quizzesTitle"))' in js and "row({ href: safeUrl(q.url) }" in js
+    assert "partsSuspect" in js
+
+
+def test_the_best_mark_and_the_total_so_far_count_every_quiz():
+    """The owner's case: a 2 / 5 quiz on e-learning left "Best you can still reach: 100". Every part with a mark
+    lowers it, typed or from e-learning, and the course list adds the parts up: midterm 28/30 and a quiz 2/5 are
+    30/35, the best then 95. Once the site's coursework is typed it is the one used."""
+    from uninotifier import gpa
+    quiz = [{"key": "quiz-1", "name": "Quiz 1", "got": 2.0, "out_of": 5.0}]
+    course = gpa.new_course()
+    assert gpa.ceiling(course, quiz) == 97.0 and gpa.breakdown(course, quiz)["sofar"] == {"got": 2.0, "out_of": 5.0}
+    course["midterm"] = {"got": 28.0, "out_of": 30.0}
+    assert gpa.ceiling(course, quiz) == 95.0 and gpa.breakdown(course, quiz)["sofar"] == {"got": 30.0, "out_of": 35.0}
+    gpa.set_parts(course, False, [{"name": "In class", "got": 4, "out_of": 5}])
+    assert gpa.ceiling(course, quiz) == 94.0, "a typed quiz counts the same way"
+    gpa.set_coursework(course, 40.0, 60.0)
+    assert gpa.ceiling(course, quiz) == 80.0 and gpa.breakdown(course, quiz)["sofar"] == {"got": 40.0, "out_of": 60.0}
+    js = app_js()
+    assert js.count("m.parts && m.parts.sofar") == 1 and "c.parts && c.parts.sofar" in js
