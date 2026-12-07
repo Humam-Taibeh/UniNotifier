@@ -574,7 +574,16 @@ def _finish(look: dict, held: list, locked: list, picks: list, label: str, choic
     # registered until a course is added (the page says so and its button is off; `use` refuses it)
     short = float(least) if least is not None and hours < float(least) and hours < sum(p.hours for p in held) + sum(p.hours for p in locked) else None
     goal = _saved_goal()
-    days, first, last, gap, violations, _span = rp._measure(picks, goal)
+    measured = rp._measure(picks, goal)
+    days, first, last, gap, violations, _span = measured
+    holding: dict = {}
+    for p in held:
+        holding.setdefault(p.code, set()).update((s.activity, s.number) for s in p.sections)
+    if rp._breaks_firm(goal.prefs, measured, picks, holding):      # the run would refuse it and end doing nothing
+        why = (f"you would come {len(days)} days, more than {goal.prefs.max_days}"
+               if "max_days" in goal.prefs.firm and goal.prefs.max_days is not None and len(days) > goal.prefs.max_days
+               else next((v for v in violations if " wait, more than " in v or "no breaks" in v), "the longest wait"))
+        return None, f"That week breaks a rule you made a must ({why}). Change it in My choices first."
     schedule = rp.Schedule(tuple(picks), hours, (), violations, days, first, last, gap)
     yours = {(p.code, s.activity, s.number) for p in held for s in p.sections}
     new = [s for p in picks if p.kind != "locked" for s in p.sections if (p.code, s.activity, s.number) not in yours]
@@ -586,12 +595,12 @@ def _finish(look: dict, held: list, locked: list, picks: list, label: str, choic
     waits = not all(s.usable() for s in new)
     room = float(most) - hours if most is not None else float("inf")
     drops_now = []
-    for p in held:
+    for p in held:                  # an open seat seen in the look can fill before the run: the room rule holds always
         if p.code in kept or any(_clash(p, a) for a in added):
             continue
-        if not waits or p.hours <= room:
+        if p.hours <= room:
             drops_now.append(p.code)
-            room -= p.hours if waits else 0
+            room -= p.hours
     option = {**_option(held, schedule), "custom": True, "waits": waits, "label": label,
               "choice": choice, "drops_now": drops_now, "short": short}
     if option["same"]:
@@ -681,7 +690,7 @@ def _choose(request: dict) -> tuple:
         return None, f"Section {number} breaks a rule you made a must ({breaks}). Change it in My choices first."
     kept = [s for s in (mine.sections if mine else ()) if s.activity != section.activity]
     if mine is None and len(offer.activities) > 1:                   # a new course in two parts: the other part is chosen too
-        kept, problem = _other_parts(offer, section, [p for p in week if p.code != code])
+        kept, problem = _other_parts(offer, section, [p for p in week if p.code != code], _saved_goal().prefs)
         if problem:
             return None, problem
     hold = next((p for p in held if p.code == code), None)
@@ -726,10 +735,11 @@ def _pins(picks) -> dict:
     return {p.code: sorted(f"{s.activity}|{s.number}" for s in p.sections) for p in picks if p.kind != "locked"}
 
 
-def _other_parts(offer: rp.Offer, section: rs.Section, others: list) -> tuple:
+def _other_parts(offer: rp.Offer, section: rs.Section, others: list, prefs: rp.Prefs | None = None) -> tuple:
     """The other parts of a course in two parts (its lab for a lecture, or the other way round), one section each, that
-    clash with nothing you hold nor with the section you chose: an open one with the most seats first, else a full one
-    that fits (the option then waits for its seat). (sections, problem)"""
+    clash with nothing you hold nor with the section you chose and keep the rules you made a must: an open one with
+    the most seats first, else a full one that fits (the option then waits for its seat). (sections, problem)"""
+    prefs = prefs or rp.Prefs()
     taken = [section]
     for activity, group in sorted(offer.activities.items()):
         if activity == section.activity:
@@ -737,9 +747,14 @@ def _other_parts(offer: rp.Offer, section: rs.Section, others: list) -> tuple:
         busy = [sl for p in others for sl in p.slots()] + [sl for s in taken for sl in s.slots]
         fits = [s for s in group if s.slots and not any(rs.overlaps(a, b) for a in s.slots for b in busy)]
         fits.sort(key=lambda s: (not s.usable(), -(s.seats if s.seats is not None else 0), s.number))
+        part = "lab" if rs.is_lab(activity) else "lecture"
         if not fits:
-            part = "lab" if rs.is_lab(activity) else "lecture"
             return None, f"No {part} section of {offer.name} fits with section {section.number} and the courses you hold."
+        kept = [s for s in fits if not rp.firm_reason(prefs, s, rp.has_lecture(offer))]
+        if not kept:
+            return None, (f"Every {part} section of {offer.name} that fits breaks a rule you made a must "
+                          f"({rp.firm_reason(prefs, fits[0], rp.has_lecture(offer))}).")
+        fits = kept
         taken.append(fits[0])
     return taken[1:], ""
 

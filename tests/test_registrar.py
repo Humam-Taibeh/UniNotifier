@@ -1596,3 +1596,43 @@ def test_the_week_and_the_sections_can_be_tapped_only_when_a_tap_would_work():
     finally:
         register.LOOK_FILE = kept
         restore(keep)
+
+
+def test_a_drop_for_room_waits_even_when_the_new_seat_was_open_and_a_week_against_a_must_is_refused():
+    """The seat seen open can fill before the run: a course dropped to make room for it still stays until it is yours.
+    A week that breaks the most days or the longest wait you made a must is refused with the reason, instead of
+    switching on a run that would only end doing nothing. The part chosen for you with a new course keeps your musts."""
+    from uninotifier.web import register
+    keep = sandbox()
+    kept = register.LOOK_FILE
+    register.LOOK_FILE = autoregister.GOAL_FILE.parent / "look.json"
+    try:
+        three = [offer("1000001", "X", sec("1", "[ 09:30_11:00 ] ح (و) ث (و)")),
+                 offer("1000003", "Y", sec("1", "[ 12:30_14:00 ] ح (و) ث (و)")),
+                 offer("1000005", "Z", sec("1", "[ 08:00_09:30 ] ن (و) ر (و)", seats=4))]
+        x1 = rs.Registered("1000001", "X", 3.0, "1", "نظري", True, three[0].activities["نظري"][0].slots, "room")
+        y1 = rs.Registered("1000003", "Y", 3.0, "1", "نظري", True, three[1].activities["نظري"][0].slots, "room")
+        steps = [{"action": "drop", "code": "1000003"}, {"action": "choose", "code": "1000005", "section": "1", "keep": True}]
+        three_full = three[:2] + [offer("1000005", "Z", sec("1", "[ 08:00_09:30 ] ن (و) ر (و)", seats=0))]
+        problem, _, goal = _choose_use_run(three, [x1, y1], (3, 6), steps)
+        assert not problem and "1000003" not in goal["exclude"], "Y makes the room for Z: it is not dropped by itself"
+        late = FakePage(three_full, before=(x1, y1), hours=(3, 6))          # Z filled between the look and the run
+        autoregister.cycle(late, rp.goal_from_dict(goal), "pw")
+        assert late.log == [] and {r.code for r in late.rows} == {"1000001", "1000003"}, late.log
+        opened = FakePage(three, before=(x1, y1), hours=(3, 6))
+        autoregister.cycle(opened, rp.goal_from_dict(goal), "pw")
+        assert {r.code for r in opened.rows} == {"1000001", "1000005"}, "when Z can be had: Y out, Z in, one step"
+
+        days = {"wants": [{"code": "1000001", "name": "X"}], "hours": [3, 18], "prefs": {"max_days": 1, "firm": ["max_days"]}}
+        x_two = [offer("1000001", "X", sec("1", "[ 09:30_11:00 ] ح (و) ث (و)"), sec("2", "[ 11:00_12:30 ] ن (و) ر (و)")), three[1]]
+        x2 = rs.Registered("1000001", "X", 3.0, "2", "نظري", True, x_two[0].activities["نظري"][1].slots, "room")
+        problem, _, _ = _choose_use_run(x_two, [x2, y1], (3, 18), [{"action": "choose", "code": "1000001", "section": "1"}], days)
+        assert "must" in problem and "days" in problem, problem
+
+        never_sat = {"wants": [{"code": "1000009", "name": "x"}], "hours": [3, 18], "prefs": {"never_days": ["Tue"]}}
+        problem, _, _ = _choose_use_run([lab_offer()], [], (1, 18),
+                                        [{"action": "choose", "code": "1000009", "section": "1", "activity": "عملي"}], never_sat)
+        assert "must" in problem and "Tue" in problem, ("the lecture picked with the lab is on Sun/Tue", problem)
+    finally:
+        register.LOOK_FILE = kept
+        restore(keep)

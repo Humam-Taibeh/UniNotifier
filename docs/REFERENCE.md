@@ -607,9 +607,11 @@ university's system (`regdriver.py` is the only place that does), so it is off u
   that meets exactly then. With `keep` a step starts from the look's `draft` (the courses and sections of your
   choice so far, each read again from the look) instead of what you hold, so the steps make one option; `clear`
   throws the draft away. A dropped course goes at once (`drops_now`, which `use` puts in the goal's `exclude`) only
-  when nothing waits on it: it is not at the time of anything new, and either nothing in the option waits for a seat
-  or the portal's most hours leave room for it beside everything new. Otherwise it stays until what replaces it is
-  yours, and the run drops it in the same confirmed step. A pin leaves the sections you hold possible as a whole
+  when nothing waits on it: it is not at the time of anything new and the portal's most hours leave room for it
+  beside everything new (always: a seat open in the look can fill before the run). Otherwise it stays until what
+  replaces it is yours, and the run drops it in the same confirmed step. A week that breaks the most days or the
+  longest wait you made a must is refused with the reason (the run would only end doing nothing), and the part picked
+  with a new two-part course keeps your musts too. A pin leaves the sections you hold possible as a whole
   (`regplanner._combos`), and the sections you chose win as soon as they can be taken (`_score`), so a course you move
   to a full section, or to one a firm rule refuses, keeps the section you hold instead of being dropped. A section that
   breaks a firm rule carries `firm` (the rule, in words) in `notes`, its button is off and `choose` refuses it. The
