@@ -27,7 +27,7 @@ function regWeekNow(d) {
 
 function regWeekEditor(d) {
   const look = d.look;
-  if (!look || !(look.catalog || []).length || look.state === "unconfirmed") return null;
+  if (!look || !(look.catalog || []).length || !d.editable) return null;     // only when choose and drop would work
   const week = regWeekNow(d), draft = regDraftOption(d);
   const days = REG_DAYS[prefs.lang] || REG_DAYS.en;
   const times = new Map();
@@ -67,9 +67,9 @@ function sheetRegCell(s) {
   const busy = !!reg.busy || null;
   const when = `${days[s.day] || s.day} \u2066${regMin(s.block[0])}–${regMin(s.block[1])}\u2069`;
   const pickBtn = (c, sec, label) => {
-    const note = regNote(d, c.code, sec), warn = note ? [...note.clash.map((x) => t("regClashNote", { x: regName(x.code, x.name) })), ...note.breaks.map((x) => t("regBreaks", { x }))] : [];
+    const note = regNote(d, c.code, sec), warn = note ? [...(note.firm ? [t("regFirmNote", { x: note.firm })] : []), ...note.clash.map((x) => t("regClashNote", { x: regName(x.code, x.name) })), ...note.breaks.map((x) => t("regBreaks", { x }))] : [];
     const [tag, tone] = regSeatTag(sec, null);
-    return h("button", { type: "button", class: "btn reg-move", disabled: busy,
+    return h("button", { type: "button", class: "btn reg-move", disabled: busy || (note && note.firm) || null,
       onClick: () => regChooseSection({ action: "choose", code: c.code, section: sec.number, activity: sec.activity, resolve: [], keep: true }) },
       h("strong", { dir: "auto", text: label }),
       h("span", { class: "muted small", dir: "auto", text: [secTime(sec.time), sec.teacher].filter(Boolean).join(" · ") }),

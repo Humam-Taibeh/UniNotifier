@@ -3,7 +3,7 @@
 
 const SEC_LETTER = { "ح": "Sun", "ن": "Mon", "ث": "Tue", "ر": "Wed", "خ": "Thu", "س": "Sat" };
 const SEC_HELD = { "و": "campus", "ن": "online", "م": "blended" };
-const isLab = (activity) => /عملي|مختبر|lab/i.test(activity || "");
+const isLab = (activity) => /عملي|مختبر|lab/i.test(activity || "") && !/نظري|lecture/i.test(activity || "");   // نظري/عملي is a lecture
 
 function secDays(text) {
   /* "[ 09:30_11:00 ] ح (و) ث (ن)" -> { Sun: "campus", Tue: "online" }: how each day of a section is held. */
@@ -34,7 +34,7 @@ function regNote(d, code, sec) {
 }
 
 function regFits(note) {
-  return !!note && !note.clash.length && !note.breaks.length;
+  return !!note && !note.firm && !note.clash.length && !note.breaks.length;
 }
 
 function regSeatTag(sec, mine) {
@@ -56,6 +56,7 @@ function regSectionRow(d, c, sec, held, holding) {
   const lab = isLab(sec.activity);
   const warn = [];
   if (!mine && note) {
+    if (note.firm) warn.push(t("regFirmNote", { x: note.firm }));
     note.clash.forEach((x) => warn.push(t("regClashNote", { x: regName(x.code, x.name) })));
     note.breaks.forEach((x) => warn.push(t("regBreaks", { x })));
   }
@@ -72,7 +73,7 @@ function regSectionRow(d, c, sec, held, holding) {
     h("span", { class: "reg-sec-time", dir: "ltr", text: secRange(sec.time) }),
     lab ? h("p", { class: "muted small reg-lab-note", text: t("regLabNote") }) : null,
     warn.length ? h("ul", { class: "reg-warn" }, warn.map((x) => h("li", { dir: "auto", text: x }))) : null,
-    action ? h("button", { type: "button", class: "mini-btn reg-act" + (sec.open ? " go" : " wait"), disabled: busy || null,
+    action ? h("button", { type: "button", class: "mini-btn reg-act" + (sec.open ? " go" : " wait"), disabled: busy || !d.editable || (note && note.firm) || null,
       onClick: () => regChooseSection({ action: "choose", code: c.code, section: sec.number, activity: sec.activity, resolve: [] }),
       text: action }) : null);
 }
@@ -87,7 +88,8 @@ function regSummary(look) {
   const codes = [...new Set(rows.map((r) => r.code))];
   const confirmed = codes.filter((code) => rows.filter((r) => r.code === code).every((r) => r.confirmed !== false)).length;
   const days = new Set();
-  rows.filter((r) => !isLab(r.activity)).forEach((r) => Object.entries(secDays(r.time)).forEach(([day, how]) => { if (how !== "online") days.add(day); }));
+  // a lab beside its lecture is not a day you come; a course that is only a lab is
+  rows.filter((r) => !isLab(r.activity) || !rows.some((x) => x.code === r.code && !isLab(x.activity))).forEach((r) => Object.entries(secDays(r.time)).forEach(([day, how]) => { if (how !== "online") days.add(day); }));
   const box = (v, k, warn, dir) => h("div", { class: "reg-stat" + (warn ? " warn" : "") }, h("strong", { dir: dir || "ltr", text: v }), h("span", { text: t(k) }));
   return h("div", { class: "reg-stats reg-summary" }, box(hours(hoursHeld), "regSumHours", false, "auto"), box(`${confirmed} / ${codes.length}`, "regSumConfirmed", confirmed < codes.length),
     box(String(days.size), "regSumDays"));

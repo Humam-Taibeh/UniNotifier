@@ -200,9 +200,11 @@ class Pick:
         return tuple(s for sec in self.sections for s in sec.slots)
 
     def attended(self) -> tuple:
-        """The slots you come for: a lab part is registered and checked for clashes, but students do not go to it (it
-        sits alone on a Saturday or a Thursday), so it never counts as a day you come or against your times."""
-        return tuple(s for sec in self.sections if not rs.is_lab(sec.activity) for s in sec.slots)
+        """The slots you come for: a lab part registered with its lecture is checked for clashes, but students do not go
+        to it (it sits alone on a Saturday or a Thursday), so it never counts as a day you come or against your times. A
+        course that is only a lab is a class you come to."""
+        lecture = any(not rs.is_lab(sec.activity) for sec in self.sections)
+        return tuple(s for sec in self.sections if not (lecture and rs.is_lab(sec.activity)) for s in sec.slots)
 
     def key(self) -> tuple:
         return (self.code, tuple(sorted((sec.activity, sec.number) for sec in self.sections)))
@@ -248,41 +250,62 @@ class Plan:
 
 # ---------------------------------------------------------------- the search
 
-def allowed_by(prefs: Prefs, section: rs.Section) -> bool:
-    """Whether a section keeps your firm rules: a day you never come, a time you keep free, and the wishes you made firm
-    (earliest, latest, a day you would rather skip). A lab you do not go to keeps them all; a time kept free is kept
-    free of online classes too."""
-    if rs.is_lab(section.activity):
-        return True
+def allowed_by(prefs: Prefs, section: rs.Section, skip_lab: bool = True) -> bool:
+    """Whether a section keeps your firm rules (see firm_reason)."""
+    return firm_reason(prefs, section, skip_lab) == ""
+
+
+def has_lecture(offer: Offer) -> bool:
+    """Whether a course has a part that is not a lab: only then is its lab a part you do not go to."""
+    return any(not rs.is_lab(a) for a in offer.activities)
+
+
+def firm_reason(prefs: Prefs, section: rs.Section, skip_lab: bool = True) -> str:
+    """The firm rule of yours a section breaks, in words, or "": a day you never come, a time you keep free, and the
+    wishes you made firm (earliest, latest, a day you would rather skip). A lab you do not go to (`skip_lab`: its
+    course has a lecture) keeps them all; a time kept free is kept free of online classes too."""
+    if skip_lab and rs.is_lab(section.activity):
+        return ""
     firm = prefs.firm
     for slot in section.slots:
         come = slot.attends()
-        if any(d in prefs.never_days for d in come) or ("avoid_days" in firm and any(d in prefs.avoid_days for d in come)):
-            return False
+        never = [d for d in come if d in prefs.never_days]
+        if never:
+            return f"it is on {never[0]}, a day you never come"
+        if "avoid_days" in firm and any(d in prefs.avoid_days for d in come):
+            return f"it is on {next(d for d in come if d in prefs.avoid_days)}, a day you made a must to skip"
         if come and "earliest" in firm and prefs.earliest is not None and slot.start < prefs.earliest:
-            return False
+            return f"it starts {rs.clock(slot.start)}, before {rs.clock(prefs.earliest)}, a must of yours"
         if come and "latest" in firm and prefs.latest is not None and slot.end > prefs.latest:
-            return False
-        if any(d in {x for x, _ in slot.days} and slot.start < end and start < slot.end for d, start, end in prefs.free):
-            return False
-    return True
+            return f"it ends {rs.clock(slot.end)}, after {rs.clock(prefs.latest)}, a must of yours"
+        for d, start, end in prefs.free:
+            if d in {x for x, _ in slot.days} and slot.start < end and start < slot.end:
+                return f"it takes {d} {rs.clock(start)}-{rs.clock(end)}, a time you keep free"
+    return ""
 
 
 def _combos(offer: Offer, ignore_closed: bool, keep: frozenset = frozenset(), pin: tuple | None = None,
             prefs: Prefs | None = None) -> list:
     """Every way to take the course: one usable section for each of its activities, not clashing with itself. A section
     you already hold (`keep`: (activity, number)) stays possible even when it has no seat left or breaks a firm rule:
-    you have it, and it only changes when you choose so."""
+    you have it, and it only changes when you choose so. A pin (the sections you chose) also leaves the sections you
+    hold possible, as a whole: while the chosen ones cannot be taken (full, or against a firm rule) you keep yours, and
+    a course is never half the old sections and half the new."""
+    def pinned(s):
+        return pin is not None and (s.number in pin or f"{s.activity}|{s.number}" in pin)
+
     groups = []
     for activity, sections in sorted(offer.activities.items()):
         usable = [s for s in sections if s.slots and (ignore_closed or s.usable() or (s.activity, s.number) in keep)
-                  and (pin is None or s.number in pin or f"{s.activity}|{s.number}" in pin)
-                  and (prefs is None or (s.activity, s.number) in keep or allowed_by(prefs, s))]
+                  and (pin is None or pinned(s) or (s.activity, s.number) in keep)
+                  and (prefs is None or (s.activity, s.number) in keep or allowed_by(prefs, s, has_lecture(offer)))]
         if not usable:
             return []
         groups.append(usable)
     found = []
     for combo in itertools.product(*groups):
+        if pin is not None and not (all(pinned(s) for s in combo) or all((s.activity, s.number) in keep for s in combo)):
+            continue
         slots = [s for sec in combo for s in sec.slots]
         if not any(rs.overlaps(a, b) for a, b in itertools.combinations(slots, 2)):
             found.append(combo)
@@ -340,7 +363,11 @@ def _score(picks: list, goal: Goal, wants_weight: dict, measured: tuple, hours: 
         heavy = max(per_day.values(), default=0)
     stays = sum(1 for p in picks if p.code in holding
                 and {(sec.activity, sec.number) for sec in p.sections} <= holding[p.code])      # a tie keeps what you hold
-    return (must, hours >= goal.hours_min, hours, -len(violations), weight,
+    # the sections you chose win over the ones you hold as soon as they can be taken (the ones you hold are kept only
+    # while they cannot: see _combos)
+    chosen = sum(1 for p in picks if p.code in goal.pins
+                 and all(s.number in goal.pins[p.code] or f"{s.activity}|{s.number}" in goal.pins[p.code] for s in p.sections))
+    return (must, hours >= goal.hours_min, hours, chosen, -len(violations), weight,
             -len(days) if compact else -heavy, -gap if compact or spread else 0, preferred, -span if compact else 0, stays)
 
 

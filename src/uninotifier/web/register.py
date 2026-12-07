@@ -120,7 +120,9 @@ def screen() -> dict:
             "login": portal.credentials() is not None, "courses": candidates(), "watch": registration_watch.summary(),
             "passed_hours": _passed_hours(), "names_en": _names_en(look) if look else {},
             "practice": [{"id": k, "title": t, "about": a} for k, t, a in regsim.SCENARIOS], "days": list(rs.WEEK),
-            "notes": _notes(look, raw) if look and look.get("catalog") else {}, "history": _history()}
+            "notes": _notes(look, raw) if look and look.get("catalog") else {}, "history": _history(),
+            # the week can be edited only from a recent look while the helper is off (what choose and drop accept)
+            "editable": not _fresh_look()[1]}
 
 
 def _history() -> list:
@@ -156,9 +158,14 @@ def _notes(look: dict, raw: dict) -> dict:
                     alone = rp.Pick(offer.code, offer.name, offer.hours, (s,), "must")
                     kept = tuple(x for x in (mine.sections if mine else ()) if x.activity != s.activity)
                     week = others + [rp.Pick(offer.code, offer.name, offer.hours, kept + (s,), "must")]
+                    yours = mine is not None and (s.activity, s.number) in {(x.activity, x.number) for x in mine.sections}
+                    firm = "" if yours else rp.firm_reason(goal.prefs, s, rp.has_lecture(offer))
                     out[f"{offer.code}|{s.activity}|{s.number}"] = {
                         "clash": [{"code": p.code, "name": p.name} for p in others if _clash(alone, p)],
-                        "breaks": [v for v in rp._measure(week, goal)[4] if v not in before],
+                        "firm": firm,                 # a must of yours it breaks: it cannot be chosen
+                        # a lab beside its lecture is a part you do not go to: it breaks none of your rules
+                        "breaks": [] if rs.is_lab(s.activity) and rp.has_lecture(offer)
+                        else [v for v in rp._measure(week, goal)[4] if v not in before],
                         "lab": rs.is_lab(s.activity)}
         return out
     except Exception as e:                                   # a note is a help: never the reason the page fails
@@ -193,9 +200,21 @@ def _clean_goal(sent) -> tuple:
                 return None, f"{str(w.get('name') or code)[:60]} is not a course you can take now."
             name = allowed[code]["name_ar"] if code in allowed else str(w.get("name") or "")[:120]     # the portal's own words
             wants.append({"code": code, "name": name, "must": bool(w.get("must"))})
-    sent_prefs = sent.get("prefs") if isinstance(sent.get("prefs"), dict) else {}
+    sent_prefs = dict(sent.get("prefs")) if isinstance(sent.get("prefs"), dict) else {}
+    for key in ("free", "avoid_teachers", "firm", "never_days", "avoid_days", "prefer_days"):
+        if sent_prefs.get(key) is not None and not isinstance(sent_prefs[key], list):
+            return None, "That does not work: a list was expected."
     if len(sent_prefs.get("free") or []) > MAX_FREE or len(sent_prefs.get("avoid_teachers") or []) > MAX_TEACHERS:
         return None, f"Keep at most {MAX_FREE} free times and {MAX_TEACHERS} teachers."
+    # stored as the helper reads them: a free time is a day and two times, a teacher a short name, each rule once
+    if "free" in sent_prefs:
+        sent_prefs["free"] = [{k: item.get(k) for k in ("day", "from", "to")} if isinstance(item, dict) else item
+                              for item in sent_prefs["free"]]
+    if "avoid_teachers" in sent_prefs:
+        sent_prefs["avoid_teachers"] = list(dict.fromkeys(str(x).strip()[:80] for x in sent_prefs["avoid_teachers"] if str(x).strip()))
+    for key in ("firm", "never_days", "avoid_days", "prefer_days"):
+        if key in sent_prefs:
+            sent_prefs[key] = list(dict.fromkeys(str(x) for x in sent_prefs[key]))
     keep = {"wants": wants, "pick_for_me": pick, "hours": sent.get("hours"), "mode": sent.get("mode") or "fill",
             "ask_first": sent.get("ask_first") is not False, "substitutes": False,
             "prefs": {k: sent_prefs[k] for k in PREF_KEYS if k in sent_prefs}}            # only what the page knows
@@ -554,20 +573,26 @@ def _finish(look: dict, held: list, locked: list, picks: list, label: str, choic
     # under the portal's least hours (and under what you hold): kept as a step of your week, but it cannot be
     # registered until a course is added (the page says so and its button is off; `use` refuses it)
     short = float(least) if least is not None and hours < float(least) and hours < sum(p.hours for p in held) + sum(p.hours for p in locked) else None
-    try:
-        goal, _ = autoregister.load_goal()
-    except autoregister.GoalError:
-        goal = rp.Goal()
+    goal = _saved_goal()
     days, first, last, gap, violations, _span = rp._measure(picks, goal)
     schedule = rp.Schedule(tuple(picks), hours, (), violations, days, first, last, gap)
     yours = {(p.code, s.activity, s.number) for p in held for s in p.sections}
     new = [s for p in picks if p.kind != "locked" for s in p.sections if (p.code, s.activity, s.number) not in yours]
     added = [p for p in picks if p.kind != "locked" and any((p.code, s.activity, s.number) not in yours for s in p.sections)]
     kept = {p.code for p in picks}
-    # a course you hold that leaves without anything new at its time is dropped as soon as you say yes; one that leaves
-    # because a new section takes its time stays until that section is yours (see _use)
-    drops_now = [p.code for p in held if p.code not in kept and not any(_clash(p, a) for a in added)]
-    option = {**_option(held, schedule), "custom": True, "waits": not all(s.usable() for s in new), "label": label,
+    # a course you hold that leaves is dropped as soon as you say yes only when nothing waits on it: it is not at the
+    # time of anything new, and either nothing in the option waits for a seat or the hours leave room for it beside
+    # everything new. Otherwise it stays until what replaces it is yours (the run drops it then, in the same step).
+    waits = not all(s.usable() for s in new)
+    room = float(most) - hours if most is not None else float("inf")
+    drops_now = []
+    for p in held:
+        if p.code in kept or any(_clash(p, a) for a in added):
+            continue
+        if not waits or p.hours <= room:
+            drops_now.append(p.code)
+            room -= p.hours if waits else 0
+    option = {**_option(held, schedule), "custom": True, "waits": waits, "label": label,
               "choice": choice, "drops_now": drops_now, "short": short}
     if option["same"]:
         return _clear(look)
@@ -580,6 +605,14 @@ def _finish(look: dict, held: list, locked: list, picks: list, label: str, choic
     look["state"] = "would"
     fileio.write_json_atomic(LOOK_FILE, look)
     return screen(), ""
+
+
+def _saved_goal() -> rp.Goal:
+    """Your saved choices (their rules), or none."""
+    try:
+        return autoregister.load_goal()[0]
+    except autoregister.GoalError:
+        return rp.Goal()
 
 
 def _clear(look: dict) -> tuple:
@@ -642,6 +675,10 @@ def _choose(request: dict) -> tuple:
         return None, "You already have this section."
     if mine is None and not offer.allowed and not any(p.code == code for p in held):
         return None, f"The portal does not let you take {offer.name}: {look_reason(look, code)}"
+    breaks = rp.firm_reason(_saved_goal().prefs, section, rp.has_lecture(offer))
+    if breaks and not any(p.code == code and (section.activity, section.number) in {(s.activity, s.number) for s in p.sections}
+                          for p in held):
+        return None, f"Section {number} breaks a rule you made a must ({breaks}). Change it in My choices first."
     kept = [s for s in (mine.sections if mine else ()) if s.activity != section.activity]
     if mine is None and len(offer.activities) > 1:                   # a new course in two parts: the other part is chosen too
         kept, problem = _other_parts(offer, section, [p for p in week if p.code != code])

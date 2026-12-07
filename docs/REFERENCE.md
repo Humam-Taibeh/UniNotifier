@@ -606,10 +606,16 @@ university's system (`regdriver.py` is the only place that does), so it is off u
   class opens a sheet with its other sections and *Drop*, a free time one with every section of a course you may take
   that meets exactly then. With `keep` a step starts from the look's `draft` (the courses and sections of your
   choice so far, each read again from the look) instead of what you hold, so the steps make one option; `clear`
-  throws the draft away. An option whose drops have nothing new at their time carries `drops_now`, which `use` puts in
-  the goal's `exclude` (improve mode then lets them go); a course that leaves for a section at its time is not
-  excluded, so it stays until that seat is free. A step under the portal's least hours is kept with `short` and `use`
-  refuses it. A draft identical to what you hold is no option at all.
+  throws the draft away. A dropped course goes at once (`drops_now`, which `use` puts in the goal's `exclude`) only
+  when nothing waits on it: it is not at the time of anything new, and either nothing in the option waits for a seat
+  or the portal's most hours leave room for it beside everything new. Otherwise it stays until what replaces it is
+  yours, and the run drops it in the same confirmed step. A pin leaves the sections you hold possible as a whole
+  (`regplanner._combos`), and the sections you chose win as soon as they can be taken (`_score`), so a course you move
+  to a full section, or to one a firm rule refuses, keeps the section you hold instead of being dropped. A section that
+  breaks a firm rule carries `firm` (the rule, in words) in `notes`, its button is off and `choose` refuses it. The
+  week and the sections can be tapped only when `editable` (a recent look, the helper off: what `choose` accepts). A
+  step under the portal's least hours is kept with `short` and `use` refuses it. A draft identical to what you hold is
+  no option at all.
 - **States on Register**: a look only reads, so changes staged on the portal and not confirmed (you may be registering
   by hand) are left alone: the look is `unconfirmed`, the page lists them and offers no option on top of them (a run
   you switched on still throws them away and starts from what is confirmed). A run that ended is shown by how it
@@ -617,9 +623,10 @@ university's system (`regdriver.py` is the only place that does), so it is off u
   watching time is over), `done`. A portal that did not answer says so and that nothing was changed; a term with
   nothing held yet points to Schedule. Courses says when the seats were read.
 - **A course with a lab**: both parts are registered (the portal asks for them) and both are checked for clashes,
-  but a lab part (`regsections.is_lab`: عملي, مختبر) never counts as a day you come or against your earliest and
-  latest times, a day you would rather skip or the most days (`Pick.attended`): students do not go to the lab that sits
-  alone on a Saturday or a Thursday. A picked option pins each part by itself (`"activity|number"`; a plain number
+  but a lab part (`regsections.is_lab`: عملي, مختبر; a part named lecture and lab at once, نظري/عملي, is a lecture)
+  of a course that also has a lecture never counts as a day you come or against your earliest and latest times, a day
+  you would rather skip or the most days (`Pick.attended`, `regplanner.has_lecture`): students do not go to the lab
+  that sits alone on a Saturday or a Thursday. A course that is only a lab is a class you come to. A picked option pins each part by itself (`"activity|number"`; a plain number
   saved by an older version allows any part). A course whose rows cannot all be tied to the list is kept whole and
   locked (`Pick.also` names the list's course), so it is never half held and added a second time. Choosing a lecture
   of a new two-part course in the app picks a lab that fits too (an open one with the most seats first, else a full
