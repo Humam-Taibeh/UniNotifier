@@ -71,6 +71,16 @@ def _status(raw: dict, run: dict) -> str:
     return "done" if run.get("status") == "done" else "off"
 
 
+def _passed_hours():
+    """The hours you have passed (the Degree plan's figure): some courses need 90 of them. None when not known."""
+    try:
+        from uninotifier.web import data
+        done = data.degree()
+        return done["progress"]["passed"] if done.get("available") is not False else None
+    except Exception:
+        return None
+
+
 def screen() -> dict:
     from uninotifier.bot import portal_flow
     raw = autoregister._read(autoregister.GOAL_FILE)
@@ -82,6 +92,7 @@ def screen() -> dict:
                                               "held", "limits")} if look else None,
             "looking": _state["looking"], "busy": portal_flow._portal_lock.locked(),
             "login": portal.credentials() is not None, "courses": candidates(), "watch": registration_watch.summary(),
+            "passed_hours": _passed_hours(),
             "practice": [{"id": k, "title": t, "about": a} for k, t, a in regsim.SCENARIOS], "days": list(rs.WEEK)}
 
 
@@ -257,7 +268,10 @@ def _look(request: dict) -> tuple:
     try:
         goal, _ = autoregister.load_goal()
     except autoregister.GoalError as e:
-        return None, f"Choose your courses first ({e})."
+        picked, problem = _clean_goal({"pick_for_me": True})        # nothing saved yet: look at every course you may take (nothing is saved)
+        if problem:
+            return None, f"Choose your courses first ({e})."
+        goal = rp.goal_from_dict(picked)
     if not portal_flow._portal_lock.acquire(blocking=False):
         return None, "The portal is busy with something else. Try again in a minute."
     _state["looking"] = True

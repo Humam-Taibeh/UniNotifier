@@ -6,6 +6,9 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+- **Register shows the open courses again while registration is open**: the page reads every course and its sections by itself (also when no choices are saved yet; nothing is saved by that), and says it is reading. Graduation project, field training, project method and military science need 90 passed hours: under 90 they are always under Can't take, with the reason and your hours.
+
 ### Changed
 - **The registration page no longer shows the portal's picture on the page**: it says whether registration is open and when it was last checked, and a Show the portal's page button opens the picture only when you ask.
 
