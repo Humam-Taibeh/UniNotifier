@@ -12,7 +12,6 @@ message itself has already gone out.
 State: data/web_feed.json — a list, oldest first.
 """
 
-import json
 import logging
 import re
 import secrets
@@ -37,7 +36,7 @@ def enabled() -> bool:
 
 def _load() -> list:
     try:
-        entries = json.loads(FEED_FILE.read_text(encoding="utf-8"))
+        entries = fileio.read_json_cached(FEED_FILE)
     except FileNotFoundError:
         return []
     except (OSError, ValueError):
