@@ -1345,3 +1345,61 @@ def test_what_the_helper_did_is_kept_as_a_short_history_without_secrets():
         assert len(register._history()) == register.HISTORY_SHOWN and "history" in register.screen()
     finally:
         restore(keep)
+
+
+def test_a_look_reads_the_page_offers_what_fits_says_what_to_let_go_and_never_leaves_the_portal_held():
+    """The look the app starts, against a page that answers like the real one: changes staged by hand are shown and
+    left alone (nothing offered on top, nothing thrown away); when no week keeps a firm rule, it says which rule to let
+    go of; a page that breaks is reported as an error. Every time the portal is free again afterwards."""
+    import threading
+    from uninotifier import failsafe, regsim
+    from uninotifier.web import register
+    keep = sandbox()
+    kept = (register.LOOK_FILE, regdriver.Session, failsafe.bug)
+    register.LOOK_FILE = autoregister.GOAL_FILE.parent / "look.json"
+    reported = []
+    failsafe.bug = lambda *a, **k: reported.append(a[0])
+    try:
+        goal = rp.goal_from_dict({"wants": [{"code": "1000001", "name": "Course A"}], "hours": [3, 18],
+                                  "prefs": {"earliest": "17:00", "firm": ["earliest"]}})
+        offers = regsim.sample(goal)
+        section = offers[0].activities["نظري"][0]
+        staged = rs.Registered("1000001", "Course A", 3.0, section.number, section.activity, False, section.slots, "room")
+
+        def look_at(page):
+            class Session:
+                def __init__(self, armed=False):
+                    assert armed is False, "a look never opens the page armed"
+
+                def __enter__(self):
+                    if page is None:
+                        raise TimeoutError("page.goto: Timeout 45000ms exceeded")
+                    return page
+
+                def __exit__(self, *exc):
+                    return None
+            regdriver.Session = Session
+            lock = threading.Lock()
+            lock.acquire()
+            register._state["looking"] = True
+            register._look_thread(goal, lock)
+            assert lock.acquire(blocking=False) and not register._state["looking"], "the portal is free again"
+            return autoregister._read(register.LOOK_FILE)
+
+        page = regsim.SimPortal(offers, before=[staged], hours=(3, 18))
+        look = look_at(page)
+        assert look["state"] == "unconfirmed" and look["options"] == [] and look["help"] == []
+        assert [r["confirmed"] for r in look["rows"]] == [False] and look["catalog"], "what is staged and the sections are shown"
+        assert page.log == [], "a look never throws away, adds or confirms anything"
+
+        look = look_at(regsim.SimPortal(offers, hours=(3, 18)))
+        assert look["options"] == [] and look["missing"], "no section starts at 17:00 or later, a firm rule"
+        assert any(h["text"].startswith("If you let a lecture start before 17:00") and h["grid"] for h in look["help"])
+
+        register.log.disabled = True                     # the failure below is logged on purpose: keep the run quiet
+        look = look_at(None)
+        assert look["state"] == "error" and "TimeoutError" in look["text"] and reported == ["bot:register-look"]
+    finally:
+        register.LOOK_FILE, regdriver.Session, failsafe.bug = kept
+        register.log.disabled = False
+        restore(keep)
