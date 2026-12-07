@@ -948,7 +948,9 @@ browser has them; never with Reduce motion). Each thing has one home:
   the quizzes you typed (`gpa.set_parts`, up to 10, stored as `no_midterm` and `quizzes` in `gpa.json`),
   participation as the rest of the coursework, the final exam as the official mark less the coursework; when your
   own parts add up to more than the site's coursework the page says so and the site's figure stays the one used;
-  an "i" explains it) with the best it can still reach (`gpa.ceiling`) and
+  e-learning quizzes the check already read (`data.online_quizzes`, from `saved_items.json` "grades") count too,
+  and one with the same mark as a typed quiz asks "same quiz?" (`gpa.set_link`: same counts it once, separate
+  counts both; not counted until answered); Clear marks also clears the typed quizzes; an "i" explains it) with the best it can still reach (`gpa.ceiling`) and
   Change marks, its open tasks (each with Remind me), and the latest updates that name it.
 - **Updates**: what the bot told you lately (the feed below), grouped New / Today / Earlier, filtered by Messages,
   Moodle, Marks or Other. New holds what is unread: an update is read when you tap it (`markOneRead`, the ids kept on

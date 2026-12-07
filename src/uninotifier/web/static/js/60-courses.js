@@ -88,6 +88,11 @@ function viewCourse(cs, name) {
     parts.push(enter(card({ class: "card marks-card", "aria-label": t("marksSoFar") },
       h("div", { class: "line head" }, h("strong", {}, t("marksSoFar"), infoButton("marksSoFar")),
         h("button", { type: "button", class: "text-btn", onClick: () => openMarks(m.key), text: t("changeMarks") })),
+      (m.parts && m.parts.ask || []).map((q) => h("div", { class: "note quiz-ask" },
+        h("p", { text: t("partsAsk", { typed: q.typed, name: q.name, mark: `${num(q.got)} / ${num(q.out_of)}` }) }),
+        h("div", { class: "btn-row" },
+          h("button", { type: "button", class: "mini-btn strong", onClick: () => answerQuiz(m.key, q.key, "same"), text: t("partsSame") }),
+          h("button", { type: "button", class: "mini-btn", onClick: () => answerQuiz(m.key, q.key, "separate"), text: t("partsSeparate") })))),
       mismatch ? h("p", { class: "note amber", text: t("partsMismatch", { own: `${num(mismatch.own)} / ${num(mismatch.own_out)}`, site: `${num(mismatch.site)} / ${num(mismatch.site_out)}` }) }) : null,
       lines.length ? lines.map(([k, v], n) => h("div", { class: "line kv" }, h("span", { text: k }), h("span", { class: "num", text: v }),
         m.typed && n === lines.length - 1 ? h("button", { type: "button", class: "text-btn", onClick: () => removeTyped(m.key), text: t("removeTyped") }) : null))
@@ -119,10 +124,20 @@ function marksLines(m) {
   if (p.no_midterm) lines.push([t("partsMidterm"), t("partsNoMid")]);
   else if (m.midterm) lines.push([t("partsMidterm"), of(m.midterm)]);
   (p.quizzes || []).forEach((q) => lines.push([q.name, of(q)]));
+  (p.online || []).forEach((q) => lines.push([t("partsOnline", { x: q.name }), of(q)]));
   if (p.participation) lines.push([t("partsParticipation"), of(p.participation)]);
   if (p.final) lines.push([t("partsFinal"), of(p.final)]);
   if (m.grade !== null && m.grade !== undefined) lines.push([m.official ? t("partsTotal") : m.typed ? t("typedMark") : t("yourMark"), `${num(m.grade)} / 100`]);
   return lines;
+}
+
+async function answerQuiz(course, key, answer) {
+  /* "Is the quiz you typed this e-learning one?": same (counted once, as typed) or different (both count). */
+  try {
+    const answer_ = await post("/api/marks", { course, quiz: { key, answer } });
+    if (answer_.ok) { app.changedAt.grades = Date.now(); await Promise.all([loadTab("courses"), loadTab("grades")]); notify(t("saved")); render(); }
+    else if (answer_.status !== 401) notify(answer_.body.error || t("actionFailed"));
+  } catch (e) { notify(t("offline")); }
 }
 
 async function removeTyped(key) {

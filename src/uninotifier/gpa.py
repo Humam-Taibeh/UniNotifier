@@ -312,17 +312,58 @@ def set_parts(course: dict, no_midterm: bool, quizzes: list) -> None:
     course["no_midterm"], course["quizzes"] = no_midterm, kept
 
 
-def breakdown(course: dict) -> dict:
+LINK_ANSWERS = ("same", "separate")
+
+
+def set_link(course: dict, asked: dict, answer: str) -> None:
+    """Your answer to the question breakdown() asked (`asked`, one of its "ask"): "same" (counted once, as you typed
+    it) or "separate" (both count). The answer remembers which typed quiz and which marks it was about: when either
+    changes, the question comes back instead of a stale answer counting a quiz twice or not at all."""
+    if answer not in LINK_ANSWERS:
+        raise InputError("Answer same or separate.")
+    course.setdefault("quiz_links", {})[asked["key"]] = {
+        "answer": answer, "typed": asked["typed"], "online": {"got": asked["got"], "out_of": asked["out_of"]}}
+
+
+def _same_mark(a, b) -> bool:
+    try:
+        return abs(float(a["got"]) - float(b["got"])) <= 1e-9 and abs(float(a["out_of"]) - float(b["out_of"])) <= 1e-9
+    except (KeyError, TypeError, ValueError):
+        return False
+
+
+def breakdown(course: dict, online: list[dict] | None = None) -> dict:
     """A course's marks part by part, as the university gives them: the midterm (or, without one, the quizzes you
-    typed), participation (the rest of the coursework), the final (the official mark less the coursework). The
-    coursework total you copied from the site is the truth: when your own parts add up to more than it,
-    `mismatch` says so ({"own": got, "site": got}) and participation is not guessed."""
+    typed), the quizzes the e-learning site marked (`online`: {"key", "name", "got", "out_of"}, read by the check),
+    participation (the rest of the coursework), the final (the official mark less the coursework). The coursework
+    total you copied from the site is the truth: when your own parts add up to more than it, `mismatch` says so
+    and participation is not guessed. An e-learning quiz with the same mark as one you typed is asked about
+    (`ask`) and not counted until you answer; one you called the same is not counted twice."""
     work = coursework(course)
     no_mid = bool(course.get("no_midterm"))
     mid = course.get("midterm") if isinstance(course.get("midterm"), dict) and not no_mid else None
     quizzes = [q for q in course.get("quizzes") or [] if isinstance(q, dict)]
+    links = course.get("quiz_links") if isinstance(course.get("quiz_links"), dict) else {}
+    counted, ask = [], []
+    free = list(range(len(quizzes)))                 # typed quizzes not yet paired with an e-learning one (one to one)
+    for quiz in online or []:
+        link = links.get(quiz["key"])
+        if not (isinstance(link, dict) and link.get("answer") in LINK_ANSWERS and _same_mark(link.get("online"), quiz)):
+            link = None                              # never answered, or the e-learning mark changed since
+        if link and link["answer"] == "same":
+            at = next((i for i in free if quizzes[i]["name"] == link["typed"] and _same_mark(quizzes[i], quiz)), None)
+            if at is not None:
+                free.remove(at)
+                continue
+        rejected = link["typed"] if link and link["answer"] == "separate" else None
+        candidates = [i for i in free if _same_mark(quizzes[i], quiz) and quizzes[i]["name"] != rejected]
+        if candidates:
+            free.remove(candidates[0])
+            ask.append({**quiz, "typed": quizzes[candidates[0]]["name"]})
+            continue
+        counted.append(quiz)
     own = [(mid["got"], mid["out_of"])] if mid else []
-    own += [(q["got"], q["out_of"]) for q in quizzes]
+    own += [(q["got"], q["out_of"]) for q in quizzes + counted]
     own_got, own_out = sum(g for g, _ in own), sum(o for _, o in own)
     participation = mismatch = final = None
     eps = 1e-9
@@ -339,11 +380,14 @@ def breakdown(course: dict) -> dict:
     if complete and isinstance(official, (int, float)) and -eps <= official - work[0] <= 100.0 - work[1] + eps:
         final = {"got": float(official) - work[0], "out_of": 100.0 - work[1]}
     return {"no_midterm": no_mid, "midterm": {"got": mid["got"], "out_of": mid["out_of"]} if mid else None,
-            "quizzes": quizzes, "participation": participation, "final": final, "mismatch": mismatch}
+            "quizzes": quizzes, "online": counted, "ask": ask, "participation": participation, "final": final, "mismatch": mismatch}
 
 
 def clear_coursework(course: dict) -> None:
+    """Clear marks: the coursework and the quizzes you typed go (the e-learning site's stay, they are its own)."""
     course["syllabus"], course["marks"] = None, {}
+    if course.get("quizzes") or course.get("quiz_links"):
+        course["quizzes"], course["quiz_links"] = [], {}
 
 
 def coursework(course: dict) -> tuple[float, float] | None:

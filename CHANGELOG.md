@@ -7,6 +7,7 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Added
+- **E-learning quizzes on the course page**: the quiz marks the check already reads from each quiz's page (nothing new is asked of Moodle) show under Marks so far and count in the course's parts. One with the same mark as a quiz you typed asks "same quiz?" and is not counted until you answer: Same counts it once, Different counts both.
 - **The README shows the app in iPhone frames**: 12:00, full signal, battery 100 and the Dynamic Island, drawn by `tools/readme_shots.py` on invented data.
 - **More explanations**: an "i" next to the GPA, this term's marks, a course's marks, the absences and the record's terms says in plain words how each figure is worked out.
 - **A course's marks part by part**: the coursework from the site, the midterm (or, for a course you mark as having no midterm, the quizzes you type: a name, the mark, what it is out of), participation as the rest of the coursework, and the final exam as the course mark less the coursework once results are out. When your own parts add up to more than the site's coursework the page says so; the site's figure is the one used. An "i" next to Marks so far explains it.
@@ -15,6 +16,7 @@ All notable changes to this project are documented here. The format follows
 - **Me shows your name and photo**: from the Moodle dashboard the check already reads at its start (nothing new is asked of Moodle); the photo is downloaded only when its address changes, only from Moodle's own site, only when it is a picture under 2 MB, and served to paired devices only. Without a photo, your initials stand in.
 
 ### Changed
+- **Clear marks also clears the quizzes you typed** (the e-learning site's stay).
 - **A list of course names is never half English, half Arabic**: the transcript, the degree plan, the failed-courses note and a friend's record show English names on the English app only when every course of that list has one; otherwise the whole list is in Arabic.
 - **Today stops the lectures for the finals**: in the finals season Today shows no lectures and no attendance question, with a Finals season banner; when every final mark is out it keeps them off while the timetable is still that term's, and a next term's timetable published during the exams shows only after the last final.
 - **An update is read when you tap it**: opening Updates (or starting the app on it) no longer marks everything read; unread updates are tinted with a dot, and Mark all read appears only while something is unread.
@@ -26,6 +28,8 @@ All notable changes to this project are documented here. The format follows
 - **Register compares the week you hold with the new one**: each option shows hours, days on campus and first and last lecture now and after, the week as Now, New or Changes (a new class filled with what was there before, a class that leaves struck through), and each change in words, a section swap as one change from and to (it used to read as an add). A week identical to yours says Same as now and has nothing to press. Time ranges read left to right in Arabic too, and the totals and the week fit a phone.
 
 ### Fixed
+- **A course's To do shows its Moodle tasks**: Moodle names a course "20261-Big Data-AllSec-3-" where the timetable says "Big Data"; the course page compared the two as they were and listed no task. E-learning quizzes are matched the same way.
+- **An answer to "same quiz?" remembers which quiz it was about**: when your typed mark or the e-learning mark changes the question comes back, and two quizzes with one mark are paired one to one, so no quiz counts twice.
 - **A course's parts never show impossible figures**: participation larger than what it is out of, or a final above 40, is no longer shown; any disagreement with the site's coursework is said (with both figures out of their totals), the final is worked out only when every part before it has its mark, saving quizzes alone no longer rewrites a detailed syllabus, and half a coursework typed is asked again instead of saved.
 - **The browser check refuses to start on your own data**: it stops when the project's folders were loaded before its throw-away home was set.
 - **Change marks no longer turns the midterm into the whole coursework**: the sheet opened with the midterm in "Before the final", so saving stored 22 of 30 as everything before the final. Its note under the fields showed as "needNote" in both languages; a test now checks that every text the app asks for exists in English and Arabic.
