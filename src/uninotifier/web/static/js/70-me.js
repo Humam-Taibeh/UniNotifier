@@ -176,11 +176,11 @@ function reasonText(e) {
   return waits.length ? t("reason_prereq", { x: joined }) : "";
 }
 
-function courseRow(c, choice) {
+function courseRow(c, choice, nm) {
   const failed = c.status === "failed";
   return h("div", { class: "row slim" },
     failed ? h("span", { class: "tag", text: choice ? t("failedBefore") : t("retake") }) : h("span", { class: "bullet", "aria-hidden": "true" }),
-    h("span", { class: "title grow", dir: "auto", text: inLang(c.name_en, c.name_ar || c.name) }),
+    h("span", { class: "title grow", dir: "auto", text: nm ? nm(c) : inLang(c.name_en, c.name_ar || c.name) }),
     h("span", { class: "end num", text: hours(c.hours) }));
 }
 
@@ -322,11 +322,12 @@ function planParts(d, p, hoursKey) {
     d.read_at ? h("span", { class: "muted small", text: t("readOn", { x: fmtSpan(d.read_at - Date.now() / 1000) }) }) : null), i++));
   if (d.graduation) parts.push(enter(gradPlanner(d.graduation, hoursKey) || graduationCard(d.graduation), i++));
 
+  const nm = oneLang([...d.this_term, ...d.groups.flatMap((g) => g.courses)], (c) => c.name_en, (c) => c.name_ar || c.name);
   if (d.this_term.length) {
     parts.push(h("details", { class: "more", open: "open" }, h("summary", {}, t("thisTermTitle"), icon("down", 16)),
       h("p", { class: "foot", text: t("thisTermNote") }),
       card({ class: "card list" }, d.this_term.map((c) => h("div", { class: "row slim" }, h("span", { class: "bullet now", "aria-hidden": "true" }),
-        rowText(inLang(c.name_en, c.name_ar || c.name), prefs.lang === "ar" ? c.group_ar : c.group), h("span", { class: "end num", text: hours(c.hours) })))),
+        rowText(nm(c), prefs.lang === "ar" ? c.group_ar : c.group), h("span", { class: "end num", text: hours(c.hours) })))),
       d.completes.length ? h("p", { class: "foot", text: `${t("completes")}: ${d.completes.map((c) => (prefs.lang === "ar" ? c.title_ar : c.title)).join(" · ")}` }) : null));
   }
   if (d.groups.length) {
@@ -335,7 +336,7 @@ function planParts(d, p, hoursKey) {
         const label = grp.choice ? (grp.pick === 1 ? t("pickOne") : grp.pick ? t("pickN", { n: grp.pick }) : t("pickH", { h: grp.left })) : hours(grp.left);
         return card({ class: "card list group" },
           h("div", { class: "group-head" }, h("strong", { dir: "auto", text: prefs.lang === "ar" ? grp.title_ar : grp.title }), h("span", { class: "muted small", text: label })),
-          grp.courses.map((c) => courseRow(c, grp.choice)));
+          grp.courses.map((c) => courseRow(c, grp.choice, nm)));
       })));
   }
   if (d.placement) {
@@ -463,7 +464,7 @@ function viewRecord(r) {
   if (r.transcript) {
     const failed = [];
     for (const term of r.transcript.terms) {
-      for (const c of term.courses) if (c.passed === false && !c.repeated) failed.push(inLang(c.name_en, c.name_ar));
+      for (const c of term.courses) if (c.passed === false && !c.repeated) failed.push(termNames(r.transcript.terms)(c));
     }
     parts.push(enter(termsSection(r.transcript.terms), i++));
     if (failed.length) parts.push(enter(h("div", { class: "note amber", text: t("failedNote", { x: joinNames(Array.from(new Set(failed))) }) }), i++));
@@ -471,8 +472,14 @@ function viewRecord(r) {
   return h("div", { class: "page narrow" }, parts);
 }
 
+function termNames(terms) {
+  return oneLang(terms.flatMap((term) => term.courses), (c) => c.name_en, (c) => c.name_ar);
+}
+
 function termsSection(terms) {
-  /* Every term of a transcript, newest open: each course with its mark (a fail in red). Yours and a guest's. */
+  /* Every term of a transcript, newest open: each course with its mark (a fail in red). Yours and a guest's. Its
+     names in one language: English only when every course has an English name. */
+  const nm = termNames(terms);
   const rows = terms.map((term, n) => h("details", { class: "term", open: n === 0 || null },
     h("summary", {}, h("span", { class: "grow", dir: "auto", text: termName(term.term) }),
       term.postponed ? h("span", { class: "pill", text: t("postponed") })
@@ -480,7 +487,7 @@ function termsSection(terms) {
         : [h("span", { class: "stack-tight" }, h("b", { class: "num", text: fmtNumber(term.average, 1) }), ofFour(term.average)),
           h("span", { class: "stack-tight" }, h("span", { class: "muted num", text: fmtNumber(term.cumulative, 2) }), ofFour(term.cumulative))],
       icon("down", 14)),
-    term.courses.map((c) => h("div", { class: "line kv" }, h("span", { class: "grow", dir: "auto", text: inLang(c.name_en, c.name_ar) }),
+    term.courses.map((c) => h("div", { class: "line kv" }, h("span", { class: "grow", dir: "auto", text: nm(c) }),
       h("b", { class: "num" + (c.passed === false ? " danger" : ""), text: c.mark === null || c.mark === undefined ? "—" : num(c.mark) })))));
   return h("section", { class: "stack" }, sectionTitle(t("everyTerm"), h("span", { class: "muted small", text: t("termGpa") })),
     card({ class: "card list terms" }, rows));

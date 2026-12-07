@@ -267,3 +267,29 @@ def test_today_stops_the_lectures_for_the_finals_and_waits_for_every_final_befor
             data.finals.load, data.finals.active, data.TERM_END_FILE = keep
     js = app_js()
     assert 'd.lectures_off === "exams"' in js and 't("examsTitle")' in js
+
+
+def test_a_list_of_course_names_is_never_half_english_half_arabic():
+    """English on the English app only when every course of the list has an English name; else the Arabic of each.
+    The transcript, the degree plan and a friend's record use it. The app's own function runs in node."""
+    import json
+    import re
+    import shutil
+    import subprocess
+    js = app_js()
+    source = re.search(r"function oneLang\(items, en, ar\) \{.*?\n\}\n", js.replace("\r\n", "\n"), re.S).group(0)
+    node = shutil.which("node")
+    assert node, "node is needed to run the app's own functions in the offline suite"
+    program = ("let prefs = { lang: 'en' };\n" + source + """
+const both = [{ en: "Data Structures", ar: "تراكيب البيانات" }, { en: "Algorithms", ar: "الخوارزميات" }];
+const half = [{ en: "Data Structures", ar: "تراكيب البيانات" }, { en: null, ar: "العلوم العسكرية" }];
+const out = [both.map(oneLang(both, (x) => x.en, (x) => x.ar)), half.map(oneLang(half, (x) => x.en, (x) => x.ar))];
+prefs.lang = 'ar';
+out.push(both.map(oneLang(both, (x) => x.en, (x) => x.ar)));
+console.log(JSON.stringify(out));
+""")
+    done = subprocess.run([node, "-"], input=program, capture_output=True, text=True, encoding="utf-8", timeout=180)
+    assert done.returncode == 0, done.stderr
+    assert json.loads(done.stdout) == [["Data Structures", "Algorithms"], ["تراكيب البيانات", "العلوم العسكرية"],
+                                       ["تراكيب البيانات", "الخوارزميات"]]
+    assert "const nm = termNames(terms)" in js and "courseRow(c, grp.choice, nm)" in js and js.count("oneLang(") >= 6
