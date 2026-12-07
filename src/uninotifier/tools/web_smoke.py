@@ -545,8 +545,8 @@ def _walk_register(page, where: str, problems: list, shots: Path | None, name: s
     wide = page.evaluate("document.documentElement.scrollWidth - window.innerWidth")
     if wide > 1:
         problems.append(f"{where}: the registration picture makes Register {wide}px wider than the screen")
-    if page.locator(".reg-picture img").count() and page.locator(".reg-picture img").first.bounding_box()["height"] > 200:
-        problems.append(f"{where}: the registration picture is taller than a small thumbnail")
+    if page.locator(".reg-watch img").count():
+        problems.append(f"{where}: the registration picture is shown on the page (it opens from a button)")
     for tab_index in (1, 0):
         page.locator(".reg-tabs [role=radio]").nth(tab_index).click(timeout=4000)
         page.wait_for_timeout(250)
