@@ -191,6 +191,7 @@ def _walk_saved_file(page, where: str, problems: list, shots: Path | None, name:
             problems.append(f"{where}: a saved lecture file shows no Open file button in Updates")
             return
         _walk_read_more(page, where, problems, shots, name)
+        _walk_unread(page, where, problems, shots, name)
         if shots:
             page.screenshot(path=str(shots / f"{name}-updates-file.png"))
         try:
@@ -206,6 +207,55 @@ def _walk_saved_file(page, where: str, problems: list, shots: Path | None, name:
             problems.append(f"{where}: Mark as done did not reach Moodle or the card did not say so ({told})")
     finally:
         archive.ARCHIVE_ROOT, archive._ARCHIVE_ROOT_RESOLVED, moodle.http_set_completion, bot_app.set_item_done = keep
+
+
+def _walk_unread(page, where: str, problems: list, shots: Path | None, name: str) -> None:
+    """Updates: opening it marks nothing read; a tap on an update reads it; a problem of the bot is red, offers its
+    picture and no reminder; Mark all read reads the rest and goes away."""
+    from uninotifier import feed
+    feed.add("alert", "The check failed", "Moodle did not answer.", picture=_big_png(), extra={"danger": True})
+    page.reload()
+    try:
+        page.wait_for_selector(".feed.danger.unread", timeout=6000)
+    except Exception:
+        problems.append(f"{where}: a new alert is not shown unread (seen {page.evaluate('app.seenAt')}, "
+                        f"read {page.evaluate('[...app.readIds].length')}, items "
+                        f"{page.evaluate('app.inbox && app.inbox.items.slice(0, 2).map(e => [e.kind, e.at, e.id])')})")
+        return
+    alert = page.locator(".feed.danger.unread").first                # earlier rounds left theirs, read
+    if not alert.locator(".feed-picture").count() or alert.locator(".feed-remind").count() or not alert.locator(".tile.danger").count():
+        problems.append(f"{where}: a problem of the bot is not red with its picture and without a reminder")
+    before = page.locator(".feed.unread").count()
+    if not before or "unread" not in (alert.get_attribute("class") or ""):
+        problems.append(f"{where}: opening Updates marked the new update read")
+    alert.locator(".feed-top strong").click()
+    page.wait_for_timeout(250)
+    if page.locator(".feed.unread").count() != before - 1:
+        problems.append(f"{where}: a tap on an update did not read it")
+    page.locator(".feed.danger .feed-picture").first.click()
+    page.wait_for_timeout(900)
+    size = page.evaluate("(() => { const i = document.querySelector('#sheet img'); const s = document.querySelector('#sheet .sheet');"
+                         " return i && s ? [i.naturalWidth, s.scrollWidth - s.clientWidth] : null; })()")
+    if not size or not size[0] or size[1] > 1:
+        problems.append(f"{where}: the update's picture did not open in its sheet ({size})")
+    elif shots:
+        page.screenshot(path=str(shots / f"{name}-updates-picture.png"))
+    page.keyboard.press("Escape")
+    page.wait_for_timeout(200)
+    feed.add("notification", "A second notice", "Unread until you read it.")
+    page.reload()
+    try:
+        page.wait_for_selector(".feed.unread", timeout=6000)
+    except Exception:
+        second = page.locator(".feed", has_text="A second notice")
+        problems.append(f"{where}: a new update is not shown unread ({second.count()} card, class "
+                        f"{second.first.get_attribute('class') if second.count() else None}, seen "
+                        f"{page.evaluate('app.seenAt')}, newest {page.evaluate('app.inbox && app.inbox.items[0].at')})")
+        return
+    page.locator(".page-head .mini-btn").click()                     # Mark all read
+    page.wait_for_timeout(250)
+    if page.locator(".feed.unread").count() or page.locator(".page-head .mini-btn").count():
+        problems.append(f"{where}: Mark all read left an update unread or kept its button")
 
 
 def _walk_read_more(page, where: str, problems: list, shots: Path | None, name: str) -> None:
@@ -819,7 +869,7 @@ def main(argv: list[str] | None = None) -> int:
                 size = page.evaluate("(() => { const i = document.querySelector('.me-card .me-photo'); return i && i.complete ? [i.clientWidth, i.clientHeight, i.naturalWidth] : null; })()")
                 if not size or size[0] != 64 or size[1] != 64 or not size[2] or "سامي المخترع" not in page.locator(".me-card").inner_text():
                     problems.append(f"{where}: Me does not show the name and the photo in its circle ({size})")
-                for route, button in (("today", ".head-actions .icon-btn.ink"),):
+                for route, button in (("reminders", ".head-actions .icon-btn.ink"),):
                     page.evaluate(f"location.hash = '#{route}'")
                     page.wait_for_timeout(400)
                     page.click(button)

@@ -137,7 +137,7 @@ def _deliver(kind: str, text: str, fingerprint: str) -> bool:
                 _save(state)
             if not kind.startswith(("feed:", "bot:push")):   # the phone too — never about the feed or push itself (no echo)
                 from uninotifier import feed
-                feed.record("other", text)
+                feed.record("alert", text, extra={"danger": True})     # a problem of the bot: red in the app
         return ok
     except Exception:
         log.exception("failsafe: delivery of %s failed", kind)

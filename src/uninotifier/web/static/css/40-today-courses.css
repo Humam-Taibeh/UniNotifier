@@ -105,6 +105,14 @@
 .feed { display: flex; gap: 12px; padding: 13px 14px; }
 .feed.fresh { box-shadow: var(--shadow), inset 3px 0 0 var(--accent); }
 [dir="rtl"] .feed.fresh { box-shadow: var(--shadow), inset -3px 0 0 var(--accent); }
+/* Unread: tinted, its title bold with a dot; read ones are plain. A problem of the bot is red. */
+.feed.unread { background: color-mix(in srgb, var(--accent) 7%, var(--surface)); cursor: pointer; }
+.feed.unread .feed-top strong { font-weight: 700; }
+.feed.unread .feed-top strong::before { content: ""; display: inline-block; width: 8px; height: 8px; border-radius: 50%;
+  background: var(--accent); margin-inline-end: 7px; vertical-align: 2px; }
+.feed.danger { box-shadow: var(--shadow), inset 3px 0 0 var(--danger); }
+[dir="rtl"] .feed.danger { box-shadow: var(--shadow), inset -3px 0 0 var(--danger); }
+.feed.danger .feed-top strong { color: var(--danger); }
 .feed .tile { width: 36px; height: 36px; border-radius: 11px; }
 .feed-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
 .feed-top { display: flex; justify-content: space-between; gap: 10px; align-items: baseline; }

@@ -119,7 +119,7 @@ def _to_app(text: str, course: str | None) -> None:
         log.exception("Lecture alert: its link could not be read for the app")
         failsafe.bug("lectures:app-link", "A lecture alert reached the app without its link", e)
         url = None
-    feed.record("reminder", text, url)
+    feed.record("lecture", text, url)
 
 
 def send_due(token: str, chat_id: str, now: datetime | None = None) -> int:

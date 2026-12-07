@@ -393,7 +393,7 @@ def test_what_the_chat_is_told_reaches_the_phone_too():
 
             lecturelinks.entry = lambda course: {"url": "https://meet.example/abc"}
             lectures._to_app("🎥 *Lecture starts now*\n\nAlpha", "Alpha")
-            assert feed.recent(1)[0]["url"] == "https://meet.example/abc" and feed.recent(1)[0]["kind"] == "reminder"
+            assert feed.recent(1)[0]["url"] == "https://meet.example/abc" and feed.recent(1)[0]["kind"] == "lecture", "a lecture: Join and Attendance, no reminder"
             reported = []
             lectures.failsafe.bug = lambda *a, **k: reported.append(a[0])
             lecturelinks.entry = lambda course: 1 / 0

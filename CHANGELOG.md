@@ -7,9 +7,12 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Added
+- **Updates keep the picture a message came with**: with the app alone there is no chat to show the screenshot an alert, a notice or Moodle looking different was sent with, so the feed keeps it beside the entry (a picture sent right after its message joins it) and a Picture button opens it. Only real PNG or JPEG pictures under 8 MB are kept, a picture goes when its entry leaves the feed, and it is served to paired devices only, by the entry's id.
 - **Me shows your name and photo**: from the Moodle dashboard the check already reads at its start (nothing new is asked of Moodle); the photo is downloaded only when its address changes, only from Moodle's own site, only when it is a picture under 2 MB, and served to paired devices only. Without a photo, your initials stand in.
 
 ### Changed
+- **An update is read when you tap it**: opening Updates (or starting the app on it) no longer marks everything read; unread updates are tinted with a dot, and Mark all read appears only while something is unread.
+- **Each kind of update has its own buttons**: a problem of the bot is red with its picture and no reminder; a lecture about to start offers Join and Attendance record; notices, messages and Moodle items keep picture, link and reminder, and a reminder made from a doctor's message or a notice carries all its words. Today has no + reminder button any more (Reminders has it).
 - **GPA on Me reads in two lines**, like its neighbour: the number, then "GPA · ≈ 3.10 / 4" (the out-of-4 figure reads left to right on the Arabic app too).
 - **A postponed term says Postponed** in the transcript instead of repeating the term before's GPA.
 - **Register names courses in the app's language and puts your choices next**: on the English app a course shows its English name wherever one is known (by its portal code: the courses Moodle or your timetable know), in the course list, the week, the changes and the clash and confirm sheets; a course with only its Arabic name reads right to left. The course list shows your courses first, then the ones in your choices (marked Your choice), then the rest.

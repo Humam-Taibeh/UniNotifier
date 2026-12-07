@@ -181,7 +181,7 @@ function todayWeekSwitch() {
 }
 
 function topActions() {
-  return [plusButton()];
+  return [];                       // a new reminder is made from Reminders (or from an update), not from the top of Today
 }
 
 function reminderLine(r) {

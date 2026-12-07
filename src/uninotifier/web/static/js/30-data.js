@@ -6,9 +6,10 @@
 const app = { tab: "today", arg: "", data: null, failed: {}, filter: "all", paired: null, error: false, loadedAt: 0,
               notice: "", busy: {}, changedAt: {}, seen: {}, prefetched: false, inbox: null, degree: null, settings: null,
               tasks: null, week: null, courses: null, grades: null, plan: null, record: null, planHours: null,
-              weekDay: null, attendPick: null, recordPick: null, sheet: null, need: null, updatesSince: 0, guest: null,
+              weekDay: null, attendPick: null, recordPick: null, sheet: null, need: null, guest: null,
               guestTarget: null, guestTimer: null, guestTab: "overview", guestPlanHours: null,
-              seenAt: 0, seenMarked: false };          // seenAt: read at the start (boot)
+              seenAt: 0, seenMarked: false, readIds: new Set() };   // seenAt: everything up to it is read (Mark all read);
+                                                                     // readIds: updates read one by one since
 let booted = false;                   // nothing is drawn before what this device keeps is read (STORE_WAIT at most)
 
 function deviceKind(agent) {
@@ -216,17 +217,34 @@ function showToast() {
   if (app.notice) document.body.append(h("div", { class: "toast", role: "status", "aria-live": "polite", text: app.notice }));
 }
 
+function isUnread(e) {
+  return e.at > app.seenAt && !app.readIds.has(e.id);
+}
+
 function unreadCount() {
   const items = (app.inbox && app.inbox.items) || [];
-  return items.filter((e) => e.at > app.seenAt).length;
+  return items.filter(isUnread).length;
 }
 
 function markRead() {
+  /* Mark all read: everything up to now. Opening Updates never does this by itself. */
   const items = (app.inbox && app.inbox.items) || [];
   const newest = items.reduce((top, e) => Math.max(top, e.at || 0), 0);
   app.seenAt = Math.max(app.seenAt, newest, Date.now() / 1000);
   app.seenMarked = true;
+  app.readIds = new Set();
   store.set("seenUpdates", app.seenAt);
+  store.set("readUpdates", []);
+}
+
+function markOneRead(e) {
+  /* One update read: a tap on it. Kept on this device (only the ids still in the feed). */
+  if (!isUnread(e)) return;
+  app.readIds.add(e.id);
+  const live = new Set(((app.inbox && app.inbox.items) || []).map((x) => x.id));
+  app.readIds = new Set([...app.readIds].filter((id) => live.has(id)));
+  store.set("readUpdates", [...app.readIds]);
+  render();
 }
 
 // ------------------------------------------------------------------ actions

@@ -280,7 +280,46 @@ def routine() -> bool:
     return ROUTINE_PROCESS or threading.current_thread().name in ROUTINE_THREADS
 
 
-def held(method: str, data: dict | None = None) -> bool:
+def _picture_of(method: str, file_path=None, file_bytes=None, attachments=None):
+    """The picture a call sends (a screenshot as a photo or a file, the first of an album), for the app's feed to keep
+    beside the words; None for anything else. Never raises."""
+    if method not in ("sendPhoto", "sendDocument", "sendMediaGroup"):
+        return None
+    from uninotifier import feed
+    data = file_bytes
+    try:
+        if data is None and file_path is not None and Path(file_path).stat().st_size <= feed.PICTURE_MAX:
+            data = Path(file_path).read_bytes()
+    except OSError:
+        data = None
+    if data is None and attachments:
+        data = next((part[1] for part in attachments.values()
+                     if isinstance(part, tuple) and len(part) > 1 and isinstance(part[1], bytes)), None)
+    return data if feed.picture_kind(data) else None
+
+
+def _picture(picture):
+    """`picture` as bytes: callers may hand a function that reads it, so nothing is read unless it is kept."""
+    try:
+        return picture() if callable(picture) else picture
+    except Exception:
+        log.warning("A picture for the app could not be read", exc_info=True)
+        return None
+
+
+def _keep_alone(picture) -> None:
+    """A picture sent without words: it belongs to the message just kept (feed.attach_picture). Never raises."""
+    picture = _picture(picture)
+    if picture is None:
+        return
+    try:
+        from uninotifier import feed
+        feed.attach_picture(picture)
+    except Exception:
+        log.warning("A picture for the app could not be kept", exc_info=True)
+
+
+def held(method: str, data: dict | None = None, picture=None) -> bool:
     """A notification while the chat is paused for the phone: not sent, and counted as delivered. Its words are kept
     in the app's feed here, so none is lost even when its sender keeps nothing; a sender that keeps it too is merged
     into the same entry (feed.add). The second and later parts of a long message are part of the first.
@@ -299,10 +338,11 @@ def held(method: str, data: dict | None = None) -> bool:
         return False
     words = str((data or {}).get("text") or (data or {}).get("caption") or "")
     if not words or _LATER_PART.search(words) or words.startswith(FOLLOW_UPS):
-        return True                    # a picture alone, or the rest of a message already kept
+        _keep_alone(picture)
+        return True                    # a picture alone (kept with its message), or the rest of a message already kept
     from uninotifier import feed
     try:
-        if feed.add_message("other", _LATER_PART_ANY.sub("", words), held=True):
+        if feed.add_message("other", _LATER_PART_ANY.sub("", words), held=True, picture=_picture(picture)):
             return True
     except Exception as e:
         from uninotifier import failsafe
@@ -311,7 +351,7 @@ def held(method: str, data: dict | None = None) -> bool:
     return False                       # not kept for the app (the feed busy or unreadable): to the chat after all
 
 
-def _for_app(method: str, data: dict | None) -> bool | None:
+def _for_app(method: str, data: dict | None, picture=None) -> bool | None:
     """NOTIFY_VIA=app, where there is no chat at all: None in every other mode (the call goes on as before). Else
     nothing leaves the PC: a message's words are kept for the app (its senders that keep one too are merged with it)
     and True says so; False when they could not be kept (the feed busy or unreadable), so the sender counts it as
@@ -323,12 +363,14 @@ def _for_app(method: str, data: dict | None) -> bool | None:
     if not envcheck.app_only():
         return None
     words = str((data or {}).get("text") or (data or {}).get("caption") or "")
-    if (method not in SEND_METHODS or getattr(_here, "private", False) or not words or _LATER_PART.search(words)
-            or words.startswith(FOLLOW_UPS)):
+    if method not in SEND_METHODS or getattr(_here, "private", False):
+        return True
+    if not words or _LATER_PART.search(words) or words.startswith(FOLLOW_UPS):
+        _keep_alone(picture)           # a picture alone belongs to the message just kept
         return True
     try:
         from uninotifier import feed
-        if feed.add_message("other", _LATER_PART_ANY.sub("", words), held=True):
+        if feed.add_message("other", _LATER_PART_ANY.sub("", words), held=True, picture=_picture(picture)):
             return True
         log.warning("A message for the app could not be kept (the feed is busy or the app is off); tried again later")
     except Exception:
@@ -343,12 +385,13 @@ def _request(token: str, method: str, data: dict, file_field: str | None = None,
     """`outcome`, when given, is filled in: {"body": Telegram's JSON reply} on success, or
     {"status": 4xx, "description": ...} when Telegram refused the request for good.
     With NOTIFY_VIA=slack the same call is delivered to Slack instead (slack.deliver)."""
-    kept = _for_app(method, data)
+    picture = lambda: _picture_of(method, file_path, file_bytes, attachments)   # read only when it is kept for the app
+    kept = _for_app(method, data, picture)
     if kept is not None:
         if kept and outcome is not None:
             outcome["body"] = None
         return kept
-    if held(method, data):
+    if held(method, data, picture):
         if outcome is not None:
             outcome["body"] = None
         return True
@@ -601,10 +644,11 @@ def send_png_files(token: str, chat_id: str, pngs: list[bytes], filename: str) -
 def upload(token: str, method: str, data: dict, field: str, file_name: str, payload: bytes) -> dict | None:
     """Single-shot upload that returns Telegram's result (e.g. the message id,
     needed to edit the message later). None on any failure."""
-    kept = _for_app(method, data)
+    picture = lambda: _picture_of(method, file_bytes=payload)
+    kept = _for_app(method, data, picture)
     if kept is not None:
         return {} if kept else None
-    if held(method, data):
+    if held(method, data, picture):
         return {}
     if slackbot.interactive():
         return slackbot.upload(method, data, field, file_name, payload)
