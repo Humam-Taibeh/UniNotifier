@@ -557,7 +557,11 @@ university's system (`regdriver.py` is the only place that does), so it is off u
   each one drops and adds, what it gives up, and, when nothing fits, which single rule you could let go of to get a
   schedule. Under the options, *Courses on the portal* lists every course the portal shows you and, for the ones read,
   each section with its instructor, times, room and seats; the one *Check the portal now* button (always a deep look, up to 30 courses, paced,
-  read only) reads them all. *Choose* turns one section into an option (`choose`: checked from the look for the seat,
+  read only) reads them all. Each option shows its totals (hours, days on campus, first and last lecture) for the week
+  you hold and the new one, the week as *Now*, *New* or *Changes* (a new class filled, a class that leaves struck
+  through, `now`/`new`/`changes` in the look), and each change in words: a course added, dropped, or moved to another
+  section (from, to). A course you hold that the portal's list does not show is locked: it is in both weeks and never a
+  change, so an identical week reads *Same as now* with nothing to press. *Choose* turns one section into an option (`choose`: checked from the look for the seat,
   clashes and the portal's hour limit, never asking the portal); a full or closed one is *watched* and swapped to
   when a seat opens. *Register this one* pins exactly those sections (`pins` in the goal) and needs a second press. If
   registration is closed, *Start watching* waits for it (every 30 s) and starts the moment it opens. A schedule

@@ -506,8 +506,12 @@ def _walk_register(page, where: str, problems: list, shots: Path | None, name: s
     registration_watch.observe(True)                                  # open: the courses read are shown (closed shows the watch's picture instead)
     taught = [regsections.parse_section(["", "1", "[ 09:30_11:00 ] ح (و) ث (و)", "room 1", "Dr. Invented", "نظري", "مفتوحة", "12"]),
               regsections.parse_section(["", "2", "[ 11:00_12:30 ] ن (و) ر (ن)", "room 2", "Dr. Other", "نظري", "مغلقة", "0"])]
+    held = regplanner.Pick("1000001", "Course A", 3.0, (taught[0],), "held")                 # you hold section 1 ...
+    moved = regplanner.Pick("1000001", "Course A", 3.0, (taught[1],), "must")                # ... an option moves you to section 2
+    days, first, last, gap, _v, _s = regplanner._measure([moved], regplanner.Goal())
+    swap = register._option([held], regplanner.Schedule((moved,), 3.0, (), (), days, first, last, gap))
     register.fileio.write_json_atomic(register.LOOK_FILE, {      # a look the page can show: one course, an open and a full section
-        "at": time.time(), "state": "same", "text": "", "options": [], "pins": [], "help": [], "missing": [], "deep": False,
+        "at": time.time(), "state": "would", "text": "", "options": [swap], "pins": [{"1000001": ["2"]}], "help": [], "missing": [], "deep": False,
         "catalog": regsim.catalog_to_dict([regplanner.Offer("1000001", "Course A", 3.0, True, "", {"نظري": tuple(taught)})]),
         "courses": [], "rows": [], "held": [], "limits": [3, 18]})
     saved = page.evaluate("""fetch('/api/register', {method: 'POST', credentials: 'same-origin', headers: {'Content-Type': 'application/json'},
@@ -566,6 +570,22 @@ def _walk_register(page, where: str, problems: list, shots: Path | None, name: s
         page.wait_for_timeout(300)
         if not page.locator(".reg-option.custom .reg-waits").count():
             problems.append(f"{where}: choosing a full section did not make a watched option")
+        swapped = page.locator(".reg-option:not(.custom)")             # a section swap: one change, from and to, the old class struck
+        if swapped.locator(".reg-changes li").count() != 1 or "→" not in swapped.locator(".reg-changes").inner_text()                 or not swapped.locator(".week-table.compare td.wk-gone s").count() or not swapped.locator(".week-table.compare td.wk-new").count():
+            problems.append(f"{where}: a section swap does not read as one change with the old class struck through")
+        if page.evaluate("[...document.querySelectorAll('.reg-stat')].some(e => e.scrollWidth > e.clientWidth + 1)"):
+            problems.append(f"{where}: a total of the option is cut off")
+        if shots:
+            swapped.screenshot(path=str(shots / f"{name}-register-swap.png"))
+        option = page.locator(".reg-option.custom")                    # now vs new: totals, the week with what changes, each change in words
+        if not option.locator(".reg-stats .reg-stat").count() == 4 or option.locator(".reg-changes li").count() != 1:
+            problems.append(f"{where}: the option does not show its totals and its one change")
+        if not option.locator(".week-table.compare td.wk-new").count():
+            problems.append(f"{where}: the Changes view does not mark the new class")
+        option.locator(".seg [role=radio]").first.click()               # Now: the week you hold, without the new class
+        page.wait_for_timeout(250)
+        if option.locator(".week-table.compare td.wk-new").count() or option.locator(".seg [role=radio]").first.get_attribute("aria-checked") != "true":
+            problems.append(f"{where}: Now does not show the week you hold")
         if shots:
             page.screenshot(path=str(shots / f"{name}-register-schedule.png"), full_page=True)
         wide = page.evaluate("document.documentElement.scrollWidth - window.innerWidth")

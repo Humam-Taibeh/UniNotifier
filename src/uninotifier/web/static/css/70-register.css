@@ -90,3 +90,26 @@
 
 .reg-watch { min-width: 0; overflow: hidden; }
 .reg-picture { margin-top: 10px; }
+
+/* Option: the week you hold against the new one */
+.reg-stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
+.reg-stat { background: var(--sunk); border-radius: 12px; padding: 6px 8px; min-width: 0; }
+.reg-stat span { display: block; font-size: 11px; color: var(--muted); line-height: 1.3; }
+.reg-stat strong { font-size: 14px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.week-table.compare td.wk-new { background: var(--accent); color: var(--accent-ink); }
+.week-table.compare td.wk-gone { background: var(--danger-soft); color: var(--danger); }
+.week-table.compare td.wk-gone s { text-decoration-thickness: 1.5px; }
+.week-table.compare td.wk-new .wk-online { color: inherit; opacity: .85; }
+.week-table .wk-note { display: block; margin-top: 2px; font-size: 10px; font-weight: 500; opacity: .9; }
+.reg-legend { display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: 11px; color: var(--muted); }
+.reg-legend span { display: inline-flex; align-items: center; gap: 6px; }
+.reg-legend .swatch { width: 12px; height: 12px; border-radius: 3px; background: var(--sunk); border: 1px solid var(--line-2); }
+.reg-legend .swatch.wk-new { background: var(--accent); border-color: var(--accent); }
+.reg-legend .swatch.wk-gone { background: var(--danger-soft); border: 1px dashed var(--danger); }
+.reg-changes { margin: 0; padding-inline-start: 20px; display: flex; flex-direction: column; gap: 8px; font-size: 14px; }
+.reg-changes li strong { display: block; }
+.reg-ok { margin: 0; color: var(--accent); font-weight: 600; }
+.reg-rules.broken { color: var(--amber-ink); margin: 0; }
+.week-table.compare td { min-width: 56px; padding: 6px 4px; }
+.week-table.compare th.time { width: 44px; padding: 6px 2px; font-size: 10px; white-space: normal; }
+@media (max-width: 520px) { .reg-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); } }

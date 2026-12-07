@@ -168,16 +168,54 @@ def _words(text: str) -> str:
     return notifier.redact(text)
 
 
+HELD_WORD = {rs.IN_PERSON: "campus", rs.ONLINE: "online", rs.BLENDED: "blended"}
+
+
+def _week(picks) -> list:
+    """A week as plain entries, one per course per day: what the page draws, for the week you hold and the new one."""
+    out = []
+    for p in picks:
+        for sec in p.sections:
+            for slot in sec.slots:
+                for day, held in slot.days:
+                    out.append({"code": p.code, "name": p.name, "section": sec.number, "day": day, "start": slot.start,
+                                "end": slot.end, "held": HELD_WORD.get(held, "campus")})
+    order = {d: i for i, d in enumerate(rs.WEEK)}
+    return sorted(out, key=lambda e: (order.get(e["day"], len(order)), e["start"], e["name"]))
+
+
+def _times(pick) -> dict:
+    """Which sections of a course and when they meet: one side of a change."""
+    return {"sections": sorted({s.number for s in pick.sections}),
+            "slots": [{"days": [[d, HELD_WORD.get(h, "campus")] for d, h in slot.days], "start": slot.start, "end": slot.end}
+                      for s in pick.sections for slot in s.slots]}
+
+
+def _stats(picks) -> dict:
+    days, first, last, _gap, _violations, _span = rp._measure(list(picks), rp.Goal())
+    return {"hours": sum(p.hours for p in picks), "days": len(days), "first": first, "last": last}
+
+
 def _option(held_picks: list, schedule: rp.Schedule) -> dict:
-    """One schedule as the page shows it: the week, what it does to your registration, what it gives up."""
+    """One schedule as the page shows it: the week you hold and the new one, each change (a course added, dropped, or
+    moved to another section), what it gives up. A locked pick is a course you hold that could not be tied to the
+    portal's list: it never changes, so it is never an add, and it is in both weeks."""
     held = {p.code: p for p in held_picks}
-    mine = {p.code: p for p in schedule.picks}
+    mine = {p.code: p for p in schedule.picks if p.kind != "locked"}
+    locked = [p for p in schedule.picks if p.kind == "locked"]
     adds = [f"{p.name} (section {', '.join(sorted({s.number for s in p.sections}))})" for c, p in mine.items()
             if c not in held or held[c].key() != p.key()]
     drops = [p.name for c, p in held.items() if c not in mine]
+    changes = [{"kind": "add", "code": c, "name": p.name, "to": _times(p)} for c, p in mine.items() if c not in held]
+    changes += [{"kind": "swap", "code": c, "name": p.name, "from": _times(held[c]), "to": _times(p)}
+                for c, p in mine.items() if c in held and held[c].key() != p.key()]
+    changes += [{"kind": "drop", "code": c, "name": p.name, "from": _times(p)} for c, p in held.items() if c not in mine]
+    now = list(held_picks) + locked
     return {"summary": rp.describe(schedule).split("; gives up")[0], "grid": rp.grid(schedule), "hours": schedule.hours,
             "adds": adds, "drops": drops, "gives_up": list(schedule.violations),
-            "courses": [p.name for p in schedule.picks]}
+            "courses": [p.name for p in schedule.picks],
+            "now": _week(now), "new": _week(schedule.picks), "changes": changes, "same": not changes,
+            "stats": {"now": _stats(now), "new": _stats(schedule.picks)}}
 
 
 def _suggestions(snapshot: autoregister.Snapshot, goal: rp.Goal) -> list:
