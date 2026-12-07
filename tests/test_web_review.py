@@ -517,3 +517,14 @@ def test_e_learning_quizzes_count_once_and_a_twin_is_asked_about():
         assert cleared["quizzes"] == [] and cleared["quiz_links"] == {} and gpa.coursework(cleared) is None,             "Clear marks takes the typed quizzes and their answers too"
     js = app_js()
     assert "function answerQuiz(course, key, answer)" in js and 'class: "note quiz-ask"' in js and "partsOnline" in js
+
+
+def test_a_course_page_lists_the_tasks_moodle_names_under_its_long_course_name():
+    """Moodle names a course "20261-Invented Course-AllSec-3-"; the timetable says "Invented Course". The course
+    page's To do compared the two as they are and stayed empty for every real task."""
+    from uninotifier.web import data
+    assert data._course_matches("20261-Invented Course-AllSec-3-", "Invented Course")
+    assert data._course_matches("Invented Course", "invented course")
+    assert not data._course_matches("20261-Another Course-AllSec-3-", "Invented Course")
+    source = Path(data.__file__).read_text(encoding="utf-8")
+    assert 'for t in open_now if _course_matches(str(t["course"]), name)' in source

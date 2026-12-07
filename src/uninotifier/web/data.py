@@ -691,7 +691,7 @@ def courses_screen(now: datetime | None = None) -> dict:
             if name in kinds else None,
             "marks": {**_marks(marks[key], online_quizzes(saved, key)), "key": key}
             if (key := _marks_key(name, marks)) else None,
-            "tasks": [{**_task(t), "course_ar": names.ar_by_en.get(name, "")} for t in open_now if _same(str(t["course"]), name)],
+            "tasks": [{**_task(t), "course_ar": names.ar_by_en.get(name, "")} for t in open_now if _course_matches(str(t["course"]), name)],
             "updates": [e for e in recent if owners.get(e.get("id")) == name][:4]})
     return {"now": now.timestamp(), "courses": courses}
 
