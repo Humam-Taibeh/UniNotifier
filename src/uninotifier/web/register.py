@@ -26,6 +26,10 @@ MAX_WANTS = 12
 PICK_FOR_ME = 8                     # courses the app weighs when it chooses for you (more would take too long to compare)
 LOOK_FRESH = 15 * 60                # seconds: a look older than this is not something to register from
 OPTIONS = 3
+PREF_KEYS = ("earliest", "latest", "max_days", "avoid_days", "prefer_days", "style", "compact", "never_days", "free", "max_gap",
+             "avoid_teachers", "firm")
+MAX_FREE, MAX_TEACHERS = 6, 10
+FIT_KEEP = 20                       # weeks counted for "N weeks fit": more than this reads "20 or more"
 PRETEND = {"wants": [{"code": "1000001", "name": "Course A", "must": True}, {"code": "1000002", "name": "Course B"},
                      {"code": "1000003", "name": "Course C"}, {"code": "1000004", "name": "Course D"}],
            "hours": [12, 18], "mode": "fill", "prefs": {}, "ask_first": True}      # for practice before you chose anything
@@ -45,7 +49,9 @@ def _goal_view(raw: dict) -> dict:
             "pinned": bool(raw.get("pins")),
             "prefs": {"earliest": str(prefs.get("earliest") or ""), "latest": str(prefs.get("latest") or ""),
                       "max_days": prefs.get("max_days") or None, "style": prefs.get("style") if prefs.get("style") in ("few", "light") else "", "avoid_days": list(prefs.get("avoid_days") or []),
-                      "prefer_days": list(prefs.get("prefer_days") or [])}}
+                      "prefer_days": list(prefs.get("prefer_days") or []), "never_days": list(prefs.get("never_days") or []),
+                      "free": [f for f in prefs.get("free") or [] if isinstance(f, dict)], "max_gap": prefs.get("max_gap") or None,
+                      "avoid_teachers": list(prefs.get("avoid_teachers") or []), "firm": list(prefs.get("firm") or [])}}
 
 
 def candidates() -> list:
@@ -176,9 +182,12 @@ def _clean_goal(sent) -> tuple:
                 return None, f"{str(w.get('name') or code)[:60]} is not a course you can take now."
             name = allowed[code]["name_ar"] if code in allowed else str(w.get("name") or "")[:120]     # the portal's own words
             wants.append({"code": code, "name": name, "must": bool(w.get("must"))})
+    sent_prefs = sent.get("prefs") if isinstance(sent.get("prefs"), dict) else {}
+    if len(sent_prefs.get("free") or []) > MAX_FREE or len(sent_prefs.get("avoid_teachers") or []) > MAX_TEACHERS:
+        return None, f"Keep at most {MAX_FREE} free times and {MAX_TEACHERS} teachers."
     keep = {"wants": wants, "pick_for_me": pick, "hours": sent.get("hours"), "mode": sent.get("mode") or "fill",
             "ask_first": sent.get("ask_first") is not False, "substitutes": False,
-            "prefs": sent.get("prefs") if isinstance(sent.get("prefs"), dict) else {}}
+            "prefs": {k: sent_prefs[k] for k in PREF_KEYS if k in sent_prefs}}            # only what the page knows
     until = str(sent.get("until") or "").strip()
     if until:
         try:
@@ -571,6 +580,28 @@ def _clear(look: dict) -> tuple:
     return screen(), ""
 
 
+def _count(request: dict) -> tuple:
+    """How many weeks the choices on the page (not saved yet) allow with what the last look saw: a live count while you
+    change them. Only the look is read; nothing is asked of the portal and nothing is saved."""
+    look = autoregister._read(LOOK_FILE)
+    if not look or not look.get("catalog"):
+        return {"fits": None}, ""
+    sent, problem = _clean_goal(request.get("goal"))
+    if problem:
+        return None, problem
+    goal = rp.goal_from_dict(sent)
+    least, most = (list(look.get("limits") or []) + [None, None])[:2]
+    if most is not None:
+        goal = replace(goal, hours_max=min(goal.hours_max, float(most)), hours_min=min(goal.hours_min, float(most)))
+    offers = regsim.catalog_from_dict(look.get("catalog"))
+    rows = [_row_from_dict(r) for r in look.get("rows") or [] if isinstance(r, dict)]
+    held, locked = autoregister._split_held(rows, offers, autoregister._read(autoregister.ALIASES_FILE))
+    plan = rp.solve(goal, offers, held, keep=FIT_KEEP, locked=locked)
+    exact = [s for s in plan.schedules if not s.violations and s.hours >= goal.hours_min]
+    return {"fits": len(exact), "close": len(plan.schedules) - len(exact), "most": FIT_KEEP, "at": look.get("at"),
+            "best": rp.describe(plan.best) if plan.best else ""}, ""
+
+
 def _choose(request: dict) -> tuple:
     """Make one section of the last look your choice, as an option you can then register (or, when it is full or
     closed, watch until it opens). With `keep` it is added to the week you are building, so several changes make one
@@ -764,6 +795,8 @@ def act(request: dict) -> tuple:
         return _choose(request)
     if action == "drop":
         return _drop(request)
+    if action == "count":
+        return _count(request)
     if action == "clear":
         look, problem = _fresh_look()
         return (None, problem) if problem else _clear(look)

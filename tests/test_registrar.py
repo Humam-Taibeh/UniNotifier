@@ -1237,3 +1237,81 @@ def test_the_week_is_edited_step_by_step_a_drop_leaves_at_once_and_every_step_ca
     finally:
         register.LOOK_FILE, register._switch_on = kept
         restore(keep)
+
+
+def test_firm_rules_are_never_broken_and_wishes_bend_only_when_nothing_else_fits():
+    """A day you never come, a time kept free (online classes too) and a wish made firm are never broken by a new
+    section; a lab you do not go to breaks none of them; a section you hold stays possible (it changes only when you
+    choose so). The longest wait and a teacher to avoid are wishes: named when broken, firm only when you say so."""
+    base = {"wants": goal_dict_wants(), "hours": [6, 18], "substitutes": False}
+    never = rp.goal_from_dict({**base, "prefs": {"never_days": ["Sun"]}})
+    best = rp.solve(never, term_offers()).best
+    assert best and "Sun" not in best.days and all("Sun" not in s.attends() for p in best.picks for s in p.attended())
+    gone = [m.want for m in rp.solve(never, term_offers()).missing if "firm" in m.reason]
+    assert "استرجاع المعلومات" not in gone and "بحوث العمليات" in gone, "a course whose only section is on Sunday is named"
+    free = rp.goal_from_dict({**base, "prefs": {"free": [{"day": "Mon", "from": "09:00", "to": "12:00"}]}})
+    best = rp.solve(free, term_offers()).best
+    assert not any(d == "Mon" and s.start < 720 and 540 < s.end for p in best.picks for s in p.slots() for d, _ in s.days), \
+        "nothing on Monday 9 to 12, online included"
+    firm_early = rp.goal_from_dict({**base, "prefs": {"earliest": "09:30", "firm": ["earliest"]}})
+    assert all(s.start >= 570 for p in rp.solve(firm_early, term_offers()).best.picks for s in p.attended())
+    lab_never = rp.goal_from_dict({"wants": [{"code": "1000009", "name": "x"}], "hours": [3, 3], "prefs": {"never_days": ["Sat", "Thu"]}})
+    assert rp.solve(lab_never, [lab_offer()]).best is not None, "a lab day is not a day you come"
+    held = rp.Pick("1000006", "بحوث العمليات", 3.0, term_offers()[5].activities["نظري"], "held")
+    kept = rp.solve(rp.goal_from_dict({**base, "mode": "improve", "prefs": {"never_days": ["Sun"]}}), term_offers(), [held])
+    assert "1000006" in {p.code for p in kept.best.picks}, "a section you hold is never dropped for a firm rule"
+    two = [offer("1000001", "تراكيب البيانات", sec("1", "[ 08:00_09:30 ] ن (و) ر (و)"), sec("2", "[ 14:00_15:30 ] ن (و) ر (و)")),
+           offer("1000002", "نظم الحوسبة", sec("1", "[ 09:30_11:00 ] ن (و) ر (و)"))]
+    want2 = [{"code": "1000001", "name": "a"}, {"code": "1000002", "name": "b"}]
+    wish = rp.goal_from_dict({"wants": want2, "hours": [6, 6], "prefs": {"max_gap": 60}})
+    assert rp.solve(wish, two).best.violations == () and rp.solve(wish, two).best.picks[0].sections[0].number == "1", "no wait wins"
+    two[0].activities["نظري"] = (sec("2", "[ 14:00_15:30 ] ن (و) ر (و)"),)
+    bent = rp.solve(wish, two).best
+    assert bent and any("wait" in v for v in bent.violations), "a wish bends and says so"
+    firm_gap = rp.goal_from_dict({"wants": want2, "hours": [3, 6], "prefs": {"max_gap": 60, "firm": ["max_gap"]}})
+    assert rp.solve(firm_gap, two).best.hours == 3, "a firm longest wait leaves one course out instead"
+    teacher = [offer("1000001", "تراكيب البيانات", rs.parse_section(["", "1", "[ 09:30_11:00 ] ح (و) ث (و)", "r", "د. سامي", "نظري", "مفتوحة", "9"]),
+                     rs.parse_section(["", "2", "[ 11:00_12:30 ] ح (و) ث (و)", "r", "د. ليلى", "نظري", "مفتوحة", "9"]))]
+    avoid = rp.goal_from_dict({"wants": [{"code": "1000001", "name": "x"}], "hours": [3, 3], "prefs": {"avoid_teachers": ["سامي"]}})
+    assert chosen(rp.solve(avoid, teacher).best) == {"تراكيب البيانات": "2"}
+    for bad in ({"never_days": ["Fri"]}, {"free": [{"day": "Mon", "from": "12:00", "to": "11:00"}]}, {"firm": ["teachers"]}, {"max_gap": 9999}):
+        try:
+            rp.goal_from_dict({**base, "prefs": bad})
+        except ValueError:
+            continue
+        raise AssertionError(f"accepted {bad}")
+
+
+def test_the_choices_keep_only_known_rules_and_count_the_weeks_that_fit_from_the_last_look():
+    """Saving keeps only the rules the page knows (anything else sent is dropped), with at most 6 free times and 10
+    teachers; the live count reads only the last look (no portal, nothing saved) and counts the weeks that fit exactly
+    and those that come close by bending a wish."""
+    import time
+    from uninotifier import regsim
+    from uninotifier.web import register
+    keep = sandbox()
+    kept = (register.LOOK_FILE, register.candidates)
+    register.LOOK_FILE = autoregister.GOAL_FILE.parent / "look.json"
+    register.candidates = lambda: [{"code": c, "name": n, "name_ar": n, "hours": 3} for c, n in
+                                   (("1000001", "تراكيب البيانات"), ("1000002", "نظم الحوسبة"), ("1000004", "علم الادراك"))]
+    try:
+        sent = {"wants": [{"code": "1000001"}, {"code": "1000002"}, {"code": "1000004"}], "hours": [3, 9],
+                "prefs": {"never_days": ["Sun"], "evil": "x", "free": [{"day": "Mon", "from": "09:00", "to": "10:00"}], "firm": ["earliest"]}}
+        clean, problem = register._clean_goal(sent)
+        assert not problem and "evil" not in clean["prefs"] and clean["prefs"]["never_days"] == ["Sun"]
+        many = {**sent, "prefs": {"free": [{"day": "Mon", "from": "09:00", "to": "10:00"}] * 7}}
+        assert "at most 6" in register._clean_goal(many)[1]
+        assert register.act({"action": "count", "goal": sent}) == ({"fits": None}, ""), "no look yet: nothing to count"
+        register.fileio.write_json_atomic(register.LOOK_FILE, {"at": time.time(), "state": "same", "options": [], "pins": [],
+                                                               "catalog": regsim.catalog_to_dict(term_offers()), "rows": [], "limits": [3, 18]})
+        answer, problem = register.act({"action": "count", "goal": sent})
+        assert not problem and answer["fits"] >= 1 and answer["best"], answer
+        strict = {**sent, "hours": [9, 9], "prefs": {"never_days": ["Sun", "Mon"]}}
+        answer, _ = register.act({"action": "count", "goal": strict})
+        assert answer["fits"] == 0, "no week of 9 hours without Sunday and Monday"
+        assert not autoregister.GOAL_FILE.exists(), "counting saves nothing"
+        saved = register._goal_view({**clean})
+        assert saved["prefs"]["never_days"] == ["Sun"] and saved["prefs"]["firm"] == ["earliest"] and saved["prefs"]["free"][0]["day"] == "Mon"
+    finally:
+        register.LOOK_FILE, register.candidates = kept
+        restore(keep)

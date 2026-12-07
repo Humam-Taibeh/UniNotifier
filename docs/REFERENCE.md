@@ -594,6 +594,13 @@ university's system (`regdriver.py` is the only place that does), so it is off u
   must never be tried again). It refuses to act on a search that hit its limit. It ends when the plan equals the ideal
   one (and holds at least one course), at `until` (8 hours when absent), after 5 errors in a row, when you disarm it
   or when `data/register_stop` exists. While it runs it holds the portal lock, so the bot's other portal looks wait.
+- **What must hold** (`93-register-rules.js`; `prefs`: `never_days`, `free` [{day, from, to}], `max_gap` minutes,
+  `avoid_teachers`, `firm` of earliest, latest, max_days, avoid_days, max_gap): a firm rule removes a section before
+  the search (`regplanner.allowed_by`; a section you hold is exempt, a lab you do not go to keeps them all, a time kept
+  free counts online classes) or a whole week at its end (`_breaks_firm`: the most days, the longest wait); the
+  longest wait and teachers are otherwise wishes, named in `violations`. Saving keeps only these keys (at most 6 free
+  times, 10 teachers). `count` solves the choices on the page against the last look only (up to 20 weeks) and says
+  how many fit exactly and how many come close; nothing is saved or asked of the portal.
 - **Edit my week** (`92-register-week.js`, actions `drop` and `clear`, `keep` on `choose`/`drop`): the Schedule tab
   draws the week being built (the option of your choice, else what you hold) with every time any section meets; a
   class opens a sheet with its other sections and *Drop*, a free time one with every section of a course you may take

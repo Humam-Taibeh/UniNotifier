@@ -93,7 +93,8 @@ function regDraft(d) {
   if (!reg.draft) {
     const g = d && d.goal;
     reg.draft = g ? JSON.parse(JSON.stringify(g)) : { pick_for_me: true, ask_first: true, wants: [], hours: [12, 18], mode: "fill", until: "",
-      prefs: { earliest: "", latest: "", max_days: null, style: "", avoid_days: [], prefer_days: [] } };
+      prefs: { earliest: "", latest: "", max_days: null, style: "", avoid_days: [], prefer_days: [], never_days: [], free: [], max_gap: null,
+        avoid_teachers: [], firm: [] } };
   }
   return reg.draft;
 }
@@ -165,11 +166,11 @@ function regStepper(value, min, max, set, label, text) {
     h("button", { type: "button", class: "mini-btn", "aria-label": "+", disabled: value >= max || null, onClick: () => { set(value + 1); render(); }, text: "+" }));
 }
 
-function regChips(key, p) {
+function regChips(key, p, noneLabel) {
   const days = REG_DAYS[prefs.lang] || REG_DAYS.en;
   const none = !(p[key] || []).length;
   return h("div", { class: "chips reg-days" }, h("button", { type: "button", class: "chip app" + (none ? " on" : ""), "aria-pressed": String(none),
-    onClick: () => { p[key] = []; render(); }, text: t("regLetApp") }), (app.register.days || []).map((day) => h("button", { type: "button",
+    onClick: () => { p[key] = []; render(); }, text: noneLabel || t("regLetApp") }), (app.register.days || []).map((day) => h("button", { type: "button",
     class: "chip" + ((p[key] || []).includes(day) ? " on" : ""), "aria-pressed": String((p[key] || []).includes(day)),
     onClick: () => { const set = new Set(p[key] || []); set.has(day) ? set.delete(day) : set.add(day); p[key] = [...set]; render(); }, text: days[day] || day })));
 }
@@ -233,6 +234,7 @@ function regBodies(d, g) {
         regLine(t("regStyle"), "regStyle"),
         segmented(t("regStyle"), [["", t("regLetApp")], ["few", t("regStyleFew")], ["light", t("regStyleLight")]], p.style || "", (v) => { p.style = v; render(); }))],
     4: () => [card({ class: "card padded reg-lines" }, regTimeSelect(p, "earliest", t("regFirst"), "regFirst"), regTimeSelect(p, "latest", t("regLast"), "regLast"))],
+    6: () => regRulesBody(d, g),
     5: () => [h("div", { class: "stack", role: "radiogroup" },
       regChoice(t("regAsk"), "regAsk", g.ask_first, () => { g.ask_first = true; render(); }),
       regChoice(t("regGo"), "regGo", !g.ask_first, () => { g.ask_first = false; render(); }))],
@@ -247,10 +249,11 @@ function regChoicesPage(d) {
   const g = regDraft(d), bodies = regBodies(d, g);
   const ok = g.pick_for_me || g.wants.length;
   return h("div", { class: "reg-body" },
-    [1, 2, 3, 4, 5].map((n) => h("section", { class: "reg-section" },
-      h("div", { class: "reg-head" }, h("h2", { class: "reg-title", dir: "auto", text: t("reg" + n + "Title") }), infoButton("reg" + n + "Title")),
+    [1, 2, 3, 4, 6, 5].map((n) => h("section", { class: "reg-section" },
+      h("div", { class: "reg-head" }, h("h2", { class: "reg-title", dir: "auto", text: t(n === 6 ? "regMustTitle" : "reg" + n + "Title") }),
+        infoButton(n === 6 ? "regMustTitle" : "reg" + n + "Title")),
       h("div", { class: "reg-body" }, bodies[n]()))),
-    h("div", { class: "reg-save" }, h("button", { type: "button", class: "btn primary", disabled: !ok || !!reg.busy || null,
+    h("div", { class: "reg-save" }, regFitLine(d, g), h("button", { type: "button", class: "btn primary", disabled: !ok || !!reg.busy || null,
       onClick: async () => {
         const a = await regAct({ action: "save", goal: g }, "save");
         regTake(a);

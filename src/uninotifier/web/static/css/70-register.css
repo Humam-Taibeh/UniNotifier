@@ -188,3 +188,13 @@
 .week-table.edit { width: 100%; min-width: 0; table-layout: fixed; }
 .week-table.edit td { min-width: 0; max-width: none; }
 .week-table.edit th.time { width: 40px; }
+
+/* What must hold: free times, teachers, firm switches, the live count */
+.reg-free { display: flex; flex-direction: column; gap: 8px; }
+.reg-free-item { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 6px 6px 12px; border-radius: 10px; background: var(--sunk); font-size: 14px; }
+.reg-free-add { display: grid; grid-template-columns: 1.3fr 1fr 1fr auto; gap: 6px; align-items: center; }
+.reg-mini-select { min-width: 0; width: 100%; padding-inline: 8px; }
+.reg-teachers .chip { font-size: 13px; padding: 8px 12px; }
+.reg-fit { margin: 0 0 8px; padding: 8px 12px; border-radius: 12px; font-size: 13px; font-weight: 600; background: var(--surface); box-shadow: var(--shadow); }
+.reg-fit.ok { color: var(--accent); }
+.reg-fit.warn { color: var(--amber-ink); background: var(--amber-soft); }

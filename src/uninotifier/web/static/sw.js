@@ -3,7 +3,7 @@
 // The cache is named after this version's files (the server puts their hash in place of __BUILD__): a new version
 // changes this file, so the phone installs a new worker, which fetches the new files and takes over (the app reloads).
 const CACHE = "uninotifier-shell-__BUILD__";
-const SHELL = ["/", "/app.css", "/js/10-strings.js", "/js/20-routes.js", "/js/22-core.js", "/js/30-data.js", "/js/40-sheets.js", "/js/50-today.js", "/js/60-courses.js", "/js/70-me.js", "/js/72-guest.js", "/js/80-settings.js", "/js/90-register.js", "/js/91-register-courses.js", "/js/92-register-week.js", "/js/95-frame.js", "/icon.svg", "/icon-180.png", "/icon-192.png", "/manifest.webmanifest",
+const SHELL = ["/", "/app.css", "/js/10-strings.js", "/js/20-routes.js", "/js/22-core.js", "/js/30-data.js", "/js/40-sheets.js", "/js/50-today.js", "/js/60-courses.js", "/js/70-me.js", "/js/72-guest.js", "/js/80-settings.js", "/js/90-register.js", "/js/91-register-courses.js", "/js/92-register-week.js", "/js/93-register-rules.js", "/js/95-frame.js", "/icon.svg", "/icon-180.png", "/icon-192.png", "/manifest.webmanifest",
   "/fonts/ReadexPro.ttf"];
 
 self.addEventListener("install", (event) => {

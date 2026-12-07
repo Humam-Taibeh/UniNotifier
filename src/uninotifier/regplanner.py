@@ -37,6 +37,7 @@ from dataclasses import dataclass, field
 from uninotifier import regsections as rs
 
 NODE_LIMIT = 400_000
+FIRM_KEYS = ("earliest", "latest", "max_days", "avoid_days", "max_gap")
 SUBSTITUTES_TRIED = 8
 _MARKS = re.compile(r"[ً-ْـ]")
 _NON_WORD = re.compile(r"[^\w\s]")
@@ -88,6 +89,11 @@ class Prefs:
     prefer_days: tuple = ()
     compact: bool = True            # few days on campus, little waiting between lectures
     spread: bool = False            # the other way round: light days, however many, instead of few long ones
+    never_days: tuple = ()          # FIRM: no class you come for on these days (a lab you do not go to is not one)
+    free: tuple = ()                # FIRM: ((day, start, end), ...) times kept free of any class, online too (not a lab)
+    max_gap: int | None = None      # a wish: the longest wait between two classes of a day, in minutes
+    avoid_teachers: tuple = ()      # a wish: sections these teachers give are taken only when nothing else fits
+    firm: tuple = ()                # wishes made firm: any of earliest, latest, max_days, avoid_days, max_gap
 
 
 @dataclass
@@ -126,12 +132,29 @@ def goal_from_dict(data: dict) -> Goal:
                   rs.parse_clock(p["latest"]) if p.get("latest") else None,
                   int(p["max_days"]) if p.get("max_days") else None,
                   tuple(p.get("avoid_days") or ()), tuple(p.get("prefer_days") or ()), bool(p.get("compact", True)))
+    prefs.never_days = tuple(p.get("never_days") or ())
+    free = []
+    for item in p.get("free") or []:
+        if not isinstance(item, dict) or item.get("day") not in rs.WEEK:
+            raise ValueError("a free time needs a day, a start and an end")
+        start, end = rs.parse_clock(item.get("from")), rs.parse_clock(item.get("to"))
+        if not start < end:
+            raise ValueError("a free time must end after it starts")
+        free.append((item["day"], start, end))
+    prefs.free = tuple(free)
+    prefs.max_gap = int(p["max_gap"]) if p.get("max_gap") else None
+    if prefs.max_gap is not None and not 0 < prefs.max_gap <= 600:
+        raise ValueError("the longest wait must be between 1 and 600 minutes")
+    prefs.avoid_teachers = tuple(str(x).strip()[:80] for x in p.get("avoid_teachers") or () if str(x).strip())
+    prefs.firm = tuple(p.get("firm") or ())
+    if any(x not in FIRM_KEYS for x in prefs.firm):
+        raise ValueError(f"firm rules can be: {', '.join(FIRM_KEYS)}")
     style = p.get("style") or ""
     if style not in ("", "few", "light"):
         raise ValueError("style must be empty, 'few' or 'light'")
     if style == "light":
         prefs.compact, prefs.spread = False, True
-    for day in prefs.avoid_days + prefs.prefer_days:
+    for day in prefs.avoid_days + prefs.prefer_days + prefs.never_days:
         if day not in rs.WEEK:
             raise ValueError(f"unknown day {day!r}: use {', '.join(rs.WEEK)}")
     mode = str(data.get("mode") or "fill")
@@ -219,13 +242,36 @@ class Plan:
 
 # ---------------------------------------------------------------- the search
 
-def _combos(offer: Offer, ignore_closed: bool, keep: frozenset = frozenset(), pin: tuple | None = None) -> list:
+def allowed_by(prefs: Prefs, section: rs.Section) -> bool:
+    """Whether a section keeps your firm rules: a day you never come, a time you keep free, and the wishes you made firm
+    (earliest, latest, a day you would rather skip). A lab you do not go to keeps them all; a time kept free is kept
+    free of online classes too."""
+    if rs.is_lab(section.activity):
+        return True
+    firm = prefs.firm
+    for slot in section.slots:
+        come = slot.attends()
+        if any(d in prefs.never_days for d in come) or ("avoid_days" in firm and any(d in prefs.avoid_days for d in come)):
+            return False
+        if come and "earliest" in firm and prefs.earliest is not None and slot.start < prefs.earliest:
+            return False
+        if come and "latest" in firm and prefs.latest is not None and slot.end > prefs.latest:
+            return False
+        if any(d in {x for x, _ in slot.days} and slot.start < end and start < slot.end for d, start, end in prefs.free):
+            return False
+    return True
+
+
+def _combos(offer: Offer, ignore_closed: bool, keep: frozenset = frozenset(), pin: tuple | None = None,
+            prefs: Prefs | None = None) -> list:
     """Every way to take the course: one usable section for each of its activities, not clashing with itself. A section
-    you already hold (`keep`: (activity, number)) stays possible even when it has no seat left: you have it."""
+    you already hold (`keep`: (activity, number)) stays possible even when it has no seat left or breaks a firm rule:
+    you have it, and it only changes when you choose so."""
     groups = []
     for activity, sections in sorted(offer.activities.items()):
         usable = [s for s in sections if s.slots and (ignore_closed or s.usable() or (s.activity, s.number) in keep)
-                  and (pin is None or s.number in pin or f"{s.activity}|{s.number}" in pin)]
+                  and (pin is None or s.number in pin or f"{s.activity}|{s.number}" in pin)
+                  and (prefs is None or (s.activity, s.number) in keep or allowed_by(prefs, s))]
         if not usable:
             return []
         groups.append(usable)
@@ -248,7 +294,10 @@ def _measure(picks: list, goal: Goal) -> tuple:
     violations, gap = [], 0
     for day, spans in by_day.items():
         spans.sort()
-        gap += sum(max(0, b[0] - a[1]) for a, b in zip(spans, spans[1:]))
+        waits = [max(0, b[0] - a[1]) for a, b in zip(spans, spans[1:])]
+        gap += sum(waits)
+        if prefs.max_gap is not None and waits and max(waits) > prefs.max_gap:
+            violations.append(f"{day} has a {rs.clock(max(waits))} wait, more than {rs.clock(prefs.max_gap)}")
         if prefs.earliest is not None and spans[0][0] < prefs.earliest:
             violations.append(f"{day} starts {rs.clock(spans[0][0])}, before {rs.clock(prefs.earliest)}")
         if prefs.latest is not None and max(e for _, e in spans) > prefs.latest:
@@ -257,6 +306,10 @@ def _measure(picks: list, goal: Goal) -> tuple:
             violations.append(f"on campus on {day}")
     if prefs.max_days is not None and len(by_day) > prefs.max_days:
         violations.append(f"{len(by_day)} days on campus, more than {prefs.max_days}")
+    for pick in picks:
+        for sec in pick.sections:
+            if pick.kind != "locked" and sec.teacher and any(norm(t) and norm(t) in norm(sec.teacher) for t in prefs.avoid_teachers):
+                violations.append(f"{pick.name} section {sec.number} is taught by {sec.teacher}")
     first = min((s[0][0] for s in by_day.values()), default=None)
     last = max((max(e for _, e in s) for s in by_day.values()), default=None)
     span = sum(max(e for _, e in s) - s[0][0] for s in by_day.values())       # the hours you are away, day by day
@@ -289,8 +342,8 @@ def _search(items: list, fixed: list, goal: Goal, wants_weight: dict, keep: int,
     """Depth-first over the items (best first): skip it, or take one of its combinations. Returns (schedules, nodes).
     `holding`: course code -> the (activity, number) sections you hold, which stay possible when full."""
     holding = holding or {}
-    options = [(item, _combos(item[0], ignore_closed, frozenset(holding.get(item[0].code, ())), goal.pins.get(item[0].code)))
-               for item in items]
+    options = [(item, _combos(item[0], ignore_closed, frozenset(holding.get(item[0].code, ())), goal.pins.get(item[0].code),
+                              goal.prefs)) for item in items]
     options = [(item, combos) for item, combos in options if combos]
     placed = [s for p in fixed for s in p.slots()]
     base = sum(p.hours for p in fixed)
@@ -305,6 +358,8 @@ def _search(items: list, fixed: list, goal: Goal, wants_weight: dict, keep: int,
         if index == len(options):
             picks = fixed + chosen
             measured = _measure(picks, goal)
+            if _breaks_firm(goal.prefs, measured, picks, holding):
+                return
             sig = frozenset(p.key() for p in picks)
             found[sig] = Schedule(tuple(picks), hours, _score(picks, goal, wants_weight, measured, hours, holding), measured[4],
                                   measured[0], measured[1], measured[2], measured[3])
@@ -324,6 +379,18 @@ def _search(items: list, fixed: list, goal: Goal, wants_weight: dict, keep: int,
 
     visit(0, [], placed, base)
     return sorted(found.values(), key=lambda s: s.score, reverse=True)[:keep], nodes
+
+
+def _breaks_firm(prefs: Prefs, measured: tuple, picks: list, holding: dict) -> bool:
+    """A week that breaks a rule you made firm and that only the whole week can break (the most days, the longest wait).
+    The week you hold as it is never counts as breaking one: it is where you start."""
+    if not prefs.firm or all(p.code in holding and {(s.activity, s.number) for s in p.sections} <= holding[p.code] or p.kind == "locked"
+                             for p in picks):
+        return False
+    days, _first, _last, _gap, violations, _span = measured
+    if "max_days" in prefs.firm and prefs.max_days is not None and len(days) > prefs.max_days:
+        return True
+    return "max_gap" in prefs.firm and any(" wait, more than " in v for v in violations)
 
 
 def _is_excluded(goal: Goal, code: str, name: str) -> bool:
@@ -398,6 +465,8 @@ def _missing(goal: Goal, offers: list, chosen: set, taken: set) -> list:
             out.append(Missing(label, "it has no sections yet"))
         elif not _combos(offer, ignore_closed=False, pin=goal.pins.get(offer.code)):
             out.append(Missing(label, "every section is closed or full"))
+        elif not _combos(offer, ignore_closed=False, pin=goal.pins.get(offer.code), prefs=goal.prefs):
+            out.append(Missing(label, "every open section breaks a rule you made firm"))
         else:
             out.append(Missing(label, "left out: it clashes with something more important or would pass the maximum hours"))
     return out

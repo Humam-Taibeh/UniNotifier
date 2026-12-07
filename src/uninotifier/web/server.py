@@ -40,7 +40,7 @@ TIMEOUT = 15                                   # seconds a connection may stay s
 STATIC_DIR = Path(__file__).resolve().parent / "static"
 STYLES = ("css/10-tokens.css", "css/20-frame.css", "css/30-page.css", "css/40-today-courses.css", "css/50-me-grades-plan.css",
           "css/60-sheets-motion.css", "css/70-register.css")      # the app's styles, served as one /app.css in this order
-SCRIPTS = ("js/10-strings.js", "js/20-routes.js", "js/22-core.js", "js/30-data.js", "js/40-sheets.js", "js/50-today.js", "js/60-courses.js", "js/70-me.js", "js/72-guest.js", "js/80-settings.js", "js/90-register.js", "js/91-register-courses.js", "js/92-register-week.js", "js/95-frame.js")   # the app's scripts, in the order the page runs them
+SCRIPTS = ("js/10-strings.js", "js/20-routes.js", "js/22-core.js", "js/30-data.js", "js/40-sheets.js", "js/50-today.js", "js/60-courses.js", "js/70-me.js", "js/72-guest.js", "js/80-settings.js", "js/90-register.js", "js/91-register-courses.js", "js/92-register-week.js", "js/93-register-rules.js", "js/95-frame.js")   # the app's scripts, in the order the page runs them
 STATIC = {                                     # the request path -> (the file in web/static, its media type)
     "/": ("index.html", "text/html; charset=utf-8"),
     "/app.css": ("app.css", "text/css; charset=utf-8"),

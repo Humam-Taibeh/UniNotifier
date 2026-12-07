@@ -778,8 +778,16 @@ def _walk_register(page, where: str, problems: list, shots: Path | None, name: s
     else:
         page.locator(".reg-tabs [role=radio]").nth(2).click()         # My choices
     page.wait_for_timeout(300)
-    if page.locator(".reg-section").count() != 5:
-        problems.append(f"{where}: My choices does not show its five questions on one page")
+    if page.locator(".reg-section").count() != 6:
+        problems.append(f"{where}: My choices does not show its six questions on one page")
+    page.wait_for_timeout(1200)                                       # the live count asks a moment after the page shows
+    fit = page.locator(".reg-fit")
+    if not fit.count() or not any(ch.isdigit() for ch in fit.inner_text()):
+        problems.append(f"{where}: My choices does not say how many weeks fit ({fit.inner_text() if fit.count() else 'nothing'!r})")
+    page.locator(".reg-free-add .mini-btn").click()                    # keep a time free: it is listed and can be removed
+    page.wait_for_timeout(200)
+    if page.locator(".reg-free-item").count() != 1:
+        problems.append(f"{where}: a time kept free is not listed")
     page.locator(".reg-head .info-btn").first.click()                 # the (i) beside a title opens a short note
     page.wait_for_timeout(250)
     if not page.locator(".sheet .info-text").count():
