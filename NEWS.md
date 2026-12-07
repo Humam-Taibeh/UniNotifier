@@ -5,6 +5,7 @@ does not have yet when it tells its owner that a new version is ready (newest fi
 `## YYYY-MM-DD — Title`, then the text). The full list of changes is in [CHANGELOG.md](CHANGELOG.md).
 
 ## 2026-12-07 — Your attendance, day by day
+- **No lectures during the finals**: Today says it is the finals season, and the next term's timetable appears only after your last final mark is out.
 - **Absences now has two tables**: every lecture of a course with its date and day and whether you were there, and each week with its days.
 
 ## 2026-12-07 — Updates you read yourself

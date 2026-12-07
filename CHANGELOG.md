@@ -12,6 +12,7 @@ All notable changes to this project are documented here. The format follows
 - **Me shows your name and photo**: from the Moodle dashboard the check already reads at its start (nothing new is asked of Moodle); the photo is downloaded only when its address changes, only from Moodle's own site, only when it is a picture under 2 MB, and served to paired devices only. Without a photo, your initials stand in.
 
 ### Changed
+- **Today stops the lectures for the finals**: in the finals season Today shows no lectures and no attendance question, with a Finals season banner; when every final mark is out it keeps them off while the timetable is still that term's, and a next term's timetable published during the exams shows only after the last final.
 - **An update is read when you tap it**: opening Updates (or starting the app on it) no longer marks everything read; unread updates are tinted with a dot, and Mark all read appears only while something is unread.
 - **Each kind of update has its own buttons**: a problem of the bot is red with its picture and no reminder; a lecture about to start offers Join and Attendance record; notices, messages and Moodle items keep picture, link and reminder, and a reminder made from a doctor's message or a notice carries all its words. Today has no + reminder button any more (Reminders has it).
 - **GPA on Me reads in two lines**, like its neighbour: the number, then "GPA · ≈ 3.10 / 4" (the out-of-4 figure reads left to right on the Arabic app too).

@@ -931,7 +931,11 @@ browser has them; never with Reduce motion). Each thing has one home:
   A banner counts the updates that are new since you last opened Updates. **Did you attend today?** comes once the day's
   last counted lecture is over (the day of the last three still unanswered): All, None, or Missed some (tap the
   ones you missed) — one save for the whole day, `attendance.record_day`, as Slack's 🎒 question records it.
-  Coming up lists the tasks due later. A Today / Week switch and + (a new reminder) sit on top; refreshing is only in Settings.
+  Coming up lists the tasks due later. A Today / Week switch sits on top (a new reminder is made from Reminders or
+  an update); refreshing is only in Settings. After the term (`data.lectures_off`): in the finals season (Finals
+  Watch on, or some marks out but not all) Today shows no lectures and no Did you attend?, with a Finals season
+  banner; once every mark is out it stays so while the timetable is the one in force when the season began
+  (`term_end.json`), so a next term's timetable published during the exams shows only after the last final.
 - **Week**: the timetable one day at a time (a day picker, today marked), each lecture with its room or online.
   🖼️ Timetable picture opens the same files as Slack's Weekly Timetable button (`/api/timetable.png` and `.pdf`,
   `data.timetable_file`: yours in `assets/` when you keep one, else the drawn one, never one of each): the picture

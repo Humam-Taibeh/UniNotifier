@@ -231,3 +231,39 @@ def test_attendance_is_shown_lecture_by_lecture_and_week_by_week():
     js = app_js()
     assert "attendByCourse(w)" in js and "attendByWeek(w)" in js and 'infoButton("attByCourse")' in js
     assert "recordDayTitle" not in js and "recent.map" not in js, "no Record a whole day card"
+
+
+def test_today_stops_the_lectures_for_the_finals_and_waits_for_every_final_before_a_new_timetable():
+    """Finals season (Finals Watch on, or some marks out): no lectures on Today. Every mark out: still none while the
+    timetable is that term's, even when the next term's was published during the exams; a timetable different from
+    the one in force when the last mark came out is the new term's, and its lectures show."""
+    from datetime import datetime
+    from uninotifier.web import data
+    keep = (data.finals.load, data.finals.active, data.TERM_END_FILE)
+    with tempfile.TemporaryDirectory() as tmp:
+        data.TERM_END_FILE = Path(tmp) / "term_end.json"
+        state = {"complete": False, "published": 0, "term": "First 2026"}
+        on = {"v": False}
+        data.finals.load, data.finals.active = (lambda: dict(state)), (lambda now, st, sch: on["v"])
+        try:
+            now = datetime(2027, 1, 20, 10, 0)
+            old = {"days": {"sun": [{"course": "Course A", "start": "08:00", "end": "09:30"}]}}
+            new = {"days": {"mon": [{"course": "Course B", "start": "10:00", "end": "11:30"}]}}
+            assert data.lectures_off(now, old) is None, "an ordinary week"
+            on["v"] = True
+            assert data.lectures_off(now, old) == "exams", "Finals Watch on"
+            on["v"], state["published"] = False, 2
+            assert data.lectures_off(now, new) == "exams", "a new timetable published during the exams waits"
+            state["complete"] = True
+            assert data.lectures_off(now, new) is None, "every mark out: the timetable published meanwhile shows"
+            assert data.lectures_off(now, old) == "done", "every mark out, the old timetable still in force: none"
+            on["v"] = True
+            assert data.lectures_off(now, new) == "exams", "the next finals season"
+            on["v"] = False
+            assert data.lectures_off(now, new) == "done", "its marks all out, that term's timetable still in force"
+            data.TERM_END_FILE.unlink()
+            assert data.lectures_off(now, old) == "done", "the marks were out before anything was kept: as it is now"
+        finally:
+            data.finals.load, data.finals.active, data.TERM_END_FILE = keep
+    js = app_js()
+    assert 'd.lectures_off === "exams"' in js and 't("examsTitle")' in js

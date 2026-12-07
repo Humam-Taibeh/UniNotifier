@@ -438,6 +438,9 @@ def today(now: datetime | None = None) -> dict:
     names = Names(_transcript_plan()[0], saved)
     open_now = tasks.open_tasks(saved, now.timestamp())
     links = _join_links()
+    off = lectures_off(now, sched)
+    if off:
+        days = {}                                      # the term's lectures are over: none on Today
     nxt = next_lecture(days, now)
     if nxt:
         nxt["course_ar"] = nxt["course_ar"] or names.ar_by_en.get(nxt["course"], "")
@@ -455,7 +458,8 @@ def today(now: datetime | None = None) -> dict:
             "task_count": len(open_now),
             "gpa": _gpa(),
             "me": _me(),
-            "attend": attend_question(now, sched, attendance.load(), names),
+            "attend": None if off else attend_question(now, sched, attendance.load(), names),
+            "lectures_off": off,
             "reminders": len(waiting),
             "reminders_today": [{"id": r["id"], "note": r.get("note", ""), "due": r.get("due")} for r in waiting
                                 if r.get("due") and r["due"] < end_of_day],
@@ -466,6 +470,51 @@ def today(now: datetime | None = None) -> dict:
             "registration_open": registration_is_open(now.timestamp()),
             "term_done": _term_done(),
             "generated": time.time()}
+
+
+TERM_END_FILE = paths.DATA / "term_end.json"    # the timetable in force when the term's last final mark came out
+
+
+def _timetable_key(sched: dict) -> str:
+    import hashlib
+    import json
+    shown = {"semester": sched.get("semester"), "days": sched.get("days")}
+    return hashlib.sha1(json.dumps(shown, sort_keys=True, ensure_ascii=False).encode("utf-8")).hexdigest()
+
+
+def lectures_off(now: datetime, sched: dict) -> str | None:
+    """Why Today shows no lectures, or None when it shows them. "exams": the finals season (Finals Watch is on, or
+    some final marks are out but not all); "done": every final mark is out and the timetable is still the one in force
+    when the season began. The timetable of that moment is kept (TERM_END_FILE), so a new term's timetable published
+    during the exams waits until every final is out, and shows from then on."""
+    state = finals.load()
+    key = _timetable_key(sched)
+    try:
+        kept = fileio.read_json_cached(TERM_END_FILE) if TERM_END_FILE.is_file() else {}
+    except (OSError, ValueError):
+        kept = {}
+    kept = kept if isinstance(kept, dict) else {}
+
+    def keep(value: dict) -> None:
+        try:
+            fileio.write_json_atomic(TERM_END_FILE, value)
+        except OSError:
+            import logging
+            logging.getLogger("uninotifier").warning("Today: the end of the term could not be kept")
+    season = finals.active(now, state, sched) or (state.get("published") and not state.get("complete"))
+    if season:
+        if not kept or kept.get("closed"):                # a season begins: the timetable of this moment is the old one
+            keep({"timetable": key, "closed": False})
+        return "exams"
+    if not state.get("complete"):
+        return None
+    if not kept:                                          # every mark was out before this was ever kept
+        kept = {"timetable": key, "closed": True}
+        keep(kept)
+    elif not kept.get("closed"):
+        kept = {**kept, "closed": True}
+        keep(kept)
+    return "done" if kept.get("timetable") == key else None
 
 
 def _term_done() -> dict | None:
