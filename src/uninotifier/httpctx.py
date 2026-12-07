@@ -67,6 +67,7 @@ class HttpContext:
         self._local = threading.local()
         self.request = self                       # context.request.get(...) works too
         self.user_id: int | None = None           # the signed-in Moodle user, learnt by sesskey()
+        self.profile_seen: dict | None = None     # your name and picture as that page shows them (profile.py)
 
     # ------------------------------------------------------------ building
 
@@ -140,6 +141,8 @@ class HttpContext:
         if match and "/login/" not in resp.url:
             from uninotifier import inbox
             self.user_id = inbox.user_id_in(resp.text())     # the same page names the user (Moodle Inbox Watch)
+            from uninotifier import profile
+            self.profile_seen = profile.read(resp.text(), self.user_id)     # ... and shows your name and photo (Me)
             return match.group(1)
         return None
 

@@ -19,6 +19,7 @@ from uninotifier import maintenance
 from uninotifier import media
 from uninotifier import moodle
 from uninotifier import notifier
+from uninotifier import profile
 from uninotifier import schedule
 from uninotifier import watchdog
 from uninotifier.httpctx import HttpContext
@@ -374,6 +375,12 @@ def run_scan(saved: dict, notify_new: bool, mfa_handler=None) -> dict:
                 raise maintenance.unavailable(browser.page, config.SITE_NAME,
                                               "signed in, but the portal did not accept the session")
 
+        try:        # your name and photo for the app's Me page: from the page just read, the photo only when it changed
+            profile.keep(http, getattr(http, "profile_seen", None))
+        except Exception as e:
+            log.exception("Could not keep the profile")
+            failsafe.bug("monitor:profile", "Your name and photo could not be kept", e,
+                         "The app's Me page shows them as last kept; nothing else is affected.")
         courses = moodle.fetch_courses(http, sesskey)
         deadlines = moodle.update_deadlines(
             saved["deadlines"], moodle.fetch_deadline_events(http, sesskey))

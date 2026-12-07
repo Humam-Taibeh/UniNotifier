@@ -33,6 +33,7 @@ TOPICS = ("test_cambridge",
           "test_moodle_reading",
           "test_web",
           "test_web_review",
+          "test_profile",
           "test_phone")
 
 

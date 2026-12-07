@@ -6,7 +6,12 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+- **Me shows your name and photo**: from the Moodle dashboard the check already reads at its start (nothing new is asked of Moodle); the photo is downloaded only when its address changes, only from Moodle's own site, only when it is a picture under 2 MB, and served to paired devices only. Without a photo, your initials stand in.
+
 ### Changed
+- **GPA on Me reads in two lines**, like its neighbour: the number, then "GPA · ≈ 3.10 / 4" (the out-of-4 figure reads left to right on the Arabic app too).
+- **A postponed term says Postponed** in the transcript instead of repeating the term before's GPA.
 - **Register names courses in the app's language and puts your choices next**: on the English app a course shows its English name wherever one is known (by its portal code: the courses Moodle or your timetable know), in the course list, the week, the changes and the clash and confirm sheets; a course with only its Arabic name reads right to left. The course list shows your courses first, then the ones in your choices (marked Your choice), then the rest.
 - **Register asks before it starts, and a clash is a question**: choosing a section that clashes with a course you hold offers to move that course to one of its open sections that fits, to drop it, or to cancel, instead of refusing. *Register this one* and *Watch and swap* open a sheet with every change, what happens to a full seat (checked every 30 seconds, taken at once, your week kept until then) and how long to watch, with Yes or Cancel. A watch on a full section never drops a course before the new seat is yours: the hours of the week you hold stay allowed while it waits.
 - **Register compares the week you hold with the new one**: each option shows hours, days on campus and first and last lecture now and after, the week as Now, New or Changes (a new class filled with what was there before, a class that leaves struck through), and each change in words, a section swap as one change from and to (it used to read as an add). A week identical to yours says Same as now and has nothing to press. Time ranges read left to right in Arabic too, and the totals and the week fit a phone.
