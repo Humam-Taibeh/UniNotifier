@@ -6,6 +6,9 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Changed
+- **Register shows what the minute watch saw, with nothing to press**: the Check the portal button and the Open the registration portal button are gone; the page says whether registration is open, when the portal was last read, and shows the registration page as the last look saw it. The three tabs stay at the top, the switched-off pill is hidden, and when registration is open the courses are read once by themselves as the page opens. The Degree plan no longer repeats next term (Register has it) and shows this term first, counted as passed.
+
 ### Removed
 - **Controls that the app does by itself are gone**: Watches (midterm and final marks are watched by themselves), Quiet hours, Pause Slack, the Register for me switch, the New version Check button (the app looks once when Settings opens and shows the card only when a version is ready), the Finals Watch block and its switch, Add or change a mark yourself, the "with this term so far" GPA line and Record a whole day.
 

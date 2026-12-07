@@ -489,6 +489,8 @@ def _walk_register(page, where: str, problems: list, shots: Path | None, name: s
     import time
     from uninotifier import regplanner, regsections, regsim
     from uninotifier.web import register
+    from uninotifier import registration_watch
+    registration_watch.observe(True)                                  # open: the courses read are shown (closed shows the watch's picture instead)
     taught = [regsections.parse_section(["", "1", "[ 09:30_11:00 ] ح (و) ث (و)", "room 1", "Dr. Invented", "نظري", "مفتوحة", "12"]),
               regsections.parse_section(["", "2", "[ 11:00_12:30 ] ن (و) ر (ن)", "room 2", "Dr. Other", "نظري", "مغلقة", "0"])]
     register.fileio.write_json_atomic(register.LOOK_FILE, {      # a look the page can show: one course, an open and a full section
@@ -546,20 +548,17 @@ def _walk_register(page, where: str, problems: list, shots: Path | None, name: s
         wide = page.evaluate("document.documentElement.scrollWidth - window.innerWidth")
         if wide > 1:
             problems.append(f"{where}: the schedule tab is {wide}px wider than the screen")
-    if saved:                                                         # a saved choice: the note explains this state only
+    if saved:                                                         # a saved choice that is not running: no pill, no check button
         page.evaluate("location.hash = '#today'")
         page.wait_for_timeout(200)
         page.evaluate("location.hash = '#register'")
         page.wait_for_timeout(500)
-        page.locator(".reg-status .info-btn").click()
-        page.wait_for_timeout(250)
-        note = page.locator(".sheet .info-text").inner_text() if page.locator(".sheet .info-text").count() else ""
-        if not note or "Waiting:" in note or "Switched off:" in note:
-            problems.append(f"{where}: the status note is missing or explains every state ({note[:40]!r})")
-        else:
-            page.locator(".sheet .btn.primary").click()
-            page.wait_for_timeout(250)
+        if page.locator(".reg-status").count():
+            problems.append(f"{where}: a switched-off Register for me still shows a status pill")
+        if page.locator(".reg-check, .reg-check .btn").count():
+            problems.append(f"{where}: Register still shows a Check the portal button")
         page.evaluate("fetch('/api/register', {method: 'POST', credentials: 'same-origin', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({action: 'stop'})})")
+    registration_watch.observe(False)
 
 
 def _walk_guest(page, where: str, problems: list, shots: Path | None, name: str) -> None:

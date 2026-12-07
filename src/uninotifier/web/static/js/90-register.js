@@ -280,30 +280,41 @@ function regOptionCard(o, i) {
       }, text: sure ? t("regSure") : o.waits ? t("regWatchSwap") : t("regUse") }) : null);
 }
 
-function regCheckRow(d, g) {
-  /* The one place that looks at the portal: reading only, and when it last did. */
-  const look = d.look;
-  return h("div", { class: "reg-check" },
-    h("button", { type: "button", class: "btn " + (look ? "soft" : "primary"), disabled: d.busy || d.looking || !!reg.busy || !d.login || null,
-      onClick: async () => { reg.sure = -1; regTake(await regAct({ action: "look", goal: g, deep: true }, "look")); render(); },
-      text: d.looking ? t("regChecking") : t("regCheck") }),
-    !d.login ? h("p", { class: "foot", text: t("regLogin") })
-      : look && look.at && !d.looking ? h("span", { class: "muted small", text: t("regCheckedAt", { x: fmtSpan(look.at - Date.now() / 1000) }) }) : null);
+function regWatchCard(d) {
+  /* What the minute-by-minute watch last saw on the portal's registration page, with its picture: nothing to press. */
+  const w = d.watch;
+  if (!w || !w.seen) return null;
+  const ago = t("regCheckedAt", { x: fmtSpan(w.seen - Date.now() / 1000) });
+  return card({ class: "card padded reg-watch" },
+    h("div", { class: "line" }, h("div", { class: "grow" }, h("strong", { text: w.open ? t("regWatchOpen") : t("regClosed") }),
+      h("span", { class: "muted small", text: ago })),
+      h("span", { class: "tile " + (w.open ? "olive" : "amber") }, icon(w.open ? "check" : "clock", 16))),
+    w.picture ? h("a", { href: "/api/registration.png?v=" + Math.floor(w.seen), target: "_blank", rel: "noopener noreferrer", class: "reg-picture" },
+      h("img", { src: "/api/registration.png?v=" + Math.floor(w.seen), alt: t("regWatchPicture"), loading: "lazy" })) : null);
+}
+
+function regAutoLook(d) {
+  /* Registration open and the courses not read lately: read them once, by itself, as the page opens (never a button). */
+  const w = d.watch || {}, g = regDraft(d);
+  const old = !d.look || !d.look.at || Date.now() / 1000 - d.look.at > 600;
+  if (reg.auto || !w.open || !d.login || d.looking || d.busy || reg.busy || !old || !d.goal) return;
+  reg.auto = true;
+  setTimeout(async () => { regTake(await regAct({ action: "look", goal: g, deep: true }, "look")); render(); }, 300);
 }
 
 function regShut(d) {
   const look = d.look;
+  if (d.watch && d.watch.open === false) return true;           // the minute-by-minute watch saw it closed
   return !!look && !d.looking && (look.state === "closed" || look.state === "unavailable" || look.state === "error");
 }
 
 function regCoursesTab(d) {
-  const g = regDraft(d), look = d.look, kids = [regCheckRow(d, g)];
+  const look = d.look, kids = [];
   reg.looking = !!d.looking;
   if (look && !d.looking && !regShut(d)) {
     kids.push(regBrowse(d, look));
-  } else if (regShut(d)) {
-    kids.push(card({ class: "card padded" }, h("strong", { text: look.state === "error" ? t("regNoAnswer") : t("regClosed") }),
-      look.state === "error" && look.text ? h("p", { class: "muted", text: look.text }) : null));
+  } else if (regShut(d) && look && look.state === "error") {
+    kids.push(card({ class: "card padded" }, h("strong", { text: t("regNoAnswer") }), look.text ? h("p", { class: "muted", text: look.text }) : null));
   }
   if (!look || regShut(d)) {                              // nothing read yet, or registration is shut: what your study plan lets you take
     kids.push(h("section", { class: "stack" }, h("h2", { class: "group-title", text: t("regYouMayTake") }),
@@ -314,7 +325,7 @@ function regCoursesTab(d) {
 }
 
 function regScheduleTab(d) {
-  const g = regDraft(d), look = d.look, kids = [regCheckRow(d, g)];
+  const g = regDraft(d), look = d.look, kids = [];
   if (look && !d.looking && !regShut(d)) {
     (look.options || []).forEach((o, i) => kids.push(regOptionCard(o, i)));
     if (!(look.options || []).length) kids.push(card({ class: "card padded" }, h("strong", { text: t("regNothing") }),
@@ -323,8 +334,8 @@ function regScheduleTab(d) {
       (look.missing || []).map((m) => h("p", { class: "muted small", dir: "auto", text: `${m.want}: ${m.reason}` }))));
   }
   if (regShut(d)) {
-    kids.push(card({ class: "card padded" }, h("strong", { text: look.state === "error" ? t("regNoAnswer") : t("regClosed") }),
-        look.state === "error" && look.text ? h("p", { class: "muted", text: look.text }) : null),
+    kids.push(look && look.state === "error" ? card({ class: "card padded" }, h("strong", { text: t("regNoAnswer") }),
+        look.text ? h("p", { class: "muted", text: look.text }) : null) : null,
       card({ class: "card padded" }, regLine(t("regWatch"), "regWatch"),
         segmented(t("regWatch"), [[8, t("regH8")], [24, t("regD1")], [72, t("regD3")], [168, t("regD7")]], reg.watch, (v) => { reg.watch = v; render(); })),
       h("button", { type: "button", class: "btn primary", disabled: !!reg.busy || !d.login || !(g.pick_for_me || g.wants.length) || null,
@@ -369,10 +380,11 @@ function viewRegister(d) {
   }
   const tab = reg.tab || (d.goal ? "courses" : "choices");
   const content = tab === "choices" ? regChoicesPage(d) : tab === "schedule" ? regScheduleTab(d) : regCoursesTab(d);
+  regAutoLook(d);
   return h("div", { class: "page narrow" }, head, h("div", { class: "reg-body" },
-    regStatusCard(d), regAskCard(d),
     h("div", { class: "reg-tabs" }, segmented(t("register"), [["courses", t("regTabCourses")], ["schedule", t("regTabSchedule")], ["choices", t("regTabChoices")]], tab,
       (v) => { reg.tab = v; reg.sure = -1; render(); })),
+    d.status === "off" ? null : regStatusCard(d), regAskCard(d), regWatchCard(d),
     content));
 }
 

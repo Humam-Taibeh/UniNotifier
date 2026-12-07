@@ -67,7 +67,8 @@ ACTIONS = ("/api/settings", "/api/check", "/api/reminders", "/api/absences", "/a
            "/api/attend-day", "/api/marks", "/api/gpa-plan", "/api/guest", "/api/portal-code", "/api/signin", "/api/done", "/api/update",
            "/api/push/subscribe", "/api/push/unsubscribe", "/api/push/test", "/api/push/quiet",
            "/api/push/chat", "/api/register")   # POST: web/actions.py
-FILES = {"/api/timetable.png": ("png", "image/png"),                # the weekly timetable (data.timetable_file)
+FILES = {"/api/registration.png": ("registration", "image/png"),     # the registration page as the last look saw it
+         "/api/timetable.png": ("png", "image/png"),                # the weekly timetable (data.timetable_file)
          "/api/timetable.pdf": ("pdf", "application/pdf")}
 SAVED_TYPES = {".pdf": ("application/pdf", "inline"), ".png": ("image/png", "inline"),   # a saved lecture file: how
                ".jpg": ("image/jpeg", "inline"), ".jpeg": ("image/jpeg", "inline"),     # it opens (the rest downloads)
@@ -479,7 +480,7 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(500, {"error": "unavailable"})
         if body is None:
             return self._json(404, {"error": "no timetable"})
-        return self._send(200, body, media, extra=[("Content-Disposition", f'inline; filename="Weekly Timetable.{kind}"'), *extra])
+        return self._send(200, body, media, extra=[("Content-Disposition", f'inline; filename="{"Registration.png" if kind == "registration" else "Weekly Timetable." + kind}"'), *extra])
 
     def _saved_file(self, entry_id: str, extra: list) -> None:
         """A file a Moodle notification saved, named by its Updates entry: the path comes from the feed and must be a
