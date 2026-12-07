@@ -24,9 +24,9 @@ async function regChooseSection(req) {
   const a = await regAct(req, "choose");
   if (!a) { render(); return; }
   if (a.clash) { openSheet({ kind: "regclash", req, clash: a.clash }); render(); return; }
-  if (app.sheet && app.sheet.kind === "regclash") closeSheet();
+  if (app.sheet && (app.sheet.kind === "regclash" || app.sheet.kind === "regcell")) closeSheet();
   regTake(a); render();
-  setTimeout(() => { const el = document.querySelector(".reg-option.custom"); if (el) el.scrollIntoView({ behavior: "smooth", block: "center" }); }, 60);
+  if (!req.keep) setTimeout(() => { const el = document.querySelector(".reg-option.custom"); if (el) el.scrollIntoView({ behavior: "smooth", block: "center" }); }, 60);
 }
 
 let regNames = {};                        // portal code -> English name, where one is known (the server's names_en)
@@ -339,7 +339,7 @@ function regChangeList(o) {
 
 function regLabel(o) {
   const ch = o.choice;
-  return ch ? `${regName(ch.code, ch.name)} · ${t("regSection", { s: ch.section })}` : o.label;
+  return ch ? (ch.drop ? t("regDropLabel", { x: regName(ch.code, ch.name) }) : `${regName(ch.code, ch.name)} · ${t("regSection", { s: ch.section })}`) : o.label;
 }
 
 function regOptionCard(o, i) {
@@ -348,7 +348,7 @@ function regOptionCard(o, i) {
   if (!o.now || !o.new || !o.stats || !o.changes) return regOptionCardOld(o, i);         // a look saved by an older version
   const view = o.same ? "new" : (reg.view[i] || "diff"), n = o.changes.length;
   return card({ class: "card padded reg-option" + (o.custom ? " custom" : "") },
-    h("div", { class: "reg-head" }, h("strong", { class: "grow", dir: "auto", text: o.custom ? t("regYourChoice", { x: regLabel(o) }) : t("regOption", { n: i + 1 }) }),
+    h("div", { class: "reg-head" }, h("strong", { class: "grow", dir: "auto", text: o.custom ? (n > 1 ? t("regYourWeek") : t("regYourChoice", { x: regLabel(o) })) : t("regOption", { n: i + 1 }) }),
       h("span", { class: "reg-seat" + (o.same ? "" : " open"), text: o.same ? t("regSame") : n === 1 ? t("regOneChange") : t("regNChanges", { n }) }),
       infoButton("regChanges")),
     o.waits ? h("p", { class: "reg-waits", text: t("regWaitsNote") }) : null,
@@ -360,7 +360,8 @@ function regOptionCard(o, i) {
     o.same ? h("p", { class: "muted", text: t("regNoChange") }) : regChangeList(o),
     o.gives_up.length ? h("ul", { class: "reg-rules broken" }, o.gives_up.map((x) => h("li", { dir: "auto", text: t("regBreaks", { x }) })))
       : h("p", { class: "reg-ok small", text: t("regRulesHold") }),
-    o.same ? h("button", { type: "button", class: "btn", disabled: true, text: t("regNothingToDo") })
+    o.short ? h("p", { class: "reg-waits", text: t("regShort", { n: o.short }) }) : null,
+    o.same || o.short ? h("button", { type: "button", class: "btn", disabled: true, text: o.short ? t("regAddFirst") : t("regNothingToDo") })
       : h("button", { type: "button", class: "btn primary", disabled: !!reg.busy || null,
         onClick: () => openSheet({ kind: "regconfirm", option: o, index: i }), text: o.waits ? t("regWatchSwap") : t("regUse") }));
 }
@@ -433,6 +434,7 @@ function regCoursesTab(d) {
 function regScheduleTab(d) {
   const g = regDraft(d), look = d.look, kids = [];
   if (look && !d.looking && !regShut(d)) {
+    kids.push(regWeekEditor(d));
     (look.options || []).forEach((o, i) => kids.push(regOptionCard(o, i)));
     if (!(look.options || []).length && look.state !== "unconfirmed") kids.push(card({ class: "card padded" }, h("strong", { text: t("regNothing") }),
       (look.help || []).length ? h("p", { class: "muted", text: t("regTry") }) : null,

@@ -22,7 +22,7 @@ function renderSheet() {
   if (!app.sheet) { holder.replaceChildren(); return; }
   const s = app.sheet;
   const body = s.kind === "marks" ? sheetMarks(s) : s.kind === "picture" ? sheetPicture(s)
-    : s.kind === "code" ? sheetCode(s) : s.kind === "signin" ? sheetSignin(s) : s.kind === "device" ? sheetDevice(s) : s.kind === "info" ? sheetInfo(s) : s.kind === "regclash" ? sheetRegClash(s) : s.kind === "feedpic" ? sheetFeedPicture(s) : s.kind === "regconfirm" ? sheetRegConfirm(s) : s.kind === "limit" ? sheetLimit(s) : sheetReminder(s);
+    : s.kind === "code" ? sheetCode(s) : s.kind === "signin" ? sheetSignin(s) : s.kind === "device" ? sheetDevice(s) : s.kind === "info" ? sheetInfo(s) : s.kind === "regclash" ? sheetRegClash(s) : s.kind === "feedpic" ? sheetFeedPicture(s) : s.kind === "regconfirm" ? sheetRegConfirm(s) : s.kind === "regcell" ? sheetRegCell(s) : s.kind === "limit" ? sheetLimit(s) : sheetReminder(s);
   holder.replaceChildren(
     h("div", { class: "scrim", onClick: closeSheet }),
     h("section", { class: "sheet", role: "dialog", "aria-modal": "true", "aria-label": body.label },

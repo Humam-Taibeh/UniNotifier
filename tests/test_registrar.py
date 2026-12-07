@@ -1143,6 +1143,9 @@ def test_the_courses_screen_groups_your_courses_what_you_can_take_and_what_you_c
     assert 'ar: { Sun: "أحد"' in js, "Arabic day boxes are whole words, never 'الأ' for both Sunday and Wednesday"
     assert "regStateCard(d)" in js and 'look.state === "unconfirmed"' in js and 'look.state !== "unconfirmed") kids.push' in js,         "changes nobody confirmed are shown, and Nothing fits is not said over them"
     assert all(f't("{k}")' in js for k in ("regFailed", "regErrors", "regEnded")), "every end of a run has its own words"
+    assert "regWeekEditor(d)" in js and 'kind: "regcell"' in js and 's.kind === "regcell" ? sheetRegCell(s)' in js, "Edit my week: a class and a free time open a sheet"
+    assert 'action: "drop", code: e.code, keep: true' in js and 'keep: true })' in js and '{ action: "clear" }' in js, "each step builds on the last; Undo all clears"
+    assert 'o.short ? t("regAddFirst")' in js, "a week under the least hours cannot be registered"
 
 
 def test_a_look_never_throws_away_changes_you_have_not_confirmed_and_every_end_of_a_run_is_shown():
@@ -1167,4 +1170,70 @@ def test_a_look_never_throws_away_changes_you_have_not_confirmed_and_every_end_o
                                   ("stopped by you", "off"), ("done", "done"), (None, "off")):
             assert register._status({}, {"status": run_status}) == shown, run_status
     finally:
+        restore(keep)
+
+
+def test_the_week_is_edited_step_by_step_a_drop_leaves_at_once_and_every_step_can_be_undone():
+    """Edit my week: drop a course, put another in its place, each step building on the one before (one option, all the
+    changes); Undo throws the draft away. A course dropped with nothing new at its time leaves as soon as you say yes;
+    one that leaves because a new section takes its time stays until that seat is yours. Nothing asks the portal."""
+    import time
+    from uninotifier import regsim
+    from uninotifier.web import register
+    keep = sandbox()
+    kept = (register.LOOK_FILE, register._switch_on)
+    register.LOOK_FILE = autoregister.GOAL_FILE.parent / "look.json"
+    started = []
+    register._switch_on = lambda g: (started.append(g) or ({"ok": True}, ""))
+    try:
+        offers = term_offers() + [offer("1000007", "مادة تتعارض", sec("1", "[ 11:00_12:30 ] ن (و) ر (و)"))]
+        rows = [rs.Registered("1000001", "تراكيب البيانات", 3.0, "2", "نظري", True, sec("2", "[ 11:00_12:30 ] ن (و) ر (و)").slots, "room"),
+                rs.Registered("1000003", "الخوارزميات", 3.0, "1", "نظري", True, sec("1", "[ 09:30_11:00 ] ح (و) ث (و)").slots, "room")]
+        look = {"at": time.time(), "state": "same", "options": [], "pins": [], "catalog": regsim.catalog_to_dict(offers),
+                "rows": [register._row_to_dict(r) for r in rows], "limits": [3, 18], "courses": []}
+        register.fileio.write_json_atomic(register.LOOK_FILE, look)
+
+        def act(**req):
+            return register.act(req)
+
+        def custom():
+            return next(o for o in autoregister._read(register.LOOK_FILE)["options"] if o.get("custom"))
+        _, problem = act(action="drop", code="1000003")
+        assert not problem and [(c["kind"], c["code"]) for c in custom()["changes"]] == [("drop", "1000003")]
+        assert custom()["drops_now"] == ["1000003"] and custom()["choice"]["drop"] is True
+        _, problem = act(action="choose", code="1000004", section="1", activity="نظري", keep=True)
+        assert not problem and sorted((c["kind"], c["code"]) for c in custom()["changes"]) == [("add", "1000004"), ("drop", "1000003")], \
+            "the second step builds on the first"
+        assert len([o for o in autoregister._read(register.LOOK_FILE)["options"] if o.get("custom")]) == 1, "one option for the whole week"
+        _, problem = act(action="choose", code="1000005", section="1", activity="نظري")
+        assert not problem and [(c["kind"], c["code"]) for c in custom()["changes"]] == [("add", "1000005")], "without keep it starts again"
+        assert act(action="drop", code="9999999")[1] == "That course is not in your week."
+        assert act(action="drop", code=5)[1] == "That course is not known."
+        _, problem = act(action="clear")
+        saved = autoregister._read(register.LOOK_FILE)
+        assert not problem and not saved["options"] and "draft" not in saved and saved["state"] == "same", "Undo leaves the week you hold"
+        act(action="drop", code="1000003")
+        _, problem = act(action="drop", code="1000001", keep=True)
+        assert not problem and custom()["short"] == 3, "a step under the least hours is kept, marked"
+        stepped = autoregister._read(register.LOOK_FILE)
+        stepped["state"] = "would"
+        register.fileio.write_json_atomic(register.LOOK_FILE, stepped)
+        assert "at least 3" in act(action="use", option=0, hours=24)[1], "but it cannot be registered"
+        act(action="clear")
+        act(action="drop", code="1000003")
+        saved = autoregister._read(register.LOOK_FILE)
+        saved["state"] = "would"
+        register.fileio.write_json_atomic(register.LOOK_FILE, saved)
+        _, problem = act(action="use", option=0, hours=24)
+        assert not problem and started[-1]["exclude"] == ["1000003"], "a plain drop leaves at once"
+        held, locked = autoregister._split_held(rows, offers, {})
+        plan = rp.solve(rp.goal_from_dict(started[-1]), offers, held, locked=locked)
+        assert [p.code for p in plan.best.picks] == ["1000001"], "the dropped course is not kept by improve mode"
+        act(action="choose", code="1000007", section="1", activity="نظري", resolve=[{"code": "1000001", "do": "drop"}])
+        assert custom()["drops_now"] == [], "a course that leaves for a new section at its time waits for that seat"
+        act(action="drop", code="1000003")
+        act(action="choose", code="1000003", section="1", activity="نظري", keep=True)
+        assert not [o for o in autoregister._read(register.LOOK_FILE)["options"] if o.get("custom")], "back to the week you hold: no option"
+    finally:
+        register.LOOK_FILE, register._switch_on = kept
         restore(keep)

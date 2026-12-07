@@ -659,7 +659,63 @@ def _walk_register_confirm(page, where: str, problems: list, shots: Path | None,
     page.wait_for_timeout(300)
     if page.locator("#sheet .reg-clash").count() or page.locator(".reg-option.custom .reg-changes li").count() != 2:
         problems.append(f"{where}: moving the other course did not make an option with both changes")
+    _walk_register_week(page, where, problems, shots, name)
     _walk_register_states(page, where, problems, shots, name, row)
+
+
+def _walk_register_week(page, where: str, problems: list, shots: Path | None, name: str) -> None:
+    """Edit my week: tap a class and drop it, tap a free time and put a section there; both steps make one option with
+    two changes; Undo all goes back to the week you hold."""
+    import time
+    from uninotifier import autoregister, fileio
+    from uninotifier.web import register
+    look = autoregister._read(register.LOOK_FILE)
+    look.update(at=time.time(), state="same", options=[], pins=[])
+    look.pop("draft", None)
+    fileio.write_json_atomic(register.LOOK_FILE, look)
+    page.evaluate("location.hash = '#today'")
+    page.wait_for_timeout(150)
+    page.evaluate("location.hash = '#register'")
+    page.wait_for_timeout(600)
+    page.locator(".reg-tabs [role=radio]").nth(1).click()
+    page.wait_for_timeout(300)
+    editor = page.locator(".reg-week-edit")
+    if not editor.count() or not editor.locator(".wk-cell:not(.free)").count() or not editor.locator(".wk-cell.free").count():
+        problems.append(f"{where}: Edit my week does not show the week with its classes and free times")
+        return
+    editor.locator(".wk-cell:not(.free)").first.click()                  # Course B, Mon 11:00: its sheet offers to drop it
+    page.wait_for_timeout(300)
+    drop = page.locator("#sheet .danger-btn")
+    if not drop.count():
+        problems.append(f"{where}: tapping a class does not offer to drop it")
+        return
+    if shots:
+        page.screenshot(path=str(shots / f"{name}-register-week-class.png"))
+    drop.click()
+    page.wait_for_timeout(700)
+    page.evaluate("""(() => { const want = t('regFreeAt') + ' ' + (REG_DAYS[prefs.lang] || REG_DAYS.en).Sun + ' 9:30';
+        const b = [...document.querySelectorAll('.reg-week-edit .wk-cell.free')].find((x) => x.getAttribute('aria-label') === want);
+        if (b) b.click(); })()""")
+    page.wait_for_timeout(300)
+    fits = page.locator("#sheet .reg-move")
+    if not fits.count() or "Course A" not in fits.first.inner_text():
+        problems.append(f"{where}: a free time does not list the section that meets then")
+        return
+    if shots:
+        page.screenshot(path=str(shots / f"{name}-register-week-free.png"))
+    fits.first.click()
+    page.wait_for_timeout(700)
+    option = page.locator(".reg-option.custom")
+    if page.locator("#sheet .reg-clash").count() or option.locator(".reg-changes li").count() != 2:
+        problems.append(f"{where}: the two steps of Edit my week did not make one option with both changes")
+    if page.evaluate("document.documentElement.scrollWidth - window.innerWidth") > 1:
+        problems.append(f"{where}: Edit my week is wider than the screen")
+    if shots:
+        page.screenshot(path=str(shots / f"{name}-register-week.png"), full_page=True)
+    page.locator(".reg-week-edit .reg-nav .btn").first.click()          # Undo all
+    page.wait_for_timeout(700)
+    if page.locator(".reg-option.custom").count():
+        problems.append(f"{where}: Undo all did not go back to the week you hold")
 
 
 def _walk_register_states(page, where: str, problems: list, shots: Path | None, name: str, row) -> None:

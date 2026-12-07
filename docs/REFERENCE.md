@@ -594,6 +594,15 @@ university's system (`regdriver.py` is the only place that does), so it is off u
   must never be tried again). It refuses to act on a search that hit its limit. It ends when the plan equals the ideal
   one (and holds at least one course), at `until` (8 hours when absent), after 5 errors in a row, when you disarm it
   or when `data/register_stop` exists. While it runs it holds the portal lock, so the bot's other portal looks wait.
+- **Edit my week** (`92-register-week.js`, actions `drop` and `clear`, `keep` on `choose`/`drop`): the Schedule tab
+  draws the week being built (the option of your choice, else what you hold) with every time any section meets; a
+  class opens a sheet with its other sections and *Drop*, a free time one with every section of a course you may take
+  that meets exactly then. With `keep` a step starts from the look's `draft` (the courses and sections of your
+  choice so far, each read again from the look) instead of what you hold, so the steps make one option; `clear`
+  throws the draft away. An option whose drops have nothing new at their time carries `drops_now`, which `use` puts in
+  the goal's `exclude` (improve mode then lets them go); a course that leaves for a section at its time is not
+  excluded, so it stays until that seat is free. A step under the portal's least hours is kept with `short` and `use`
+  refuses it. A draft identical to what you hold is no option at all.
 - **States on Register**: a look only reads, so changes staged on the portal and not confirmed (you may be registering
   by hand) are left alone: the look is `unconfirmed`, the page lists them and offers no option on top of them (a run
   you switched on still throws them away and starts from what is confirmed). A run that ended is shown by how it

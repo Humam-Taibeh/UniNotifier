@@ -367,7 +367,8 @@ def solve(goal: Goal, offers: list, held: list | None = None, keep: int = 5, loc
     if goal.mode == "improve":
         for p in held:                              # what you hold competes like anything else, a little ahead
             offer = next((o for o in offers if o.code == p.code), None)
-            if offer is not None and offer.activities and p.code not in {i[0].code for i in items}:
+            if offer is not None and offer.activities and p.code not in {i[0].code for i in items} \
+                    and not _is_excluded(goal, offer.code, offer.name):                # one you chose to drop leaves
                 items.append((offer, "held"))
                 weight.setdefault(p.code, 1)
     held_weight = {p.code: weight.get(p.code, 1) for p in held}

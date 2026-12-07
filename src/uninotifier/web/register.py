@@ -464,6 +464,8 @@ def _use(request: dict) -> tuple:
         return None, "That option is not known."
     pins = look["pins"][number]
     option = look["options"][number]
+    if option.get("short") is not None:
+        return None, f"The portal asks for at least {float(option['short']):g} hours: add a course first."
     saved = autoregister._read(autoregister.GOAL_FILE)
     watch = request.get("hours", autoregister.DEFAULT_HOURS)
     if watch not in WATCH_HOURS:
@@ -476,6 +478,9 @@ def _use(request: dict) -> tuple:
             "hours": [min(now, option["hours"]), max(now, option["hours"])], "mode": "improve", "substitutes": False,
             "ask_first": False, "prefs": saved.get("prefs") if isinstance(saved.get("prefs"), dict) else {},
             "pins": pins, "pick_for_me": False,
+            # a course you dropped with nothing new at its time leaves at once; one a new section replaces stays until
+            # that section is yours
+            "exclude": [str(c) for c in option.get("drops_now") or []],
             "until": datetime.fromtimestamp(time.time() + watch * 3600).isoformat(timespec="seconds")}
     try:
         rp.goal_from_dict(goal)
@@ -484,14 +489,95 @@ def _use(request: dict) -> tuple:
     return _switch_on(goal)
 
 
-def _choose(request: dict) -> tuple:
-    """Make one section of the last look your choice, as an option you can then register (or, when it is full or
-    closed, watch until it opens). Everything is checked here from what the look saw: nothing is asked of the portal."""
+def _fresh_look() -> tuple:
+    """(the last look, a problem): only a look that is recent and could be registered from."""
     look = autoregister._read(LOOK_FILE)
     if autoregister.armed():
         return None, "It is on: stop it first to change your choice."
     if not look or look.get("state") not in ("would", "same") or time.time() - float(look.get("at") or 0) > LOOK_FRESH:
         return None, "Check the portal again first: what I saw is too old."
+    return look, ""
+
+
+def _base(look: dict, offers: list, keep: bool) -> tuple:
+    """(held, locked, the week you are editing): what you hold, or with `keep` the draft you are building (the courses
+    and sections of your choice so far, each section read again from the look, so nothing the look did not show)."""
+    rows = [_row_from_dict(r) for r in look.get("rows") or [] if isinstance(r, dict)]
+    held, locked = autoregister._split_held(rows, offers, autoregister._read(autoregister.ALIASES_FILE))
+    draft = look.get("draft") if keep else None
+    if not isinstance(draft, list):
+        return held, locked, held + list(locked)
+    week = list(locked)
+    for item in draft:
+        offer = next((o for o in offers if o.code == item.get("code")), None)
+        mine = next((p for p in held if p.code == item.get("code")), None)
+        if offer is None:
+            continue
+        sections = tuple(s for want in item.get("sections") or [] for group in offer.activities.values() for s in group
+                         if s.activity == want.get("activity") and s.number == want.get("number"))
+        if sections:
+            week.append(rp.Pick(offer.code, offer.name, mine.hours if mine else offer.hours, sections, "held" if mine else "must"))
+    return held, locked, week
+
+
+def _finish(look: dict, held: list, locked: list, picks: list, label: str, choice: dict) -> tuple:
+    """Check the week you built against the portal's hour limits and make it the option of your choice (with the draft
+    kept, so the next change builds on it)."""
+    hours = sum(p.hours for p in picks)
+    least, most = (list(look.get("limits") or []) + [None, None])[:2]
+    if most is not None and hours > float(most):
+        return None, f"That would be {hours:g} hours; the portal allows up to {float(most):g}."
+    # under the portal's least hours (and under what you hold): kept as a step of your week, but it cannot be
+    # registered until a course is added (the page says so and its button is off; `use` refuses it)
+    short = float(least) if least is not None and hours < float(least) and hours < sum(p.hours for p in held) + sum(p.hours for p in locked) else None
+    try:
+        goal, _ = autoregister.load_goal()
+    except autoregister.GoalError:
+        goal = rp.Goal()
+    days, first, last, gap, violations, _span = rp._measure(picks, goal)
+    schedule = rp.Schedule(tuple(picks), hours, (), violations, days, first, last, gap)
+    yours = {(p.code, s.activity, s.number) for p in held for s in p.sections}
+    new = [s for p in picks if p.kind != "locked" for s in p.sections if (p.code, s.activity, s.number) not in yours]
+    added = [p for p in picks if p.kind != "locked" and any((p.code, s.activity, s.number) not in yours for s in p.sections)]
+    kept = {p.code for p in picks}
+    # a course you hold that leaves without anything new at its time is dropped as soon as you say yes; one that leaves
+    # because a new section takes its time stays until that section is yours (see _use)
+    drops_now = [p.code for p in held if p.code not in kept and not any(_clash(p, a) for a in added)]
+    option = {**_option(held, schedule), "custom": True, "waits": not all(s.usable() for s in new), "label": label,
+              "choice": choice, "drops_now": drops_now, "short": short}
+    if option["same"]:
+        return _clear(look)
+    options, all_pins = list(look.get("options") or []), list(look.get("pins") or [])
+    others = [i for i, o in enumerate(options) if not o.get("custom")]
+    look["options"] = [option] + [options[i] for i in others if i < len(all_pins)]
+    look["pins"] = [_pins(picks)] + [all_pins[i] for i in others if i < len(all_pins)]
+    look["draft"] = [{"code": p.code, "sections": [{"activity": s.activity, "number": s.number} for s in p.sections]}
+                     for p in picks if p.kind != "locked"]
+    look["state"] = "would"
+    fileio.write_json_atomic(LOOK_FILE, look)
+    return screen(), ""
+
+
+def _clear(look: dict) -> tuple:
+    """Throw your choice away: the options of the look stay, the week you were building goes."""
+    options, all_pins = list(look.get("options") or []), list(look.get("pins") or [])
+    others = [i for i, o in enumerate(options) if not o.get("custom")]
+    look["options"] = [options[i] for i in others if i < len(all_pins)]
+    look["pins"] = [all_pins[i] for i in others if i < len(all_pins)]
+    look.pop("draft", None)
+    if look.get("state") == "would" and not look["options"]:
+        look["state"] = "same"
+    fileio.write_json_atomic(LOOK_FILE, look)
+    return screen(), ""
+
+
+def _choose(request: dict) -> tuple:
+    """Make one section of the last look your choice, as an option you can then register (or, when it is full or
+    closed, watch until it opens). With `keep` it is added to the week you are building, so several changes make one
+    option. Everything is checked here from what the look saw: nothing is asked of the portal."""
+    look, problem = _fresh_look()
+    if problem:
+        return None, problem
     code, number, activity = request.get("code"), request.get("section"), request.get("activity")
     if not all(isinstance(x, str) for x in (code, number)) or not isinstance(activity, (str, type(None))):
         return None, "That section is not known."
@@ -502,22 +588,22 @@ def _choose(request: dict) -> tuple:
     if len(found) != 1:
         return None, "That section is not known."
     section = found[0]
-    rows = [_row_from_dict(r) for r in look.get("rows") or [] if isinstance(r, dict)]
-    held, locked = autoregister._split_held(rows, offers, autoregister._read(autoregister.ALIASES_FILE))
-    mine = next((p for p in held if p.code == code), None)
+    held, locked, week = _base(look, offers, request.get("keep") is True)
+    mine = next((p for p in week if p.code == code and p.kind != "locked"), None)
     if mine is None and any(code in (p.code, p.also) for p in locked):
         return None, f"You hold {offer.name}, but the app could not read all of it: change it on the portal."
     if mine is not None and any(s.number == number and s.activity == section.activity for s in mine.sections):
         return None, "You already have this section."
-    if mine is None and not offer.allowed:
+    if mine is None and not offer.allowed and not any(p.code == code for p in held):
         return None, f"The portal does not let you take {offer.name}: {look_reason(look, code)}"
     kept = [s for s in (mine.sections if mine else ()) if s.activity != section.activity]
     if mine is None and len(offer.activities) > 1:                   # a new course in two parts: the other part is chosen too
-        kept, problem = _other_parts(offer, section, [p for p in held if p.code != code] + list(locked))
+        kept, problem = _other_parts(offer, section, [p for p in week if p.code != code])
         if problem:
             return None, problem
-    chosen = rp.Pick(code, offer.name, mine.hours if mine else offer.hours, tuple(kept) + (section,), "must")
-    picks = [p for p in held if p.code != code] + [chosen] + list(locked)
+    hold = next((p for p in held if p.code == code), None)
+    chosen = rp.Pick(code, offer.name, hold.hours if hold else offer.hours, tuple(kept) + (section,), "must")
+    picks = [p for p in week if p.code != code] + [chosen]
     picks, problem = _settle(request.get("resolve"), picks, chosen, offers)
     if problem:
         return None, problem
@@ -528,29 +614,28 @@ def _choose(request: dict) -> tuple:
         return {**screen(), "clash": {"code": code, "section": number, "activity": section.activity, "name": offer.name,
                                        "full": not section.usable(),
                                        "with": [_clash_choices(p, picks, offers) for p in clashing]}}, ""
-    hours = sum(p.hours for p in picks)
-    least, most = (list(look.get("limits") or []) + [None, None])[:2]
-    if most is not None and hours > float(most):
-        return None, f"That would be {hours:g} hours; the portal allows up to {float(most):g}."
-    if least is not None and hours < float(least) and hours < sum(p.hours for p in held) + sum(p.hours for p in locked):
-        return None, f"That would be {hours:g} hours; the portal asks for at least {float(least):g}."
-    try:
-        goal, _ = autoregister.load_goal()
-    except autoregister.GoalError:
-        goal = rp.Goal()
-    days, first, last, gap, violations, _span = rp._measure(picks, goal)
-    schedule = rp.Schedule(tuple(picks), hours, (), violations, days, first, last, gap)
-    new = [s for s in chosen.sections if not (mine and any(s == x for x in mine.sections))]
-    option = {**_option(held, schedule), "custom": True, "waits": not all(s.usable() for s in new),
-              "label": f"{offer.name}, section {section.number}", "choice": {"code": code, "name": offer.name, "section": number}}
-    pins = _pins(picks)
-    options, all_pins = list(look.get("options") or []), list(look.get("pins") or [])
-    keep = [i for i, o in enumerate(options) if not o.get("custom")]
-    look["options"] = [option] + [options[i] for i in keep if i < len(all_pins)]
-    look["pins"] = [pins] + [all_pins[i] for i in keep if i < len(all_pins)]
-    look["state"] = "would"
-    fileio.write_json_atomic(LOOK_FILE, look)
-    return screen(), ""
+    return _finish(look, held, locked, picks, f"{offer.name}, section {section.number}",
+                   {"code": code, "name": offer.name, "section": number})
+
+
+def _drop(request: dict) -> tuple:
+    """Take a course out of the week (the one you hold, or with `keep` the week you are building): an option that drops
+    it, nothing else. A course the app could not read whole is never dropped from here."""
+    look, problem = _fresh_look()
+    if problem:
+        return None, problem
+    code = request.get("code")
+    if not isinstance(code, str):
+        return None, "That course is not known."
+    offers = regsim.catalog_from_dict(look.get("catalog"))
+    held, locked, week = _base(look, offers, request.get("keep") is True)
+    if any(code in (p.code, p.also) for p in locked):
+        return None, "The app could not read all of that course: drop it on the portal."
+    gone = next((p for p in week if p.code == code), None)
+    if gone is None:
+        return None, "That course is not in your week."
+    picks = [p for p in week if p is not gone]
+    return _finish(look, held, locked, picks, f"Drop {gone.name}", {"code": code, "name": gone.name, "drop": True})
 
 
 def _pins(picks) -> dict:
@@ -677,6 +762,11 @@ def act(request: dict) -> tuple:
         return _use(request)
     if action == "choose":
         return _choose(request)
+    if action == "drop":
+        return _drop(request)
+    if action == "clear":
+        look, problem = _fresh_look()
+        return (None, problem) if problem else _clear(look)
     if action == "start":
         return _start(request)
     if action == "stop":
