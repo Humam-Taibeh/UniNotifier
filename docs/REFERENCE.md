@@ -570,7 +570,10 @@ university's system (`regdriver.py` is the only place that does), so it is off u
   *Watch and swap* open a sheet with every change, what happens to a full seat and how long to watch (8 hours to a
   week, `hours` of `use`, `until` in the goal), and Yes or Cancel: nothing reaches the portal from the button itself.
   The goal it saves allows the hours of the week you hold as well as the new ones, so while the seat is full the week
-  you hold stays the best one and nothing is dropped before the new seat is yours. If
+  you hold stays the best one and nothing is dropped before the new seat is yours.
+  Names: `names_en` in the screen maps each portal code the look shows to its English name where `data.Names` knows
+  one; the English page uses it everywhere on Register and shows an Arabic-only name right to left. The course list
+  puts your courses first, then those in your choices (*Your choice*), then the rest. If
   registration is closed, *Start watching* waits for it (every 30 s) and starts the moment it opens. A schedule
   that gives up something you asked for is never registered without your yes (`ask_first`): it tells you, shows the
   schedule, and waits in the app (*Yes, register it*); a yes is bound to that exact schedule (`autoregister.plan_signature`).

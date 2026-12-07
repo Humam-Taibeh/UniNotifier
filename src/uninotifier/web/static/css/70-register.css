@@ -66,7 +66,10 @@
 .rb-course + .rb-course { border-top: 1px solid var(--line); }
 .rb-course-head { width: 100%; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 14px 16px; border: none; background: none; color: inherit; text-align: start; cursor: pointer; }
 .rb-course-head:disabled { cursor: default; opacity: .8; }
-.rb-course-name { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.rb-course-name { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1; }
+.rb-course-name[dir="rtl"] { text-align: right; }
+.rb-tags { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; flex-shrink: 0; }
+.reg-seat.pick { background: var(--accent); color: var(--accent-ink); }
 .reg-secs { padding: 0 16px 12px; display: flex; flex-direction: column; gap: 8px; }
 .reg-sec { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 12px; border-radius: 12px; background: var(--sunk); }
 .reg-sec.mine { background: var(--accent-soft); }

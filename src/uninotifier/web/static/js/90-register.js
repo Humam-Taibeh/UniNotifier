@@ -29,8 +29,23 @@ async function regChooseSection(req) {
   setTimeout(() => { const el = document.querySelector(".reg-option.custom"); if (el) el.scrollIntoView({ behavior: "smooth", block: "center" }); }, 60);
 }
 
+let regNames = {};                        // portal code -> English name, where one is known (the server's names_en)
+const ARABIC = /[؀-ۿ]/;
+
+function regName(code, name) {
+  /* A course in the app's language: English on the English app where its English name is known; otherwise the
+     portal's Arabic name, as it is. */
+  return prefs.lang === "ar" ? (name || code || "") : (regNames[code] || name || code || "");
+}
+
+function regNameDir(text) {
+  /* An Arabic name on the English app reads and sits right to left. */
+  return prefs.lang !== "ar" && ARABIC.test(text || "") ? "rtl" : "auto";
+}
+
 function sheetRegClash(s) {
-  const c = s.clash, other = c.with[0];
+  const c = { ...s.clash, name: regName(s.clash.code, s.clash.name) }, first = c.with[0];
+  const other = { ...first, name: regName(first.code, first.name) };
   const pick = (answer) => regChooseSection({ ...s.req, resolve: [...(s.req.resolve || []), { code: other.code, ...answer }] });
   const busy = !!reg.busy || null;
   return { label: t("regClashTitle", { y: other.name }), el: h("div", { class: "sheet-body reg-clash" },
@@ -293,17 +308,20 @@ function regBrowse(d, look) {
     if (passed !== null && passed < 90) { c.allowed = false; c.reason = t("regNeed90", { x: passed }); }   // these need 90 passed hours, whatever their sections say
     else if (look.deep && !c.sections.length) { c.allowed = false; c.reason = t("regNoTimetable"); }
   });
-  const rank = (c) => (mine(c) ? 0 : c.allowed === false ? 3 : c.sections.length ? 1 : 2);
+  const wanted = new Set(((d.goal && d.goal.wants) || []).map((w) => w.code));
+  const rank = (c) => (mine(c) ? 0 : c.allowed === false ? 4 : wanted.has(c.code) ? 1 : c.sections.length ? 2 : 3);   // yours, your choices, the rest
   rows.sort((a, b) => rank(a) - rank(b));
   const allowed = rows.filter((c) => c.allowed !== false || mine(c)), blocked = rows.filter((c) => c.allowed === false && !mine(c));
   const course = (c) => {
     const open = reg.openCourse.has(c.code), count = c.sections.filter((x) => x.open).length;
     const note = mine(c) ? t("regYours") : c.allowed === false ? "" : !c.sections.length ? t("regNoSections") : t("regOpenCount", { n: count });
+    const pick = !mine(c) && c.allowed !== false && wanted.has(c.code);
     return h("div", { class: "rb-course" + (open ? " open" : "") },
       h("button", { type: "button", class: "rb-course-head", "aria-expanded": String(open), disabled: (!c.sections.length && c.allowed !== false) || null,
         onClick: () => { if (open) reg.openCourse.delete(c.code); else reg.openCourse.add(c.code); render(); } },
-        h("span", { class: "rb-course-name" }, h("strong", { dir: "auto", text: c.name }), h("span", { class: "muted small", text: hours(c.hours) })),
-        h("span", { class: "reg-seat" + (mine(c) ? " yours" : count ? " open" : " shut"), text: note })),
+        h("span", { class: "rb-course-name", dir: regNameDir(regName(c.code, c.name)) }, h("strong", { text: regName(c.code, c.name) }), h("span", { class: "muted small", text: hours(c.hours) })),
+        h("span", { class: "rb-tags" }, pick ? h("span", { class: "reg-seat pick", text: t("regInChoices") }) : null,
+          h("span", { class: "reg-seat" + (mine(c) ? " yours" : count ? " open" : " shut"), text: note }))),
       open ? h("div", { class: "reg-secs" }, c.sections.length ? c.sections.map((x) => regSectionRow(c, x, held))
         : [h("p", { class: "muted small", dir: "auto", text: c.reason || t("regNoSections") })]) : null);
   };
@@ -343,14 +361,14 @@ function regCompareGrid(o, view) {
     const shown = at(view === "now" ? o.now : o.new, d, b);
     const gone = view === "diff" ? at(o.now, d, b).filter((e) => !newIds.has(regEntryId(e))) : [];
     if (!shown.length && !gone.length) return h("td", { class: "none", text: "·" });
-    if (!shown.length) return h("td", { class: "wk-gone", dir: "auto" }, h("s", { text: gone[0].name }), h("span", { class: "wk-note", text: t("regLeaves") }));
+    if (!shown.length) return h("td", { class: "wk-gone", dir: "auto" }, h("s", { text: regName(gone[0].code, gone[0].name) }), h("span", { class: "wk-note", text: t("regLeaves") }));
     const e = shown[0];
     const changed = view === "now" ? !newIds.has(regEntryId(e)) : !nowIds.has(regEntryId(e));
-    if (!changed) return h("td", { dir: "auto" }, e.name, online(e));
+    if (!changed) return h("td", { dir: "auto" }, regName(e.code, e.name), online(e));
     const was = gone[0];
     const note = view === "now" ? t("regLeaves") : !was ? t("regNew")
-      : t("regWas", { x: was.code === e.code ? t("regSection", { s: was.section }) : was.name });
-    return h("td", { class: view === "now" ? "wk-gone" : "wk-new", dir: "auto" }, e.name, online(e), h("span", { class: "wk-note", dir: "auto", text: note }));
+      : t("regWas", { x: was.code === e.code ? t("regSection", { s: was.section }) : regName(was.code, was.name) });
+    return h("td", { class: view === "now" ? "wk-gone" : "wk-new", dir: "auto" }, regName(e.code, e.name), online(e), h("span", { class: "wk-note", dir: "auto", text: note }));
   };
   return h("div", { class: "week-wrap" }, h("table", { class: "week-table compare" },
     h("thead", {}, h("tr", {}, h("th", {}), cols.map((d) => h("th", { text: days[d] || d })))),
@@ -372,9 +390,14 @@ function regLegend() {
 }
 
 function regChangeList(o) {
-  return h("ol", { class: "reg-changes" }, o.changes.map((c) => h("li", {}, h("strong", { dir: "auto", text: c.name }),
+  return h("ol", { class: "reg-changes" }, o.changes.map((c) => h("li", {}, h("strong", { dir: "auto", text: regName(c.code, c.name) }),
     c.kind === "swap" ? h("span", { class: "muted small", dir: "auto" }, h("s", { text: regWhen(c.from) }), " → ", regWhen(c.to))
       : h("span", { class: "muted small", dir: "auto", text: t(c.kind === "add" ? "regJoins" : "regLeavesWeek") + " · " + regWhen(c.kind === "add" ? c.to : c.from) }))));
+}
+
+function regLabel(o) {
+  const ch = o.choice;
+  return ch ? `${regName(ch.code, ch.name)} · ${t("regSection", { s: ch.section })}` : o.label;
 }
 
 function regOptionCard(o, i) {
@@ -383,7 +406,7 @@ function regOptionCard(o, i) {
   if (!o.now || !o.new || !o.stats || !o.changes) return regOptionCardOld(o, i);         // a look saved by an older version
   const view = o.same ? "new" : (reg.view[i] || "diff"), n = o.changes.length;
   return card({ class: "card padded reg-option" + (o.custom ? " custom" : "") },
-    h("div", { class: "reg-head" }, h("strong", { class: "grow", dir: "auto", text: o.custom ? t("regYourChoice", { x: o.label }) : t("regOption", { n: i + 1 }) }),
+    h("div", { class: "reg-head" }, h("strong", { class: "grow", dir: "auto", text: o.custom ? t("regYourChoice", { x: regLabel(o) }) : t("regOption", { n: i + 1 }) }),
       h("span", { class: "reg-seat" + (o.same ? "" : " open"), text: o.same ? t("regSame") : n === 1 ? t("regOneChange") : t("regNChanges", { n }) }),
       infoButton("regChanges")),
     o.waits ? h("p", { class: "reg-waits", text: t("regWaitsNote") }) : null,
@@ -512,6 +535,7 @@ function regAskCard(d) {
 }
 
 function viewRegister(d) {
+  regNames = d.names_en || {};
   regWatch();
   const head = pageHead(t("register"), t("registerSub"));
   if (!d.goal && !reg.began) {

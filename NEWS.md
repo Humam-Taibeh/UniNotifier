@@ -5,6 +5,7 @@ does not have yet when it tells its owner that a new version is ready (newest fi
 `## YYYY-MM-DD — Title`, then the text). The full list of changes is in [CHANGELOG.md](CHANGELOG.md).
 
 ## 2026-12-07 — Register asks first
+- **Course names in your language**: on the English app, Register shows the English name of a course wherever it is known, and an Arabic-only name reads right to left. Your courses come first, then your choices, then the rest.
 - **A clash is now a question**: if the section you want clashes with a course you have, the app offers to move that course to another section that fits, to drop it, or to cancel.
 - **Nothing starts without your yes**: a sheet shows every change, explains what happens with a full seat (checked every 30 seconds, taken at once, your week kept until then) and lets you choose how long to watch.
 
