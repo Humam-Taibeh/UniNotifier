@@ -6,6 +6,9 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Changed
+- **The registration page no longer shows the portal's picture on the page**: it says whether registration is open and when it was last checked, and a Show the portal's page button opens the picture only when you ask.
+
 ### Fixed
 - **The registration picture no longer fills the screen**: the portal's full-page screenshot is shown as a small thumbnail inside its card (it had made the page thousands of pixels wide, so the tabs could not be tapped on a phone). The browser check now loads a huge picture to prove it.
 

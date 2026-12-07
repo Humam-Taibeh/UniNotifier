@@ -118,10 +118,8 @@ def test_the_plan_screen_has_no_next_term_block_and_this_term_comes_first():
     assert 'open: "open"' in body and "thisTermNote" in body
 
 
-def test_the_registration_picture_is_a_small_thumbnail_that_never_widens_the_page():
-    """A full-page portal screenshot is huge: the page shows it as a thumbnail inside its card (the browser check in
-    tools/web_smoke.py loads a 2400 px picture and fails when the page gets wider than the screen)."""
-    from support import app_css
-    css = app_css()
-    assert ".reg-picture img" in css and "max-width: 100%" in css and "max-height: 150px" in css
-    assert ".reg-watch { min-width: 0; overflow: hidden; }" in css
+def test_the_registration_picture_opens_from_a_button_and_never_sits_on_the_page():
+    """A full-page portal screenshot is huge: the page only offers a button to see it (the browser check in
+    tools/web_smoke.py loads a 2400 px picture and fails when it shows inline or the page gets wider than the screen)."""
+    script = app_js()
+    assert "regWatchShow" in script and 'h("img"' not in script[script.index("function regWatchCard"):script.index("function regAutoLook")]

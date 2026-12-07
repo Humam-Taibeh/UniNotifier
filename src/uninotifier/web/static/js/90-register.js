@@ -289,8 +289,8 @@ function regWatchCard(d) {
     h("div", { class: "line" }, h("div", { class: "grow" }, h("strong", { text: w.open ? t("regWatchOpen") : t("regClosed") }),
       h("span", { class: "muted small", text: ago })),
       h("span", { class: "tile " + (w.open ? "olive" : "amber") }, icon(w.open ? "check" : "clock", 16))),
-    w.picture ? h("a", { href: "/api/registration.png?v=" + Math.floor(w.seen), target: "_blank", rel: "noopener noreferrer", class: "reg-picture" },
-      h("img", { src: "/api/registration.png?v=" + Math.floor(w.seen), alt: t("regWatchPicture"), loading: "lazy" })) : null);
+    w.picture ? h("a", { href: "/api/registration.png?v=" + Math.floor(w.seen), target: "_blank", rel: "noopener noreferrer", class: "btn soft reg-picture" },
+      icon("out", 16), t("regWatchShow")) : null);
 }
 
 function regAutoLook(d) {
