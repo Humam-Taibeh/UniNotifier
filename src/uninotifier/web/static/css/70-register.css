@@ -71,10 +71,7 @@
 .rb-tags { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; flex-shrink: 0; }
 .reg-seat.pick { background: var(--accent); color: var(--accent-ink); }
 .reg-secs { padding: 0 16px 12px; display: flex; flex-direction: column; gap: 8px; }
-.reg-sec { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 12px; border-radius: 12px; background: var(--sunk); }
-.reg-sec.mine { background: var(--accent-soft); }
 .reg-sec-main { display: flex; flex-direction: column; gap: 2px; min-width: 0; font-size: 14px; }
-.reg-sec-side { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; flex: none; }
 .reg-seat { font-size: 12px; font-weight: 600; padding: 2px 8px; border-radius: 999px; white-space: nowrap; background: var(--line); color: var(--muted); }
 .reg-seat.open { background: var(--accent-soft); color: var(--accent); }
 .reg-seat.yours { background: var(--accent); color: #fff; }
@@ -122,3 +119,45 @@
 .reg-move { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; text-align: start; min-height: 52px; }
 .reg-move strong, .reg-move span { overflow-wrap: anywhere; }
 .reg-confirm .reg-changes { margin: 0; }
+
+/* Courses: what you hold, what you can take, and every section with its days and what it would do to your week */
+.reg-summary { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.reg-summary .reg-stat { display: flex; flex-direction: column-reverse; gap: 2px; padding: 8px 10px; }
+.reg-summary .reg-stat strong { font-size: 17px; }
+.reg-summary .reg-stat.warn { background: var(--amber-soft); color: var(--amber-ink); }
+.reg-filter { justify-content: flex-start; gap: 8px; flex-wrap: wrap; }
+.reg-filter .chip { min-height: 40px; padding: 0 14px; display: inline-flex; align-items: center; gap: 6px; }
+.reg-filter .chip.on { background: var(--ink); border-color: var(--ink); color: var(--bg); font-weight: 600; }
+.reg-filter .chip-n { font-size: 11px; opacity: .7; font-variant-numeric: tabular-nums; }
+.reg-group-head { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; margin-top: 6px; }
+.reg-group-head h3 { margin: 0; font-size: 15px; font-weight: 600; }
+.reg-badge { width: 38px; height: 38px; border-radius: 12px; display: inline-flex; align-items: center; justify-content: center; flex: none; font-weight: 700; font-size: 13px; background: var(--sunk); color: var(--ink); }
+.reg-badge.on { background: var(--accent); color: var(--accent-ink); }
+.rb-actions { display: flex; justify-content: flex-end; padding: 0 16px 12px; margin-top: -6px; }
+.reg-watch-all { background: var(--info-soft); color: var(--info); border-color: transparent; font-weight: 600; }
+.reg-seat.full { background: var(--amber-soft); color: var(--amber-ink); }
+.reg-seat.none { background: var(--sunk); color: var(--muted); border: 1px dashed var(--line-2); }
+.reg-seat.lab { background: var(--info-soft); color: var(--info); border: 1px dashed var(--info); }
+.reg-seat.unconfirmed { background: var(--amber-soft); color: var(--amber-ink); border: 1px dashed var(--amber-ink); }
+.reg-secs-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.reg-hold { margin: 0; font-size: 13px; color: var(--muted); }
+.reg-hold strong { color: var(--ink); }
+.reg-sec { display: flex; flex-direction: column; align-items: stretch; gap: 8px; padding: 12px; border-radius: 14px; background: var(--surface); border: 1px solid var(--line); }
+.reg-sec.mine { background: var(--accent-soft); border-color: var(--accent); }
+.reg-sec-top { display: flex; align-items: center; gap: 10px; }
+.reg-sec-top .reg-sec-main { flex: 1; }
+.reg-dayboxes { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 4px; }
+.reg-daybox { height: 30px; border-radius: 8px; display: flex; align-items: center; justify-content: center; font-size: 11px; font-weight: 600; box-sizing: border-box; overflow: hidden; white-space: nowrap; }
+.reg-daybox.none { background: var(--sunk); color: var(--line-2); }
+.reg-daybox.campus { background: var(--accent); color: var(--accent-ink); }
+.reg-daybox.online { border: 2px dashed var(--info); color: var(--info); }
+.reg-daybox.blended { background: var(--accent-soft); border: 2px solid var(--accent); color: var(--accent); }
+.reg-sec-time { font-size: 14px; font-weight: 600; font-variant-numeric: tabular-nums; }
+[dir="rtl"] .reg-sec-time { text-align: right; }
+.reg-lab-note { margin: 0; }
+.reg-warn { margin: 0; padding: 8px 12px 8px 28px; border-radius: 10px; background: var(--amber-soft); color: var(--amber-ink); font-size: 13px; display: flex; flex-direction: column; gap: 4px; }
+[dir="rtl"] .reg-warn { padding: 8px 28px 8px 12px; }
+.reg-act { min-height: 40px; width: 100%; font-weight: 600; }
+.reg-act.go { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+.reg-act.wait { background: var(--info-soft); color: var(--info); border-color: transparent; }
+.rb-course.held .rb-course-head { gap: 10px; }

@@ -633,7 +633,19 @@ def _walk_register_confirm(page, where: str, problems: list, shots: Path | None,
         if "Course A" in heads.nth(i).inner_text() and not page.locator(".reg-sec", has_text="Dr. Other").count():
             heads.nth(i).click()                                        # open it, unless it is still open from before
     page.wait_for_timeout(250)
-    page.locator(".reg-sec", has_text="Dr. Other").locator(".mini-btn").click()     # full, and at Course B's time
+    browse = page.locator(".reg-browse")                              # the Courses screen: what you hold, what you can take
+    if not browse.locator(".reg-summary .reg-stat").count() == 3 or browse.locator(".reg-group-head").count() != 2:
+        problems.append(f"{where}: Courses does not show your totals, Your courses and You can take")
+    full = page.locator(".reg-sec", has_text="Dr. Other")
+    if "Course B" not in full.locator(".reg-warn").inner_text() if full.locator(".reg-warn").count() else True:
+        problems.append(f"{where}: a section at the time of a course you hold does not say it clashes with it")
+    if not page.locator(".reg-sec .reg-dayboxes .reg-daybox.campus").count() or not page.locator(".reg-sec .reg-dayboxes .reg-daybox.online").count():
+        problems.append(f"{where}: a section does not show its days on campus and online")
+    if page.evaluate("[...document.querySelectorAll('.reg-sec, .reg-summary .reg-stat, .rb-course-head')].some(e => e.scrollWidth > e.clientWidth + 1)"):
+        problems.append(f"{where}: something on Courses is cut off")
+    if shots:
+        browse.screenshot(path=str(shots / f"{name}-register-courses-home.png"))
+    full.locator(".mini-btn").click()                                   # full, and at Course B's time
     page.wait_for_timeout(600)
     clash = page.locator("#sheet .reg-clash")
     if not clash.count() or clash.locator(".reg-move").count() != 1 or not clash.locator(".danger-btn").count():

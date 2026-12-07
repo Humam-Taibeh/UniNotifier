@@ -104,7 +104,7 @@ def screen() -> dict:
     return {"goal": _goal_view(raw) if raw else None, "status": _status(raw, run), "armed": autoregister.armed(raw),
             "run": {"status": run.get("status"), "at": run.get("at"), "waiting": run.get("waiting")},
             "look": {k: look.get(k) for k in ("at", "state", "text", "options", "help", "missing", "deep", "courses", "catalog",
-                                              "held", "limits")} if look else None,
+                                              "held", "limits", "rows")} if look else None,
             "looking": _state["looking"], "busy": portal_flow._portal_lock.locked(),
             "login": portal.credentials() is not None, "courses": candidates(), "watch": registration_watch.summary(),
             "passed_hours": _passed_hours(), "names_en": _names_en(look) if look else {},

@@ -7,7 +7,7 @@
    `reg.draft`, not in the page). Nothing reaches the portal from here except "Start watching" and "Register this one",
    each after a clear "what changes"; checking only reads, practice only plays on a made-up portal. Every part that
    needs explaining has an (i): it opens a short note instead of a line of text under it. */
-const reg = { tab: "", began: false, draft: null, busy: "", sure: -1, timer: null, watch: 24, openCourse: new Set(), showBlocked: false, view: {} };
+const reg = { tab: "", began: false, draft: null, busy: "", sure: -1, timer: null, watch: 24, openCourse: new Set(), showBlocked: false, view: {}, filter: "all", fitOnly: false };
 const REG_DAYS = { en: { Sun: "Sun", Mon: "Mon", Tue: "Tue", Wed: "Wed", Thu: "Thu", Sat: "Sat" },
                    ar: { Sun: "الأحد", Mon: "الاثنين", Tue: "الثلاثاء", Wed: "الأربعاء", Thu: "الخميس", Sat: "السبت" } };
 const REG_TIMES = (() => { const out = []; for (let m = 7 * 60; m <= 19 * 60; m += 30) out.push(`${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`); return out; })();
@@ -267,70 +267,9 @@ function secTime(text) {
   for (const m of String(text || "").matchAll(/\[\s*(\d{1,2}):(\d{2})\s*_\s*(\d{1,2}):(\d{2})\s*\]([^\[]*)/g)) {
     const days = [...m[5].matchAll(/([سحنثرخ])\s*\(\s*([ونم])\s*\)/g)]
       .map((d) => dayShort(SEC_DAY[d[1]]) + (d[2] === "ن" ? ` (${t("onlineTag")})` : ""));
-    out.push(`${days.join(", ")} ${Number(m[1])}:${m[2]}–${Number(m[3])}:${m[4]}`);
+    out.push(`${days.join(prefs.lang === "ar" ? "، " : ", ")} \u2066${Number(m[1])}:${m[2]}–${Number(m[3])}:${m[4]}\u2069`);   // the time reads left to right
   }
   return out.join(" · ");
-}
-
-function regSectionRow(c, sec, held) {
-  const mine = held.some((x) => x.code === c.code && x.section === sec.number && (!x.activity || x.activity === sec.activity));
-  const where = [secTime(sec.time), sec.room].filter(Boolean).join(" · ");
-  const tag = mine ? t("regYours") : sec.open ? (sec.seats === null || sec.seats === undefined ? t("regOpenWord") : t("regSeats", { n: sec.seats }))
-    : sec.seats === 0 ? t("regFull") : t("regClosedSec");
-  const busy = !!reg.busy || reg.looking;
-  return h("div", { class: "reg-sec" + (mine ? " mine" : "") },
-    h("div", { class: "reg-sec-main" },
-      h("strong", { dir: "auto", text: [t("regSection", { s: sec.number }), sec.teacher].filter(Boolean).join(" · ") }),
-      h("span", { class: "muted small", dir: "auto", text: where })),
-    h("div", { class: "reg-sec-side" },
-      h("span", { class: "reg-seat" + (mine ? " yours" : sec.open ? " open" : " shut"), text: tag }),
-      mine ? null : h("button", { type: "button", class: "mini-btn", disabled: busy || null,
-        onClick: () => regChooseSection({ action: "choose", code: c.code, section: sec.number, activity: sec.activity, resolve: [] }),
-        text: sec.open ? t("regChoose") : t("regWatchIt") })));
-}
-
-const NO_TIMETABLE = /مشروع التخرج|تدريب ميداني|منهجية بناء مشروع|العلوم العسكرية|graduation project|field training|military science/i;
-
-function regBrowse(d, look) {
-  /* Every course the portal lists and, for those read, each section: who teaches it, when, where and how many seats are
-     left. Choosing a section makes it an option above; nothing is changed on the portal until you register it. */
-  const catalog = look.catalog || [], held = look.held || [];
-  const byCode = new Map(catalog.map((c) => [c.code, c]));
-  const listed = (look.courses && look.courses.length) ? look.courses : catalog;
-  const rows = listed.filter((c) => !c.done && !c.taken || held.some((x) => x.code === c.code)).map((c) => ({ ...c, ...(byCode.get(c.code) || {}), sections: (byCode.get(c.code) || {}).sections || [] }));
-  if (!rows.length) return null;
-  const mine = (c) => held.some((x) => x.code === c.code);
-  /* Courses the portal allows but that have no sections to choose from (graduation project, field training, project
-     method, military science): nothing to register, so they are not offered as available. */
-  const passed = typeof d.passed_hours === "number" ? d.passed_hours : null;
-  rows.forEach((c) => {
-    if (c.allowed === false || mine(c) || !NO_TIMETABLE.test(c.name || "")) return;
-    if (passed !== null && passed < 90) { c.allowed = false; c.reason = t("regNeed90", { x: passed }); }   // these need 90 passed hours, whatever their sections say
-    else if (look.deep && !c.sections.length) { c.allowed = false; c.reason = t("regNoTimetable"); }
-  });
-  const wanted = new Set(((d.goal && d.goal.wants) || []).map((w) => w.code));
-  const rank = (c) => (mine(c) ? 0 : c.allowed === false ? 4 : wanted.has(c.code) ? 1 : c.sections.length ? 2 : 3);   // yours, your choices, the rest
-  rows.sort((a, b) => rank(a) - rank(b));
-  const allowed = rows.filter((c) => c.allowed !== false || mine(c)), blocked = rows.filter((c) => c.allowed === false && !mine(c));
-  const course = (c) => {
-    const open = reg.openCourse.has(c.code), count = c.sections.filter((x) => x.open).length;
-    const note = mine(c) ? t("regYours") : c.allowed === false ? "" : !c.sections.length ? t("regNoSections") : t("regOpenCount", { n: count });
-    const pick = !mine(c) && c.allowed !== false && wanted.has(c.code);
-    return h("div", { class: "rb-course" + (open ? " open" : "") },
-      h("button", { type: "button", class: "rb-course-head", "aria-expanded": String(open), disabled: (!c.sections.length && c.allowed !== false) || null,
-        onClick: () => { if (open) reg.openCourse.delete(c.code); else reg.openCourse.add(c.code); render(); } },
-        h("span", { class: "rb-course-name", dir: regNameDir(regName(c.code, c.name)) }, h("strong", { text: regName(c.code, c.name) }), h("span", { class: "muted small", text: hours(c.hours) })),
-        h("span", { class: "rb-tags" }, pick ? h("span", { class: "reg-seat pick", text: t("regInChoices") }) : null,
-          h("span", { class: "reg-seat" + (mine(c) ? " yours" : count ? " open" : " shut"), text: note }))),
-      open ? h("div", { class: "reg-secs" }, c.sections.length ? c.sections.map((x) => regSectionRow(c, x, held))
-        : [h("p", { class: "muted small", dir: "auto", text: c.reason || t("regNoSections") })]) : null);
-  };
-  return h("section", { class: "stack reg-browse" },
-    h("div", { class: "reg-head" }, h("h2", { class: "group-title", text: t("regBrowse") }), infoButton("regBrowse")),
-    card({ class: "card list" }, allowed.map(course)),
-    blocked.length ? h("button", { type: "button", class: "text-btn reg-blocked-toggle", "aria-expanded": String(reg.showBlocked),
-      onClick: () => { reg.showBlocked = !reg.showBlocked; render(); }, text: t("regCantTake", { n: blocked.length }) }) : null,
-    blocked.length && reg.showBlocked ? card({ class: "card list" }, blocked.map(course)) : null);
 }
 
 const REG_ORDER = ["Sun", "Mon", "Tue", "Wed", "Thu", "Sat"];
@@ -343,7 +282,9 @@ function regWhen(side) {
   const comma = prefs.lang === "ar" ? "، " : ", ";
   const times = (side.slots || []).map((s) => s.days.map(([d, held]) => (days[d] || d) + (held === "online" ? ` (${t("onlineTag")})` : "")).join(comma)
     + " \u2066" + regMin(s.start) + "–" + regMin(s.end) + "\u2069");          // the time range always reads left to right
-  return [t("regSection", { s: (side.sections || []).join(", ") }), ...times].join(" · ");
+  const parts = [(side.sections || []).length ? t("regSection", { s: side.sections.join(", ") }) : "",
+    (side.labs || []).length ? t("regLabSec", { s: side.labs.join(", ") }) : ""].filter(Boolean);
+  return [...parts, ...times].join(" · ");
 }
 
 function regCompareGrid(o, view) {
@@ -356,7 +297,8 @@ function regCompareGrid(o, view) {
   if (!cols.length) return h("p", { class: "muted small", text: t("regEmptyWeek") });
   const nowIds = new Set(o.now.map(regEntryId)), newIds = new Set(o.new.map(regEntryId));
   const at = (list, d, b) => list.filter((e) => e.day === d && e.start === b[0] && e.end === b[1]);
-  const online = (e) => (e.held === "online" ? h("span", { class: "wk-online", text: t("onlineTag") }) : null);
+  const online = (e) => (e.held === "online" ? h("span", { class: "wk-online", text: t("onlineTag") })
+    : e.lab ? h("span", { class: "wk-online", text: t("regLabWord") }) : null);
   const cell = (d, b) => {
     const shown = at(view === "now" ? o.now : o.new, d, b);
     const gone = view === "diff" ? at(o.now, d, b).filter((e) => !newIds.has(regEntryId(e))) : [];

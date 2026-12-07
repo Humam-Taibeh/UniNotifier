@@ -1122,3 +1122,22 @@ def test_each_section_says_what_it_clashes_with_and_which_rule_it_breaks_and_a_n
     finally:
         register.LOOK_FILE = kept
         restore(keep)
+
+
+def test_the_courses_screen_groups_your_courses_what_you_can_take_and_what_you_cannot():
+    """Courses on Register: your totals read back from the portal (hours, confirmed, days you come, a lab day not
+    counted), filters, Your courses, You can take (open or full, a full course with Watch), Can't take with reasons;
+    a course opens to section cards with the days as boxes, the seats, a clash or a broken rule, and one action each.
+    The schedule rows reach the page, so the totals are the portal's own."""
+    from support import app_js, app_css
+    from uninotifier.web import register
+    import inspect
+    js, css = app_js(), app_css()
+    assert '"held", "limits", "rows")' in inspect.getsource(register.screen), "the rows the portal holds reach the page"
+    for piece in ("regSummary(look)", 't("regMineTitle")', 't("regCanTitle")', 'regCantTake', "regDayBoxes(sec.time)",
+                  "regNote(d, c.code, sec)", 't("regClashNote"', 't("regBreaks"', "watchFull(c)", 'reg.filter = id', "reg.fitOnly",
+                  't("regSwapTo"', 't("regWatchForOpen")', 't("regPlusLab")', 't("regUnconfirmedTag")', "isLab(r.activity)"):
+        assert piece in js, piece
+    for rule in (".reg-daybox.campus", ".reg-daybox.online", ".reg-daybox.blended", ".reg-warn", ".reg-summary", ".reg-filter"):
+        assert rule in css, rule
+    assert 'ar: { Sun: "أحد"' in js, "Arabic day boxes are whole words, never 'الأ' for both Sunday and Wednesday"

@@ -4,6 +4,11 @@ What is new, in plain words, for the people who use UniNotifier. The bot shows t
 does not have yet when it tells its owner that a new version is ready (newest first; one entry is
 `## YYYY-MM-DD — Title`, then the text). The full list of changes is in [CHANGELOG.md](CHANGELOG.md).
 
+## 2026-12-08 — Register: your courses, what you can take, every section
+- **Courses on Register is easier to read**: your hours, how many courses are confirmed and how many days you come at the top; then your courses, then every course you can take (open or full), then the ones you cannot and why. Filter by Mine, Open or Full.
+- **Every section shows its week**: the six days as boxes (on campus, online or the blended day), the time, the seats left, and what it would do to your week: the course it clashes with or the rule of yours it breaks. One button: Choose, Swap, Watch, or Watch for it to open. A course whose sections are all full has a Watch button of its own.
+- **A course with a lab**: the lab is registered with the lecture, but its day (a lab alone on Saturday or Thursday) no longer counts as a day you come; choosing the lecture picks a lab that fits too.
+
 ## 2026-12-07 — Your attendance, day by day
 - **Quizzes for any course**: type the quizzes from the lecture in any course, and tap a quiz from e-learning to open it on Moodle.
 - **Your marks added up**: the course list shows everything so far together (30/35), and the best mark you can still reach counts every quiz.

@@ -556,7 +556,7 @@ university's system (`regdriver.py` is the only place that does), so it is off u
   you); then check and start. *Check the portal now* only reads: it shows up to three schedules as a week table, what
   each one drops and adds, what it gives up, and, when nothing fits, which single rule you could let go of to get a
   schedule. Under the options, *Courses on the portal* lists every course the portal shows you and, for the ones read,
-  each section with its instructor, times, room and seats; the one *Check the portal now* button (always a deep look, up to 30 courses, paced,
+  each section with its instructor, times, room and seats; the Courses tab (`91-register-courses.js`) shows your totals read back from the portal (`rows` of the look: hours, courses confirmed, days you come), filters, *Your courses*, *You can take* (open or full; *Watch* on a course whose every section is full chooses its best-fitting section) and *Can't take* with the reason, and each section as a card with its days as boxes, the seats, its `notes` (clash, broken rule, lab) and one action; the one *Check the portal now* button (always a deep look, up to 30 courses, paced,
   read only) reads them all. Each option shows its totals (hours, days on campus, first and last lecture) for the week
   you hold and the new one, the week as *Now*, *New* or *Changes* (a new class filled, a class that leaves struck
   through, `now`/`new`/`changes` in the look), and each change in words: a course added, dropped, or moved to another
