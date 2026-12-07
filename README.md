@@ -23,7 +23,7 @@
 ## Screenshots
 
 <p align="center">
-  <img src="docs/images/preview-app-phone.png" width="100%" alt="The web app on a phone: Today with the day's lectures and what is due, Courses with the Marks and Absences switch, Register for me with a course and its sections, and Me with the GPA also shown out of 4">
+  <img src="docs/images/preview-app-phone.png" width="100%" alt="The web app in four iPhone frames: Today with the day's lectures, the attendance question and what is due; Courses with each course's mark; one course with its absences and marks so far; and Me with your name, photo and GPA">
 </p>
 
 **The app on your phone:** what is next today, your courses with their marks and absences, registration help, and your degree and settings, all in one place. It looks at Moodle and the portal every minute by itself.

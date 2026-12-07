@@ -426,3 +426,13 @@ def test_the_picture_tools_never_open_your_own_data():
     done = subprocess.run([sys.executable, "-c", probe], capture_output=True, text=True, timeout=120,
                           cwd=str(root.parents[2]), env={**os.environ, "PYTHONPATH": str(root.parents[1])})
     assert "refused" in done.stdout, done.stdout + done.stderr
+
+
+def test_the_readme_phone_frame_shows_twelve_full_signal_and_a_full_battery():
+    """The README's phone pictures: each screen in an iPhone frame with 12:00, the Dynamic Island, full signal and
+    battery 100, as the owner asked."""
+    from uninotifier.tools import readme_shots
+    html = readme_shots.page_html([b"\x89PNG", b"\x89PNG"])
+    assert html.count('class="phone"') == 2 and html.count("12:00") == 2 and html.count('class="island"') == 2
+    assert html.count(">100</text>") == 2 and html.count("<rect x=\"15\" y=\"0\"") == 2
+    assert "{phones}" not in html and "{w}" not in html
