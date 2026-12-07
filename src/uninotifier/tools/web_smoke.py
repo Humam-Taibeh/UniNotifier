@@ -242,7 +242,7 @@ def _walk_read_more(page, where: str, problems: list, shots: Path | None, name: 
 
 
 def _walk_version(page, where: str, problems: list, shots: Path | None, name: str) -> None:
-    """Settings → New version: Check finds an (invented) version with its news, Update now starts the update (made up
+    """Settings → New version: the app looks by itself and finds an (invented) version with its news, Update now starts the update (made up
     here: nothing is fetched or installed) and the app says it waits for the bot."""
     from uninotifier import updates
     from uninotifier.bot import update_flow
@@ -258,10 +258,6 @@ def _walk_version(page, where: str, problems: list, shots: Path | None, name: st
         page.evaluate("location.hash = '#settings'")
         page.reload()
         try:
-            check = page.get_by_role("button", name="افحص" if "ar" in name.split("-") else "Check", exact=True)
-            check.wait_for(state="attached", timeout=6000)
-            check.evaluate("el => el.scrollIntoView({block: 'center'})")    # never under the floating tab bar
-            check.click(timeout=6000)
             page.wait_for_selector(".version-news", timeout=6000)
         except Exception as e:
             problems.append(f"{where}: Settings → New version did not show the version found "
@@ -355,22 +351,6 @@ def _walk_instant(page, where: str, problems: list, wide: bool) -> None:
                     problems.append(f"{where}: #{route}: the two columns' first cards are not level ({left} vs {right})")
 
 
-def _walk_quiet(page, where: str, problems: list) -> None:
-    """Settings → Quiet hours: switched on, its times show; switched off again for the next round."""
-    page.evaluate("location.hash = '#settings'")
-    page.wait_for_timeout(700)
-    switch = page.locator("#main [role=switch][aria-label='Quiet hours'], #main [role=switch][aria-label='ساعات الهدوء']")
-    if not switch.count():
-        problems.append(f"{where}: Settings shows no quiet hours")
-        return
-    switch.first.click()
-    page.wait_for_timeout(700)
-    if page.locator("#main .quiet-times input[type=time]").count() != 2:
-        problems.append(f"{where}: quiet hours switched on show no times")
-    switch.first.click()
-    page.wait_for_timeout(500)
-
-
 def _walk_devices(page, where: str, problems: list, shots: Path | None, name: str, phone: bool) -> None:
     """Settings → Devices: this device comes first and says so; another one (each round pairs one more) is named in
     its sheet, then signed out with two taps and leaves the list. On a phone the tab bar shrinks while scrolling down."""
@@ -383,13 +363,13 @@ def _walk_devices(page, where: str, problems: list, shots: Path | None, name: st
     if phone:
         page.evaluate("window.scrollTo(0, 0)")
         page.wait_for_timeout(150)
-        for y in (200, 500, 900):
+        for y in (100, 250, 400):
             page.evaluate(f"window.scrollTo(0, {y})")
             page.wait_for_timeout(120)
         if not page.evaluate("document.getElementById('nav').classList.contains('compact')"):
             problems.append(f"{where}: the tab bar did not shrink while scrolling down")
-        page.evaluate("window.scrollTo(0, 300)")
-        page.wait_for_timeout(150)
+        page.evaluate("window.scrollTo(0, 120)")
+        page.wait_for_timeout(400)
         if page.evaluate("document.getElementById('nav').classList.contains('compact')"):
             problems.append(f"{where}: the tab bar did not come back when scrolling up")
     rows.first.click()
@@ -732,7 +712,7 @@ def main(argv: list[str] | None = None) -> int:
                     if shots:
                         shots.mkdir(parents=True, exist_ok=True)
                         page.screenshot(path=str(shots / f"{width}-{lang}-{theme}-{route.split('/')[0]}.png"), full_page=True)
-                for route, button in (("today", ".head-actions .icon-btn.ink"), ("grades", ".btn.dashed")):
+                for route, button in (("today", ".head-actions .icon-btn.ink"),):
                     page.evaluate(f"location.hash = '#{route}'")
                     page.wait_for_timeout(400)
                     page.click(button)
@@ -752,7 +732,6 @@ def main(argv: list[str] | None = None) -> int:
                 _walk_instant(page, where, problems, width >= 1280)
                 if width < 960:
                     _walk_glass_bar(page, where, problems, shots, f"{width}-{lang}-{theme}")
-                _walk_quiet(page, where, problems)
                 _walk_devices(page, where, problems, shots, f"{width}-{lang}-{theme}", width < 960)
                 _walk_edit_reminder(page, where, problems)
                 _walk_picture(page, where, problems, shots, f"{width}-{lang}-{theme}")

@@ -23,11 +23,9 @@ function viewMe(d) {
 }
 
 function viewGrades(gr) {
-  const f = gr.finals;
   const parts = [pageHead(t("grades"), t("gradesSub")), coursesSwitch()];
   parts.push(enter(card({ class: "card summary" },
-    h("div", { class: "grow" }, h("span", { class: "label", text: t("gpaNow") }), h("b", { class: "big num", text: fmtNumber(gr.cumulative, 2) }), ofFour(gr.cumulative),
-      h("span", { class: "muted", text: t("gpaWith", { x: fmtNumber(gr.projected, 2) + " (≈ " + (Number(gr.projected) / 25).toFixed(2) + " / 4)" }) })),
+    h("div", { class: "grow" }, h("span", { class: "label", text: t("gpaNow") }), h("b", { class: "big num", text: fmtNumber(gr.cumulative, 2) }), ofFour(gr.cumulative)),
     h("a", { href: "#need", class: "btn primary inline", text: t("need") })), 1));
   const rows = gr.courses.map((c) => {
     const [mark] = marksSummary(c);
@@ -41,28 +39,7 @@ function viewGrades(gr) {
       h("span", { class: "end num" + (base === null ? " muted" : low ? " amber" : ""), text: base === null ? t("notYet") : mark }));
   });
   parts.push(enter(h("section", { class: "stack" }, sectionTitle(t("termMarks")),
-    card({ class: "card list" }, rows.length ? rows : h("p", { class: "empty", text: t("noMarks") })),
-    rows.length ? h("button", { type: "button", class: "btn dashed", onClick: () => openMarks(null), text: "+ " + t("addMark") }) : null), 2));
-  if (f) {
-    const busy = !!app.busy.FINALS_WATCH;
-    const finals = (f.courses || []).map((c) => {
-      const mark = c.mark === null || c.mark === undefined ? null : Number(c.mark);
-      const passed = mark !== null && mark >= f.pass_mark;
-      return h("div", { class: "row" },
-        h("span", { class: "tile" + (mark === null ? "" : passed ? " olive" : " amber") }, icon(mark === null ? "clock" : passed ? "check" : "cross", 16)),
-        rowText(inLang(c.name_en, c.name_ar), mark === null ? t("notPublished") : passed ? t("passedMark") : t("belowPass", { p: f.pass_mark })),
-        mark === null ? null : h("span", { class: "end num" + (passed ? "" : " amber"), text: `${num(mark)} / 100` }));
-    });
-    parts.push(enter(h("section", { class: "stack" }, sectionTitle(t("finalsTitle")),
-      card({ class: "card padded" },
-        h("div", { class: "line" }, h("div", { class: "grow" }, h("strong", { text: t("finalsWatch") }),
-          h("span", { class: "muted", text: f.on ? t("finalsOn", { n: f.interval_minutes }) : t("finalsOff") })),
-          switchButton(f.on, t("finalsWatch"), busy, () => flip("FINALS_WATCH", !f.on))),
-        f.window && f.window.from ? h("span", { class: "muted small", text: t("finalsWindow", { a: f.window.from, b: f.window.to }) }) : null,
-        f.complete ? h("span", { class: "muted small", text: t("finalsComplete") }) : null),
-      finals.length ? card({ class: "card list" }, finals) : emptyCard(t("gradesNotRead")),
-      h("button", { type: "button", class: "btn", onClick: checkGrades }, icon("refresh", 18), t("checkGrades"))), 3));
-  }
+    card({ class: "card list" }, rows.length ? rows : h("p", { class: "empty", text: t("noMarks") }))), 2));
   return h("div", { class: "page narrow" }, parts);
 }
 
@@ -419,32 +396,6 @@ function viewAttendance(w) {
   const parts = [pageHead(t("attendance"), close ? t("attendanceClose", { n: total }) : total === 1 ? t("attendanceSum1") : t("attendanceSum", { n: total })), coursesSwitch()];
   let i = 1;
   if (w.question) parts.push(enter(attendCard(w.question, w.now), i++));
-  const recent = w.recent || [];
-  if (recent.length) {
-    if (!app.recordPick || !recent.some((day) => day.day === app.recordPick.day)) {
-      const first = recent[0];
-      app.recordPick = { day: first.day, absent: first.courses.filter((c) => c.absent).map((c) => c.course) };
-    }
-    const pick = app.recordPick;
-    const day = recent.find((x) => x.day === pick.day);
-    const busy = !!app.busy.attend;
-    parts.push(enter(card({ class: "card padded", "aria-label": t("recordDay") },
-      h("div", { class: "line" }, h("strong", { text: t("recordDay") }),
-        day.answered ? h("span", { class: "muted small", text: t("answered_" + day.answered) }) : null),
-      h("div", { class: "chips scroll" }, recent.map((x) => h("button", { type: "button", class: "chip" + (x.day === pick.day ? " on" : ""),
-        "aria-pressed": String(x.day === pick.day), onClick: () => {
-          app.recordPick = { day: x.day, absent: x.courses.filter((c) => c.absent).map((c) => c.course) }; render();
-        } }, `${dayShort(new Date(isoDay(x.day) * 1000).getDay())} ${new Date(isoDay(x.day) * 1000).getDate()}`))),
-      h("p", { class: "muted", text: t("recordDayHint") }),
-      h("div", { class: "chips" }, day.courses.map((c) => {
-        const on = pick.absent.includes(c.course);
-        return h("button", { type: "button", class: "chip" + (on ? " missed" : ""), "aria-pressed": String(on), onClick: () => {
-          pick.absent = on ? pick.absent.filter((x) => x !== c.course) : pick.absent.concat(c.course); render();
-        } }, on ? icon("cross", 14) : null, courseName(c));
-      })),
-      h("button", { type: "button", class: "btn primary", disabled: busy || null, onClick: () => recordDay(pick.day, pick.absent),
-        text: pick.absent.length === 0 ? t("attendedAll") : pick.absent.length === 1 ? t("saveAbsence") : t("saveAbsences", { n: pick.absent.length }) })), i++));
-  }
   parts.push(enter(h("section", { class: "stack" }, sectionTitle(t("everyCourse")),
     card({ class: "card list" }, w.attendance.length ? w.attendance.map((a) => h("div", { class: "row abs-row state-" + a.state },
       h("span", { class: "body" },

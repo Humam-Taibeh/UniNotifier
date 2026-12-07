@@ -81,29 +81,7 @@ async function testPush() {
 
 function pushRows(s) {
   /* This device's notifications, then quiet hours (for every device: shown whatever this one says). */
-  return [...deviceRows(s), ...(s && s.push ? quietRows(s.push.quiet) : []), ...chatRows(s)];
-}
-
-function chatRows(s) {
-  /* Pause Slack's notifications (web/push.py chat_paused): the bot's own alerts come to this app only; it still
-     answers in Slack, and an error alert still reaches Slack. Offered once a device gets notifications. */
-  if (!s || !s.push || !s.push.devices) return [];
-  const on = !!s.push.chat_paused, busy = !!app.busy.chat;
-  const flip = async () => {
-    if (app.busy.chat) return;
-    app.busy.chat = true; render();
-    try {
-      const answer = await post("/api/push/chat", { on: !on });
-      if (answer.ok) { app.settings = answer.body; app.changedAt.settings = Date.now(); notify(!on ? t("chatPausedNow") : t("chatBackNow")); }
-      else if (answer.status !== 401) notify(answer.body.error || t("actionFailed"));
-    } catch (e) {
-      notify(t("offline"));
-    } finally {
-      app.busy.chat = false; render();
-    }
-  };
-  return [h("div", { class: "row" }, rowText(t("chatPause"), on ? t("chatPausedSub") : t("chatPauseSub")),
-    switchButton(on, t("chatPause"), busy, flip))];
+  return deviceRows(s);
 }
 
 function deviceRows(s) {
@@ -119,38 +97,7 @@ function deviceRows(s) {
     p.state === "on" ? h("div", { class: "row" }, h("button", { type: "button", class: "text-btn", onClick: testPush }, icon("bell", 16), t("pushTest"))) : null];
 }
 
-function quietRows(q) {
-  /* Quiet hours (web/push.py): the phone stays silent in them; a reminder still comes; the rest waits. */
-  if (!q) return [];
-  const busy = !!app.busy.quiet;
-  const save = async (on, from, to) => {
-    if (app.busy.quiet) return;
-    app.busy.quiet = true;
-    try {
-      const answer = await post("/api/push/quiet", { on, from, to });
-      if (answer.ok) { app.settings = answer.body; app.changedAt.settings = Date.now(); notify(t("saved")); }
-      else if (answer.status !== 401) notify(answer.body.error || t("actionFailed"));
-    } catch (e) {
-      notify(t("offline"));
-    } finally {
-      app.busy.quiet = false;
-      render();
-    }
-  };
-  const time = (value, label, pick) => {
-    const el = h("input", { type: "time", class: "field time-field", value, "aria-label": label, disabled: busy || null });
-    el.addEventListener("change", () => { if (el.value) pick(el.value); });
-    return el;
-  };
-  return [h("div", { class: "row" }, rowText(t("quietHours"), q.on ? t("quietOnSub", { a: clock(q.from), b: clock(q.to) }) : t("quietOffSub")),
-      switchButton(q.on, t("quietHours"), busy, () => save(!q.on, q.from, q.to))),
-    q.on ? h("div", { class: "row quiet-times" },
-      h("label", { class: "label" }, t("quietFrom"), time(q.from, t("quietFrom"), (v) => save(true, v, q.to))),
-      h("label", { class: "label" }, t("quietTo"), time(q.to, t("quietTo"), (v) => save(true, q.from, v)))) : null];
-}
-
-const SWITCH_TEXT = { AUTO_CHECK_IN: ["autoCheckIn", "autoCheckInSub"], AUTO_MARK_DONE: ["autoMarkDone", "autoMarkDoneSub"], AUTO_REGISTER: ["autoRegister", "autoRegisterSub"],
-                      MIDTERM_WATCH: ["midtermWatch", "midtermSub"], FINALS_WATCH: ["finalsWatch", "finalsSub"] };
+const SWITCH_TEXT = { AUTO_CHECK_IN: ["autoCheckIn", "autoCheckInSub"], AUTO_MARK_DONE: ["autoMarkDone", "autoMarkDoneSub"] };
 
 function switchRow(s) {
   const [name, sub] = SWITCH_TEXT[s.name] || [s.name, ""];
@@ -161,8 +108,8 @@ function switchRow(s) {
 function viewSettings(s) {
   if (!app.push) readPush().then(render).catch(() => { app.push = { state: "unsupported" }; render(); });
   const switches = (s && s.switches) || [];
-  const help = switches.filter((x) => x.name === "AUTO_CHECK_IN" || x.name === "AUTO_MARK_DONE" || x.name === "AUTO_REGISTER");
-  const watches = switches.filter((x) => x.name === "MIDTERM_WATCH" || x.name === "FINALS_WATCH");
+  const help = switches.filter((x) => x.name === "AUTO_CHECK_IN" || x.name === "AUTO_MARK_DONE");
+  if (!app.version && !app.versionAsked) { app.versionAsked = true; lookForVersion(); }
   const devices = (s && s.devices) || [];
   const group = (title, kids, n) => enter(h("section", { class: "stack" }, h("h2", { class: "group-title", text: title }), card({ class: "card list" }, kids)), n);
   return h("div", { class: "page narrow" },
@@ -172,33 +119,31 @@ function viewSettings(s) {
       h("div", { class: "grow" }, h("strong", { text: s && s.checking ? t("checking") : t("allRunning") }), h("span", { class: "muted small", text: t("statusSub") }))), 1),
     group(t("pushTitle"), pushRows(s), 2),
     help.length ? group(t("helpTitle"), help.map(switchRow), 3) : null,
-    watches.length ? group(t("watchesTitle"), watches.map(switchRow), 4) : null,
     group(t("look"), [
       h("div", { class: "row" }, rowText(t("language")), segmented(t("language"), [["en", "English"], ["ar", "العربية"]], prefs.lang, (v) => { prefs.lang = v; savePrefs(); })),
       h("div", { class: "row" }, rowText(t("theme")), segmented(t("theme"), [["auto", t("auto")], ["light", t("light")], ["dark", t("dark")]], prefs.theme, (v) => { prefs.theme = v; savePrefs(); })),
       h("div", { class: "row" }, rowText(t("motion"), t("motionSub")),
         switchButton(prefs.motion === "reduce", t("motion"), false, () => { prefs.motion = prefs.motion === "reduce" ? "full" : "reduce"; savePrefs(); }))], 5),
     group(t("devices"), deviceList(s, devices), 6),
-    group(t("versionTitle"), versionRows(), 7),
-    h("p", { class: "foot", text: `${t("signOutSub")} ${t("footNote")}` }));
+    app.version && (app.version.state === "ready" || app.version.state === "installing") ? group(t("versionTitle"), versionRows(), 7) : null,
+    h("p", { class: "foot", text: t("footNote") }));
+}
+
+async function lookForVersion() {
+  /* Looks for a newer version once when Settings opens (quietly: nothing shows unless one is ready). */
+  try {
+    const answer = await post("/api/update", { action: "look" });
+    app.version = answer.ok ? answer.body : { state: "current" };
+  } catch (e) {
+    app.version = { state: "current" };
+  }
+  if (app.tab === "settings") render();
 }
 
 function versionRows() {
   /* Settings → New version, as /update in the chat: look when asked; a version found can be installed, and the app
      waits for the bot to come back on it, then reloads itself. */
   const v = app.version || {};
-  const look = async () => {
-    if (v.busy) return;
-    app.version = { busy: true }; render();
-    try {
-      const answer = await post("/api/update", { action: "look" });
-      app.version = answer.ok ? answer.body : null;
-      if (!answer.ok && answer.status !== 401) notify(answer.body.error || t("actionFailed"));
-    } catch (e) {
-      app.version = null; notify(t("offline"));
-    }
-    render();
-  };
   const install = async () => {
     if (v.busy) return;
     v.busy = true; render();
@@ -218,7 +163,7 @@ function versionRows() {
   const rows = [h("div", { class: "row" }, rowText(t("versionRow"), sub, v.state === "ready" ? "accent" : null),
     v.state === "installing" ? h("span", { class: "spinner small", "aria-hidden": "true" })
       : v.state === "ready" ? null
-      : h("button", { type: "button", class: "mini-btn strong", disabled: v.busy || null, onClick: look, text: t("versionLook") }))];
+      : h("button", { type: "button", class: "mini-btn strong", disabled: v.busy || null, onClick: lookForVersion, text: t("versionLook") }))];
   if (v.state === "ready") {
     const said = (v.news || []).length ? v.news.map((e) => h("li", {}, h("strong", { dir: "auto", text: e.title }),
       e.text ? h("p", { class: "muted small", dir: "auto", text: e.text }) : null))

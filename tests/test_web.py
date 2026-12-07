@@ -1773,7 +1773,7 @@ def test_every_average_has_its_out_of_four_line():
     got = [None if x is None else x["text"] for x in json.loads(done.stdout)]
     assert got == ["≈ 4.00 / 4", "≈ 3.20 / 4", "≈ 2.66 / 4", "≈ 0.00 / 4", None, None], got
     for place in ("ofFour(g.cumulative)", "ofFour(gr.cumulative)", "ofFour(r.cgpa)", "ofFour(term.average)",
-                  "ofFour(term.cumulative)", "(Number(gr.projected) / 25)", "(Number(r.semester) / 25)", "(avg / 25)"):
+                  "ofFour(term.cumulative)", "(Number(r.semester) / 25)", "(avg / 25)"):
         assert place in script, place
 
 
@@ -1952,3 +1952,13 @@ def test_pages_are_always_checked_with_the_server_and_pushes_never_follow_redire
     source = (Path(__file__).resolve().parent.parent / "src" / "uninotifier" / "web")
     assert "max-age=300" not in (source / "server.py").read_text(encoding="utf-8")
     assert "allow_redirects=False" in (source / "push.py").read_text(encoding="utf-8")
+
+
+def test_settings_and_screens_are_without_the_removed_controls():
+    """Everything is watched by itself: no Watches group, Quiet hours, Pause Slack, Register for me switch, version Check
+    button, finals block or Record a whole day card; the app looks for a new version once by itself."""
+    script = app_js()
+    for gone in ("watchesTitle", "quietRows", "chatRows", "finalsTitle", "addMark", "gpaWith", "checkGrades",
+                 "signOutSub", "MIDTERM_WATCH\"", "AUTO_REGISTER\""):
+        assert gone not in script, gone
+    assert "lookForVersion()" in script and 'state === "ready"' in script
