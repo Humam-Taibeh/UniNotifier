@@ -83,13 +83,12 @@ function viewCourse(cs, name) {
   }
   const m = c.marks;
   if (m) {
-    const lines = [];
-    if (m.midterm) lines.push([t("midtermRow"), `${num(m.midterm.got)} / ${num(m.midterm.out_of)}`]);
-    if (m.coursework) lines.push([t("courseworkRow"), `${num(m.coursework.got)} / ${num(m.coursework.out_of)}`]);
-    if (m.grade !== null && m.grade !== undefined) lines.push([m.official ? t("officialRow") : m.typed ? t("typedMark") : t("yourMark"), `${num(m.grade)} / 100`]);
+    const lines = marksLines(m);
+    const mismatch = m.parts && m.parts.mismatch;
     parts.push(enter(card({ class: "card marks-card", "aria-label": t("marksSoFar") },
-      h("div", { class: "line head" }, h("strong", { text: t("marksSoFar") }),
+      h("div", { class: "line head" }, h("strong", {}, t("marksSoFar"), infoButton("marksSoFar")),
         h("button", { type: "button", class: "text-btn", onClick: () => openMarks(m.key), text: t("changeMarks") })),
+      mismatch ? h("p", { class: "note amber", text: t("partsMismatch", { own: num(mismatch.own), site: num(mismatch.site) }) }) : null,
       lines.length ? lines.map(([k, v], n) => h("div", { class: "line kv" }, h("span", { text: k }), h("span", { class: "num", text: v }),
         m.typed && n === lines.length - 1 ? h("button", { type: "button", class: "text-btn", onClick: () => removeTyped(m.key), text: t("removeTyped") }) : null))
         : h("p", { class: "muted", text: t("noMarks") }),
@@ -109,6 +108,23 @@ function viewCourse(cs, name) {
   return h("div", { class: "page narrow" }, parts);
 }
 
+function marksLines(m) {
+  /* A course's marks part by part, as the university gives them: the coursework (as the site has it), the midterm or
+     the quizzes typed for a course without one, participation (the rest of the coursework), the final exam (the
+     course mark less the coursework) and the course mark. A part not known yet is left out. */
+  const p = m.parts || {};
+  const of = (x) => `${num(x.got)} / ${num(x.out_of)}`;
+  const lines = [];
+  if (m.coursework) lines.push([t("courseworkRow"), of(m.coursework)]);
+  if (p.no_midterm) lines.push([t("partsMidterm"), t("partsNoMid")]);
+  else if (m.midterm) lines.push([t("partsMidterm"), of(m.midterm)]);
+  (p.quizzes || []).forEach((q) => lines.push([q.name, of(q)]));
+  if (p.participation) lines.push([t("partsParticipation"), of(p.participation)]);
+  if (p.final) lines.push([t("partsFinal"), of(p.final)]);
+  if (m.grade !== null && m.grade !== undefined) lines.push([m.official ? t("partsTotal") : m.typed ? t("typedMark") : t("yourMark"), `${num(m.grade)} / 100`]);
+  return lines;
+}
+
 async function removeTyped(key) {
   /* A final mark typed by hand is taken back: only the official one, from the portal, counts as a final mark. */
   try {
@@ -124,8 +140,10 @@ function openMarks(key) {
   const list = app.grades.courses || [];
   const c = key ? list.find((x) => x.name === key) : list[0];
   if (!c) { notify(t("courseMissing")); return; }             // never a different course than the one tapped
-  const base = c.coursework || c.midterm;
-  openSheet({ kind: "marks", course: c.name, got: base ? base.got : "", out_of: base ? base.out_of : "" });
+  const base = c.coursework;               // never the midterm: saved here, it would become the whole coursework
+  const p = c.parts || {};
+  openSheet({ kind: "marks", course: c.name, got: base ? base.got : "", out_of: base ? base.out_of : "",
+    no_midterm: !!p.no_midterm, quizzes: (p.quizzes || []).map((q) => ({ ...q })) });
 }
 
 // ------------------------------------------------------------------ Updates

@@ -943,8 +943,12 @@ browser has them; never with Reduce motion). Each thing has one home:
 - **Courses**: each course of the term (the timetable's, then any other in `gpa.json`) with its next lecture, the
   one thing it needs from you (an absence limit close, or the nearest task) and its marks so far; the colour bar is
   olive when fine, amber when it needs you soon. **One course** has everything about it on one page: the next
-  lecture, the absences with one more / one fewer (`attendance.adjust`), the marks (midterm from the Midterm
-  Watch, your marks before the final, the official mark) with the best it can still reach (`gpa.ceiling`) and
+  lecture, the absences with one more / one fewer (`attendance.adjust`), the marks part by part (`gpa.breakdown`:
+  the coursework you copied from the site, the midterm from the Midterm Watch, or for a course marked "no midterm"
+  the quizzes you typed (`gpa.set_parts`, up to 10, stored as `no_midterm` and `quizzes` in `gpa.json`),
+  participation as the rest of the coursework, the final exam as the official mark less the coursework; when your
+  own parts add up to more than the site's coursework the page says so and the site's figure stays the one used;
+  an "i" explains it) with the best it can still reach (`gpa.ceiling`) and
   Change marks, its open tasks (each with Remind me), and the latest updates that name it.
 - **Updates**: what the bot told you lately (the feed below), grouped New / Today / Earlier, filtered by Messages,
   Moodle, Marks or Other. New holds what is unread: an update is read when you tap it (`markOneRead`, the ids kept on

@@ -468,6 +468,43 @@ def _walk_picture(page, where: str, problems: list, shots: Path | None, name: st
     page.wait_for_timeout(200)
 
 
+def _walk_quizzes(page, where: str, problems: list, shots: Path | None, name: str) -> None:
+    """A course without a midterm: Change marks, No midterm, Add a quiz, save; the course shows the quiz and no
+    midterm. Put back as it was for the next round."""
+    page.evaluate(f"location.hash = '#course/{quote(COURSE)}'")
+    page.wait_for_timeout(700)
+    change = page.locator("#main .marks-card .line.head .text-btn")
+    if not change.count():
+        problems.append(f"{where}: a course with marks has no Change marks button")
+        return
+    change.click()
+    page.wait_for_timeout(500)
+    page.locator("#sheet .seg button").nth(1).click()
+    page.wait_for_timeout(200)
+    page.locator("#sheet .quiz-fields .mini-btn").click()
+    page.wait_for_timeout(200)
+    fields = page.locator("#sheet .quiz-fields .pair-fields input")
+    if fields.count() != 3:
+        problems.append(f"{where}: No midterm did not offer a quiz to type ({fields.count()} fields)")
+        page.keyboard.press("Escape")
+        return
+    fields.nth(0).fill("Invented quiz")
+    fields.nth(1).fill("8")
+    fields.nth(2).fill("10")
+    if shots:
+        page.screenshot(path=str(shots / f"{name}-sheet-quizzes.png"))
+    page.click("#sheet .btn.primary")
+    page.wait_for_timeout(900)
+    lines = " | ".join(page.locator("#main .marks-card .line.kv").all_inner_texts())
+    if "Invented quiz" not in lines or "8 / 10" not in lines or "22 / 30" in lines:
+        problems.append(f"{where}: the quiz typed for a course without a midterm is not shown in its place ({lines})")
+    if shots:
+        page.screenshot(path=str(shots / f"{name}-course-quizzes.png"))
+    page.evaluate(f"""fetch('/api/marks', {{method: 'POST', credentials: 'same-origin', headers: {{'Content-Type': 'application/json'}},
+        body: JSON.stringify({{course: {json.dumps(COURSE)}, parts: {{no_midterm: false, quizzes: []}}}})}})""")
+    page.wait_for_timeout(300)
+
+
 def _walk_edit_reminder(page, where: str, problems: list) -> None:
     """A reminder is changed in place: ✏️ opens the sheet with its words and time, saving keeps one reminder."""
     page.evaluate("""fetch('/api/reminders', {method: 'POST', credentials: 'same-origin',
@@ -891,6 +928,7 @@ def main(argv: list[str] | None = None) -> int:
                     _walk_glass_bar(page, where, problems, shots, f"{width}-{lang}-{theme}")
                 _walk_devices(page, where, problems, shots, f"{width}-{lang}-{theme}", width < 960)
                 _walk_edit_reminder(page, where, problems)
+                _walk_quizzes(page, where, problems, shots, f"{width}-{lang}-{theme}")
                 _walk_picture(page, where, problems, shots, f"{width}-{lang}-{theme}")
                 _walk_guest(page, where, problems, shots, f"{width}-{lang}-{theme}")
                 _walk_register(page, where, problems, shots, f"{width}-{lang}-{theme}")

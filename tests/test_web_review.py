@@ -293,3 +293,83 @@ console.log(JSON.stringify(out));
     assert json.loads(done.stdout) == [["Data Structures", "Algorithms"], ["تراكيب البيانات", "العلوم العسكرية"],
                                        ["تراكيب البيانات", "الخوارزميات"]]
     assert "const nm = termNames(terms)" in js and "courseRow(c, grp.choice, nm)" in js and js.count("oneLang(") >= 6
+
+
+def test_a_course_shows_its_marks_part_by_part_and_the_site_coursework_wins():
+    """Midterm /30, participation (the rest of the coursework), final /40 (the course mark less the coursework);
+    a course without a midterm takes quizzes you type; when your own parts add up to more than the site's
+    coursework, the app says so and does not guess. Bad quizzes are refused and change nothing."""
+    import json
+    import tempfile
+    from uninotifier import gpa
+    from uninotifier.web import actions
+    course = gpa.new_course()
+    gpa.set_coursework(course, 48.0, 60.0)
+    course["midterm"] = {"got": 24.0, "out_of": 30.0}
+    parts = gpa.breakdown(course)
+    assert parts["midterm"] == {"got": 24.0, "out_of": 30.0} and parts["participation"] == {"got": 24.0, "out_of": 30.0}
+    assert parts["final"] is None and parts["mismatch"] is None
+    course["portal_grade"] = 81.0
+    assert gpa.breakdown(course)["final"] == {"got": 33.0, "out_of": 40.0}
+    gpa.set_parts(course, True, [{"name": "  Quiz   one ", "got": 9, "out_of": 10}, {"got": 8, "out_of": 10}])
+    parts = gpa.breakdown(course)
+    assert parts["midterm"] is None and parts["no_midterm"], "without a midterm the exams site's mark is not used"
+    assert [q["name"] for q in parts["quizzes"]] == ["Quiz one", "Quiz 2"]
+    assert parts["participation"] == {"got": 31.0, "out_of": 40.0}
+    gpa.set_parts(course, True, [{"got": 30, "out_of": 30}, {"got": 25, "out_of": 30}])
+    parts = gpa.breakdown(course)
+    assert parts["mismatch"] == {"own": 55.0, "site": 48.0} and parts["participation"] is None
+
+    from test_web import _isolated_auth, _isolated_term
+    with tempfile.TemporaryDirectory() as tmp:
+        _isolated_auth(tmp)
+        _isolated_term(tmp)
+        state = gpa.load()
+        state["courses"] = {"Invented Course": gpa.new_course()}
+        gpa.save(state)
+        assert actions.marks({"course": "Invented Course", "parts": {"no_midterm": True, "quizzes": [{"name": "Q", "got": 5, "out_of": 10}]}}) == (True, "")
+        saved = gpa.load()["courses"]["Invented Course"]
+        assert saved["no_midterm"] is True and saved["quizzes"] == [{"name": "Q", "got": 5.0, "out_of": 10.0}]
+        assert gpa.coursework(saved) is None, "parts alone leave the coursework as it was"
+        before = json.dumps(gpa.load(), sort_keys=True)
+        for bad in ({"no_midterm": "yes", "quizzes": []}, {"no_midterm": True, "quizzes": [{"got": 11, "out_of": 10}]},
+                    {"no_midterm": True, "quizzes": [{"got": True, "out_of": 10}]}, {"no_midterm": True, "quizzes": [{"got": 1, "out_of": 0}]},
+                    {"no_midterm": True, "quizzes": [{"got": 1, "out_of": 10}] * 11}, {"no_midterm": True, "quizzes": "x"}, "parts"):
+            done, problem = actions.marks({"course": "Invented Course", "parts": bad})
+            assert not done and problem, bad
+        done, problem = actions.marks({"course": "Invented Course", "got": 70, "out_of": 60, "parts": {"no_midterm": False, "quizzes": []}})
+        assert not done and problem
+        assert json.dumps(gpa.load(), sort_keys=True) == before, "a refused change saves nothing"
+
+    js = app_js()
+    assert "function marksLines(m)" in js and 'infoButton("marksSoFar")' in js and "partsMismatch" in js
+    assert "function quizFields(s)" in js and "s.no_midterm ? quizFields(s) : null" in js
+
+
+def test_the_marks_sheet_never_offers_the_midterm_as_the_coursework():
+    """Opening Change marks filled "Before the final" with the midterm (22 / 30); saving then made it the whole
+    coursework. Only the coursework itself fills it (What do I need? may start from the midterm: it saves nothing)."""
+    js = app_js()
+    sheet = js[js.index("function sheetMarks(s)"):js.index("function quizFields(s)")]
+    opener = js[js.index("function openMarks(key)"):js.index("// ------------------------------------------------------------------ Updates")]
+    assert "c.midterm" not in sheet and "c.midterm" not in opener and js.count('post("/api/marks"') == 2
+    assert "const base = c.coursework;" in js and "const base = c && c.coursework;" in js
+
+
+def test_every_text_the_app_asks_for_exists_in_both_languages():
+    """A key missing from the strings shows as itself ("needNote" under Change marks did, in both languages).
+    Every t("key") and infoButton("key") of the app has its English and Arabic text."""
+    import re
+    import shutil
+    import subprocess
+    js = app_js().replace("\r\n", "\n")
+    start = js.index("const STRINGS = ") + len("const STRINGS = ")
+    table = js[start:js.index("\n};\n", start) + 2]
+    used = set(re.findall(r'\bt\("([A-Za-z0-9_]+)"[),]', js)) | {k + "Info" for k in re.findall(r'infoButton\("([A-Za-z0-9_]+)"\)', js)}
+    node = shutil.which("node")
+    assert node, "node is needed to read the app's strings"
+    program = f"const S = ({table});\nconst want = {sorted(used)!r};\n" + \
+        'console.log(JSON.stringify(want.flatMap((k) => ["en", "ar"].filter((l) => !(k in S[l])).map((l) => l + ":" + k))));'
+    done = subprocess.run([node, "-"], input=program, capture_output=True, text=True, encoding="utf-8", timeout=180)
+    assert done.returncode == 0, done.stderr
+    assert done.stdout.strip() == "[]", done.stdout

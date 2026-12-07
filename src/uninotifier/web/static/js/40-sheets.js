@@ -326,8 +326,10 @@ function sheetMarks(s) {
   select.addEventListener("change", () => {
     s.course = select.value;
     const c = grades.find((x) => x.name === s.course);
-    const base = c && (c.coursework || c.midterm);
+    const base = c && c.coursework;
     s.got = base ? base.got : ""; s.out_of = base ? base.out_of : "";
+    s.no_midterm = !!(c && c.parts && c.parts.no_midterm);
+    s.quizzes = (c && c.parts && c.parts.quizzes || []).map((q) => ({ ...q }));
     renderSheet();
   });
   const got = h("input", { type: "number", inputmode: "decimal", class: "field", min: 0, max: 99, step: "0.5", "aria-label": t("beforeFinal") });
@@ -338,8 +340,12 @@ function sheetMarks(s) {
   outOf.addEventListener("input", () => { s.out_of = outOf.value; });
   const save = async (clear) => {
     if (app.busy.marks) return;
-    const payload = clear ? { course: s.course, clear: true } : { course: s.course, got: Number(s.got), out_of: Number(s.out_of) };
-    if (!clear && (s.got === "" || s.out_of === "")) { notify(t("typeMarks")); return; }
+    const quizzes = (s.quizzes || []).map((q) => ({ name: q.name || "", got: Number(q.got), out_of: Number(q.out_of) }));
+    if (!clear && s.no_midterm && (s.quizzes || []).some((q) => String(q.got).trim() === "" || String(q.out_of).trim() === "")) { notify(t("typeMarks")); return; }
+    const own = { no_midterm: !!s.no_midterm, quizzes: s.no_midterm ? quizzes : [] };
+    const typed = s.got !== "" && s.out_of !== "";
+    const payload = clear ? { course: s.course, clear: true }
+      : typed ? { course: s.course, got: Number(s.got), out_of: Number(s.out_of), parts: own } : { course: s.course, parts: own };
     app.busy.marks = true;
     try {
       const answer = await post("/api/marks", payload);
@@ -363,9 +369,31 @@ function sheetMarks(s) {
     h("span", { class: "label", text: t("beforeFinal") }),
     h("div", { class: "pair-fields" }, got, h("span", { class: "muted", text: t("outOf") }), outOf),
     h("p", { class: "muted", text: t("needNote") }),
+    segmented(t("partsMidterm"), [[false, t("partsHasMid")], [true, t("partsNoMid")]], !!s.no_midterm, (v) => { s.no_midterm = v; renderSheet(); }),
+    s.no_midterm ? quizFields(s) : null,
     h("div", { class: "btn-row" },
       h("button", { type: "button", class: "btn primary", onClick: () => save(false), text: t("attendSave") }),
       h("button", { type: "button", class: "btn", onClick: () => save(true), text: t("clearMarks") }))) };
+}
+
+function quizFields(s) {
+  /* The quizzes of a course without a midterm, typed by you (up to 10): a name, the mark, what it is out of. */
+  s.quizzes = s.quizzes || [];
+  const field = (q, key, attrs) => {
+    const input = h("input", { class: "field", ...attrs });
+    input.value = q[key] === undefined || q[key] === null ? "" : q[key];
+    input.addEventListener("input", () => { q[key] = input.value; });
+    return input;
+  };
+  return h("div", { class: "stack quiz-fields" }, h("span", { class: "label", text: t("partsQuizzes") }),
+    s.quizzes.map((q, n) => h("div", { class: "pair-fields" },
+      field(q, "name", { type: "text", maxlength: 40, "aria-label": t("partsQuizName"), placeholder: `${t("partsQuizName")} ${n + 1}` }),
+      field(q, "got", { type: "number", inputmode: "decimal", min: 0, max: 100, step: "0.5", "aria-label": t("beforeFinal") }),
+      h("span", { class: "muted", text: t("outOf") }),
+      field(q, "out_of", { type: "number", inputmode: "decimal", min: 1, max: 100, step: "1", "aria-label": t("outOf") }),
+      h("button", { type: "button", class: "text-btn", onClick: () => { s.quizzes.splice(n, 1); renderSheet(); }, text: t("partsRemove") }))),
+    s.quizzes.length < 10 ? h("button", { type: "button", class: "mini-btn", onClick: () => { s.quizzes.push({ name: "", got: "", out_of: "" }); renderSheet(); },
+      text: t("partsAddQuiz") }) : null);
 }
 
 function remindSheet(note, dueAt) {

@@ -291,6 +291,52 @@ def set_coursework(course: dict, got: float, out_of: float) -> None:
     course["marks"] = {COURSEWORK: got}
 
 
+MAX_QUIZZES = 10
+QUIZ_NAME = 40                                   # characters of a quiz's name
+
+
+def set_parts(course: dict, no_midterm: bool, quizzes: list) -> None:
+    """A course without a midterm, and the quizzes you typed for it ({"name", "got", "out_of"} each; marks the
+    e-learning site does not hold, as quizzes in the lecture). Raises InputError on anything else."""
+    if not isinstance(no_midterm, bool) or not isinstance(quizzes, list) or len(quizzes) > MAX_QUIZZES:
+        raise InputError(f"Up to {MAX_QUIZZES} quizzes.")
+    kept = []
+    for n, quiz in enumerate(quizzes, 1):
+        got, out_of = (quiz.get("got"), quiz.get("out_of")) if isinstance(quiz, dict) else (None, None)
+        if any(isinstance(v, bool) or not isinstance(v, (int, float)) for v in (got, out_of)) or not 0 < out_of <= 100:
+            raise InputError(f"Quiz {n}: type its mark and what it is out of.")
+        if not 0 <= got <= out_of:
+            raise InputError(f"Quiz {n}: the mark cannot be more than what it is out of.")
+        name = quiz.get("name") if isinstance(quiz.get("name"), str) else ""
+        kept.append({"name": " ".join(name.split())[:QUIZ_NAME] or f"Quiz {n}", "got": float(got), "out_of": float(out_of)})
+    course["no_midterm"], course["quizzes"] = no_midterm, kept
+
+
+def breakdown(course: dict) -> dict:
+    """A course's marks part by part, as the university gives them: the midterm (or, without one, the quizzes you
+    typed), participation (the rest of the coursework), the final (the official mark less the coursework). The
+    coursework total you copied from the site is the truth: when your own parts add up to more than it,
+    `mismatch` says so ({"own": got, "site": got}) and participation is not guessed."""
+    work = coursework(course)
+    no_mid = bool(course.get("no_midterm"))
+    mid = course.get("midterm") if isinstance(course.get("midterm"), dict) and not no_mid else None
+    quizzes = [q for q in course.get("quizzes") or [] if isinstance(q, dict)]
+    own = [(mid["got"], mid["out_of"])] if mid else []
+    own += [(q["got"], q["out_of"]) for q in quizzes]
+    own_got, own_out = sum(g for g, _ in own), sum(o for _, o in own)
+    participation = mismatch = final = None
+    if work and own:
+        if own_got > work[0] + 1e-9 or own_out > work[1] + 1e-9:
+            mismatch = {"own": own_got, "site": work[0]}
+        elif work[1] - own_out > 1e-9:
+            participation = {"got": work[0] - own_got, "out_of": work[1] - own_out}
+    official = course.get("portal_grade")
+    if work and isinstance(official, (int, float)) and official >= work[0] - 1e-9:
+        final = {"got": float(official) - work[0], "out_of": 100.0 - work[1]}
+    return {"no_midterm": no_mid, "midterm": {"got": mid["got"], "out_of": mid["out_of"]} if mid else None,
+            "quizzes": quizzes, "participation": participation, "final": final, "mismatch": mismatch}
+
+
 def clear_coursework(course: dict) -> None:
     course["syllabus"], course["marks"] = None, {}
 

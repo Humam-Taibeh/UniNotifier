@@ -563,7 +563,8 @@ def _marks(course: dict | None) -> dict | None:
             "typed": course.get("portal_grade") is None and course.get("grade") is not None,     # a final mark typed by hand
             "midterm": {"got": mid.get("got"), "out_of": mid.get("out_of")} if mid else None,
             "coursework": {"got": work[0], "out_of": work[1]} if work else None,
-            "ceiling": gpa.ceiling(course), "retake": bool(course.get("retake"))}
+            "ceiling": gpa.ceiling(course), "retake": bool(course.get("retake")),
+            "parts": gpa.breakdown(course)}                          # midterm or quizzes, participation, final
 
 
 def _timetable_names(sched: dict) -> set[str]:
