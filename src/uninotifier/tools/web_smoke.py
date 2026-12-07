@@ -817,6 +817,10 @@ def _home() -> Path:
     os.environ.update(UNINOTIFIER_ENV=str(home / ".env"), UNINOTIFIER_DATA=str(data),
                       UNINOTIFIER_SCHEDULE=str(home / "schedule.json"),
                       UNINOTIFIER_ASSETS=str(home / "assets"))          # never your own timetable pictures or logo
+    loaded = sys.modules.get("uninotifier.paths")
+    if loaded is not None and Path(loaded.DATA).resolve() != data.resolve():
+        raise SystemExit("The project's folders were loaded before the throw-away home was set: "
+                         "this run would show and change your own data. Nothing was opened.")
     early = {"start": "08:00", "end": "09:30", "course": COURSE, "course_ar": "مادة مخترعة",
              "section": "1", "mode": "In-Person", "place": "Room 1"}
     late = {"start": "18:00", "end": "19:15", "course": "Another Course", "course_ar": "مادة ثانية",
