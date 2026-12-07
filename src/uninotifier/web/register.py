@@ -29,6 +29,7 @@ OPTIONS = 3
 PREF_KEYS = ("earliest", "latest", "max_days", "avoid_days", "prefer_days", "style", "compact", "never_days", "free", "max_gap",
              "avoid_teachers", "firm")
 MAX_FREE, MAX_TEACHERS = 6, 10
+HISTORY_SHOWN = 15
 FIT_KEEP = 20                       # weeks counted for "N weeks fit": more than this reads "20 or more"
 PRETEND = {"wants": [{"code": "1000001", "name": "Course A", "must": True}, {"code": "1000002", "name": "Course B"},
                      {"code": "1000003", "name": "Course C"}, {"code": "1000004", "name": "Course D"}],
@@ -119,7 +120,17 @@ def screen() -> dict:
             "login": portal.credentials() is not None, "courses": candidates(), "watch": registration_watch.summary(),
             "passed_hours": _passed_hours(), "names_en": _names_en(look) if look else {},
             "practice": [{"id": k, "title": t, "about": a} for k, t, a in regsim.SCENARIOS], "days": list(rs.WEEK),
-            "notes": _notes(look, raw) if look and look.get("catalog") else {}}
+            "notes": _notes(look, raw) if look and look.get("catalog") else {}, "history": _history()}
+
+
+def _history() -> list:
+    """What the helper did, newest first (the last HISTORY_SHOWN lines)."""
+    try:
+        import json
+        lines = json.loads(autoregister.HISTORY_FILE.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return []
+    return [x for x in reversed(lines if isinstance(lines, list) else []) if isinstance(x, dict)][:HISTORY_SHOWN]
 
 
 def _notes(look: dict, raw: dict) -> dict:
@@ -441,6 +452,7 @@ def _switch_on(goal: dict) -> tuple:
     autoregister.APPROVAL_FILE.unlink(missing_ok=True)
     _store(goal, armed=True)
     log.info("Register page: auto-register was switched on")
+    autoregister.remember("started", f"until {goal.get('until') or 'the default time'}")
     return screen(), ""
 
 

@@ -42,6 +42,8 @@ GOAL_FILE = paths.DATA / "register_goal.json"
 STATE_FILE = paths.DATA / "register_state.json"
 ALIASES_FILE = paths.DATA / "register_aliases.json"
 STOP_FILE = paths.DATA / "register_stop"
+HISTORY_FILE = paths.DATA / "register_history.json"       # what the helper did, newest last (HISTORY_KEEP entries)
+HISTORY_KEEP = 40
 APPROVAL_FILE = paths.DATA / "register_approved.json"     # {"signature": ...}: the schedule you said yes to
 POLL_GAP = 30                 # seconds between two looks while it waits for registration or for a closed section
 DEFAULT_HOURS = 8             # how long an armed goal keeps trying when it has no "until"
@@ -99,10 +101,25 @@ def deadline(raw: dict, now: float) -> float:
         return now + DEFAULT_HOURS * 3600
 
 
-def save_state(**fields) -> None:
+def save_state(note: str = "", **fields) -> None:
+    """The run's state now; a new status is also kept in the history (with `note`, a line about it)."""
     state = _read(STATE_FILE)
+    if "status" in fields and (fields["status"] != state.get("status") or note):
+        remember(str(fields["status"]), note)
     state.update(fields, at=time.time())
     fileio.write_json_atomic(STATE_FILE, state)
+
+
+def remember(kind: str, note: str = "") -> None:
+    """One line of the history the app shows (What I did): when, what, and a short note. Never a password: the notes
+    are schedules and the portal's words, passed through the log's redaction."""
+    try:
+        history = json.loads(HISTORY_FILE.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        history = []
+    history = (history if isinstance(history, list) else [])[-(HISTORY_KEEP - 1):]
+    history.append({"at": time.time(), "kind": kind[:40], "note": notifier.redact(note)[:300]})
+    fileio.write_json_atomic(HISTORY_FILE, history)
 
 
 def learn(offer_code: str, row: rs.Registered) -> None:
@@ -467,7 +484,8 @@ def run(driver, goal: rp.Goal, raw: dict, password: str, notify, sleep=time.slee
                 return "errors"
             sleep(POLL_GAP)
             continue
-        save_state(status=outcome.kind, waiting=None)
+        save_state(rp.describe(outcome.snapshot.plan.best) if outcome.kind == "registered" and outcome.snapshot and outcome.snapshot.plan.best else "",
+                   status=outcome.kind, waiting=None)
         if outcome.kind in ("closed", "unavailable"):
             sleep(POLL_GAP)
             continue

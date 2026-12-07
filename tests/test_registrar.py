@@ -253,10 +253,17 @@ def sandbox():
     autoregister.GOAL_FILE, autoregister.STATE_FILE = folder / "goal.json", folder / "state.json"
     autoregister.ALIASES_FILE, autoregister.STOP_FILE = folder / "aliases.json", folder / "stop"
     autoregister.APPROVAL_FILE = folder / "approved.json"
+    _HISTORY.append(autoregister.HISTORY_FILE)
+    autoregister.HISTORY_FILE = folder / "history.json"
     return keep
 
 
+_HISTORY: list = []
+
+
 def restore(keep):
+    if _HISTORY:
+        autoregister.HISTORY_FILE = _HISTORY.pop()
     (autoregister.GOAL_FILE, autoregister.STATE_FILE, autoregister.ALIASES_FILE, autoregister.STOP_FILE,
      autoregister.APPROVAL_FILE) = keep
 
@@ -620,6 +627,7 @@ def test_every_rehearsal_plays_out_and_touches_no_real_file():
                     autoregister.APPROVAL_FILE) == files, \
                 "the real file names are put back"
             assert not any(f.exists() for f in files), "a rehearsal writes nothing where the helper keeps its real files"
+            assert not autoregister.HISTORY_FILE.exists(), "nor in the history of what it did"
         assert any(x.startswith("dropped") for x in seen["one_change"]["did"]), "one section is swapped, the rest stay"
         assert "Not in it" in " ".join(seen["missing"]["messages"]) and seen["missing"]["setup"]
         assert "password" in " ".join(seen["password"]["messages"]) and seen["password"]["kept"] == []
@@ -1314,4 +1322,26 @@ def test_the_choices_keep_only_known_rules_and_count_the_weeks_that_fit_from_the
         assert saved["prefs"]["never_days"] == ["Sun"] and saved["prefs"]["firm"] == ["earliest"] and saved["prefs"]["free"][0]["day"] == "Mon"
     finally:
         register.LOOK_FILE, register.candidates = kept
+        restore(keep)
+
+
+def test_what_the_helper_did_is_kept_as_a_short_history_without_secrets():
+    """Each new state of a run (and each start) is one line of What I did: when, what, a note (the schedule it
+    registered); the same state twice is one line; at most 40 are kept; the page shows the newest first."""
+    from uninotifier.web import register
+    keep = sandbox()
+    try:
+        autoregister.save_state(status="closed")
+        autoregister.save_state(status="closed")
+        autoregister.save_state("18 hours, on campus Mon, Wed", status="registered")
+        autoregister.remember("started", "MoodleSession=hunter2 until tomorrow")
+        lines = register._history()
+        assert [x["kind"] for x in lines] == ["started", "registered", "closed"], "newest first, one line per state"
+        assert lines[1]["note"].startswith("18 hours") and "hunter2" not in lines[0]["note"], "notes pass the redaction"
+        for i in range(60):
+            autoregister.remember("closed" if i % 2 else "unavailable")
+        import json
+        assert len(json.loads(autoregister.HISTORY_FILE.read_text(encoding="utf-8"))) == autoregister.HISTORY_KEEP
+        assert len(register._history()) == register.HISTORY_SHOWN and "history" in register.screen()
+    finally:
         restore(keep)

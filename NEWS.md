@@ -9,6 +9,7 @@ does not have yet when it tells its owner that a new version is ready (newest fi
 - **Every section shows its week**: the six days as boxes (on campus, online or the blended day), the time, the seats left, and what it would do to your week: the course it clashes with or the rule of yours it breaks. One button: Choose, Swap, Watch, or Watch for it to open. A course whose sections are all full has a Watch button of its own.
 - **Rules that must hold**: days you never come, times you keep free, and your times or days made a must; plus wishes for the longest wait and teachers to avoid. A line under your choices says how many weeks fit them right now.
 - **Edit my week**: in Schedule, tap a class to move it to another section or drop it, or tap a free time to see what meets then. Every step adds to one option you can review, Undo all goes back, and nothing is registered until you say yes.
+- **What I did**: Schedule lists every step the helper took, newest first: switched on, waiting for registration to open, registered (and what), waiting for your yes, finished or stopped and why.
 - **A course with a lab**: the lab is registered with the lecture, but its day (a lab alone on Saturday or Thursday) no longer counts as a day you come; choosing the lecture picks a lab that fits too.
 
 ## 2026-12-07 — Your attendance, day by day

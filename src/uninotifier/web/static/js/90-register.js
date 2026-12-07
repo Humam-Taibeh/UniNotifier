@@ -457,7 +457,23 @@ function regScheduleTab(d) {
         }, text: reg.busy === "start" ? "…" : t("regStart") }));
   }
   if (!look) kids.push(emptyCard(t("regNoLookYet")));
+  kids.push(regHistoryCard(d.history));
   return h("div", { class: "reg-body" }, kids);
+}
+
+const REG_DID = { started: "regDidStarted", closed: "regDidClosed", unavailable: "regDidUnavailable", same: "regDidSame",
+  registered: "regDidRegistered", asks: "regDidAsks", done: "regDidDone", "stopped by you": "regDidStopped",
+  "deadline reached": "regEnded", "confirm failed": "regFailed", "stopped after errors": "regErrors" };
+
+function regHistoryCard(lines) {
+  /* What the helper did, newest first: when, what, and the schedule it registered. Nothing when it never ran. */
+  if (!(lines || []).length) return null;
+  const bad = ["confirm failed", "stopped after errors"];
+  return card({ class: "card padded reg-history" }, h("strong", { text: t("regDidTitle") }),
+    h("ul", { class: "reg-did" }, lines.map((x) => h("li", { class: bad.includes(x.kind) ? "st-bad" : x.kind === "registered" ? "st-good" : "" },
+      h("span", { class: "reg-read", text: fmtSpan(x.at - Date.now() / 1000) }),
+      h("span", { text: REG_DID[x.kind] ? t(REG_DID[x.kind]) : x.kind }),
+      x.note && x.kind !== "started" ? h("span", { class: "muted small", dir: "auto", text: x.note }) : null))));
 }
 
 function regStatusCard(d) {

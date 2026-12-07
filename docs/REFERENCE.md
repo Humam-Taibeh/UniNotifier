@@ -625,6 +625,10 @@ university's system (`regdriver.py` is the only place that does), so it is off u
   of a new two-part course in the app picks a lab that fits too (an open one with the most seats first, else a full
   one that is then watched); none fitting is said. `notes` in the screen marks each section of the last look with the
   courses you hold it clashes with, the rules of yours it would break that your week keeps, and whether it is a lab.
+- **What I did**: `autoregister.remember` keeps one line per change of the run's state (`save_state` with a new
+  status, or with a note: the schedule it registered) and each start from the app in `data/register_history.json`
+  (when, what, a note of at most 300 characters through `notifier.redact`; the last 40). The screen sends the newest
+  15 as `history`; Schedule shows them. `regsim.rehearse` points it at its throw-away folder like the other files.
 - **Names**: the portal's schedule can show a course under another code and name than its list; the first time it
   adds such a course it learns that (`data/register_aliases.json`). A held course it cannot match is kept, warned
   about, and its hours are taken off the limits.

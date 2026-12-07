@@ -198,3 +198,9 @@
 .reg-fit { margin: 0 0 8px; padding: 8px 12px; border-radius: 12px; font-size: 13px; font-weight: 600; background: var(--surface); box-shadow: var(--shadow); }
 .reg-fit.ok { color: var(--accent); }
 .reg-fit.warn { color: var(--amber-ink); background: var(--amber-soft); }
+
+/* What I did: one line per step of the helper, newest first */
+.reg-did { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 8px; }
+.reg-did li { display: grid; gap: 2px; padding-inline-start: 10px; border-inline-start: 3px solid var(--line-2); }
+.reg-did li.st-good { border-inline-start-color: var(--accent); }
+.reg-did li.st-bad { border-inline-start-color: var(--danger); }

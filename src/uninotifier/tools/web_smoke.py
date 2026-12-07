@@ -729,6 +729,9 @@ def _walk_register_states(page, where: str, problems: list, shots: Path | None, 
     look.update(at=time.time(), state="unconfirmed", options=[], pins=[], rows=[register._row_to_dict(row), register._row_to_dict(staged)])
     fileio.write_json_atomic(register.LOOK_FILE, look)
     fileio.write_json_atomic(autoregister.STATE_FILE, {"status": "confirm failed", "at": time.time()})
+    autoregister.remember("started", "until tomorrow")
+    autoregister.remember("registered", "Course A section 2, on campus Sun, Tue " * 6)    # a long note must wrap, not overflow
+    autoregister.remember("confirm failed")
     page.evaluate("location.hash = '#today'")
     page.wait_for_timeout(150)
     page.evaluate("location.hash = '#register'")
@@ -742,9 +745,16 @@ def _walk_register_states(page, where: str, problems: list, shots: Path | None, 
     page.wait_for_timeout(300)
     if page.locator(".reg-option").count():
         problems.append(f"{where}: an option is offered on top of changes nobody confirmed")
+    did = page.locator(".reg-did li")
+    if did.count() != 3 or not did.nth(0).evaluate("e => e.classList.contains('st-bad')"):
+        problems.append(f"{where}: What I did does not list the helper's steps newest first, a failure in red")
+    elif page.evaluate("document.documentElement.scrollWidth > document.documentElement.clientWidth + 1"):
+        problems.append(f"{where}: a long line in What I did makes the page scroll sideways")
     if shots:
+        page.locator(".reg-history").scroll_into_view_if_needed()
         page.screenshot(path=str(shots / f"{name}-register-states.png"))
     autoregister.STATE_FILE.unlink(missing_ok=True)
+    autoregister.HISTORY_FILE.unlink(missing_ok=True)
 
 
 def _walk_register(page, where: str, problems: list, shots: Path | None, name: str) -> None:
