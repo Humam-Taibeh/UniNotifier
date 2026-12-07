@@ -88,7 +88,7 @@ function viewCourse(cs, name) {
     parts.push(enter(card({ class: "card marks-card", "aria-label": t("marksSoFar") },
       h("div", { class: "line head" }, h("strong", {}, t("marksSoFar"), infoButton("marksSoFar")),
         h("button", { type: "button", class: "text-btn", onClick: () => openMarks(m.key), text: t("changeMarks") })),
-      mismatch ? h("p", { class: "note amber", text: t("partsMismatch", { own: num(mismatch.own), site: num(mismatch.site) }) }) : null,
+      mismatch ? h("p", { class: "note amber", text: t("partsMismatch", { own: `${num(mismatch.own)} / ${num(mismatch.own_out)}`, site: `${num(mismatch.site)} / ${num(mismatch.site_out)}` }) }) : null,
       lines.length ? lines.map(([k, v], n) => h("div", { class: "line kv" }, h("span", { text: k }), h("span", { class: "num", text: v }),
         m.typed && n === lines.length - 1 ? h("button", { type: "button", class: "text-btn", onClick: () => removeTyped(m.key), text: t("removeTyped") }) : null))
         : h("p", { class: "muted", text: t("noMarks") }),
@@ -143,6 +143,7 @@ function openMarks(key) {
   const base = c.coursework;               // never the midterm: saved here, it would become the whole coursework
   const p = c.parts || {};
   openSheet({ kind: "marks", course: c.name, got: base ? base.got : "", out_of: base ? base.out_of : "",
+    got0: base ? base.got : "", out0: base ? base.out_of : "",
     no_midterm: !!p.no_midterm, quizzes: (p.quizzes || []).map((q) => ({ ...q })) });
 }
 

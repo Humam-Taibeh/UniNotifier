@@ -36,7 +36,7 @@ const STRINGS = {
     needNote: "Copy it from the e-learning site: everything before the final as one mark. The final is the rest of the 100.",
     partsParticipation: "Participation", partsFinal: "Final exam", partsTotal: "Course mark", partsMidterm: "Midterm",
     partsNoMid: "No midterm", partsHasMid: "Has a midterm", partsQuizzes: "Quizzes you typed", partsAddQuiz: "Add a quiz",
-    partsQuizName: "Quiz name", partsRemove: "Remove", partsMismatch: "Your own marks add up to {own}, but the coursework from the site is {site}. The site's figure is used: check which is right.",
+    partsQuizName: "Quiz name", partsRemove: "Remove", partsMismatch: "Your own marks come to {own}, but the coursework from the site is {site}. The site's figure is used: check which is right.",
     marksSoFar: "Marks so far", marksSoFarInfo: "Before the final, the site gives your coursework as one mark (usually out of 60). The midterm (out of 30) comes from the exams site, or you type quizzes yourself for a course without one; participation is the rest of the coursework. The final exam (out of 40) is your course mark less the coursework, once the result is out. Your own marks never replace the site's.",
     midtermRow: "Midterm", courseworkRow: "Before the final", officialRow: "Final mark",
     bestReach: "Best you can still reach", changeMarks: "Change marks", toDo: "To do", latest: "Latest on Moodle",

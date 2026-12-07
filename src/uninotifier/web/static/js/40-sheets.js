@@ -327,7 +327,7 @@ function sheetMarks(s) {
     s.course = select.value;
     const c = grades.find((x) => x.name === s.course);
     const base = c && c.coursework;
-    s.got = base ? base.got : ""; s.out_of = base ? base.out_of : "";
+    s.got = s.got0 = base ? base.got : ""; s.out_of = s.out0 = base ? base.out_of : "";
     s.no_midterm = !!(c && c.parts && c.parts.no_midterm);
     s.quizzes = (c && c.parts && c.parts.quizzes || []).map((q) => ({ ...q }));
     renderSheet();
@@ -343,7 +343,10 @@ function sheetMarks(s) {
     const quizzes = (s.quizzes || []).map((q) => ({ name: q.name || "", got: Number(q.got), out_of: Number(q.out_of) }));
     if (!clear && s.no_midterm && (s.quizzes || []).some((q) => String(q.got).trim() === "" || String(q.out_of).trim() === "")) { notify(t("typeMarks")); return; }
     const own = { no_midterm: !!s.no_midterm, quizzes: s.no_midterm ? quizzes : [] };
-    const typed = s.got !== "" && s.out_of !== "";
+    const empty = (v) => String(v === undefined || v === null ? "" : v).trim() === "";
+    if (!clear && empty(s.got) !== empty(s.out_of)) { notify(t("typeMarks")); return; }
+    // the coursework goes only when you changed it: saving quizzes alone keeps a detailed syllabus as it is
+    const typed = !empty(s.got) && (String(s.got) !== String(s.got0) || String(s.out_of) !== String(s.out0));
     const payload = clear ? { course: s.course, clear: true }
       : typed ? { course: s.course, got: Number(s.got), out_of: Number(s.out_of), parts: own } : { course: s.course, parts: own };
     app.busy.marks = true;

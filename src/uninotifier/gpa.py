@@ -325,13 +325,18 @@ def breakdown(course: dict) -> dict:
     own += [(q["got"], q["out_of"]) for q in quizzes]
     own_got, own_out = sum(g for g, _ in own), sum(o for _, o in own)
     participation = mismatch = final = None
+    eps = 1e-9
     if work and own:
-        if own_got > work[0] + 1e-9 or own_out > work[1] + 1e-9:
-            mismatch = {"own": own_got, "site": work[0]}
-        elif work[1] - own_out > 1e-9:
-            participation = {"got": work[0] - own_got, "out_of": work[1] - own_out}
+        rest_got, rest_out = work[0] - own_got, work[1] - own_out
+        if rest_got < -eps or rest_out < -eps or rest_got > rest_out + eps or (rest_out <= eps and abs(rest_got) > eps):
+            mismatch = {"own": own_got, "own_out": own_out, "site": work[0], "site_out": work[1]}
+        elif rest_out > eps:
+            participation = {"got": rest_got, "out_of": rest_out}
     official = course.get("portal_grade")
-    if work and isinstance(official, (int, float)) and official >= work[0] - 1e-9:
+    syllabus = course.get("syllabus") or []
+    last = final_part(syllabus) if syllabus else None
+    complete = bool(work and last and abs(work[1] - (100.0 - last[1])) <= eps)     # every part before the final has its mark
+    if complete and isinstance(official, (int, float)) and -eps <= official - work[0] <= 100.0 - work[1] + eps:
         final = {"got": float(official) - work[0], "out_of": 100.0 - work[1]}
     return {"no_midterm": no_mid, "midterm": {"got": mid["got"], "out_of": mid["out_of"]} if mid else None,
             "quizzes": quizzes, "participation": participation, "final": final, "mismatch": mismatch}
@@ -356,7 +361,7 @@ def ceiling(course: dict) -> float:
     parts that have a mark (coursework 30 of 50 leaves 80 at best). 100 without a syllabus."""
     syllabus = course.get("syllabus")
     if not syllabus:
-        mid = course.get("midterm")                  # the midterm alone (until the coursework total is known and takes over)
+        mid = course.get("midterm") if not course.get("no_midterm") else None   # the midterm alone, until the coursework takes over
         return float(max(0.0, 100.0 - max(mid["out_of"] - mid["got"], 0.0))) if mid else 100.0
     marks = course.get("marks") or {}
     return float(sum(min(marks.get(name, weight), weight) for name, weight in syllabus))

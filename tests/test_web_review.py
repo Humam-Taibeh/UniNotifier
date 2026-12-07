@@ -318,7 +318,28 @@ def test_a_course_shows_its_marks_part_by_part_and_the_site_coursework_wins():
     assert parts["participation"] == {"got": 31.0, "out_of": 40.0}
     gpa.set_parts(course, True, [{"got": 30, "out_of": 30}, {"got": 25, "out_of": 30}])
     parts = gpa.breakdown(course)
-    assert parts["mismatch"] == {"own": 55.0, "site": 48.0} and parts["participation"] is None
+    assert parts["mismatch"] == {"own": 55.0, "own_out": 60.0, "site": 48.0, "site_out": 60.0} and parts["participation"] is None
+
+    def one(work, mid=None, official=None, syllabus=None):
+        c = gpa.new_course()
+        if syllabus:
+            c["syllabus"], c["marks"] = syllabus, work
+        else:
+            gpa.set_coursework(c, *work)
+        if mid:
+            c["midterm"] = {"got": mid[0], "out_of": mid[1]}
+        c["portal_grade"] = official
+        return gpa.breakdown(c)
+    found = one((50.0, 60.0), (10.0, 30.0))                 # the rest would be 40 of 30: never shown
+    assert found["participation"] is None and found["mismatch"]
+    found = one((25.0, 30.0), (20.0, 30.0))                 # same out-of, different marks: said, not hidden
+    assert found["participation"] is None and found["mismatch"]
+    assert one((20.0, 60.0), official=95.0)["final"] is None, "a final of 75 / 40 is never shown"
+    partial = one({"Midterm": 24.0}, official=80.0, syllabus=[["Midterm", 30.0], ["Assign", 30.0], ["Final", 40.0]])
+    assert partial["final"] is None, "the final is worked out only when every part before it has its mark"
+    plain = gpa.new_course()
+    plain.update(midterm={"got": 10.0, "out_of": 30.0}, no_midterm=True)
+    assert gpa.ceiling(plain) == 100.0, "a course without a midterm is not lowered by one"
 
     from test_web import _isolated_auth, _isolated_term
     with tempfile.TemporaryDirectory() as tmp:
@@ -353,6 +374,8 @@ def test_the_marks_sheet_never_offers_the_midterm_as_the_coursework():
     sheet = js[js.index("function sheetMarks(s)"):js.index("function quizFields(s)")]
     opener = js[js.index("function openMarks(key)"):js.index("// ------------------------------------------------------------------ Updates")]
     assert "c.midterm" not in sheet and "c.midterm" not in opener and js.count('post("/api/marks"') == 2
+    # half a coursework is asked again, and an unchanged one is not sent (quizzes alone keep a detailed syllabus)
+    assert "empty(s.got) !== empty(s.out_of)" in sheet and "String(s.got) !== String(s.got0)" in sheet and "got0:" in opener
     assert "const base = c.coursework;" in js and "const base = c && c.coursework;" in js
 
 
@@ -381,3 +404,25 @@ def test_the_complicated_places_explain_themselves():
     js = app_js()
     for key in ("gpaNow", "termMarks", "marksSoFar", "everyCourse", "everyTerm", "attByCourse"):
         assert f'infoButton("{key}")' in js, key
+
+
+def test_the_picture_tools_never_open_your_own_data():
+    """readme_shots once imported the project's folders before the browser check's throw-away home was set, so the
+    pictures showed the owner's own data and a test browser was paired as one of his devices. The tools import no
+    project folder at their top, and the throw-away home refuses to start when the folders were already loaded."""
+    import ast
+    import subprocess
+    import sys
+    root = Path(__file__).resolve().parents[1] / "src" / "uninotifier" / "tools"
+    for name in ("readme_shots.py", "web_smoke.py"):
+        tree = ast.parse((root / name).read_text(encoding="utf-8"))
+        top = [n for n in tree.body if isinstance(n, (ast.Import, ast.ImportFrom))]
+        mods = [a.name for n in top for a in n.names if isinstance(n, ast.Import)] + \
+               [f"{n.module}.{a.name}" for n in top if isinstance(n, ast.ImportFrom) for a in n.names]
+        assert all(m in ("uninotifier.tools.web_smoke",) or not m.startswith("uninotifier") for m in mods), (name, mods)
+    probe = ("import os, sys, tempfile\nos.environ['UNINOTIFIER_DATA'] = tempfile.mkdtemp()\n"
+             "import uninotifier.paths\nfrom uninotifier.tools import web_smoke\n"
+             "try:\n    web_smoke._home()\nexcept SystemExit as e:\n    print('refused', e)\n")
+    done = subprocess.run([sys.executable, "-c", probe], capture_output=True, text=True, timeout=120,
+                          cwd=str(root.parents[2]), env={**os.environ, "PYTHONPATH": str(root.parents[1])})
+    assert "refused" in done.stdout, done.stdout + done.stderr
