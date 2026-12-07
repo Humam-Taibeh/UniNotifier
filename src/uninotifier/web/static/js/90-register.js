@@ -7,7 +7,7 @@
    `reg.draft`, not in the page). Nothing reaches the portal from here except "Start watching" and "Register this one",
    each after a clear "what changes"; checking only reads, practice only plays on a made-up portal. Every part that
    needs explaining has an (i): it opens a short note instead of a line of text under it. */
-const reg = { tab: "", began: false, draft: null, busy: "", sure: -1, timer: null, watch: 24, openCourse: new Set(), showBlocked: false };
+const reg = { tab: "", began: false, draft: null, busy: "", sure: -1, timer: null, watch: 24, openCourse: new Set(), showBlocked: false, view: {} };
 const REG_DAYS = { en: { Sun: "Sun", Mon: "Mon", Tue: "Tue", Wed: "Wed", Thu: "Thu", Sat: "Sat" },
                    ar: { Sun: "الأحد", Mon: "الاثنين", Tue: "الثلاثاء", Wed: "الأربعاء", Thu: "الخميس", Sat: "السبت" } };
 const REG_TIMES = (() => { const out = []; for (let m = 7 * 60; m <= 19 * 60; m += 30) out.push(`${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`); return out; })();
@@ -266,7 +266,96 @@ function regBrowse(d, look) {
     blocked.length && reg.showBlocked ? card({ class: "card list" }, blocked.map(course)) : null);
 }
 
+const REG_ORDER = ["Sun", "Mon", "Tue", "Wed", "Thu", "Sat"];
+const regMin = (m) => (m === null || m === undefined ? "–" : `${Math.floor(m / 60)}:${String(m % 60).padStart(2, "0")}`);
+const regEntryId = (e) => `${e.code}|${e.section}|${e.day}|${e.start}|${e.end}`;
+
+function regWhen(side) {
+  /* One side of a change in words: "Section 2 · Mon (online), Wed 11:00–12:30". */
+  const days = REG_DAYS[prefs.lang] || REG_DAYS.en;
+  const comma = prefs.lang === "ar" ? "، " : ", ";
+  const times = (side.slots || []).map((s) => s.days.map(([d, held]) => (days[d] || d) + (held === "online" ? ` (${t("onlineTag")})` : "")).join(comma)
+    + " \u2066" + regMin(s.start) + "–" + regMin(s.end) + "\u2069");          // the time range always reads left to right
+  return [t("regSection", { s: (side.sections || []).join(", ") }), ...times].join(" · ");
+}
+
+function regCompareGrid(o, view) {
+  /* The week you hold, the new one, or the new one with what changed marked: a row per time, a column per day of either
+     week. A new class is filled with the accent and says what was there; a class that leaves is struck through. */
+  const days = REG_DAYS[prefs.lang] || REG_DAYS.en;
+  const all = [...o.now, ...o.new];
+  const cols = REG_ORDER.filter((d) => all.some((e) => e.day === d));
+  const blocks = [...new Map(all.map((e) => [`${e.start}-${e.end}`, [e.start, e.end]])).values()].sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+  if (!cols.length) return h("p", { class: "muted small", text: t("regEmptyWeek") });
+  const nowIds = new Set(o.now.map(regEntryId)), newIds = new Set(o.new.map(regEntryId));
+  const at = (list, d, b) => list.filter((e) => e.day === d && e.start === b[0] && e.end === b[1]);
+  const online = (e) => (e.held === "online" ? h("span", { class: "wk-online", text: t("onlineTag") }) : null);
+  const cell = (d, b) => {
+    const shown = at(view === "now" ? o.now : o.new, d, b);
+    const gone = view === "diff" ? at(o.now, d, b).filter((e) => !newIds.has(regEntryId(e))) : [];
+    if (!shown.length && !gone.length) return h("td", { class: "none", text: "·" });
+    if (!shown.length) return h("td", { class: "wk-gone", dir: "auto" }, h("s", { text: gone[0].name }), h("span", { class: "wk-note", text: t("regLeaves") }));
+    const e = shown[0];
+    const changed = view === "now" ? !newIds.has(regEntryId(e)) : !nowIds.has(regEntryId(e));
+    if (!changed) return h("td", { dir: "auto" }, e.name, online(e));
+    const was = gone[0];
+    const note = view === "now" ? t("regLeaves") : !was ? t("regNew")
+      : t("regWas", { x: was.code === e.code ? t("regSection", { s: was.section }) : was.name });
+    return h("td", { class: view === "now" ? "wk-gone" : "wk-new", dir: "auto" }, e.name, online(e), h("span", { class: "wk-note", dir: "auto", text: note }));
+  };
+  return h("div", { class: "week-wrap" }, h("table", { class: "week-table compare" },
+    h("thead", {}, h("tr", {}, h("th", {}), cols.map((d) => h("th", { text: days[d] || d })))),
+    h("tbody", {}, blocks.map((b) => h("tr", {}, h("th", { class: "time", dir: "ltr", text: `${regMin(b[0])}–${regMin(b[1])}` }), cols.map((d) => cell(d, b)))))));
+}
+
+function regStats(o) {
+  const a = o.stats.now, b = o.stats.new;
+  const pair = (x, y, f) => (x === y ? f(y) : `${f(x)} → ${f(y)}`);
+  return h("div", { class: "reg-stats" }, [
+    [t("regStatHours"), pair(a.hours, b.hours, String)], [t("regStatDays"), pair(a.days, b.days, String)],
+    [t("regStatStart"), pair(a.first, b.first, regMin)], [t("regStatEnd"), pair(a.last, b.last, regMin)]]
+    .map(([k, v]) => h("div", { class: "reg-stat" }, h("span", { text: k }), h("strong", { dir: "ltr", text: v }))));
+}
+
+function regLegend() {
+  return h("div", { class: "reg-legend" }, [["", "regLegSame"], ["wk-new", "regLegNew"], ["wk-gone", "regLegGone"]]
+    .map(([c, k]) => h("span", {}, h("i", { class: "swatch " + c, "aria-hidden": "true" }), t(k))));
+}
+
+function regChangeList(o) {
+  return h("ol", { class: "reg-changes" }, o.changes.map((c) => h("li", {}, h("strong", { dir: "auto", text: c.name }),
+    c.kind === "swap" ? h("span", { class: "muted small", dir: "auto" }, h("s", { text: regWhen(c.from) }), " → ", regWhen(c.to))
+      : h("span", { class: "muted small", dir: "auto", text: t(c.kind === "add" ? "regJoins" : "regLeavesWeek") + " · " + regWhen(c.kind === "add" ? c.to : c.from) }))));
+}
+
 function regOptionCard(o, i) {
+  /* One schedule: its totals now and new, the week (now / new / changes), each change in words, the rules it keeps or
+     breaks, and the one button. A week identical to yours says so and has nothing to press. */
+  if (!o.now || !o.new || !o.stats || !o.changes) return regOptionCardOld(o, i);         // a look saved by an older version
+  const sure = reg.sure === i, view = o.same ? "new" : (reg.view[i] || "diff"), n = o.changes.length;
+  return card({ class: "card padded reg-option" + (o.custom ? " custom" : "") },
+    h("div", { class: "reg-head" }, h("strong", { class: "grow", dir: "auto", text: o.custom ? t("regYourChoice", { x: o.label }) : t("regOption", { n: i + 1 }) }),
+      h("span", { class: "reg-seat" + (o.same ? "" : " open"), text: o.same ? t("regSame") : n === 1 ? t("regOneChange") : t("regNChanges", { n }) }),
+      infoButton("regChanges")),
+    o.waits ? h("p", { class: "reg-waits", text: t("regWaitsNote") }) : null,
+    regStats(o),
+    o.same ? null : segmented(t("regWhichWeek"), [["now", t("regViewNow")], ["new", t("regViewNew")], ["diff", t("regViewDiff")]], view,
+      (v) => { reg.view[i] = v; render(); }),
+    regCompareGrid(o, view),
+    o.same ? null : regLegend(),
+    o.same ? h("p", { class: "muted", text: t("regNoChange") }) : regChangeList(o),
+    o.gives_up.length ? h("ul", { class: "reg-rules broken" }, o.gives_up.map((x) => h("li", { dir: "auto", text: t("regBreaks", { x }) })))
+      : h("p", { class: "reg-ok small", text: t("regRulesHold") }),
+    o.same ? h("button", { type: "button", class: "btn", disabled: true, text: t("regNothingToDo") })
+      : h("button", { type: "button", class: "btn danger-btn" + (sure ? " sure" : ""), disabled: !!reg.busy || null,
+        onClick: async () => {
+          if (!sure) { reg.sure = i; render(); return; }
+          reg.sure = -1;
+          const a = await regAct({ action: "use", option: i }, "use"); regTake(a); if (a) notify(t("regOn")); render();
+        }, text: sure ? t("regSure") : o.waits ? t("regWatchSwap") : t("regUse") }));
+}
+
+function regOptionCardOld(o, i) {
   const sure = reg.sure === i;
   const changes = o.drops.length || o.adds.length;
   return card({ class: "card padded reg-option" + (o.custom ? " custom" : "") },

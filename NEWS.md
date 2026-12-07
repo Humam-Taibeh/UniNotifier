@@ -4,6 +4,9 @@ What is new, in plain words, for the people who use UniNotifier. The bot shows t
 does not have yet when it tells its owner that a new version is ready (newest first; one entry is
 `## YYYY-MM-DD — Title`, then the text). The full list of changes is in [CHANGELOG.md](CHANGELOG.md).
 
+## 2026-12-07 — See your week before and after
+- **Register shows your week now and the new one side by side**: switch between Now, New and Changes, see what moves, what joins and what leaves, and the hours and days before and after. If an option is the same as your week, it says so and there is nothing to press.
+
 ## 2026-12-07 — A calmer app, looking at everything every minute
 - 👀 **Courses, Marks and Absences are one place**, with a switch at the top. Reminders are under Today; Me holds your GPA, plan, tools and settings, once.
 - ⏱️ **Everything is looked at every minute**, so there are no check buttons any more. Every task and reminder shows the exact time left.

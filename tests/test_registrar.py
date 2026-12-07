@@ -708,6 +708,37 @@ def test_an_option_never_lists_a_course_you_already_hold_as_an_add():
     option = register._option(held, best)
     assert option["adds"] == [] and option["drops"] == [], f"an unchanged week was shown as a change: {option['adds']} {option['drops']}"
     assert "النماذج التحسينية" in option["courses"], "the locked course is still part of the week shown"
+    assert option["same"] is True and option["changes"] == [] and option["now"] == option["new"], "an identical week says so"
+    assert any(e["name"] == "النماذج التحسينية" for e in option["now"]), "the locked course is drawn in the week you hold"
+
+
+def test_an_option_shows_the_week_you_hold_the_new_week_and_each_change():
+    """Now vs new: a section swap reads as one change (from, to), not as an add; an add and a drop say which; both
+    weeks are drawn entry by entry with how each day is held; the totals are given for both weeks."""
+    from uninotifier.web import register
+    offers = term_offers()
+    rows = [rs.Registered("1000001", "تراكيب البيانات", 3.0, "2", "نظري", True, rs.parse_slots("[ 11:00_12:30 ] ن (و) ر (و)")),
+            rs.Registered("1000002", "نظم الحوسبة", 3.0, "2", "نظري", True, rs.parse_slots("[ 09:30_11:00 ] ن (ن) ر (م)")),
+            rs.Registered("1000004", "علم الادراك", 3.0, "1", "نظري", True, rs.parse_slots("[ 12:30_14:00 ] ح (و) ث (و)"))]
+    held, locked = autoregister._split_held(rows, offers, {})
+    by = {o.code: o for o in offers}
+    first = lambda code, n: next(s for s in by[code].activities["نظري"] if s.number == n)  # noqa: E731
+    new = [p for p in held if p.code not in ("1000001", "1000004")]
+    new += [rp.Pick("1000001", "تراكيب البيانات", 3.0, (first("1000001", "1"),), "must"),
+            rp.Pick("1000005", "استرجاع المعلومات", 3.0, (first("1000005", "1"),), "want")]
+    days, a, b, gap, violations, _ = rp._measure(new, rp.Goal())
+    option = register._option(held, rp.Schedule(tuple(new), 9.0, (), violations, days, a, b, gap))
+    kinds = {c["name"]: c for c in option["changes"]}
+    assert set(kinds) == {"تراكيب البيانات", "استرجاع المعلومات", "علم الادراك"} and option["same"] is False
+    swap = kinds["تراكيب البيانات"]
+    assert swap["kind"] == "swap" and swap["from"]["sections"] == ["2"] and swap["to"]["sections"] == ["1"]
+    assert swap["to"]["slots"] == [{"days": [["Sun", "campus"], ["Tue", "campus"]], "start": 570, "end": 660}]
+    assert kinds["استرجاع المعلومات"]["kind"] == "add" and kinds["علم الادراك"]["kind"] == "drop"
+    assert {"name": "نظم الحوسبة", "day": "Mon", "held": "online"}.items() <= next(
+        e for e in option["new"] if e["name"] == "نظم الحوسبة" and e["day"] == "Mon").items()
+    assert [e["day"] for e in option["now"]] == sorted((e["day"] for e in option["now"]), key=rs.WEEK.index), "a week reads Sun first"
+    assert option["stats"]["now"] == {"hours": 9.0, "days": 4, "first": 570, "last": 840}, "Mon is online but Wed is a campus day"
+    assert option["stats"]["new"]["hours"] == 9.0 and option["stats"]["new"]["days"] == 4, "a blended day counts as a campus day"
 
 
 def test_the_register_page_walks_from_a_goal_to_a_yes():
