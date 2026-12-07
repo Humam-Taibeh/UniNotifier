@@ -483,6 +483,18 @@ def _walk_unreachable(page, where: str, problems: list, shots: Path | None, name
         problems.append(f"{where}: the unreachable note stays after the PC answers")
 
 
+def _big_png(width: int = 2400, height: int = 1800) -> bytes:
+    """A large plain PNG (what a full-page screenshot of the portal looks like to the page)."""
+    import struct
+    import zlib
+    row = bytes([0]) + bytes([31, 118, 210]) * width
+    raw = row * height
+    def chunk(kind, body):
+        return struct.pack(">I", len(body)) + kind + body + struct.pack(">I", zlib.crc32(kind + body) & 0xFFFFFFFF)
+    head = bytes([137, 80, 78, 71, 13, 10, 26, 10])
+    return head + chunk(b"IHDR", struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0)) + chunk(b"IDAT", zlib.compress(raw, 1)) + chunk(b"IEND", b"")
+
+
 def _walk_register(page, where: str, problems: list, shots: Path | None, name: str) -> None:
     """Register for me as a person uses it: begin (the first time), answer the questions on one page, save, then the
     portal's courses with their sections, choose a full one, and see it as an option in the Schedule tab."""
@@ -490,6 +502,7 @@ def _walk_register(page, where: str, problems: list, shots: Path | None, name: s
     from uninotifier import regplanner, regsections, regsim
     from uninotifier.web import register
     from uninotifier import registration_watch
+    registration_watch.keep_picture(_big_png())
     registration_watch.observe(True)                                  # open: the courses read are shown (closed shows the watch's picture instead)
     taught = [regsections.parse_section(["", "1", "[ 09:30_11:00 ] ح (و) ث (و)", "room 1", "Dr. Invented", "نظري", "مفتوحة", "12"]),
               regsections.parse_section(["", "2", "[ 11:00_12:30 ] ن (و) ر (ن)", "room 2", "Dr. Other", "نظري", "مغلقة", "0"])]
@@ -529,6 +542,16 @@ def _walk_register(page, where: str, problems: list, shots: Path | None, name: s
     page.wait_for_timeout(700)
     if not page.locator(".reg-browse").count():
         problems.append(f"{where}: saving did not open the portal's courses")
+    wide = page.evaluate("document.documentElement.scrollWidth - window.innerWidth")
+    if wide > 1:
+        problems.append(f"{where}: the registration picture makes Register {wide}px wider than the screen")
+    if page.locator(".reg-picture img").count() and page.locator(".reg-picture img").first.bounding_box()["height"] > 200:
+        problems.append(f"{where}: the registration picture is taller than a small thumbnail")
+    for tab_index in (1, 0):
+        page.locator(".reg-tabs [role=radio]").nth(tab_index).click(timeout=4000)
+        page.wait_for_timeout(250)
+        if page.locator(".reg-tabs [role=radio]").nth(tab_index).get_attribute("aria-checked") != "true":
+            problems.append(f"{where}: the Register tab {tab_index} did not respond to a tap")
     else:
         page.locator(".rb-course-head").first.click()                 # its sections: who teaches, when, seats
         page.wait_for_timeout(200)

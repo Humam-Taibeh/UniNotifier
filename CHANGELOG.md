@@ -6,6 +6,9 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+- **The registration picture no longer fills the screen**: the portal's full-page screenshot is shown as a small thumbnail inside its card (it had made the page thousands of pixels wide, so the tabs could not be tapped on a phone). The browser check now loads a huge picture to prove it.
+
 ### Changed
 - **Register shows what the minute watch saw, with nothing to press**: the Check the portal button and the Open the registration portal button are gone; the page says whether registration is open, when the portal was last read, and shows the registration page as the last look saw it. The three tabs stay at the top, the switched-off pill is hidden, and when registration is open the courses are read once by themselves as the page opens. The Degree plan no longer repeats next term (Register has it) and shows this term first, counted as passed.
 
