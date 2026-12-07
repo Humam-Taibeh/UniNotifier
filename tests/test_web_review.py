@@ -373,3 +373,11 @@ def test_every_text_the_app_asks_for_exists_in_both_languages():
     done = subprocess.run([node, "-"], input=program, capture_output=True, text=True, encoding="utf-8", timeout=180)
     assert done.returncode == 0, done.stderr
     assert done.stdout.strip() == "[]", done.stdout
+
+
+def test_the_complicated_places_explain_themselves():
+    """An "i" next to the parts a student has to work out: the GPA, this term's marks, a course's marks, absences,
+    the record's terms, the attendance tables (each text in both languages: the key-scan test above)."""
+    js = app_js()
+    for key in ("gpaNow", "termMarks", "marksSoFar", "everyCourse", "everyTerm", "attByCourse"):
+        assert f'infoButton("{key}")' in js, key

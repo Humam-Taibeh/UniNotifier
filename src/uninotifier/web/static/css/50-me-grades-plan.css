@@ -171,6 +171,7 @@ details.term > summary b { min-width: 40px; text-align: end; }
 details.term > summary .muted { min-width: 40px; text-align: end; }
 details.term[open] { background: var(--bg); padding-bottom: 10px; }
 .card.amber-card { background: var(--amber-soft); color: var(--amber-ink); box-shadow: none; }
+.label .info-btn, .small .info-btn,
 .marks-card .head .info-btn { margin-inline-start: 6px; vertical-align: -3px; }
 .note { padding: 12px 14px; border-radius: 16px; font-size: 13px; line-height: 1.5; }
 .note.amber { background: var(--amber-soft); color: var(--amber-ink); }

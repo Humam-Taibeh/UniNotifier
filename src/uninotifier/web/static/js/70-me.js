@@ -39,7 +39,7 @@ function initials(name) {
 function viewGrades(gr) {
   const parts = [pageHead(t("grades"), t("gradesSub")), coursesSwitch()];
   parts.push(enter(card({ class: "card summary" },
-    h("div", { class: "grow" }, h("span", { class: "label", text: t("gpaNow") }), h("b", { class: "big num", text: fmtNumber(gr.cumulative, 2) }), ofFour(gr.cumulative)),
+    h("div", { class: "grow" }, h("span", { class: "label" }, t("gpaNow"), infoButton("gpaNow")), h("b", { class: "big num", text: fmtNumber(gr.cumulative, 2) }), ofFour(gr.cumulative)),
     h("a", { href: "#need", class: "btn primary inline", text: t("need") })), 1));
   const rows = gr.courses.map((c) => {
     const [mark] = marksSummary(c);
@@ -52,7 +52,7 @@ function viewGrades(gr) {
         h("span", { class: "bar" + (low ? " amber" : "") }, h("i", { style: `width:${pct.toFixed(0)}%` }))),
       h("span", { class: "end num" + (base === null ? " muted" : low ? " amber" : ""), text: base === null ? t("notYet") : mark }));
   });
-  parts.push(enter(h("section", { class: "stack" }, sectionTitle(t("termMarks")),
+  parts.push(enter(h("section", { class: "stack" }, sectionTitle(t("termMarks"), infoButton("termMarks")),
     card({ class: "card list" }, rows.length ? rows : h("p", { class: "empty", text: t("noMarks") }))), 2));
   return h("div", { class: "page narrow" }, parts);
 }
@@ -379,7 +379,7 @@ function viewAttendance(w) {
   const parts = [pageHead(t("attendance"), close ? t("attendanceClose", { n: total }) : total === 1 ? t("attendanceSum1") : t("attendanceSum", { n: total })), coursesSwitch()];
   let i = 1;
   if (w.question) parts.push(enter(attendCard(w.question, w.now), i++));
-  parts.push(enter(h("section", { class: "stack" }, sectionTitle(t("everyCourse")),
+  parts.push(enter(h("section", { class: "stack" }, sectionTitle(t("everyCourse"), infoButton("everyCourse")),
     card({ class: "card list" }, w.attendance.length ? w.attendance.map((a) => h("div", { class: "row abs-row state-" + a.state },
       h("span", { class: "body" },
         h("span", { class: "line" }, h("span", { class: "title", dir: "auto", text: inLang(a.course, a.course_ar) }),
@@ -489,6 +489,6 @@ function termsSection(terms) {
       icon("down", 14)),
     term.courses.map((c) => h("div", { class: "line kv" }, h("span", { class: "grow", dir: "auto", text: nm(c) }),
       h("b", { class: "num" + (c.passed === false ? " danger" : ""), text: c.mark === null || c.mark === undefined ? "—" : num(c.mark) })))));
-  return h("section", { class: "stack" }, sectionTitle(t("everyTerm"), h("span", { class: "muted small", text: t("termGpa") })),
+  return h("section", { class: "stack" }, sectionTitle(t("everyTerm"), h("span", { class: "muted small" }, t("termGpa"), infoButton("everyTerm"))),
     card({ class: "card list terms" }, rows));
 }

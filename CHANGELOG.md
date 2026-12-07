@@ -7,6 +7,7 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Added
+- **More explanations**: an "i" next to the GPA, this term's marks, a course's marks, the absences and the record's terms says in plain words how each figure is worked out.
 - **A course's marks part by part**: the coursework from the site, the midterm (or, for a course you mark as having no midterm, the quizzes you type: a name, the mark, what it is out of), participation as the rest of the coursework, and the final exam as the course mark less the coursework once results are out. When your own parts add up to more than the site's coursework the page says so; the site's figure is the one used. An "i" next to Marks so far explains it.
 - **Attendance lecture by lecture and week by week**: under Absences, each course opens to a table of its lectures since the bot started asking (date, day, present, absent or not answered), and each week (Sunday first, the newest open) lists its days with every course marked. A (?) says where the answers come from.
 - **Updates keep the picture a message came with**: with the app alone there is no chat to show the screenshot an alert, a notice or Moodle looking different was sent with, so the feed keeps it beside the entry (a picture sent right after its message joins it) and a Picture button opens it. Only real PNG or JPEG pictures under 8 MB are kept, a picture goes when its entry leaves the feed, and it is served to paired devices only, by the entry's id.
