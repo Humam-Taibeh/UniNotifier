@@ -185,3 +185,29 @@ def test_a_word_used_twice_in_a_sentence_is_filled_in_both_places():
     done = subprocess.run([node, "-"], input=program, capture_output=True, text=True, encoding="utf-8", timeout=180)
     assert done.returncode == 0, done.stderr
     assert json.loads(done.stdout) == "Same time as Course B. What about Course B?"
+
+
+def test_register_names_courses_in_the_apps_language_and_puts_your_choices_next():
+    """Register gives the English name of each course it shows where one is known (by its portal code, never by
+    comparing names); the English page uses it and shows an Arabic-only name right to left; your own courses come
+    first, then the ones in your choices (marked), then the rest."""
+    from uninotifier.web import data, register
+    kept = (data.Names, data._transcript_plan, data._saved_state)
+
+    class FakeNames:
+        def __init__(self, *a):
+            self.en = {"1000001": "Data Structures"}
+    data.Names, data._transcript_plan, data._saved_state = FakeNames, lambda: (None,), dict
+    try:
+        look = {"catalog": [{"code": "1000001", "name": "تراكيب البيانات"}, {"code": "1000002", "name": "نظم الحوسبة"}],
+                "rows": [{"code": "1000003", "name": "مادة"}]}
+        assert register._names_en(look) == {"1000001": "Data Structures"}, "only the codes known, nothing guessed"
+        assert register._names_en({}) == {}
+        data.Names = lambda *a: (_ for _ in ()).throw(OSError("no plan"))
+        assert register._names_en(look) == {}, "no names: the page shows the portal's, it does not fail"
+    finally:
+        data.Names, data._transcript_plan, data._saved_state = kept
+    js = app_js()
+    assert "regNames = d.names_en || {}" in js and 'dir: regNameDir(regName(c.code, c.name))' in js
+    assert 'wanted.has(c.code) ? 1' in js and 't("regInChoices")' in js
+    assert "e.name, online(e)" not in js and 'text: c.name })' not in js, "no portal name drawn as it is where an English one may exist"

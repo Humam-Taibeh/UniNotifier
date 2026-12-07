@@ -81,6 +81,21 @@ def _passed_hours():
         return None
 
 
+def _names_en(look: dict) -> dict:
+    """The English name of each course the look shows, by its portal code, where one is known (Moodle and your
+    timetable name the courses you have or had; one still to take has only its Arabic name, shown as it is)."""
+    codes = {str(c.get("code")) for key in ("catalog", "courses", "rows") for c in look.get(key) or [] if isinstance(c, dict)}
+    if not codes:
+        return {}
+    try:
+        from uninotifier.web import data
+        names = data.Names(data._transcript_plan()[0], data._saved_state())
+    except Exception as e:
+        log.info("Register page: English course names could not be read (%s)", type(e).__name__)
+        return {}
+    return {code: names.en[code] for code in codes if names.en.get(code)}
+
+
 def screen() -> dict:
     from uninotifier.bot import portal_flow
     raw = autoregister._read(autoregister.GOAL_FILE)
@@ -92,7 +107,7 @@ def screen() -> dict:
                                               "held", "limits")} if look else None,
             "looking": _state["looking"], "busy": portal_flow._portal_lock.locked(),
             "login": portal.credentials() is not None, "courses": candidates(), "watch": registration_watch.summary(),
-            "passed_hours": _passed_hours(),
+            "passed_hours": _passed_hours(), "names_en": _names_en(look) if look else {},
             "practice": [{"id": k, "title": t, "about": a} for k, t, a in regsim.SCENARIOS], "days": list(rs.WEEK)}
 
 
@@ -480,7 +495,7 @@ def _choose(request: dict) -> tuple:
     days, first, last, gap, violations, _span = rp._measure(picks, goal)
     schedule = rp.Schedule(tuple(picks), hours, (), violations, days, first, last, gap)
     option = {**_option(held, schedule), "custom": True, "waits": not section.usable(),
-              "label": f"{offer.name}, section {section.number}"}
+              "label": f"{offer.name}, section {section.number}", "choice": {"code": code, "name": offer.name, "section": number}}
     pins = {p.code: sorted({s.number for s in p.sections}) for p in picks if p.kind != "locked"}
     options, all_pins = list(look.get("options") or []), list(look.get("pins") or [])
     keep = [i for i, o in enumerate(options) if not o.get("custom")]
