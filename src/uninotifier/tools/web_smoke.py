@@ -14,6 +14,7 @@ home with a made-up timetable, tasks, marks and updates.
 
 import json
 import os
+import re
 import sys
 import tempfile
 import threading
@@ -798,6 +799,14 @@ def _walk_register(page, where: str, problems: list, shots: Path | None, name: s
     page.wait_for_timeout(200)
     if page.locator(".reg-free-item").count() != 1:
         problems.append(f"{where}: a time kept free is not listed")
+    no_breaks = page.locator("[role=radio]", has_text=re.compile("^(No breaks|بدون استراحات)$"))   # zero is a choice, not "nothing"
+    if no_breaks.count() != 1:
+        problems.append(f"{where}: the longest wait has no No breaks choice")
+    else:
+        no_breaks.click()
+        page.wait_for_timeout(200)
+        if no_breaks.get_attribute("aria-checked") != "true":
+            problems.append(f"{where}: No breaks does not stay chosen when tapped")
     page.locator(".reg-head .info-btn").first.click()                 # the (i) beside a title opens a short note
     page.wait_for_timeout(250)
     if not page.locator(".sheet .info-text").count():
@@ -814,6 +823,9 @@ def _walk_register(page, where: str, problems: list, shots: Path | None, name: s
         page.screenshot(path=str(shots / f"{name}-register-choices.png"), full_page=True)
     page.locator(".reg-save .btn.primary").click()                    # saved from anywhere on the page, no steps to walk back
     page.wait_for_timeout(700)
+    from uninotifier import autoregister
+    if (autoregister._read(autoregister.GOAL_FILE).get("prefs") or {}).get("max_gap") != 0:
+        problems.append(f"{where}: No breaks was not saved as a longest wait of zero")
     if not page.locator(".reg-browse").count():
         problems.append(f"{where}: saving did not open the portal's courses")
     wide = page.evaluate("document.documentElement.scrollWidth - window.innerWidth")

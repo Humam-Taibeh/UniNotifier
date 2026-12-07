@@ -1403,3 +1403,42 @@ def test_a_look_reads_the_page_offers_what_fits_says_what_to_let_go_and_never_le
         register.LOOK_FILE, regdriver.Session, failsafe.bug = kept
         register.log.disabled = False
         restore(keep)
+
+
+def test_no_breaks_keeps_classes_back_to_back_as_a_wish_or_a_must():
+    """"No breaks" is a longest wait of zero: classes of a day follow one another (the university's times touch, 09:30
+    after 08:00-09:30). As a wish a week with a break bends and says so in words; made firm, a course that would leave a
+    break stays out; when nothing fits, letting breaks back in is suggested. Zero is kept everywhere, never read as
+    "let the app choose"."""
+    from uninotifier.web import register
+    two = [offer("1000001", "تراكيب البيانات", sec("1", "[ 08:00_09:30 ] ن (و) ر (و)"), sec("2", "[ 11:00_12:30 ] ن (و) ر (و)")),
+           offer("1000002", "نظم الحوسبة", sec("1", "[ 09:30_11:00 ] ن (و) ر (و)"))]
+    want2 = [{"code": "1000001", "name": "a"}, {"code": "1000002", "name": "b"}]
+    wish = rp.goal_from_dict({"wants": want2, "hours": [6, 6], "prefs": {"max_gap": 0}})
+    assert wish.prefs.max_gap == 0, "zero is no breaks, not nothing"
+    best = rp.solve(wish, two).best
+    assert best.violations == () and best.hours == 6, "back to back: 08:00-09:30 then 09:30-11:00 (or 09:30 then 11:00)"
+    two[0].activities["نظري"] = (sec("2", "[ 14:00_15:30 ] ن (و) ر (و)"),)
+    bent = rp.solve(wish, two).best
+    assert bent.hours == 6 and any(v.endswith("3:00 break, and you asked for no breaks") for v in bent.violations), bent.violations
+    firm = rp.goal_from_dict({"wants": want2, "hours": [3, 6], "prefs": {"max_gap": 0, "firm": ["max_gap"]}})
+    assert rp.solve(firm, two).best.hours == 3, "made firm, the course that would leave a break stays out"
+    raw, problem = register._clean_goal({"wants": want2, "hours": [3, 6], "prefs": {"max_gap": 0, "firm": ["max_gap"]}})
+    assert not problem and raw["prefs"]["max_gap"] == 0, "the choices keep zero"
+    assert register._goal_view(raw)["prefs"]["max_gap"] == 0, "and show it back as no breaks"
+    for bad in (-5, 601, "x", True):
+        _, problem = register._clean_goal({"wants": want2, "hours": [3, 6], "prefs": {"max_gap": bad}})
+        assert problem, f"{bad!r} is refused"
+    rules = (Path(register.__file__).parent / "static" / "js" / "93-register-rules.js").read_text(encoding="utf-8")
+    assert '["0", t("regNoBreaks")]' in rules and 'p.max_gap != null' in rules, "the choice exists and zero is shown chosen"
+
+
+def test_when_no_breaks_leaves_nothing_letting_breaks_back_is_suggested():
+    from uninotifier.web import register
+    two = [offer("1000001", "تراكيب البيانات", sec("1", "[ 08:00_09:30 ] ن (و) ر (و)")),
+           offer("1000002", "نظم الحوسبة", sec("1", "[ 14:00_15:30 ] ن (و) ر (و)"))]
+    goal = rp.goal_from_dict({"wants": [{"code": "1000001", "name": "a", "must": True}, {"code": "1000002", "name": "b", "must": True}],
+                              "hours": [6, 6], "prefs": {"max_gap": 0, "firm": ["max_gap"]}})
+    snapshot = autoregister.Snapshot(two, [], [], [], rp.solve(goal, two), goal, [], [], (None, None))
+    texts = [h["text"] for h in register._suggestions(snapshot, goal)]
+    assert any(x.startswith("If you allow breaks between classes, this works") for x in texts), texts

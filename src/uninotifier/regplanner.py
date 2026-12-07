@@ -142,9 +142,15 @@ def goal_from_dict(data: dict) -> Goal:
             raise ValueError("a free time must end after it starts")
         free.append((item["day"], start, end))
     prefs.free = tuple(free)
-    prefs.max_gap = int(p["max_gap"]) if p.get("max_gap") else None
-    if prefs.max_gap is not None and not 0 < prefs.max_gap <= 600:
-        raise ValueError("the longest wait must be between 1 and 600 minutes")
+    gap = p.get("max_gap")
+    if gap is None or gap == "":
+        prefs.max_gap = None                        # let the app choose
+    elif isinstance(gap, bool) or not isinstance(gap, (int, float, str)) or not str(gap).strip().isdigit():
+        raise ValueError("the longest wait must be a number of minutes")
+    else:
+        prefs.max_gap = int(gap)                    # 0 = no breaks: the classes of a day follow one another
+        if not 0 <= prefs.max_gap <= 600:
+            raise ValueError("the longest wait must be between 0 (no breaks) and 600 minutes")
     prefs.avoid_teachers = tuple(str(x).strip()[:80] for x in p.get("avoid_teachers") or () if str(x).strip())
     prefs.firm = tuple(p.get("firm") or ())
     if any(x not in FIRM_KEYS for x in prefs.firm):
@@ -297,7 +303,8 @@ def _measure(picks: list, goal: Goal) -> tuple:
         waits = [max(0, b[0] - a[1]) for a, b in zip(spans, spans[1:])]
         gap += sum(waits)
         if prefs.max_gap is not None and waits and max(waits) > prefs.max_gap:
-            violations.append(f"{day} has a {rs.clock(max(waits))} wait, more than {rs.clock(prefs.max_gap)}")
+            violations.append(f"{day} has a {rs.clock(max(waits))} break, and you asked for no breaks" if prefs.max_gap == 0
+                              else f"{day} has a {rs.clock(max(waits))} wait, more than {rs.clock(prefs.max_gap)}")
         if prefs.earliest is not None and spans[0][0] < prefs.earliest:
             violations.append(f"{day} starts {rs.clock(spans[0][0])}, before {rs.clock(prefs.earliest)}")
         if prefs.latest is not None and max(e for _, e in spans) > prefs.latest:
@@ -390,7 +397,7 @@ def _breaks_firm(prefs: Prefs, measured: tuple, picks: list, holding: dict) -> b
     days, _first, _last, _gap, violations, _span = measured
     if "max_days" in prefs.firm and prefs.max_days is not None and len(days) > prefs.max_days:
         return True
-    return "max_gap" in prefs.firm and any(" wait, more than " in v for v in violations)
+    return "max_gap" in prefs.firm and any(" wait, more than " in v or "you asked for no breaks" in v for v in violations)
 
 
 def _is_excluded(goal: Goal, code: str, name: str) -> bool:

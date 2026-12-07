@@ -51,7 +51,7 @@ def _goal_view(raw: dict) -> dict:
             "prefs": {"earliest": str(prefs.get("earliest") or ""), "latest": str(prefs.get("latest") or ""),
                       "max_days": prefs.get("max_days") or None, "style": prefs.get("style") if prefs.get("style") in ("few", "light") else "", "avoid_days": list(prefs.get("avoid_days") or []),
                       "prefer_days": list(prefs.get("prefer_days") or []), "never_days": list(prefs.get("never_days") or []),
-                      "free": [f for f in prefs.get("free") or [] if isinstance(f, dict)], "max_gap": prefs.get("max_gap") or None,
+                      "free": [f for f in prefs.get("free") or [] if isinstance(f, dict)], "max_gap": gap if isinstance(gap := prefs.get("max_gap"), int) and not isinstance(gap, bool) else None,
                       "avoid_teachers": list(prefs.get("avoid_teachers") or []), "firm": list(prefs.get("firm") or [])}}
 
 
@@ -302,6 +302,9 @@ def _suggestions(snapshot: autoregister.Snapshot, goal: rp.Goal) -> list:
         tries.append((f"let a lecture end after {rs.clock(prefs.latest)}", replace(goal, prefs=replace(prefs, latest=None))))
     if prefs.max_days is not None:
         tries.append((f"come more than {prefs.max_days} days", replace(goal, prefs=replace(prefs, max_days=None))))
+    if prefs.max_gap is not None:
+        tries.append(("allow breaks between classes" if prefs.max_gap == 0 else f"wait longer than {rs.clock(prefs.max_gap)} between classes",
+                      replace(goal, prefs=replace(prefs, max_gap=None))))
     if prefs.avoid_days:
         tries.append(("come on a day you would rather skip", replace(goal, prefs=replace(prefs, avoid_days=()))))
     if goal.hours_min > 3:
