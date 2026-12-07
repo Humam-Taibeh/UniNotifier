@@ -63,12 +63,16 @@ def candidates() -> list:
     return out
 
 
+RUN_ENDS = {"done": "done", "confirm failed": "failed", "stopped after errors": "errors", "deadline reached": "ended"}
+
+
 def _status(raw: dict, run: dict) -> str:
-    """off | waiting (registration is not open) | working | asks (it needs your yes) | done | stopped"""
+    """off | waiting (registration is not open) | working | asks (it needs your yes) | done | failed (confirming went
+    wrong: it stopped and will not try again) | errors (it stopped after errors) | ended (the watching time is over)"""
     if autoregister.armed(raw):
         status = run.get("status")
         return "waiting" if status in ("closed", "unavailable", None) else "asks" if status == "asks" else "working"
-    return "done" if run.get("status") == "done" else "off"
+    return RUN_ENDS.get(run.get("status"), "off")
 
 
 def _passed_hours():
@@ -307,11 +311,14 @@ def _look_thread(goal: rp.Goal, lock, deep: bool = False) -> None:
         result.update(state=outcome.kind, text=_words(outcome.text))
         if snapshot is not None:
             plan = snapshot.plan
-            options = [(s, _option(snapshot.held, s)) for s in plan.schedules[:OPTIONS] if any(p.kind != "locked" for p in s.picks)]
+            # changes you staged on the portal and did not confirm: nothing is offered on top of them until they are
+            # confirmed or thrown away there (the courses and sections are still shown)
+            waiting = outcome.kind == "unconfirmed"
+            options = [] if waiting else [(s, _option(snapshot.held, s)) for s in plan.schedules[:OPTIONS] if any(p.kind != "locked" for p in s.picks)]
             result.update(
                 options=[o for _, o in options],
                 pins=[_pins(s.picks) for s, _ in options],
-                help=[] if options else _suggestions(snapshot, snapshot.goal),
+                help=[] if options or waiting else _suggestions(snapshot, snapshot.goal),
                 missing=[{"want": m.want, "reason": _words(m.reason)} for m in plan.missing],
                 catalog=regsim.catalog_to_dict([o for o in snapshot.offers if o.activities]), deep=deep,
                 courses=[{"code": c.code, "name": c.name, "hours": c.hours, "college": c.college, "allowed": c.allowed,

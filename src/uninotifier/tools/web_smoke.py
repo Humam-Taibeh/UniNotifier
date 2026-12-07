@@ -659,6 +659,36 @@ def _walk_register_confirm(page, where: str, problems: list, shots: Path | None,
     page.wait_for_timeout(300)
     if page.locator("#sheet .reg-clash").count() or page.locator(".reg-option.custom .reg-changes li").count() != 2:
         problems.append(f"{where}: moving the other course did not make an option with both changes")
+    _walk_register_states(page, where, problems, shots, name, row)
+
+
+def _walk_register_states(page, where: str, problems: list, shots: Path | None, name: str, row) -> None:
+    """Changes staged on the portal and not confirmed are shown and nothing is offered on top of them; a run that
+    ended because confirming failed says so in red, never as "off"."""
+    import time
+    from uninotifier import autoregister, fileio, regsections
+    from uninotifier.web import register
+    look = autoregister._read(register.LOOK_FILE)
+    staged = regsections.Registered("1000001", "Course A", 3.0, "1", "نظري", False, row.slots, "room 1")
+    look.update(at=time.time(), state="unconfirmed", options=[], pins=[], rows=[register._row_to_dict(row), register._row_to_dict(staged)])
+    fileio.write_json_atomic(register.LOOK_FILE, look)
+    fileio.write_json_atomic(autoregister.STATE_FILE, {"status": "confirm failed", "at": time.time()})
+    page.evaluate("location.hash = '#today'")
+    page.wait_for_timeout(150)
+    page.evaluate("location.hash = '#register'")
+    page.wait_for_timeout(600)
+    state = page.locator(".reg-state.st-warn")
+    if not state.count() or "Course A" not in state.inner_text():
+        problems.append(f"{where}: changes not confirmed on the portal are not shown")
+    if not page.locator(".reg-status.st-bad").count():
+        problems.append(f"{where}: a run whose confirming failed is not shown in red")
+    page.locator(".reg-tabs [role=radio]").nth(1).click()
+    page.wait_for_timeout(300)
+    if page.locator(".reg-option").count():
+        problems.append(f"{where}: an option is offered on top of changes nobody confirmed")
+    if shots:
+        page.screenshot(path=str(shots / f"{name}-register-states.png"))
+    autoregister.STATE_FILE.unlink(missing_ok=True)
 
 
 def _walk_register(page, where: str, problems: list, shots: Path | None, name: str) -> None:

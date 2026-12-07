@@ -434,7 +434,7 @@ function regScheduleTab(d) {
   const g = regDraft(d), look = d.look, kids = [];
   if (look && !d.looking && !regShut(d)) {
     (look.options || []).forEach((o, i) => kids.push(regOptionCard(o, i)));
-    if (!(look.options || []).length) kids.push(card({ class: "card padded" }, h("strong", { text: t("regNothing") }),
+    if (!(look.options || []).length && look.state !== "unconfirmed") kids.push(card({ class: "card padded" }, h("strong", { text: t("regNothing") }),
       (look.help || []).length ? h("p", { class: "muted", text: t("regTry") }) : null,
       (look.help || []).map((x) => h("div", { class: "reg-option" }, h("span", { dir: "auto", text: x.text }), regGrid(x.grid))),
       (look.missing || []).map((m) => h("p", { class: "muted small", dir: "auto", text: `${m.want}: ${m.reason}` }))));
@@ -456,11 +456,33 @@ function regScheduleTab(d) {
 }
 
 function regStatusCard(d) {
-  const label = { waiting: t("regWaiting"), working: t("regWorking"), asks: t("regAsks"), done: t("regDone"), off: t("regOff") }[d.status];
-  return card({ class: "card status-card reg-status" }, h("span", { class: "status-dot" + (d.armed ? " pulse" : ""), "aria-hidden": "true" }),
+  const label = { waiting: t("regWaiting"), working: t("regWorking"), asks: t("regAsks"), done: t("regDone"), off: t("regOff"),
+    failed: t("regFailed"), errors: t("regErrors"), ended: t("regEnded") }[d.status];
+  const tone = d.status === "failed" ? " st-bad" : d.status === "errors" ? " st-warn" : "";
+  return card({ class: "card status-card reg-status" + tone }, h("span", { class: "status-dot" + (d.armed ? " pulse" : "") + tone, "aria-hidden": "true" }),
     h("div", { class: "grow" }, h("strong", { dir: "auto", text: label })),
     h("button", { type: "button", class: "info-btn", "aria-label": t("regInfo"),
       onClick: (e) => { e.stopPropagation(); openSheet({ kind: "info", title: label, text: t("regSt_" + d.status) }); }, text: "i" }));
+}
+
+function regStateCard(d) {
+  /* What the last look found that needs saying before anything else: changes on the portal nobody confirmed (left alone,
+     nothing offered on top), the portal not answering, or nothing held yet this term. */
+  const look = d.look;
+  if (!look || d.looking) return null;
+  if (look.state === "unconfirmed") {
+    const rows = (look.rows || []).filter((r) => r.confirmed === false);
+    return card({ class: "card padded reg-state st-warn" }, h("strong", { text: rows.length === 1 ? t("regUnconfOne") : t("regUnconfTitle", { n: rows.length }) }),
+      h("p", { class: "muted small", text: t("regUnconfText") }),
+      h("ul", { class: "reg-rules" }, rows.map((r) => h("li", { dir: "auto", text: `${regName(r.code, r.name)} · ${t("regSection", { s: r.section })}` }))));
+  }
+  if (look.state === "unavailable") return card({ class: "card padded reg-state st-warn" }, h("strong", { text: t("regDownTitle") }),
+    h("p", { class: "muted small", text: t("regDownText") }));
+  if ((look.state === "would" || look.state === "same") && !(look.rows || []).length && reg.tab !== "schedule") {
+    return card({ class: "card padded reg-state st-info" }, h("strong", { text: t("regNoneHeldTitle") }), h("p", { class: "muted small", text: t("regNoneHeldText") }),
+      h("button", { type: "button", class: "btn primary", onClick: () => { reg.tab = "schedule"; render(); }, text: t("regSeeWeeks") }));
+  }
+  return null;
 }
 
 function regAskCard(d) {
@@ -491,7 +513,7 @@ function viewRegister(d) {
   return h("div", { class: "page narrow" }, head, h("div", { class: "reg-body" },
     h("div", { class: "reg-tabs" }, segmented(t("register"), [["courses", t("regTabCourses")], ["schedule", t("regTabSchedule")], ["choices", t("regTabChoices")]], tab,
       (v) => { reg.tab = v; reg.sure = -1; render(); })),
-    d.status === "off" ? null : regStatusCard(d), regAskCard(d), regWatchCard(d),
+    d.status === "off" ? null : regStatusCard(d), regAskCard(d), regWatchCard(d), tab === "choices" ? null : regStateCard(d),
     content));
 }
 

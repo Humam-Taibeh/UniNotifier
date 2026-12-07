@@ -594,6 +594,12 @@ university's system (`regdriver.py` is the only place that does), so it is off u
   must never be tried again). It refuses to act on a search that hit its limit. It ends when the plan equals the ideal
   one (and holds at least one course), at `until` (8 hours when absent), after 5 errors in a row, when you disarm it
   or when `data/register_stop` exists. While it runs it holds the portal lock, so the bot's other portal looks wait.
+- **States on Register**: a look only reads, so changes staged on the portal and not confirmed (you may be registering
+  by hand) are left alone: the look is `unconfirmed`, the page lists them and offers no option on top of them (a run
+  you switched on still throws them away and starts from what is confirmed). A run that ended is shown by how it
+  ended: `failed` (confirming went wrong; it does not try again), `errors` (five failures in a row), `ended` (the
+  watching time is over), `done`. A portal that did not answer says so and that nothing was changed; a term with
+  nothing held yet points to Schedule. Courses says when the seats were read.
 - **A course with a lab**: both parts are registered (the portal asks for them) and both are checked for clashes,
   but a lab part (`regsections.is_lab`: عملي, مختبر) never counts as a day you come or against your earliest and
   latest times, a day you would rather skip or the most days (`Pick.attended`): students do not go to the lab that sits

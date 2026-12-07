@@ -184,7 +184,7 @@ function regBrowse(d, look) {
   const heldHours = Object.values(Object.fromEntries(lookRows.map((r) => [r.code, Number(r.hours) || 0]))).reduce((a, b) => a + b, 0);
   return h("section", { class: "stack reg-browse" },
     h("div", { class: "reg-head" }, h("h2", { class: "group-title", text: t("regBrowse") }), infoButton("regBrowse")),
-    regSummary(look), chips,
+    regSummary(look), look.at ? h("p", { class: "reg-read", text: t("regReadAgo", { x: fmtSpan(look.at - Date.now() / 1000) }) }) : null, chips,
     (filter === "all" || filter === "mine") && yours.length ? h("div", { class: "reg-group-head" }, h("h3", { text: t("regMineTitle") }),
       h("span", { class: "muted small", text: t("regMineSub", { x: hours(heldHours) }) })) : null,
     (filter === "all" || filter === "mine") && yours.length ? card({ class: "card list" }, yours.map(course)) : null,

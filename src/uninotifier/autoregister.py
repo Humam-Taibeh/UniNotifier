@@ -360,7 +360,7 @@ def _same_as_plan(rows: list, best: rp.Schedule, aliases: dict, trusted: set) ->
 
 @dataclass
 class Outcome:
-    kind: str                                    # closed / unavailable / same / would / registered
+    kind: str                                    # closed / unavailable / unconfirmed / same / would / registered
     text: str = ""
     snapshot: Snapshot | None = None
 
@@ -392,7 +392,10 @@ def cycle(driver, goal: rp.Goal, password: str | None, approved: str | None = No
     if status != "ready":
         return Outcome("unavailable", status)
     snapshot = gather(driver, goal, deep)
-    if any(not r.confirmed for r in snapshot.rows):
+    unconfirmed = [r for r in snapshot.rows if not r.confirmed]
+    if unconfirmed and password is None:              # a look only reads: you may be registering by hand right now
+        return Outcome("unconfirmed", f"{len(unconfirmed)} not confirmed", snapshot)
+    if unconfirmed:                                   # a run you switched on starts from what is confirmed
         driver.discard()
         raise RegistrationRefused("the page still held unconfirmed changes: starting over")
     if not any(o.activities for o in snapshot.offers):

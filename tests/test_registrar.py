@@ -557,7 +557,7 @@ def test_a_held_section_with_unreadable_times_is_locked_and_what_the_page_left_u
         assert out.kind == "registered" and any(r.code == "5555555" for r in page.rows), "improve mode never drops what it cannot read"
         left = FakePage(term_offers(), before=[rs.Registered("1000001", "تراكيب البيانات", 3.0, "2", "نظري", False, (), "")])
         try:
-            autoregister.cycle(left, goal(), None)
+            autoregister.cycle(left, goal(), "pw")
         except regdriver.RegistrationRefused as e:
             assert "unconfirmed" in str(e) and left.discarded == 1
         else:
@@ -1141,3 +1141,30 @@ def test_the_courses_screen_groups_your_courses_what_you_can_take_and_what_you_c
     for rule in (".reg-daybox.campus", ".reg-daybox.online", ".reg-daybox.blended", ".reg-warn", ".reg-summary", ".reg-filter"):
         assert rule in css, rule
     assert 'ar: { Sun: "أحد"' in js, "Arabic day boxes are whole words, never 'الأ' for both Sunday and Wednesday"
+    assert "regStateCard(d)" in js and 'look.state === "unconfirmed"' in js and 'look.state !== "unconfirmed") kids.push' in js,         "changes nobody confirmed are shown, and Nothing fits is not said over them"
+    assert all(f't("{k}")' in js for k in ("regFailed", "regErrors", "regEnded")), "every end of a run has its own words"
+
+
+def test_a_look_never_throws_away_changes_you_have_not_confirmed_and_every_end_of_a_run_is_shown():
+    """You may be registering by hand on the portal while the app looks: a look only reads, so changes you staged and
+    did not confirm yet are left as they are and shown as not confirmed (a run you switched on still starts over from
+    what is confirmed). A run that ended badly is not shown as off: confirming failed, stopped after errors, time over."""
+    from uninotifier.web import register
+    keep = sandbox()
+    try:
+        staged = rs.Registered("1000001", "تراكيب البيانات", 3.0, "2", "نظري", False, sec("2", "[ 11:00_12:30 ] ن (و) ر (و)").slots, "")
+        page = FakePage(term_offers(), before=[staged])
+        out = autoregister.cycle(page, goal(), None)
+        assert out.kind == "unconfirmed" and page.discarded == 0 and page.rows == [staged], "a look changes nothing"
+        assert out.snapshot is not None and "1" in out.text
+        try:
+            autoregister.cycle(page, goal(), "pw")
+        except regdriver.RegistrationRefused:
+            assert page.discarded == 1, "a run you switched on starts over from what is confirmed"
+        else:
+            raise AssertionError("a run went on over unconfirmed changes")
+        for run_status, shown in (("confirm failed", "failed"), ("stopped after errors", "errors"), ("deadline reached", "ended"),
+                                  ("stopped by you", "off"), ("done", "done"), (None, "off")):
+            assert register._status({}, {"status": run_status}) == shown, run_status
+    finally:
+        restore(keep)

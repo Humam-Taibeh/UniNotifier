@@ -161,3 +161,15 @@
 .reg-act.go { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
 .reg-act.wait { background: var(--info-soft); color: var(--info); border-color: transparent; }
 .rb-course.held .rb-course-head { gap: 10px; }
+
+/* What the last look found, and how a run ended */
+.reg-state { display: flex; flex-direction: column; gap: 6px; }
+.reg-state p { margin: 0; }
+.reg-state.st-warn { background: var(--amber-soft); color: var(--amber-ink); }
+.reg-state.st-warn .muted { color: inherit; opacity: .9; }
+.reg-state.st-info { background: var(--info-soft); }
+.reg-status.st-bad { background: var(--danger-soft); color: var(--danger); }
+.reg-status.st-warn { background: var(--amber-soft); color: var(--amber-ink); }
+.status-dot.st-bad { background: var(--danger); }
+.status-dot.st-warn { background: var(--amber); }
+.reg-read { margin: 0; font-size: 12px; color: var(--muted); }
