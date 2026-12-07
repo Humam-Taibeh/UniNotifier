@@ -69,7 +69,7 @@ let voice = "";                                     // "_f" while a friend's pla
 function t(key, vars) {
   if (voice && STRINGS.en[key + voice]) key += voice;
   let text = (STRINGS[prefs.lang] || STRINGS.en)[key] || STRINGS.en[key] || key;
-  for (const [name, value] of Object.entries(vars || {})) text = text.replace("{" + name + "}", String(value));
+  for (const [name, value] of Object.entries(vars || {})) text = text.split("{" + name + "}").join(String(value));     // every place it appears
   return text;
 }
 

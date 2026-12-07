@@ -563,7 +563,14 @@ university's system (`regdriver.py` is the only place that does), so it is off u
   section (from, to). A course you hold that the portal's list does not show is locked: it is in both weeks and never a
   change, so an identical week reads *Same as now* with nothing to press. *Choose* turns one section into an option (`choose`: checked from the look for the seat,
   clashes and the portal's hour limit, never asking the portal); a full or closed one is *watched* and swapped to
-  when a seat opens. *Register this one* pins exactly those sections (`pins` in the goal) and needs a second press. If
+  when a seat opens. A section that clashes with a course you hold is a question, not a refusal: the answer carries
+  `clash` (the course, its open sections that fit, its hours) and the page offers *Move it* to one of those sections,
+  *Drop it*, or *Cancel*, one course at a time (`resolve` in the next `choose`; only a course that really clashes, only
+  an open section of its own, a course you hold that is not in the portal's list never). *Register this one* and
+  *Watch and swap* open a sheet with every change, what happens to a full seat and how long to watch (8 hours to a
+  week, `hours` of `use`, `until` in the goal), and Yes or Cancel: nothing reaches the portal from the button itself.
+  The goal it saves allows the hours of the week you hold as well as the new ones, so while the seat is full the week
+  you hold stays the best one and nothing is dropped before the new seat is yours. If
   registration is closed, *Start watching* waits for it (every 30 s) and starts the moment it opens. A schedule
   that gives up something you asked for is never registered without your yes (`ask_first`): it tells you, shows the
   schedule, and waits in the app (*Yes, register it*); a yes is bound to that exact schedule (`autoregister.plan_signature`).

@@ -113,3 +113,9 @@
 .week-table.compare td { min-width: 56px; padding: 6px 4px; }
 .week-table.compare th.time { width: 44px; padding: 6px 2px; font-size: 10px; white-space: normal; }
 @media (max-width: 520px) { .reg-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+
+/* The clash and confirm sheets: one button per answer, stacked, each saying what it does. */
+.reg-clash, .reg-confirm { display: flex; flex-direction: column; gap: 10px; }
+.reg-move { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; text-align: start; min-height: 52px; }
+.reg-move strong, .reg-move span { overflow-wrap: anywhere; }
+.reg-confirm .reg-changes { margin: 0; }

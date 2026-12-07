@@ -495,6 +495,63 @@ def _big_png(width: int = 2400, height: int = 1800) -> bytes:
     return head + chunk(b"IHDR", struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0)) + chunk(b"IDAT", zlib.compress(raw, 1)) + chunk(b"IEND", b"")
 
 
+def _walk_register_confirm(page, where: str, problems: list, shots: Path | None, name: str, taught: list) -> None:
+    """Nothing starts without a sheet that says what happens, with Yes and Cancel; a clash asks what to do with the
+    other course (move it to a section that fits, drop it, or cancel)."""
+    import time
+    from uninotifier import regplanner, regsections, regsim
+    from uninotifier.web import register
+    option = page.locator(".reg-option.custom")
+    option.locator(".btn.primary").click()                             # Watch and swap: a sheet first, never a start
+    page.wait_for_timeout(300)
+    sheet = page.locator("#sheet .reg-confirm")
+    if not sheet.count() or not sheet.locator(".reg-changes li").count() or not sheet.locator(".seg").count():
+        problems.append(f"{where}: watching a full section did not ask first with the changes and how long to watch")
+    else:
+        wide = page.evaluate("[...document.querySelectorAll('#sheet .sheet')].some(e => e.scrollWidth > e.clientWidth + 1)")
+        if wide:
+            problems.append(f"{where}: the confirm sheet is wider than the screen")
+        if shots:
+            page.screenshot(path=str(shots / f"{name}-register-confirm.png"))
+        sheet.locator(".btn").last.click()                              # Cancel
+        page.wait_for_timeout(300)
+        if page.locator("#sheet .reg-confirm").count():
+            problems.append(f"{where}: Cancel did not close the confirm sheet")
+    other = [regsections.parse_section(["", "1", "[ 11:00_12:30 ] ن (و) ر (و)", "room 3", "Dr. Third", "نظري", "مفتوحة", "9"]),
+             regsections.parse_section(["", "2", "[ 12:30_14:00 ] ح (و) ث (و)", "room 4", "Dr. Third", "نظري", "مفتوحة", "7"])]
+    row = regsections.Registered("1000002", "Course B", 3.0, "1", "نظري", True, other[0].slots, "room 3")
+    register.fileio.write_json_atomic(register.LOOK_FILE, {
+        "at": time.time(), "state": "same", "text": "", "options": [], "pins": [], "help": [], "missing": [], "deep": True,
+        "catalog": regsim.catalog_to_dict([regplanner.Offer("1000001", "Course A", 3.0, True, "", {"نظري": tuple(taught)}),
+                                           regplanner.Offer("1000002", "Course B", 3.0, True, "", {"نظري": tuple(other)})]),
+        "courses": [], "rows": [register._row_to_dict(row)], "held": [{"code": "1000002", "section": "1", "activity": "نظري"}], "limits": [3, 18]})
+    page.evaluate("location.hash = '#today'")
+    page.wait_for_timeout(150)
+    page.evaluate("location.hash = '#register'")
+    page.wait_for_timeout(500)
+    page.locator(".reg-tabs [role=radio]").nth(0).click()
+    page.wait_for_timeout(250)
+    heads = page.locator(".rb-course-head")
+    for i in range(heads.count()):
+        if "Course A" in heads.nth(i).inner_text() and not page.locator(".reg-sec", has_text="Dr. Other").count():
+            heads.nth(i).click()                                        # open it, unless it is still open from before
+    page.wait_for_timeout(250)
+    page.locator(".reg-sec", has_text="Dr. Other").locator(".mini-btn").click()     # full, and at Course B's time
+    page.wait_for_timeout(600)
+    clash = page.locator("#sheet .reg-clash")
+    if not clash.count() or clash.locator(".reg-move").count() != 1 or not clash.locator(".danger-btn").count():
+        problems.append(f"{where}: a clash did not ask to move or drop the other course")
+        return
+    if shots:
+        page.screenshot(path=str(shots / f"{name}-register-clash.png"))
+    clash.locator(".reg-move").click()                                   # move Course B to its section 2
+    page.wait_for_timeout(700)
+    page.locator(".reg-tabs [role=radio]").nth(1).click()
+    page.wait_for_timeout(300)
+    if page.locator("#sheet .reg-clash").count() or page.locator(".reg-option.custom .reg-changes li").count() != 2:
+        problems.append(f"{where}: moving the other course did not make an option with both changes")
+
+
 def _walk_register(page, where: str, problems: list, shots: Path | None, name: str) -> None:
     """Register for me as a person uses it: begin (the first time), answer the questions on one page, save, then the
     portal's courses with their sections, choose a full one, and see it as an option in the Schedule tab."""
@@ -591,6 +648,7 @@ def _walk_register(page, where: str, problems: list, shots: Path | None, name: s
         wide = page.evaluate("document.documentElement.scrollWidth - window.innerWidth")
         if wide > 1:
             problems.append(f"{where}: the schedule tab is {wide}px wider than the screen")
+        _walk_register_confirm(page, where, problems, shots, name, taught)
     if saved:                                                         # a saved choice that is not running: no pill, no check button
         page.evaluate("location.hash = '#today'")
         page.wait_for_timeout(200)

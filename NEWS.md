@@ -4,6 +4,10 @@ What is new, in plain words, for the people who use UniNotifier. The bot shows t
 does not have yet when it tells its owner that a new version is ready (newest first; one entry is
 `## YYYY-MM-DD — Title`, then the text). The full list of changes is in [CHANGELOG.md](CHANGELOG.md).
 
+## 2026-12-07 — Register asks first
+- **A clash is now a question**: if the section you want clashes with a course you have, the app offers to move that course to another section that fits, to drop it, or to cancel.
+- **Nothing starts without your yes**: a sheet shows every change, explains what happens with a full seat (checked every 30 seconds, taken at once, your week kept until then) and lets you choose how long to watch.
+
 ## 2026-12-07 — See your week before and after
 - **Register shows your week now and the new one side by side**: switch between Now, New and Changes, see what moves, what joins and what leaves, and the hours and days before and after. If an option is the same as your week, it says so and there is nothing to press.
 
