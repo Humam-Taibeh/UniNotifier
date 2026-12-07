@@ -87,3 +87,7 @@
 
 .four { display: block; font-size: 12px; font-weight: 400; color: var(--muted); line-height: 1.3; }
 .stack-tight { display: flex; flex-direction: column; align-items: flex-end; gap: 0; }
+
+.reg-watch { min-width: 0; overflow: hidden; }
+.reg-picture { display: block; margin-top: 10px; border-radius: 12px; overflow: hidden; max-height: 150px; border: 1px solid var(--line); }
+.reg-picture img { display: block; width: 100%; max-width: 100%; height: auto; max-height: 150px; object-fit: cover; object-position: top; }

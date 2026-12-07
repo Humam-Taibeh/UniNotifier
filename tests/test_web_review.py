@@ -116,3 +116,12 @@ def test_the_plan_screen_has_no_next_term_block_and_this_term_comes_first():
     assert 'sectionTitle(t("nextTerm"))' not in body and "p.proposals" not in body
     assert body.index("d.this_term.length") < body.index("d.groups.length"), "this term first, then everything still to take"
     assert 'open: "open"' in body and "thisTermNote" in body
+
+
+def test_the_registration_picture_is_a_small_thumbnail_that_never_widens_the_page():
+    """A full-page portal screenshot is huge: the page shows it as a thumbnail inside its card (the browser check in
+    tools/web_smoke.py loads a 2400 px picture and fails when the page gets wider than the screen)."""
+    from support import app_css
+    css = app_css()
+    assert ".reg-picture img" in css and "max-width: 100%" in css and "max-height: 150px" in css
+    assert ".reg-watch { min-width: 0; overflow: hidden; }" in css
