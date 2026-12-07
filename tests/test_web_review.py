@@ -123,3 +123,33 @@ def test_the_registration_picture_opens_from_a_button_and_never_sits_on_the_page
     tools/web_smoke.py loads a 2400 px picture and fails when it shows inline or the page gets wider than the screen)."""
     script = app_js()
     assert "regWatchShow" in script and 'h("img"' not in script[script.index("function regWatchCard"):script.index("function regAutoLook")]
+
+
+def test_a_look_without_saved_choices_reads_every_course_you_may_take_and_saves_nothing():
+    """Registration open and no choices saved yet: the page still shows the open courses, so the look uses every course
+    your study plan allows and writes no goal file; the courses that need 90 passed hours are held back by the page."""
+    from uninotifier import autoregister, portal
+    from uninotifier.bot import portal_flow
+    from uninotifier.web import register
+    with tempfile.TemporaryDirectory() as tmp:
+        keep = (autoregister.GOAL_FILE, autoregister.STATE_FILE, register.candidates, portal.credentials, register._look_thread,
+                register._passed_hours)
+        autoregister.GOAL_FILE = Path(tmp) / "goal.json"
+        autoregister.STATE_FILE = Path(tmp) / "state.json"
+        register.candidates = lambda: [{"code": "1000001", "name": "Course A", "name_ar": "مادة أ", "hours": 3, "kind": "compulsory"}]
+        portal.credentials = lambda: ("id", "secret")
+        seen = []
+        register._look_thread = lambda goal, lock, deep=False: (seen.append((goal, deep)), lock.release(), register._state.update(looking=False))
+        register._passed_hours = lambda: 75
+        try:
+            answer, problem = register._look({"action": "look", "deep": True})
+            assert problem == "" and answer["passed_hours"] == 75
+            assert [w.code for w in seen[0][0].wants] == ["1000001"] and seen[0][1] is True
+            assert not autoregister.GOAL_FILE.exists(), "nothing was saved"
+        finally:
+            (autoregister.GOAL_FILE, autoregister.STATE_FILE, register.candidates, portal.credentials, register._look_thread,
+             register._passed_hours) = keep
+            if portal_flow._portal_lock.locked():
+                portal_flow._portal_lock.release()
+    script = app_js()
+    assert "regNeed90" in script and "passed < 90" in script and "regReading" in script

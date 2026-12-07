@@ -238,7 +238,12 @@ function regBrowse(d, look) {
   const mine = (c) => held.some((x) => x.code === c.code);
   /* Courses the portal allows but that have no sections to choose from (graduation project, field training, project
      method, military science): nothing to register, so they are not offered as available. */
-  rows.forEach((c) => { if (look.deep && c.allowed !== false && !mine(c) && !c.sections.length && NO_TIMETABLE.test(c.name || "")) { c.allowed = false; c.reason = t("regNoTimetable"); } });
+  const passed = typeof d.passed_hours === "number" ? d.passed_hours : null;
+  rows.forEach((c) => {
+    if (c.allowed === false || mine(c) || !NO_TIMETABLE.test(c.name || "")) return;
+    if (passed !== null && passed < 90) { c.allowed = false; c.reason = t("regNeed90", { x: passed }); }   // these need 90 passed hours, whatever their sections say
+    else if (look.deep && !c.sections.length) { c.allowed = false; c.reason = t("regNoTimetable"); }
+  });
   const rank = (c) => (mine(c) ? 0 : c.allowed === false ? 3 : c.sections.length ? 1 : 2);
   rows.sort((a, b) => rank(a) - rank(b));
   const allowed = rows.filter((c) => c.allowed !== false || mine(c)), blocked = rows.filter((c) => c.allowed === false && !mine(c));
@@ -295,11 +300,11 @@ function regWatchCard(d) {
 
 function regAutoLook(d) {
   /* Registration open and the courses not read lately: read them once, by itself, as the page opens (never a button). */
-  const w = d.watch || {}, g = regDraft(d);
-  const old = !d.look || !d.look.at || Date.now() / 1000 - d.look.at > 600;
-  if (reg.auto || !w.open || !d.login || d.looking || d.busy || reg.busy || !old || !d.goal) return;
-  reg.auto = true;
-  setTimeout(async () => { regTake(await regAct({ action: "look", goal: g, deep: true }, "look")); render(); }, 300);
+  const w = d.watch || {};
+  const old = !d.look || !d.look.at || Date.now() / 1000 - d.look.at > 180;
+  if (!w.open || !d.login || d.looking || d.busy || reg.busy || !old || (reg.autoAt && Date.now() - reg.autoAt < 120000)) return;
+  reg.autoAt = Date.now();
+  setTimeout(async () => { regTake(await regAct({ action: "look", deep: true }, "look")); render(); }, 300);
 }
 
 function regShut(d) {
@@ -313,6 +318,8 @@ function regCoursesTab(d) {
   reg.looking = !!d.looking;
   if (look && !d.looking && !regShut(d)) {
     kids.push(regBrowse(d, look));
+  } else if (!regShut(d) && (d.looking || reg.busy === "look" || (d.watch && d.watch.open))) {
+    kids.push(card({ class: "card padded" }, h("div", { class: "line" }, h("span", { class: "spinner small", "aria-hidden": "true" }), h("strong", { text: t("regReading") }))));
   } else if (regShut(d) && look && look.state === "error") {
     kids.push(card({ class: "card padded" }, h("strong", { text: t("regNoAnswer") }), look.text ? h("p", { class: "muted", text: look.text }) : null));
   }

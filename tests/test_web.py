@@ -1779,11 +1779,11 @@ def test_every_average_has_its_out_of_four_line():
 
 def test_no_manual_check_buttons_everything_is_looked_at_every_minute():
     """Moodle and the portal are looked at every minute by themselves: Settings has no Check now button or sheet, and the
-    Register page has one portal button that always reads every course (no separate Read every course)."""
+    Register page has no portal button: it reads every course by itself while registration is open."""
     script = app_js()
     for gone in ("checkNow", "pollCheck", "sheetCheck", "regReadAll", 'kind: "check"'):
         assert gone not in script, gone
-    assert 'action: "look", goal: g, deep: true' in script, "the one portal button reads every course"
+    assert 'action: "look", deep: true' in script, "the page reads every course by itself"
     assert "every minute" in script, "Settings says how often it looks"
 
 
@@ -1804,7 +1804,7 @@ def test_courses_without_sections_that_are_not_registered_by_timetable_go_under_
                           capture_output=True, text=True, encoding="utf-8", timeout=180)
     assert done.returncode == 0, done.stderr
     assert json.loads(done.stdout) == [True, True, True, True, False, False], done.stdout
-    assert "look.deep && c.allowed !== false && !mine(c) && !c.sections.length && NO_TIMETABLE.test" in script
+    assert "look.deep && !c.sections.length" in script and "NO_TIMETABLE.test(c.name" in script
 
 
 def test_today_says_the_term_is_finished_once_every_final_mark_is_in():
