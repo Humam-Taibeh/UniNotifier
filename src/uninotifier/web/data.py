@@ -624,6 +624,8 @@ def timetable_file(kind: str):
     else the one the bot draws from the schedule in force (timetable_image.ensure: drawn again only when the schedule
     changed). kind: "png" | "pdf". None when there is none."""
     from uninotifier import paths
+    if kind == "registration":                        # the registration page as the watch last saw it
+        return registration_watch.PICTURE_FILE if registration_watch.PICTURE_FILE.is_file() else None
     own = {"png": paths.SCHEDULE_IMAGE, "pdf": paths.SCHEDULE_PDF}[kind]
     if own.is_file():
         return own

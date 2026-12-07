@@ -15,7 +15,7 @@ import time
 from dataclasses import replace
 from datetime import datetime
 
-from uninotifier import autoregister, failsafe, fileio, notifier, paths, portal, regsim
+from uninotifier import autoregister, failsafe, fileio, notifier, paths, portal, regsim, registration_watch
 from uninotifier import regplanner as rp
 from uninotifier import regsections as rs
 
@@ -81,7 +81,7 @@ def screen() -> dict:
             "look": {k: look.get(k) for k in ("at", "state", "text", "options", "help", "missing", "deep", "courses", "catalog",
                                               "held", "limits")} if look else None,
             "looking": _state["looking"], "busy": portal_flow._portal_lock.locked(),
-            "login": portal.credentials() is not None, "courses": candidates(),
+            "login": portal.credentials() is not None, "courses": candidates(), "watch": registration_watch.summary(),
             "practice": [{"id": k, "title": t, "about": a} for k, t, a in regsim.SCENARIOS], "days": list(rs.WEEK)}
 
 

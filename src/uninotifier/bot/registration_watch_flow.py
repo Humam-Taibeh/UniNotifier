@@ -24,6 +24,7 @@ def watch_once() -> bool:
     if not result.found or "open" not in result.data:
         registration_watch.skipped()
         return False
+    registration_watch.keep_picture(result.png)
     if not registration_watch.observe(result.data["open"]):
         return False
     portal_flow.send_registration_answer(result, alert=True)

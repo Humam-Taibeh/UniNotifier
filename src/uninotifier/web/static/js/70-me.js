@@ -162,15 +162,6 @@ function reasonText(e) {
   return waits.length ? t("reason_prereq", { x: joined }) : "";
 }
 
-function planEntryRow(e, open) {
-  const notes = [hours(e.hours), e.kind !== "compulsory" && e.kind !== "retake" ? t("kind_" + e.kind) : "",
-    e.approval ? t("approval") : "", e.state === "if" ? reasonText(e) : "", (e.unknown || []).length ? t("unknownPrereq") : ""].filter(Boolean);
-  return h("div", { class: "row" },
-    open ? h("span", { class: "tick", "aria-hidden": "true" }, icon("check", 13)) : h("span", { class: "tile small amber", "aria-hidden": "true" }, icon("clock", 14)),
-    rowText(inLang(e.name_en, e.name_ar), open ? notes.join(" · ") : reasonText(e), open ? "" : "amber"),
-    e.kind === "retake" ? h("span", { class: "tag", text: t("retake") }) : null);
-}
-
 function courseRow(c, choice) {
   const failed = c.status === "failed";
   return h("div", { class: "row slim" },
@@ -317,30 +308,13 @@ function planParts(d, p, hoursKey) {
     d.read_at ? h("span", { class: "muted small", text: t("readOn", { x: fmtSpan(d.read_at - Date.now() / 1000) }) }) : null), i++));
   if (d.graduation) parts.push(enter(gradPlanner(d.graduation, hoursKey) || graduationCard(d.graduation), i++));
 
-  if (p && p.available) {
-    if (!p.left) parts.push(enter(emptyCard(t("planDone")), i++));
-    else {
-      const offers = p.proposals || [];
-      const chosen = offers.find((o) => o.hours === app[hoursKey]) || offers[0];
-      const byCode = Object.fromEntries(p.entries.map((e) => [e.code, e]));
-      const held = p.entries.filter((e) => e.state === "blocked");
-      parts.push(enter(h("section", { class: "stack" },
-        sectionTitle(t("nextTerm"), h("span", { class: "muted small", dir: "auto", text: termName(p.term) })),
-        offers.length ? h("div", { class: "chips" }, h("span", { class: "muted small", text: t("hours") }),
-          offers.map((o) => h("button", { type: "button", class: "chip" + (o === chosen ? " on" : ""), "aria-pressed": String(o === chosen),
-            onClick: () => { app[hoursKey] = o.hours; render(); }, text: String(o.hours) }))) : null,
-        chosen ? card({ class: "card list" }, chosen.codes.map((code) => byCode[code] ? planEntryRow(byCode[code], true) : null)) : null,
-        chosen && chosen.short ? h("span", { class: "muted small", text: t("planShort", { h: chosen.total }) }) : null), i++));
-      if (held.length) {
-        parts.push(enter(h("section", { class: "stack" }, sectionTitle(t("notYetWhy")),
-          card({ class: "card list" }, held.map((e) => planEntryRow(e, false)))), i++));
-      }
-    }
+  if (d.this_term.length) {
+    parts.push(h("details", { class: "more", open: "open" }, h("summary", {}, t("thisTermTitle"), icon("down", 16)),
+      h("p", { class: "foot", text: t("thisTermNote") }),
+      card({ class: "card list" }, d.this_term.map((c) => h("div", { class: "row slim" }, h("span", { class: "bullet now", "aria-hidden": "true" }),
+        rowText(inLang(c.name_en, c.name_ar || c.name), prefs.lang === "ar" ? c.group_ar : c.group), h("span", { class: "end num", text: hours(c.hours) })))),
+      d.completes.length ? h("p", { class: "foot", text: `${t("completes")}: ${d.completes.map((c) => (prefs.lang === "ar" ? c.title_ar : c.title)).join(" · ")}` }) : null));
   }
-  if (d.portal_url && safeUrl(d.portal_url)) {
-    parts.push(enter(h("a", { class: "btn primary", href: d.portal_url, target: "_blank", rel: "noopener noreferrer" }, t("openPortal"), icon("out", 16)), i++));
-  }
-  parts.push(h("p", { class: "foot", text: t("planNote") }));
   if (d.groups.length) {
     parts.push(h("details", { class: "more" }, h("summary", {}, t("stillToTake"), icon("down", 16)),
       d.groups.map((grp) => {
@@ -349,12 +323,6 @@ function planParts(d, p, hoursKey) {
           h("div", { class: "group-head" }, h("strong", { dir: "auto", text: prefs.lang === "ar" ? grp.title_ar : grp.title }), h("span", { class: "muted small", text: label })),
           grp.courses.map((c) => courseRow(c, grp.choice)));
       })));
-  }
-  if (d.this_term.length) {
-    parts.push(h("details", { class: "more" }, h("summary", {}, t("thisTermTitle"), icon("down", 16)),
-      card({ class: "card list" }, d.this_term.map((c) => h("div", { class: "row slim" }, h("span", { class: "bullet now", "aria-hidden": "true" }),
-        rowText(inLang(c.name_en, c.name_ar || c.name), prefs.lang === "ar" ? c.group_ar : c.group), h("span", { class: "end num", text: hours(c.hours) })))),
-      d.completes.length ? h("p", { class: "foot", text: `${t("completes")}: ${d.completes.map((c) => (prefs.lang === "ar" ? c.title_ar : c.title)).join(" · ")}` }) : null));
   }
   if (d.placement) {
     parts.push(h("details", { class: "more" }, h("summary", {}, `${t("placementTitle")} · +${d.placement.extra}${d.placement.left ? "" : " · " + t("placementDone")}`, icon("down", 16)),

@@ -1,0 +1,118 @@
+"""The web app after the independent review and the clean-up: cached state files, the pairing throttle, no removed controls,
+the registration page fed by the minute watch, and the Degree plan without a next-term block."""
+
+import os
+import tempfile
+import time
+from pathlib import Path
+
+from test_web import _Server, _isolated_auth, app_js
+
+
+def test_a_state_file_is_parsed_again_only_when_it_changed():
+    """The web app reads the bot's state files on every refresh: a file whose modification time and size did not
+    change is not parsed again, a changed one is read at once, and the caller gets a private copy."""
+    from uninotifier import fileio
+    with tempfile.TemporaryDirectory() as tmp:
+        path = Path(tmp) / "state.json"
+        path.write_text('{"a": [1]}', encoding="utf-8")
+        old = time.time() - 60
+        os.utime(path, (old, old))
+        first = fileio.read_json_cached(path)
+        first["a"].append(2)
+        assert fileio.read_json_cached(path) == {"a": [1]}, "a copy: the caller's edits never reach the cache"
+        reads = []
+        real = Path.read_text
+        Path.read_text = lambda self, *a, **k: (reads.append(1), real(self, *a, **k))[1]
+        try:
+            fileio.read_json_cached(path)
+            assert not reads, "unchanged file: not read again"
+            path.write_text('{"a": [1, 2, 3]}', encoding="utf-8")
+            os.utime(path, (old + 5, old + 5))
+            assert fileio.read_json_cached(path) == {"a": [1, 2, 3]} and reads, "changed file: read at once"
+        finally:
+            Path.read_text = real
+
+
+def test_wrong_pairing_codes_are_turned_away_after_a_burst():
+    """A flood of wrong codes on the public link cannot keep the server busy: after ten in a minute the next
+    tries get 429, and the right code is still refused until the minute passes."""
+    from uninotifier.web import server
+    with tempfile.TemporaryDirectory() as tmp:
+        auth, keep = _isolated_auth(tmp)
+        srv = _Server()
+        server._pair_failed.clear()
+        try:
+            for _ in range(server.PAIR_FAILS):
+                assert srv.pair("wrong")[0] == 403
+            assert srv.pair("wrong")[0] == 429
+            assert srv.pair(auth.new_pairing())[0] == 429
+            server._pair_failed.clear()
+            assert srv.pair(auth.new_pairing())[0] == 303
+        finally:
+            server._pair_failed.clear()
+            srv.close()
+            auth.STATE_FILE = keep
+
+
+def test_pages_are_always_checked_with_the_server_and_pushes_never_follow_redirects():
+    """Scripts and styles carry no max-age (the ETag answers 304), so a new build never meets old scripts; a push
+    request never follows a redirect (the endpoint host was checked once, when the device subscribed)."""
+    source = (Path(__file__).resolve().parent.parent / "src" / "uninotifier" / "web")
+    assert "max-age=300" not in (source / "server.py").read_text(encoding="utf-8")
+    assert "allow_redirects=False" in (source / "push.py").read_text(encoding="utf-8")
+
+
+def test_settings_and_screens_are_without_the_removed_controls():
+    """Everything is watched by itself: no Watches group, Quiet hours, Pause Slack, Register for me switch, version Check
+    button, finals block or Record a whole day card; the app looks for a new version once by itself."""
+    script = app_js()
+    for gone in ("watchesTitle", "quietRows", "chatRows", "finalsTitle", "addMark", "gpaWith", "checkGrades",
+                 "signOutSub", "MIDTERM_WATCH\"", "AUTO_REGISTER\""):
+        assert gone not in script, gone
+    assert "lookForVersion()" in script and 'state === "ready"' in script
+
+
+def test_the_registration_page_shows_what_the_minute_watch_saw():
+    """No button reads the portal: the watch keeps when it last read the registration page and a picture of it, the
+    app shows both (to a paired device only), and the page has no Check button and no Open-the-portal button."""
+    from uninotifier import registration_watch
+    from uninotifier.web import register
+    with tempfile.TemporaryDirectory() as tmp:
+        auth, keep = _isolated_auth(tmp)
+        old = (registration_watch.STATE_FILE, registration_watch.PICTURE_FILE)
+        registration_watch.STATE_FILE = Path(tmp) / "watch.json"
+        registration_watch.PICTURE_FILE = Path(tmp) / "watch.png"
+        srv = _Server()
+        try:
+            assert registration_watch.summary() == {"open": None, "seen": None, "picture": False}
+            registration_watch.keep_picture(None)
+            assert not registration_watch.PICTURE_FILE.exists(), "no picture: nothing written"
+            registration_watch.keep_picture(b"\x89PNG-invented")
+            registration_watch.observe(False, now=1000.0)
+            assert registration_watch.summary() == {"open": False, "seen": 1000.0, "picture": True}
+            assert register.screen()["watch"]["open"] is False
+            assert srv.ask("GET", "/api/registration.png")[0] == 401, "a stranger sees nothing"
+            jar = {"Cookie": srv.pair(auth.new_pairing())[1]["set-cookie"].split(";")[0]}
+            status, headers, body = srv.ask("GET", "/api/registration.png", headers=jar)
+            assert status == 200 and headers["content-type"] == "image/png" and body == b"\x89PNG-invented"
+            registration_watch.PICTURE_FILE.unlink()
+            assert srv.ask("GET", "/api/registration.png", headers=jar)[0] == 404
+        finally:
+            registration_watch.STATE_FILE, registration_watch.PICTURE_FILE = old
+            srv.close()
+            auth.STATE_FILE = keep
+    script = app_js()
+    for gone in ("regCheckRow", "regCheck:", "openPortal", "planNote", "planEntryRow"):
+        assert gone not in script, gone
+    assert "regWatchCard" in script and "regAutoLook" in script
+
+
+def test_the_plan_screen_has_no_next_term_block_and_this_term_comes_first():
+    """Next term's plan belongs to Register; the Degree plan shows what is left, with this term first (counted as passed)."""
+    script = app_js()
+    start = script.index("function planParts(")
+    body = script[start:script.index("function viewReminders(")]
+    assert 'sectionTitle(t("nextTerm"))' not in body and "p.proposals" not in body
+    assert body.index("d.this_term.length") < body.index("d.groups.length"), "this term first, then everything still to take"
+    assert 'open: "open"' in body and "thisTermNote" in body

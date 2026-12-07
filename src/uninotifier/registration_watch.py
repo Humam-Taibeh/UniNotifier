@@ -13,6 +13,7 @@ import time
 from uninotifier import fileio, paths
 
 STATE_FILE = paths.DATA / "registration_watch.json"
+PICTURE_FILE = paths.DATA / "registration_watch.png"      # the registration page as the last look saw it (the app shows it)
 INTERVAL_SECONDS = 60                    # one page, one pooled session: cheap enough to look every minute, all year
 RETRY_SECONDS = 5 * 60                 # after a look that could not be made (portal down, a code asked): slower, then back to every minute
 
@@ -33,9 +34,22 @@ def observe(is_open: bool, now: float | None = None) -> bool:
     """The state as just read. True when you are to be told: it is open now and was not seen open before."""
     state = load()
     tell = bool(is_open) and state.get("open") is not True
-    state.update(open=bool(is_open), checked=time.time() if now is None else now)
+    when = time.time() if now is None else now
+    state.update(open=bool(is_open), checked=when, seen=when)
     fileio.write_json_atomic(STATE_FILE, state)
     return tell
+
+
+def keep_picture(png: bytes | None) -> None:
+    """The page's screenshot from the last look, for the app (registration closed: what the portal says)."""
+    if png:
+        fileio.write_bytes_atomic(PICTURE_FILE, png)
+
+
+def summary() -> dict:
+    """What the app says about the watch: open or closed, when the page was last read, whether a picture is kept."""
+    state = load()
+    return {"open": state.get("open"), "seen": state.get("seen"), "picture": PICTURE_FILE.is_file()}
 
 
 def skipped(now: float | None = None) -> None:
