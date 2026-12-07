@@ -262,7 +262,7 @@ def update(request: dict) -> tuple[dict, int]:
     from uninotifier.bot import update_flow
     if request.get("action") == "look":
         if not _looking.acquire(blocking=False):
-            return {"error": "Already looking for a new version."}, 409
+            return {"state": "looking"}, 200            # another look is running: this one waits for its answer next time
         try:
             found = updates.look()
         finally:

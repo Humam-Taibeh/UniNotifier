@@ -6,6 +6,9 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Removed
+- **Controls that the app does by itself are gone**: Watches (midterm and final marks are watched by themselves), Quiet hours, Pause Slack, the Register for me switch, the New version Check button (the app looks once when Settings opens and shows the card only when a version is ready), the Finals Watch block and its switch, Add or change a mark yourself, the "with this term so far" GPA line and Record a whole day.
+
 ### Changed
 - **The web app is lighter and tighter after an independent review**: the bot's state files (saved items, transcript, feed) are parsed again only when they changed, wrong pairing codes are turned away after ten in a minute, at most 32 requests are handled at once, scripts and styles are always checked with the server (a new build never meets old scripts), and a phone notification never follows a redirect.
 

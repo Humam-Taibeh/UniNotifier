@@ -310,15 +310,6 @@ async function recordDay(day, absent) {
   }
 }
 
-async function checkGrades() {
-  try {
-    const answer = await post("/api/finals-check");
-    if (answer.status !== 401) notify(answer.ok ? t("checkGradesStarted") : answer.body.error || t("actionFailed"));
-  } catch (e) {
-    notify(t("offline"));
-  }
-}
-
 async function signOut() {
   try {
     await fetch("/api/sign-out", { method: "POST", credentials: "same-origin" });

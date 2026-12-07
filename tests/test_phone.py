@@ -707,7 +707,7 @@ def test_a_new_version_is_found_and_installed_from_the_app():
 
             from uninotifier.web import actions
             with actions._looking:
-                assert ask({"action": "look"})[0] == 409, "one look at a time"
+                assert json.loads(ask({"action": "look"})[2]) == {"state": "looking"}, "one look at a time (answered quietly, not as an error)"
             assert json.loads(ask({"action": "status"})[2]) == {"updating": False, "running": update_flow.VERSION}
             update_flow._restarting.set()
             try:
