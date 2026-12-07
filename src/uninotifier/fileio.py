@@ -74,3 +74,25 @@ def write_lock(path: Path, wait: float = LOCK_WAIT_SECONDS):
         yield
     finally:
         lock.unlink(missing_ok=True)
+
+
+_read_cache: dict = {}
+_read_lock = threading.Lock()
+FRESH_SECONDS = 2        # a file changed this recently is always read again: the clock ticks ~15 ms on Windows
+
+
+def read_json_cached(path: Path):
+    """The parsed JSON in `path`, parsed again only when the file's modification time or size changed (a file changed
+    in the last two seconds is always read again). Returns a private copy; raises like `json.loads` and
+    `Path.read_text` (FileNotFoundError, OSError, ValueError) when the file is missing or unreadable."""
+    info = path.stat()
+    key = (info.st_mtime_ns, info.st_size)
+    with _read_lock:
+        hit = _read_cache.get(path)
+        if hit is not None and hit[0] == key and time.time() - info.st_mtime >= FRESH_SECONDS:
+            return json.loads(hit[1])
+    text = path.read_text(encoding="utf-8")
+    value = json.loads(text)
+    with _read_lock:
+        _read_cache[path] = (key, text)
+    return value

@@ -71,7 +71,7 @@ def test_phone_notifications_are_encrypted_signed_and_sent_only_to_push_services
 
             sent = []
 
-            def fake_post(url, data=None, timeout=None, headers=None):
+            def fake_post(url, data=None, timeout=None, headers=None, allow_redirects=True):
                 assert timeout == push.TIMEOUT, "every push request has a timeout"
                 sent.append((url, data, headers))
                 status = 410 if "fcm" in url else 201
@@ -163,7 +163,7 @@ def test_quiet_hours_hold_the_phone_notifications():
         feed_mod, keep_feed = _isolated_feed(tmp)
         os.environ.update(WEB_APP="true")
         sent = []
-        requests.post = lambda url, data=None, timeout=None, headers=None: sent.append(data) or type("R", (), {"status_code": 201})()
+        requests.post = lambda url, data=None, timeout=None, headers=None, allow_redirects=True: sent.append(data) or type("R", (), {"status_code": 201})()
         auth, keep_auth = _isolated_auth(tmp)
         srv = None
         try:

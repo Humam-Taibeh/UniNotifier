@@ -117,6 +117,25 @@ def host_name(header: str) -> str:
     return header.rsplit(":", 1)[0] if ":" in header else header
 
 
+PAIR_FAILS = 10                # wrong pairing codes a minute before the next ones are turned away
+MAX_CONNECTIONS = 32           # requests handled at once; more wait (a flood of idle connections cannot take every thread)
+_pair_failed: list = []
+_pair_lock = threading.Lock()
+
+
+def _pair_blocked() -> bool:
+    """True when too many wrong codes came in the last minute (a guess costs a file read and a lock)."""
+    now = time.time()
+    with _pair_lock:
+        _pair_failed[:] = [t for t in _pair_failed if now - t < 60]
+        return len(_pair_failed) >= PAIR_FAILS
+
+
+def _pair_fail() -> None:
+    with _pair_lock:
+        _pair_failed.append(time.time())
+
+
 class Handler(BaseHTTPRequestHandler):
     server_version = "UniNotifier"
     sys_version = ""
@@ -242,7 +261,7 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(404, {"error": "not found"})
         if url.path in STATIC:
             name, kind = STATIC[url.path]
-            cache = "no-cache" if name in ("index.html", "sw.js") else "max-age=300"
+            cache = "no-cache"          # the ETag answers 304: a new build is never mixed with old scripts
             tag = self.server.etags[name]
             extra = [("ETag", tag), ("Vary", "Accept-Encoding")]
             if tag in [t.strip() for t in self.headers.get("If-None-Match", "").split(",")]:
@@ -264,9 +283,12 @@ class Handler(BaseHTTPRequestHandler):
             return None
         path = urlsplit(self.path).path
         if path == "/pair":
+            if _pair_blocked():
+                return self._send(429, b"Too many tries. Wait a minute.")
             code = parse_qs(body.decode("utf-8", "replace")).get("code", [""])[0]
             token = auth.redeem(code, self.headers.get("User-Agent", ""))
             if not token:
+                _pair_fail()
                 return self._send(403, "This pairing link is not valid any more. Make a new one on your PC.".encode())
             return self._send(303, b"", extra=[("Location", "/"), self._set_cookie(token)])
         token = self._token()
@@ -525,6 +547,11 @@ def read_static(name: str) -> bytes:
 
 class Server(ThreadingHTTPServer):
     daemon_threads = True
+    _slots = threading.BoundedSemaphore(MAX_CONNECTIONS)
+
+    def process_request_thread(self, request, client_address):
+        with self._slots:
+            super().process_request_thread(request, client_address)
 
     def __init__(self, *args, **kwargs):
         # the app's files, read once (before the port is taken): the pages a browser gets always match this server's

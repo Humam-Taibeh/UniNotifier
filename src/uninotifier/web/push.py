@@ -346,6 +346,7 @@ def send(sub: dict, payload: bytes, urgent: bool = False) -> int:
     """One push; returns the service's HTTP status (0 when it could not be reached)."""
     try:
         resp = requests.post(sub["endpoint"], data=encrypt(payload, sub["p256dh"], sub["auth"]), timeout=TIMEOUT,
+                             allow_redirects=False,
                              headers={"Authorization": vapid_header(sub["endpoint"]), "TTL": str(TTL),
                                       "Content-Encoding": "aes128gcm", "Content-Type": "application/octet-stream",
                                       "Urgency": "high" if urgent else "normal"})

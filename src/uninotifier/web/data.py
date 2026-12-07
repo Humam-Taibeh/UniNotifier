@@ -11,12 +11,11 @@ signs in or reads Moodle or the portal: a screen never costs a request to the un
   week()    the timetable, the absences, and the days whose attendance can be recorded at once.
 """
 
-import json
 import re
 import time
 from datetime import datetime, timedelta
 
-from uninotifier import attendance, autoschedule, degreeplan, feed, finals, gpa, paths, registration, registration_watch, reminders, schedule, tasks
+from uninotifier import attendance, autoschedule, degreeplan, feed, fileio, finals, gpa, paths, registration, registration_watch, reminders, schedule, tasks
 
 STATE_FILE = paths.DATA / "saved_items.json"      # what the scheduled check last read from Moodle
 TRANSCRIPT_FILE = paths.DATA / "portal_cache" / "transcript.json"   # the last transcript read (portal_flow keeps it)
@@ -27,7 +26,7 @@ REMINDERS_SHOWN = 8
 
 def _saved_state() -> dict:
     try:
-        state = json.loads(STATE_FILE.read_text(encoding="utf-8"))
+        state = fileio.read_json_cached(STATE_FILE)
     except (OSError, ValueError):
         return {}
     return state if isinstance(state, dict) else {}
@@ -106,7 +105,7 @@ def registration_plan() -> dict:
     rules, no portal): every course still to take, open or not yet and why, and a suggestion for each number of hours
     offered. Reasons go as codes (the app words them in its language); never registers anything."""
     try:
-        saved = json.loads(TRANSCRIPT_FILE.read_text(encoding="utf-8"))
+        saved = fileio.read_json_cached(TRANSCRIPT_FILE)
         found = saved["result"]["data"]
         plan, semesters = found.get("plan"), found.get("semesters") or []
     except (OSError, ValueError, KeyError, TypeError, AttributeError):
@@ -210,7 +209,7 @@ def inbox(limit: int = 60) -> dict:
 def _transcript_plan() -> tuple[dict | None, float | None]:
     """The study plan read with the last transcript (the portal answer the bot keeps), and when it was read."""
     try:
-        saved = json.loads(TRANSCRIPT_FILE.read_text(encoding="utf-8"))
+        saved = fileio.read_json_cached(TRANSCRIPT_FILE)
         plan = saved["result"]["data"].get("plan")
         return (plan if isinstance(plan, dict) and plan.get("categories") else None), float(saved["at"])
     except (OSError, ValueError, KeyError, TypeError, AttributeError):
@@ -263,7 +262,7 @@ def degree() -> dict:
         return {"available": False}
     from uninotifier import portal
     try:
-        semesters = json.loads(TRANSCRIPT_FILE.read_text(encoding="utf-8"))["result"]["data"].get("semesters") or []
+        semesters = fileio.read_json_cached(TRANSCRIPT_FILE)["result"]["data"].get("semesters") or []
     except (OSError, ValueError, KeyError, TypeError, AttributeError):
         semesters = []
     return {**degree_of(plan, semesters, Names(plan, _saved_state())), "read_at": read_at, "portal_url": portal.LOGIN_URL}
@@ -593,7 +592,7 @@ def grades_screen() -> dict:
 
 def _cached(section: str) -> tuple[dict, float] | None:
     try:
-        saved = json.loads((TRANSCRIPT_FILE.parent / f"{section}.json").read_text(encoding="utf-8"))
+        saved = fileio.read_json_cached(TRANSCRIPT_FILE.parent / f"{section}.json")
         return saved["result"], float(saved["at"])
     except (OSError, ValueError, KeyError, TypeError):
         return None

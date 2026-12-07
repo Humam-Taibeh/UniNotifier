@@ -6,6 +6,9 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Changed
+- **The web app is lighter and tighter after an independent review**: the bot's state files (saved items, transcript, feed) are parsed again only when they changed, wrong pairing codes are turned away after ten in a minute, at most 32 requests are handled at once, scripts and styles are always checked with the server (a new build never meets old scripts), and a phone notification never follows a redirect.
+
 ### Added
 - **Today says when the term is finished**: once every final mark is published, a card on Today says so and leads to the marks; the next term shows as soon as the portal has it.
 - **Register for me no longer offers courses that have nothing to register**: after a full read, graduation project, field training, project method and military science without any section are listed under *Can't take* with a reason, not among the available courses.
