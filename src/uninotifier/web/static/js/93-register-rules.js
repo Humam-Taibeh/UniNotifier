@@ -1,5 +1,6 @@
-// Register for me: the rules that must hold (never a day, a time kept free, wishes made firm), the wishes about waits
-// and teachers, and a live count of the weeks that fit. The other questions are in 90-register.js.
+// Register for me: the hours the term allows, the rules that must hold (never a day, a time kept free, wishes made
+// firm), the wishes about waits and teachers, a live count of the weeks that fit, and what a look found about your
+// hours (short, more than chosen, the rule to let go of). The other questions are in 90-register.js.
 "use strict";
 
 /* The planner's sentences about a rule (regplanner._measure and firm_reason), each as its own pattern: on the Arabic
@@ -32,6 +33,66 @@ function regRuleWords(text) {
     return t(key, values);
   }
   return text;
+}
+
+function regStepper(value, min, max, set, label, text) {
+  return h("div", { class: "reg-stepper" },
+    h("button", { type: "button", class: "mini-btn", "aria-label": "−", disabled: value <= min || null, onClick: () => { set(value - 1); render(); }, text: "−" }),
+    h("strong", { class: "num", "aria-label": label, text }),
+    h("button", { type: "button", class: "mini-btn", "aria-label": "+", disabled: value >= max || null, onClick: () => { set(value + 1); render(); }, text: "+" }));
+}
+
+function regStartHours(d) {
+  /* The hours a first choice starts with: 12 to 18, never past what the term allows. */
+  const most = Math.min(18, ((d && d.hours_rule) || {}).most || 18);
+  return [Math.min(12, most), most];
+}
+
+const REG_SIDES = { prefer_days: ["avoid_days", "never_days"], avoid_days: ["prefer_days"], never_days: ["prefer_days"] };
+
+function regOneSide(p, key, day, set) {
+  /* A day is wanted or skipped, never both: choosing it on one side takes it off the other. */
+  set.add(day);
+  (REG_SIDES[key] || []).forEach((other) => { p[other] = (p[other] || []).filter((x) => x !== day); });
+}
+
+function regTimesClash(p) {
+  /* The first start is not before the last end: no lecture fits. In minutes: a saved "9:30" is not after "12:30". */
+  const minutes = (x) => { const [hh, mm] = String(x).split(":").map(Number); return hh * 60 + (mm || 0); };
+  return !!(p.earliest && p.latest && minutes(p.earliest) >= minutes(p.latest));
+}
+
+function regHoursNote(d, n) {
+  /* Under the hours: the term (the study plan's guess) and its rule, or the portal's own limits once a look read them.
+     Past the rule a warning: the term is a guess and the rules cannot see your CGPA, so only the portal's most (or 21)
+     is refused on saving; under the least a warning too. */
+  const r = d.hours_rule;
+  if (!r) return null;
+  const rule = r.why === "portal" ? t("regHoursPortal", { a: hours(r.least), n: hours(r.most) })
+    : r.why === "top" ? t(r.kind === "summer" ? "regHoursSummerTop" : "regHoursTop", { n: hours(r.most) })
+    : r.why === "summer" ? t("regHoursSummer") : r.why === "regular" ? t("regHoursRegular") : t("regHoursUnknown");
+  const warn = n > r.hard ? t("regHoursOver", { n: hours(r.hard) })
+    : n > r.most ? t(r.kind !== "summer" ? "regHoursBendRegular" : r.why === "top" ? "regHoursBendLastSummer" : "regHoursBendSummer", { n: hours(n) })
+    : n < r.least ? t("regHoursLow", { n: hours(r.least) }) : "";
+  return h("div", { class: "reg-hours-rule" },
+    h("p", { class: "muted small", dir: "auto", text: (r.term && r.why !== "portal" ? termName(r.term) + " · " : "") + rule }),
+    warn ? h("p", { class: "reg-waits", role: "status", dir: "auto", text: warn }) : null);
+}
+
+function regLookNotes(look) {
+  /* Above the options: nothing fits, or even the best week is short of the hours you asked for; you hold more than you
+     chose (nothing you hold is dropped for you); and the one rule to let go of for a week that does work. */
+  const opts = look.options || [], help = look.help || [], none = !opts.length && look.state !== "unconfirmed";
+  const asked = look.asked || [], best = opts.find((o) => !o.custom), short = best && best.asked;    // a week of yours comes first
+  const value = (v) => (/^\d+:\d{2}$/.test(String(v)) ? `⁦${v}⁩` : v);
+  const kids = [none ? h("strong", { text: t("regNothing") }) : null,
+    short ? h("strong", { dir: "auto", text: t("regShortAll", { n: hours(best.hours), m: hours(best.asked) }) }) : null,
+    look.over && asked[1] ? h("p", { class: "reg-waits", dir: "auto", text: t("regOver", { n: hours(look.over), m: hours(asked[1]) }) }) : null,
+    help.length ? h("p", { class: "muted", text: t("regTry") }) : null,
+    ...help.map((x) => h("div", { class: "reg-option" }, h("span", { dir: "auto",
+      text: x.key ? t("regHelpGives", { x: t("regHelp_" + x.key, { x: value(x.x) }), n: hours(x.hours) }) : x.text }), regGrid(x.grid))),
+    ...(none ? look.missing || [] : []).map((m) => h("p", { class: "muted small", dir: "auto", text: `${m.want}: ${m.reason}` }))].filter(Boolean);
+  return kids.length ? card({ class: "card padded reg-notes" }, kids) : null;
 }
 
 function regFirmToggle(p, keys, label, info) {
@@ -96,6 +157,7 @@ function regRulesBody(d, g) {
 function regFitLine(d, g) {
   /* How many weeks fit the choices on the page right now, from the last look: asked again a moment after a change. */
   if (!d.look || !(d.look.catalog || []).length) return null;
+  if (regTimesClash(g.prefs)) return h("p", { class: "reg-fit warn", role: "status", dir: "auto", text: t("regTimesClash") });
   const key = JSON.stringify(g);
   if (key !== reg.fitKey) {
     reg.fitKey = key;
@@ -110,7 +172,7 @@ function regFitLine(d, g) {
   }
   const f = reg.fit;
   if (!f || f.fits === null || f.fits === undefined) return h("p", { class: "muted small reg-fit", text: f && f.error ? f.error : t("regFitCounting") });
-  const text = f.fits >= f.most ? t("regFitMany", { n: f.most }) : f.fits === 1 ? t("regFitOne") : f.fits ? t("regFitN", { n: f.fits })
+  const text = f.kept ? t("regFitKept") : f.fits >= f.most ? t("regFitMany", { n: f.most }) : f.fits === 1 ? t("regFitOne") : f.fits ? t("regFitN", { n: f.fits })
     : f.close ? t("regFitClose", { n: f.close }) : t("regFitNone");
   return h("p", { class: "reg-fit" + (f.fits ? " ok" : " warn"), dir: "auto", text });
 }

@@ -744,11 +744,16 @@ def _walk_unreachable(page, where: str, problems: list, shots: Path | None, name
     bar above says it is trying again. Once the PC answers, both go."""
     page.evaluate("location.hash = '#today'")
     page.wait_for_timeout(400)
-    page.evaluate("app.paired = null; app.error = true; render();")
-    page.wait_for_timeout(200)
+    seen = False
+    for _ in range(10):            # a refresh still on its way may answer in between and clear the state: set it again
+        page.evaluate("app.paired = null; app.error = true; render();")
+        page.wait_for_timeout(200)
+        if page.evaluate("app.error === true") and page.locator(".stale-bar").count():
+            seen = True
+            break
     if page.locator("#nav[hidden]").count():
         problems.append(f"{where}: the bottom bar disappears while the PC is not reachable")
-    if not page.locator(".stale-bar").count():
+    if not seen:
         problems.append(f"{where}: nothing says the PC cannot be reached")
     if shots:
         page.screenshot(path=str(shots / f"{name}-unreachable.png"))

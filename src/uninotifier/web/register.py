@@ -25,7 +25,7 @@ LOOK_FILE = paths.DATA / "register_look.json"
 MAX_WANTS = 12
 PICK_FOR_ME = 8                     # courses the app weighs when it chooses for you (more would take too long to compare)
 LOOK_FRESH = 15 * 60                # seconds: a look older than this is not something to register from
-OPTIONS = 3
+OPTIONS = 5                         # weeks offered after a look, each as different from the others as the list allows
 PREF_KEYS = ("earliest", "latest", "max_days", "avoid_days", "prefer_days", "style", "compact", "never_days", "free", "max_gap",
              "avoid_teachers", "firm")
 MAX_FREE, MAX_TEACHERS = 6, 10
@@ -102,6 +102,61 @@ def _with_held(courses: list, rows: list) -> list:
     return courses
 
 
+LIMITS_KEPT = 14 * 24 * 3600        # seconds: the portal's hour limits from a look stay the term's limits this long
+
+
+def hours_rule(look: dict | None) -> dict:
+    """The hours you may choose for the coming term, by the university's rules (registration.py): 12 to 18 in a regular
+    term, 21 in the graduation term; up to 9 in a summer term, 12 only in your last term. Once a recent look read the
+    portal's own limits, they win: the portal knows what the rules do not (an excellent CGPA, a warning).
+    The term is the study plan's guess (the one after your last transcript term: you may register for another, say the
+    First semester while skipping the summer) and the rules cannot see your CGPA, so past their `most` the page only
+    warns; `hard` is what is refused: the portal's own most, else the most any term takes (21).
+    {"kind": regular | summer, "term": the guessed term's name or "", "least", "most", "hard", "why": the rule that
+    stops the next hour up (regular | summer | top | portal | unknown: no study plan and no look), "last"}."""
+    from uninotifier import registration
+    try:
+        from uninotifier.web import data
+        plan = data.registration_plan()
+    except (OSError, ValueError, KeyError, TypeError, AttributeError) as e:
+        log.info("Register page: the term's hour rules could not be read (%s)", type(e).__name__)
+        plan = {}
+    known = bool(plan.get("available"))
+    summer = known and plan.get("kind") == registration.SUMMER
+    last = known and bool(plan.get("graduating"))
+    if summer:
+        least, most = 3.0, float(registration.SUMMER_TOP if last else registration.SUMMER_HOURS[-1])
+    else:
+        least = 3.0 if last else float(registration.REGULAR_HOURS[0])
+        most = float(registration.REGULAR_TOP if last or not known else registration.REGULAR_HOURS[-1])
+    why = ("top" if last else "summer" if summer else "regular") if known else "unknown"
+    hard = float(registration.REGULAR_TOP)
+    low, high = (list((look or {}).get("limits") or []) + [None, None])[:2]
+    try:
+        if high is not None and time.time() - float((look or {}).get("at") or 0) <= LIMITS_KEPT:
+            most, why = float(high), "portal"
+            hard = most
+            least = float(low) if low is not None else least
+    except (TypeError, ValueError):                 # limits of another shape: the rules alone
+        log.info("Register page: the portal's hour limits could not be read")
+    return {"kind": registration.SUMMER if summer else registration.REGULAR, "term": str(plan.get("term") or "") if known else "",
+            "least": least, "most": most, "hard": hard, "why": why, "last": last}
+
+
+def hours_problem(hours, rule: dict) -> str:
+    """Why the hours of a choice cannot be saved (past the portal's own most, or the most any term takes), or ''.
+    Past the rules' most for the guessed term the page warns instead (hours_rule)."""
+    try:
+        most = float(list(hours)[1])
+    except (TypeError, ValueError, IndexError):
+        return ""                                   # no hours given: rp.goal_from_dict's default (12-18)
+    if most <= rule["hard"]:
+        return ""
+    if rule["why"] == "portal":
+        return f"The portal allows you up to {rule['hard']:g} hours this term."
+    return f"A term takes up to {rule['hard']:g} hours."
+
+
 RUN_ENDS = {"done": "done", "confirm failed": "failed", "stopped after errors": "errors", "deadline reached": "ended"}
 
 
@@ -151,9 +206,9 @@ def screen() -> dict:
     return {"goal": _goal_view(raw) if raw else None, "status": _status(raw, run), "armed": autoregister.armed(raw),
             "run": {"status": run.get("status"), "at": run.get("at"), "waiting": run.get("waiting")},
             "look": {**{k: _timing(look) if k == "options" else look.get(k)
-                        for k in ("at", "state", "text", "options", "help", "missing", "deep", "courses", "catalog",
+                        for k in ("at", "state", "text", "options", "help", "missing", "deep", "courses", "catalog", "asked", "over",
                                   "limits")}, "rows": rows, "held": held} if look else None,
-            "also_named": also, "held_back": held_back(),
+            "also_named": also, "held_back": held_back(), "hours_rule": hours_rule(look),
             "looking": _state["looking"], "busy": portal_flow._portal_lock.locked(),
             "login": portal.credentials() is not None, "courses": _with_held(candidates(), rows),
             "watch": registration_watch.summary(),
@@ -233,8 +288,9 @@ def _notes(look: dict, raw: dict) -> dict:
 
 # ---------------------------------------------------------------- saving the goal
 
-def _clean_goal(sent) -> tuple:
-    """(the goal as it will be stored, a problem): checked by the same rules the helper uses."""
+def _clean_goal(sent, hours_checked: bool = True) -> tuple:
+    """(the goal as it will be stored, a problem): checked by the same rules the helper uses. `hours_checked` off (the
+    live count, a rehearsal): hours past the term's most are not a problem there, the look caps them by the portal's."""
     if not isinstance(sent, dict):
         return None, "Choose your courses first."
     look = autoregister._read(LOOK_FILE)
@@ -274,6 +330,9 @@ def _clean_goal(sent) -> tuple:
     for key in ("firm", "never_days", "avoid_days", "prefer_days"):
         if key in sent_prefs:
             sent_prefs[key] = list(dict.fromkeys(str(x) for x in sent_prefs[key]))
+    skipped = set(sent_prefs.get("avoid_days") or []) | set(sent_prefs.get("never_days") or [])
+    if sent_prefs.get("prefer_days") and skipped:            # a day is wanted or skipped, never both (as the page does)
+        sent_prefs["prefer_days"] = [d for d in sent_prefs["prefer_days"] if d not in skipped]
     keep = {"wants": wants, "pick_for_me": pick, "hours": sent.get("hours"), "mode": sent.get("mode") or "fill",
             "ask_first": sent.get("ask_first") is not False, "substitutes": False,
             "prefs": {k: sent_prefs[k] for k in PREF_KEYS if k in sent_prefs}}            # only what the page knows
@@ -291,10 +350,15 @@ def _clean_goal(sent) -> tuple:
                 rs.parse_clock(prefs[key])
             except (ValueError, TypeError):
                 return None, "Write times like 9:30."
+    if prefs.get("earliest") and prefs.get("latest") and rs.parse_clock(prefs["earliest"]) >= rs.parse_clock(prefs["latest"]):
+        return None, "Pick a first start earlier than the last end."     # no lecture fits in an empty window
     try:
         rp.goal_from_dict(keep)
     except (ValueError, TypeError, KeyError) as e:
         return None, f"That does not work: {e}"
+    too_many = hours_problem(keep["hours"], hours_rule(look)) if hours_checked else ""
+    if too_many:
+        return None, too_many
     return keep, ""
 
 
@@ -370,34 +434,74 @@ def _option(held_picks: list, schedule: rp.Schedule) -> dict:
             "stats": {"now": _stats(now), "new": _stats(schedule.picks)}}
 
 
-def _suggestions(snapshot: autoregister.Snapshot, goal: rp.Goal) -> list:
-    """When nothing fits: the single rule that, if you let go of it, would give a schedule (tried one by one)."""
+def _varied(schedules: list, n: int, least: float) -> list:
+    """Up to n of the planner's schedules (best first) that each differ from the ones before as much as the list allows:
+    other courses first, then other days, then only other sections, so the first options you read are the most
+    different ones. The planner's best is always first (what the run would do, a course you made a must in it); the
+    others keep as many of your must courses as it does, and reach your hours when it does (when even the best is
+    short, as many hours as the best: never a smaller copy of it). A week that is only one already offered less a
+    course comes last, if at all."""
+    good = [s for s in schedules if any(p.kind != "locked" for p in s.picks)]
+    if not good:
+        return []
+    best = good[0]
+    floor = min(least, best.hours)
+    pool = [best] + [s for s in good[1:] if s.score[0] == best.score[0] and s.hours >= floor]
+    codes = [frozenset(p.code for p in s.picks) for s in pool]
+    chosen: list = []
+
+    def other(i: int) -> bool:          # not a chosen week's courses less some
+        return not any(codes[i] < codes[j] for j in chosen)
+    for differs in (lambda a, b: codes[a] != codes[b] and other(a), lambda a, b: pool[a].days != pool[b].days and other(a),
+                    lambda a, b: True):
+        for i in range(len(pool)):
+            if len(chosen) < n and i not in chosen and all(differs(i, j) for j in chosen):
+                chosen.append(i)
+    return [pool[i] for i in chosen]
+
+
+def _suggestions(snapshot: autoregister.Snapshot, goal: rp.Goal, short: bool = False) -> list:
+    """When nothing fits, or (`short`) the best week does not reach the hours you asked for: the single rule that, if
+    you let go of it, would give a week (reaching your hours when short), tried one by one. Each says which rule ("key",
+    with its value "x") so the page words it in its language; "text" is the same in English."""
     prefs = goal.prefs
-    tries = []
+    tries = []          # (key, value, the English words, the goal without that rule)
     if prefs.earliest is not None:
-        tries.append((f"let a lecture start before {rs.clock(prefs.earliest)}", replace(goal, prefs=replace(prefs, earliest=None))))
+        x = rs.clock(prefs.earliest)
+        tries.append(("earliest", x, f"let a lecture start before {x}", replace(goal, prefs=replace(prefs, earliest=None))))
     if prefs.latest is not None:
-        tries.append((f"let a lecture end after {rs.clock(prefs.latest)}", replace(goal, prefs=replace(prefs, latest=None))))
+        x = rs.clock(prefs.latest)
+        tries.append(("latest", x, f"let a lecture end after {x}", replace(goal, prefs=replace(prefs, latest=None))))
     if prefs.max_days is not None:
-        tries.append((f"come more than {prefs.max_days} days", replace(goal, prefs=replace(prefs, max_days=None))))
+        tries.append(("max_days", prefs.max_days, f"come more than {prefs.max_days} days",
+                      replace(goal, prefs=replace(prefs, max_days=None))))
     if prefs.max_gap is not None:
-        tries.append(("allow breaks between classes" if prefs.max_gap == 0 else f"wait longer than {rs.clock(prefs.max_gap)} between classes",
-                      replace(goal, prefs=replace(prefs, max_gap=None))))
+        x = rs.clock(prefs.max_gap)
+        tries.append(("no_breaks", "", "allow breaks between classes", replace(goal, prefs=replace(prefs, max_gap=None)))
+                     if prefs.max_gap == 0 else
+                     ("max_gap", x, f"wait longer than {x} between classes", replace(goal, prefs=replace(prefs, max_gap=None))))
     if prefs.avoid_days:
-        tries.append(("come on a day you would rather skip", replace(goal, prefs=replace(prefs, avoid_days=()))))
-    if goal.hours_min > 3:
-        tries.append(("take fewer hours", replace(goal, hours_min=3)))
+        tries.append(("avoid_days", "", "come on a day you would rather skip", replace(goal, prefs=replace(prefs, avoid_days=()))))
+    if prefs.never_days:
+        tries.append(("never_days", "", "come on a day you closed", replace(goal, prefs=replace(prefs, never_days=()))))
+    if prefs.free:
+        tries.append(("free", "", "give up a free time you kept", replace(goal, prefs=replace(prefs, free=()))))
+    if goal.hours_min > 3 and not short:                    # short: fewer hours is what you already have
+        tries.append(("fewer", "", "take fewer hours", replace(goal, hours_min=3)))
     if goal.pick_for_me is False:
-        tries.append(("take other courses when one is full", replace(goal, substitutes=True)))
+        tries.append(("subs", "", "take other courses when one is full", replace(goal, substitutes=True)))
     out = []
-    for text, variant in tries:
+    for key, x, text, variant in tries:
         try:
             plan = rp.solve(variant, snapshot.offers, snapshot.held, locked=snapshot.locked)
         except Exception as e:                              # a suggestion is a bonus: never the reason a look fails
             log.info("Register page: a suggestion could not be tried (%s)", type(e).__name__)
             continue
+        if short and (plan.best is None or plan.best.hours < goal.hours_min):
+            continue
         if plan.best is not None and any(p.kind != "locked" for p in plan.best.picks):
-            out.append({"text": f"If you {text}, this works: {rp.describe(plan.best).split('; gives up')[0]}",
+            out.append({"key": key, "x": x, "hours": plan.best.hours,
+                        "text": f"If you {text}, this works: {rp.describe(plan.best).split('; gives up')[0]}",
                         "grid": rp.grid(plan.best)})
     return out
 
@@ -415,11 +519,18 @@ def _look_thread(goal: rp.Goal, lock, deep: bool = False) -> None:
             # changes you staged on the portal and did not confirm: nothing is offered on top of them until they are
             # confirmed or thrown away there (the courses and sections are still shown)
             waiting = outcome.kind == "unconfirmed"
-            options = [] if waiting else [(s, _option(snapshot.held, s)) for s in plan.schedules[:OPTIONS] if any(p.kind != "locked" for p in s.picks)]
+            least = snapshot.goal.hours_min
+            options = [] if waiting else [(s, {**_option(snapshot.held, s), **({"asked": least} if s.hours < least else {})})
+                                          for s in _varied(plan.schedules, OPTIONS, least)]
+            short = bool(options) and options[0][0].hours < least       # even the best week has fewer hours than asked
+            mine = sum(p.hours for p in snapshot.held) + sum(p.hours for p in snapshot.locked)
             result.update(
                 options=[o for _, o in options],
                 pins=[_pins(s.picks) for s, _ in options],
-                help=[] if options or waiting else _suggestions(snapshot, snapshot.goal),
+                help=[] if waiting or (options and not short) else _suggestions(snapshot, snapshot.goal, short),
+                asked=[least, snapshot.goal.hours_max],
+                # in fill mode nothing you hold is dropped for you: more than you asked for stays more
+                over=mine if snapshot.goal.mode == "fill" and mine > snapshot.goal.hours_max else None,
                 missing=[{"want": m.want, "reason": _words(m.reason)} for m in plan.missing],
                 catalog=regsim.catalog_to_dict([o for o in snapshot.offers if o.activities]), deep=deep,
                 courses=[{"code": c.code, "name": c.name, "hours": c.hours, "college": c.college, "allowed": c.allowed,
@@ -769,7 +880,7 @@ def _count(request: dict) -> tuple:
     look = autoregister._read(LOOK_FILE)
     if not look or not look.get("catalog"):
         return {"fits": None}, ""
-    sent, problem = _clean_goal(request.get("goal"))
+    sent, problem = _clean_goal(request.get("goal"), hours_checked=False)
     if problem:
         return None, problem
     goal = rp.goal_from_dict(sent)
@@ -780,9 +891,13 @@ def _count(request: dict) -> tuple:
     rows = [_row_from_dict(r) for r in look.get("rows") or [] if isinstance(r, dict)]
     held, locked = autoregister._split_held(rows, offers, autoregister._read(autoregister.ALIASES_FILE))
     plan = rp.solve(goal, offers, held, keep=FIT_KEEP, locked=locked)
-    exact = [s for s in plan.schedules if not s.violations and s.hours >= goal.hours_min]
-    return {"fits": len(exact), "close": len(plan.schedules) - len(exact), "most": FIT_KEEP, "at": look.get("at"),
-            "best": rp.describe(plan.best) if plan.best else ""}, ""
+    # the week you hold as it is, nothing added or moved, is no week these choices found: it is what stays (in fill
+    # mode nothing you hold is dropped for you, even past the hours chosen or on a day you closed)
+    now = frozenset(p.key() for p in held + locked)
+    found = [s for s in plan.schedules if s.signature() != now]
+    exact = [s for s in found if not s.violations and goal.hours_min <= s.hours <= goal.hours_max]
+    return {"fits": len(exact), "close": len(found) - len(exact), "most": FIT_KEEP, "at": look.get("at"),
+            "kept": bool(now) and not found, "best": rp.describe(found[0]) if found else ""}, ""
 
 
 def _choose(request: dict) -> tuple:
@@ -965,7 +1080,7 @@ def _practice(request: dict) -> tuple:
     sent = request.get("goal")
     if sent is None:
         sent = autoregister._read(autoregister.GOAL_FILE)
-    goal, problem = _clean_goal(sent)
+    goal, problem = _clean_goal(sent, hours_checked=False)
     if problem:                                      # nothing chosen yet (or no study plan): practise with made-up courses
         goal = dict(PRETEND)
     catalog = None
@@ -1036,7 +1151,7 @@ def guest_look(page, context, results: dict) -> dict:
     if entries:
         goal = rp.Goal(wants=[rp.Want(e["code"], e["name_ar"], False, []) for e in entries], hours_min=12, hours_max=18,
                        mode="fill", ask_first=False)
-        snapshot = autoregister.gather(driver, goal)
-        options = [_option(snapshot.held, s) for s in snapshot.plan.schedules[:OPTIONS] if any(p.kind != "locked" for p in s.picks)]
+        snapshot = autoregister.gather(driver, goal, keep=autoregister.PLAN_KEEP)
+        options = [_option(snapshot.held, s) for s in _varied(snapshot.plan.schedules, OPTIONS, goal.hours_min)]
     return {"state": "ready", "held": held, "options": options,
             "courses": [{"name_en": e.get("name_en"), "name_ar": e["name_ar"], "hours": e["hours"]} for e in entries]}
