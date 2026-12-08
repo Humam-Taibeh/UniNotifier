@@ -1150,7 +1150,7 @@ def test_the_courses_screen_groups_your_courses_what_you_can_take_and_what_you_c
     for rule in (".reg-daybox.campus", ".reg-daybox.online", ".reg-daybox.blended", ".reg-warn", ".reg-summary", ".reg-filter"):
         assert rule in css, rule
     assert 'ar: { Sun: "أحد"' in js, "Arabic day boxes are whole words, never 'الأ' for both Sunday and Wednesday"
-    assert "regStateCard(d)" in js and 'look.state === "unconfirmed"' in js and 'look.state !== "unconfirmed") kids.push' in js,         "changes nobody confirmed are shown, and Nothing fits is not said over them"
+    assert "regStateCard(d)" in js and 'look.state === "unconfirmed"' in js and 'none = !opts.length && look.state !== "unconfirmed"' in js,         "changes nobody confirmed are shown, and Nothing fits is not said over them"
     assert all(f't("{k}")' in js for k in ("regFailed", "regErrors", "regEnded")), "every end of a run has its own words"
     assert "regWeekEditor(d)" in js and 'kind: "regcell"' in js and 's.kind === "regcell" ? sheetRegCell(s)' in js, "Edit my week: a class and a free time open a sheet"
     assert 'action: "drop", code: e.code, keep: true' in js and 'keep: true })' in js and '{ action: "clear" }' in js, "each step builds on the last; Undo all clears"

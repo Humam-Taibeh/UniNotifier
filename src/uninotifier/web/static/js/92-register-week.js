@@ -116,16 +116,18 @@ function sheetRegCell(s) {
       close) };
   }
   const inWeek = new Set(regWeekNow(d).map((x) => x.code));
-  const fits = [];
+  const fits = [], moves = [];             // a course of your week meeting then too: it can move here (another section)
   (look.catalog || []).forEach((c) => {
     const course = (look.courses || []).find((x) => x.code === c.code);
-    if (inWeek.has(c.code) || c.allowed === false || (course && course.allowed === false) || (d.held_back || {})[c.code]) return;
-    c.sections.forEach((sec) => { if (regSlots(sec.time).some((x) => x.start === s.block[0] && x.end === s.block[1] && x.days[s.day])) fits.push([c, sec]); });
+    const mine = inWeek.has(c.code);
+    if (!mine && (c.allowed === false || (course && course.allowed === false) || (d.held_back || {})[c.code])) return;
+    c.sections.forEach((sec) => { if (regSlots(sec.time).some((x) => x.start === s.block[0] && x.end === s.block[1] && x.days[s.day])) (mine ? moves : fits).push([c, sec]); });
   });
   fits.sort((a, b) => (b[1].open - a[1].open) || (regFits(regNote(d, b[0].code, b[1])) - regFits(regNote(d, a[0].code, a[1]))));
   return { label: t("regFreeAt") + " " + when, el: h("div", { class: "sheet-body reg-clash" },
     h("h2", { dir: "auto", text: t("regFreeAt") + " " + when }),
-    fits.length ? h("p", { class: "muted small", text: t("regFreeHint") }) : h("p", { class: "muted small", text: t("regFreeNone") }),
+    fits.length || moves.length ? h("p", { class: "muted small", text: t("regFreeHint") }) : h("p", { class: "muted small", text: t("regFreeNone") }),
+    moves.map(([c, sec]) => pickBtn(c, sec, t("regMoveHere", { x: regName(c.code, c.name), s: sec.number }))),
     fits.map(([c, sec]) => pickBtn(c, sec, `${regName(c.code, c.name)} · ${t("regSection", { s: sec.number })}`)),
     close) };
 }

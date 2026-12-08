@@ -4,6 +4,12 @@ What is new, in plain words, for the people who use UniNotifier. The bot shows t
 does not have yet when it tells its owner that a new version is ready (newest first; one entry is
 `## YYYY-MM-DD — Title`, then the text). The full list of changes is in [CHANGELOG.md](CHANGELOG.md).
 
+## 2026-12-09 — Register knows the term's rules
+- **Hours as the university allows**: 12 to 18 in a regular term, 21 only in your graduation term, up to 9 in a summer (12 in your last). Register names the term and warns you past its rule; past what the portal allows it will not save.
+- **Up to five different weeks to choose from**: other courses first, not the same courses in another section.
+- **Tells you when it cannot reach your hours**, and which one rule to relax to get there.
+- **Choices that cannot clash**: a day is either wanted or skipped, and the first start must come before the last end. When a button is off, Register says why.
+
 ## 2026-12-08 — Your courses, under their new names
 - **Register knows your courses** even when the portal's schedule calls them by an older code: they show as yours, the old name in brackets.
 - **The Degree plan counts next term once**: what you registered sits in its group and leaves the courses still to take.

@@ -79,6 +79,15 @@ function regSectionRow(d, c, sec, held, holding) {
       text: action }) : null);
 }
 
+function regLocked(d) {
+  /* Why sections cannot be chosen or moved right now (the buttons are off and Edit my week is not shown): it is on,
+     no portal login, or what was read is too old to choose from. Nothing when they can, and nothing while changes wait
+     to be confirmed on the portal (their own card above says so). Registration shut shows no Courses at all. */
+  if (d.editable || (!d.armed && d.look && d.look.state === "unconfirmed")) return null;
+  const why = d.armed ? "regLockedOn" : !d.login ? "regLockedLogin" : "regLockedOld";
+  return h("p", { class: "reg-waits", role: "status", dir: "auto", text: t(why) });
+}
+
 const NO_TIMETABLE = /مشروع التخرج|تدريب ميداني|منهجية بناء مشروع|العلوم العسكرية|graduation project|field training|military science/i;
 
 function regSummary(look) {
@@ -124,6 +133,9 @@ function regBrowse(d, look) {
   const yours = rows.filter(mine), can = rows.filter((c) => c.allowed !== false && !mine(c)), blocked = rows.filter((c) => c.allowed === false && !mine(c));
   const filter = reg.filter || "all";
   const shownCan = can.filter((c) => filter === "all" || (filter === "open" && openCount(c) > 0) || (filter === "full" && isFull(c)));
+  // Open: a course of yours with another open section is one too (you can move to it)
+  const otherOpen = (c) => c.sections.filter((s) => s.open && !held.some((x) => x.code === c.code && x.section === s.number && (!x.activity || x.activity === s.activity))).length;
+  const shownYours = filter === "all" || filter === "mine" ? yours : filter === "open" ? yours.filter((c) => otherOpen(c) > 0) : [];
   const lookRows = look.rows || [];
 
   const sections = (c) => {
@@ -181,7 +193,8 @@ function regBrowse(d, look) {
       open ? (c.sections.length ? sections(c) : h("div", { class: "reg-secs" }, h("p", { class: "muted small", dir: "auto", text: c.reason || t("regNoSections") }))) : null);
   };
 
-  const counts = { all: yours.length + can.length, mine: yours.length, open: can.filter((c) => openCount(c) > 0).length, full: can.filter((c) => c.sections.length && !openCount(c)).length };
+  const counts = { all: yours.length + can.length, mine: yours.length, open: can.filter((c) => openCount(c) > 0).length + yours.filter((c) => otherOpen(c) > 0).length,
+    full: can.filter((c) => c.sections.length && !openCount(c)).length };
   const chips = h("div", { class: "chips reg-filter", role: "radiogroup", "aria-label": t("regBrowse") },
     [["all", "regFiltAll"], ["mine", "regFiltMine"], ["open", "regFiltOpen"], ["full", "regFiltFull"]].map(([id, k]) =>
       h("button", { type: "button", role: "radio", class: "chip" + (filter === id ? " on" : ""), "aria-checked": String(filter === id),
@@ -189,13 +202,14 @@ function regBrowse(d, look) {
   const heldHours = Object.values(Object.fromEntries(lookRows.map((r) => [r.code, Number(r.hours) || 0]))).reduce((a, b) => a + b, 0);
   return h("section", { class: "stack reg-browse" },
     h("div", { class: "reg-head" }, h("h2", { class: "group-title", text: t("regBrowse") }), infoButton("regBrowse")),
-    regSummary(look), look.at ? h("p", { class: "reg-read", text: t("regReadAgo", { x: fmtSpan(look.at - Date.now() / 1000) }) }) : null, chips,
-    (filter === "all" || filter === "mine") && yours.length ? h("div", { class: "reg-group-head" }, h("h3", { text: t("regMineTitle") }),
+    regSummary(look), look.at ? h("p", { class: "reg-read", text: t("regReadAgo", { x: fmtSpan(look.at - Date.now() / 1000) }) }) : null,
+    regLocked(d), chips,
+    shownYours.length ? h("div", { class: "reg-group-head" }, h("h3", { text: t("regMineTitle") }),
       h("span", { class: "muted small", text: t("regMineSub", { x: hours(heldHours) }) })) : null,
-    (filter === "all" || filter === "mine") && yours.length ? card({ class: "card list" }, yours.map(course)) : null,
+    shownYours.length ? card({ class: "card list" }, shownYours.map(course)) : null,
     filter !== "mine" && shownCan.length ? h("div", { class: "reg-group-head" }, h("h3", { text: t("regCanTitle") }), h("span", { class: "muted small", text: t("regCanSub") })) : null,
     filter !== "mine" && shownCan.length ? card({ class: "card list" }, shownCan.map(course)) : null,
-    filter !== "mine" && !shownCan.length && filter !== "all" ? h("p", { class: "empty", text: t("regFilterEmpty") }) : null,
+    filter !== "mine" && filter !== "all" && !shownCan.length && !shownYours.length ? h("p", { class: "empty", text: t("regFilterEmpty") }) : null,
     blocked.length ? h("button", { type: "button", class: "text-btn reg-blocked-toggle", "aria-expanded": String(reg.showBlocked),
       onClick: () => { reg.showBlocked = !reg.showBlocked; render(); }, text: t("regCantTake", { n: blocked.length }) }) : null,
     blocked.length && reg.showBlocked ? card({ class: "card list" }, blocked.map(course)) : null);

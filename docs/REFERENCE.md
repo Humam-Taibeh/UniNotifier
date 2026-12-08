@@ -553,9 +553,26 @@ university's system (`regdriver.py` is the only place that does), so it is off u
   courses (tick the ones your study plan lets you take now, or let the app choose among them) and how many hours; the
   days you like; the days you would rather skip and the most days on campus; the earliest first lecture and the time
   you want to leave; what to do when nothing fits exactly (ask you first, the default, or take the closest and tell
-  you); then check and start. *Check the portal now* only reads: it shows up to three schedules as a week table, what
-  each one drops and adds, what it gives up, and, when nothing fits, which single rule you could let go of to get a
-  schedule. Under the options, *Courses on the portal* lists every course the portal shows you and, for the ones read,
+  you); then check and start. The hours follow the term (`hours_rule`, from the study plan's `registration.advise`):
+  12 to 18 in a regular term and 21 in the graduation term; up to 9 in a summer term and 12 only in the last one. The
+  term is the study plan's guess (the one after the last transcript term; a student may register for another) and the
+  rules cannot see a CGPA, so the page names the term and the rule under the hours and warns past it, while `save`
+  refuses only past `hard`: the portal's own most from a look under 14 days old (it knows an excellent CGPA or a
+  warning), else 21. + stops at `hard`; a first choice starts inside the rule. The live count and a rehearsal are not
+  refused for the hours. *Check the portal now* only reads (a look keeps 20 weeks, `PLAN_KEEP`; a run keeps the
+  planner's 5): it shows up to five schedules as a week table (`_varied`: the planner's best first, always; then
+  other courses, other days, other sections of the same courses, each keeping as many must courses as the best and
+  reaching your hours when it does), what each one drops and adds and what it gives up. A week short of your
+  hours carries `asked` and says so; when nothing fits, or even the best is short, `help` names the single rule you
+  could let go of (`key`, `x`, worded by the page in its language) for a week that works (that reaches your hours, when
+  short), never "take fewer hours" when short. `over` says you hold more hours than you chose: in fill mode nothing you
+  hold is dropped for you. Choices cannot contradict each other: a day chosen as wanted leaves the skipped and
+  never-come days and the other way round (`regOneSide`), and a first start at or after the last end is said on the
+  page (`regTimesClash`) and refused on saving. The live count (`_count`) leaves out the week you hold as it is:
+  `kept` when nothing else is found ("nothing changes"). When sections cannot be chosen, Courses says why
+  (`regLocked`: it is on, no portal login, registration shut, or the look is too old); the Open filter keeps a
+  course of yours with another open section, and a free time in your week offers moving a course of yours there.
+  Under the options, *Courses on the portal* lists every course the portal shows you and, for the ones read,
   each section with its instructor, times, room and seats; the Courses tab (`91-register-courses.js`) shows your totals read back from the portal (`rows` of the look: hours, courses confirmed, days you come), filters, *Your courses*, *You can take* (open or full; *Watch* on a course whose every section is full chooses its best-fitting section) and *Can't take* with the reason, and each section as a card with its days as boxes, the seats, its `notes` (clash, broken rule, lab) and one action; the one *Check the portal now* button (always a deep look, up to 30 courses, paced,
   read only) reads them all. Each option shows its totals (hours, days on campus, first and last lecture) for the week
   you hold and the new one, the week as *Now*, *New* or *Changes* (a new class filled, a class that leaves struck

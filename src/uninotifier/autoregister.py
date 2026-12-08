@@ -234,9 +234,11 @@ def _split_held(rows: list, offers: list, aliases: dict) -> tuple:
 
 
 DEEP_MAX = 30                       # courses whose sections a deep look reads (each is a few clicks, paced)
+PLAN_KEEP = 20                      # weeks a look keeps, the best first: the page picks varied options from them (a run
+                                    # keeps the planner's own 5: what it registers is the best, as before)
 
 
-def gather(driver, goal: rp.Goal, deep: bool = False) -> Snapshot:
+def gather(driver, goal: rp.Goal, deep: bool = False, keep: int = 5) -> Snapshot:
     """Read what is needed from the open registration page and choose. Changes nothing. A deep look also reads the
     sections of every course you may take (up to DEEP_MAX), so they can all be shown."""
     aliases = _read(ALIASES_FILE)
@@ -268,7 +270,7 @@ def gather(driver, goal: rp.Goal, deep: bool = False) -> Snapshot:
     offers = list(read.values())
     _learn_ties(rows, offers, aliases)
     held, locked = _split_held(rows, offers, aliases)
-    plan = rp.solve(replace(goal, substitutes=False), offers, held, locked=locked)
+    plan = rp.solve(replace(goal, substitutes=False), offers, held, keep=keep, locked=locked)
     best = plan.best
     must_codes = {o.code for o in offers if any(w.must and rp._match(o, w) for w in goal.wants)}
     enough = best is not None and best.hours >= goal.hours_min and must_codes <= {p.code for p in best.picks}
@@ -279,7 +281,7 @@ def gather(driver, goal: rp.Goal, deep: bool = False) -> Snapshot:
             offer_of(row)
         offers = list(read.values())
         held, locked = _split_held(rows, offers, aliases)
-        plan = rp.solve(goal, offers, held, locked=locked)
+        plan = rp.solve(goal, offers, held, keep=keep, locked=locked)
     notes = []
     if locked:
         notes.append("Kept as they are (not tied to a course of the list): " + ", ".join(p.name for p in locked) + ".")
@@ -436,7 +438,7 @@ def cycle(driver, goal: rp.Goal, password: str | None, approved: str | None = No
         return Outcome("closed", status)
     if status != "ready":
         return Outcome("unavailable", status)
-    snapshot = gather(driver, goal, deep)
+    snapshot = gather(driver, goal, deep, PLAN_KEEP if password is None else 5)      # a look shows more weeks
     unconfirmed = [r for r in snapshot.rows if not r.confirmed]
     if unconfirmed and password is None:              # a look only reads: you may be registering by hand right now
         return Outcome("unconfirmed", f"{len(unconfirmed)} not confirmed", snapshot)
