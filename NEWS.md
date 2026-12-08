@@ -4,6 +4,11 @@ What is new, in plain words, for the people who use UniNotifier. The bot shows t
 does not have yet when it tells its owner that a new version is ready (newest first; one entry is
 `## YYYY-MM-DD — Title`, then the text). The full list of changes is in [CHANGELOG.md](CHANGELOG.md).
 
+## 2026-12-08 — Your courses, under their new names
+- **Register knows your courses** even when the portal's schedule calls them by an older code: they show as yours, the old name in brackets.
+- **The Degree plan counts next term once**: what you registered sits in its group and leaves the courses still to take.
+- **No buttons on courses you cannot take yet**, like field training before 90 hours, and the Arabic counts read naturally.
+
 ## 2026-12-08 — Register, checked button by button
 - **Your choices add up**: every section you choose on Courses goes into one new week, with a bar to review or undo it.
 - **Honest about timing**: when part of a change waits for a full seat, each change says *Now* or *When the seat opens*.

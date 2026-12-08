@@ -277,7 +277,7 @@ function guestRegister(x, fees) {
   if (x.state !== "ready") return h("div", { class: "stack" }, money, emptyCard(x.state === "closed" ? t("gRegClosed") : t("gRegNone")), note);
   const held = (x.held || []).length
     ? card({ class: "card list" }, x.held.map((c) => h("div", { class: "row slim" },
-      rowText(c.name, `${t("regHoursUnit", { n: c.hours })} · ${c.confirmed ? "" : t("gRegUnconfirmed")}`.replace(/ · $/, "")))))
+      rowText(c.name, `${hours(c.hours)} · ${c.confirmed ? "" : t("gRegUnconfirmed")}`.replace(/ · $/, "")))))
     : emptyCard(t("gRegEmpty"));
   const options = (x.options || []).length
     ? (x.options || []).map((o, i) => card({ class: "card padded reg-option" }, h("strong", { text: t("regOption", { n: i + 1 }) }),

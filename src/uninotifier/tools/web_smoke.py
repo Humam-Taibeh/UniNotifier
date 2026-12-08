@@ -794,12 +794,14 @@ def _walk_register_confirm(page, where: str, problems: list, shots: Path | None,
             problems.append(f"{where}: Cancel did not close the confirm sheet")
     other = [regsections.parse_section(["", "1", "[ 11:00_12:30 ] ن (و) ر (و)", "room 3", "Dr. Third", "نظري", "مفتوحة", "9"]),
              regsections.parse_section(["", "2", "[ 12:30_14:00 ] ح (و) ث (و)", "room 4", "Dr. Third", "نظري", "مفتوحة", "7"])]
-    row = regsections.Registered("1000002", "Course B", 3.0, "1", "نظري", True, other[0].slots, "room 3")
+    # what you hold, as the portal's schedule names it: Course B under an older code and title (its section ties it)
+    row = regsections.Registered("0900002", "Old B", 3.0, "1", "نظري", True, other[0].slots, "room 3")
     register.fileio.write_json_atomic(register.LOOK_FILE, {
         "at": time.time(), "state": "same", "text": "", "options": [], "pins": [], "help": [], "missing": [], "deep": True,
         "catalog": regsim.catalog_to_dict([regplanner.Offer("1000001", "Course A", 3.0, True, "", {"نظري": tuple(taught)}),
-                                           regplanner.Offer("1000002", "Course B", 3.0, True, "", {"نظري": tuple(other)})]),
-        "courses": [], "rows": [register._row_to_dict(row)], "held": [{"code": "1000002", "section": "1", "activity": "نظري"}], "limits": [3, 18]})
+                                           # a course you hold is "registered already" on the portal's list
+                                           regplanner.Offer("1000002", "Course B", 3.0, False, "هذا المقرر مسجل مسبقا", {"نظري": tuple(other)})]),
+        "courses": [], "rows": [register._row_to_dict(row)], "held": [{"code": "0900002", "section": "1", "activity": "نظري"}], "limits": [3, 18]})
     page.evaluate("location.hash = '#today'")
     page.wait_for_timeout(150)
     page.evaluate("location.hash = '#register'")
@@ -817,6 +819,17 @@ def _walk_register_confirm(page, where: str, problems: list, shots: Path | None,
     full = page.locator(".reg-sec", has_text="Dr. Other")
     if "Course B" not in full.locator(".reg-warn").inner_text() if full.locator(".reg-warn").count() else True:
         problems.append(f"{where}: a section at the time of a course you hold does not say it clashes with it")
+    mine = page.evaluate("(document.querySelectorAll('.reg-filter .chip')[1] || {}).innerText || ''")
+    held = page.locator(".rb-course.held")
+    if not mine.strip().endswith("1") or held.count() != 1 or "Course B (Old B)" not in held.inner_text():
+        problems.append(f"{where}: a course you hold under an older code is not yours on Courses, with both names ({mine!r})")
+    elif held.count():
+        held.locator(".rb-course-head").click()                           # its other section still moves
+        page.wait_for_timeout(250)
+        if held.locator(".reg-sec:not(.mine) .reg-act").count() != 1:
+            problems.append(f"{where}: another section of a course you hold has no Swap")
+        held.locator(".rb-course-head").click()
+        page.wait_for_timeout(250)
     if not page.locator(".reg-sec .reg-dayboxes .reg-daybox.campus").count() or not page.locator(".reg-sec .reg-dayboxes .reg-daybox.online").count():
         problems.append(f"{where}: a section does not show its days on campus and online")
     if page.evaluate("[...document.querySelectorAll('.reg-sec, .reg-summary .reg-stat, .rb-course-head')].some(e => e.scrollWidth > e.clientWidth + 1)"):

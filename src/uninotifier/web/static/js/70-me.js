@@ -262,7 +262,7 @@ function gradPlanner(gr, key) {
     if (left <= 0) end = term;
     rows.push(h("div", { class: "plan-row" + (left <= 0 ? " last" : "") + (take ? "" : " skipped") },
       h("div", { class: "plan-term" }, h("strong", { dir: "auto", text: termName(term.term) }),
-        h("span", { class: "muted small", text: left <= 0 ? t("gradHere") : take ? t("leftAfter", { n: num(left) }) : t("skippedTerm") })),
+        h("span", { class: "muted small", text: left <= 0 ? t("gradHere") : take ? t("leftAfter", { n: Number.isInteger(left) ? countOf(left, "hour") : t("hrs", { h: num(left) }) }) : t("skippedTerm") })),
       h("div", { class: "chips" }, options.map((o) => h("button", { type: "button", class: "chip" + (o === take ? " on" : ""),
         "aria-pressed": String(o === take), onClick: () => { plan[n] = o; set(plan.slice()); }, text: o ? num(o) : t("skipTerm") })))));
   }
@@ -349,15 +349,16 @@ function planParts(d, p, hoursKey) {
     const after = Math.max(left - (Number(g.next) || 0), 0);
     parts.push(h("details", { class: "more", open: "open", "data-key": "nextTerm" }, h("summary", {}, t("nextTermTitle"), icon("down", 16)),
       h("p", { class: "foot", text: t("nextTermNote") }),
+      // a course your registration calls by another name has that name in brackets
       card({ class: "card list" }, ahead.map((c) => h("div", { class: "row slim" }, h("span", { class: "bullet next", "aria-hidden": "true" }),
-        rowText(nm(c), prefs.lang === "ar" ? c.group_ar : c.group), h("span", { class: "end num", text: hours(c.hours) })))),
+        rowText(c.also ? `${nm(c)} (${c.also})` : nm(c), prefs.lang === "ar" ? c.group_ar : c.group), h("span", { class: "end num", text: hours(c.hours) })))),
       h("p", { class: "foot", text: [t("leftAfterNext", { n: countOf(after, "hour") }),
         ...((d.completes_next || []).length ? [`${t("completesNext")}: ${d.completes_next.map((c) => (prefs.lang === "ar" ? c.title_ar : c.title)).join(" · ")}`] : [])].join(" · ") })));
   }
   if (d.groups.length) {
     parts.push(h("details", { class: "more", "data-key": "stillToTake" }, h("summary", {}, t("stillToTake"), icon("down", 16)),
       d.groups.map((grp) => {
-        const label = grp.choice ? (grp.pick === 1 ? t("pickOne") : grp.pick ? t("pickN", { n: grp.pick }) : t("pickH", { h: grp.left })) : hours(grp.left);
+        const label = grp.choice ? (grp.pick === 1 ? t("pickOne") : grp.pick ? t("pickN", { n: countOf(grp.pick, "course") }) : t("pickH", { h: grp.left })) : hours(grp.left);
         return card({ class: "card list group" },
           h("div", { class: "group-head" }, h("strong", { dir: "auto", text: prefs.lang === "ar" ? grp.title_ar : grp.title }), h("span", { class: "muted small", text: label })),
           grp.courses.map((c) => courseRow(c, grp.choice, nm)));

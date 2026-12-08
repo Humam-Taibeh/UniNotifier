@@ -656,8 +656,14 @@ university's system (`regdriver.py` is the only place that does), so it is off u
   (when, what, a note of at most 300 characters through `notifier.redact`; the last 40). The screen sends the newest
   15 as `history`; Schedule shows them. `regsim.rehearse` points it at its throw-away folder like the other files.
 - **Names**: the portal's schedule can show a course under another code and name than its list; the first time it
-  adds such a course it learns that (`data/register_aliases.json`). A held course it cannot match is kept, warned
-  about, and its hours are taken off the limits.
+  adds such a course, or a look ties a held row to it by its section and times (`_learn_ties`), it learns that face
+  (`data/register_aliases.json`), so later looks tie it by the code even after its room or time changed. A held course
+  it cannot match is kept, warned about, and its hours are taken off the limits; when its code, a learned face or its
+  name still names a course of the list (`_course_of`), that course is never added beside it. The app's page gets what
+  you hold under the list's codes (`register.listed`: `rows` and `held` with `portal_code`/`portal_name` where they
+  differ, `also_named` {list code: the schedule's other name}) and shows that name in brackets (`regName`); the look
+  file keeps the portal's own words. `held_back` (the study plan's training/project and military-science rules, which
+  the portal's list does not apply) takes away Choose and Watch, and `_choose` refuses them too.
 - **Look first**: `python -m uninotifier.tools.register plan` opens the page without changing anything and prints
   the best options. `arm`, `disarm` and `stop` do what they say.
 - **Know**: while it runs, do not sign in to the portal yourself (one account, one session: the portal may end the
@@ -1079,8 +1085,10 @@ a first visit is drawn whole. `web_smoke` checks all of this with motion on. Eac
   hours offered; the courses not open yet with their reasons — pure rules over the saved plan, `registration.py`;
   nothing is ever registered), Open the registration portal, and, folded away, everything still to take, this
   term's courses and the placement exams. **Next term** (`data._registered_next`, `degree_of(registered=)`): the
-  courses Register's last look found registered on the portal (`register_look.json` rows, read as it is, nothing new
-  asked of the portal) show between this term and what is still to take, which no longer lists them; a group they
+  courses Register's last look found registered on the portal (`register_look.json` rows under the course list's
+  codes via `register.listed`, else matched to the plan by name in `_in_plan`; nothing new asked of the portal) show
+  between this term and what is still to take, which no longer lists them, each in its group with the schedule's
+  other name in brackets (`also`); a group they
   finish says so, and the hours left after next term are given. A course taken now or passed is never next term, so a
   look from this term's add and drop adds nothing. A list you open or close stays so when the screen is drawn anew
   and when you come back (`keepLists`, by screen and list); opening pours it in, closing folds it away.

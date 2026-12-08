@@ -283,13 +283,14 @@ def _registered_next() -> dict:
     """{code: the course as registered} on the portal, as Register's last look read it (nothing new is read): what you
     hold for the coming term. A course you are taking now or have passed is left out by degree_of, so a look made in
     this term's own add and drop adds nothing; a look older than NEXT_TERM_DAYS belongs to an earlier registration
-    (a course you then failed or withdrew from would show as registered) and is not used."""
+    (a course you then failed or withdrew from would show as registered) and is not used. Each course is keyed by the
+    course list's code (register.listed): the portal's schedule names some by an older code and title."""
     from uninotifier.web import register
     try:
         look = fileio.read_json_cached(register.LOOK_FILE)
         if time.time() - float(look.get("at") or 0) > NEXT_TERM_DAYS * 86400:
             return {}
-        rows = look.get("rows") or []
+        rows = register.listed(look)[0]
     except (OSError, ValueError, TypeError, AttributeError):
         return {}
     held = {}
@@ -297,6 +298,32 @@ def _registered_next() -> dict:
         if isinstance(row, dict) and row.get("code") and str(row["code"]) not in held:
             held[str(row["code"])] = row
     return held
+
+
+def _in_plan(registered: dict, plan: dict) -> dict:
+    """`registered` keyed by the study plan's codes: a course the plan lists under another code is found by its name
+    (regplanner.same_course), so it is counted once, under its group. One the plan does not have stays as it is."""
+    from uninotifier import regplanner
+    courses = [c for cat in plan.get("categories") or [] for c in cat.get("courses") or [] if isinstance(c, dict)]
+    codes = {str(c.get("code") or "") for c in courses}
+    out: dict = {}
+    for code, row in registered.items():
+        if code not in codes:
+            name = str(row.get("portal_name") or row.get("name") or "")
+            found = next((c for c in courses if c.get("status") not in degreeplan.DONE
+                          and regplanner.same_course(code, name, str(c.get("code") or ""), str(c.get("name") or ""))), None)
+            if found is not None:
+                code, row = str(found["code"]), {**row, "code": found["code"], "portal_code": row.get("portal_code") or code,
+                                                 "portal_name": name}
+        out.setdefault(code, row)
+    return out
+
+
+def _other_name(row: dict, course: dict) -> str:
+    """The name the portal's schedule gives a registered course when it is not the study plan's ("" when the same)."""
+    from uninotifier import regplanner
+    other = str(row.get("portal_name") or row.get("name") or "")
+    return other if other and regplanner.norm(other) != regplanner.norm(str(course.get("name") or "")) else ""
 
 
 PLAN_TERMS = 12                 # terms laid out for the graduation planner (four years with summers)
@@ -350,7 +377,7 @@ def degree_of(plan: dict, semesters: list, names: Names, registered: dict | None
     is still to take."""
     progress = degreeplan.progress(plan)
     groups, this_term, completes = [], [], []
-    registered = registered or {}
+    registered = _in_plan(registered or {}, plan)
     next_term, completes_next, placed, next_hours = [], [], set(), 0.0
     for category in degreeplan._counted(plan):
         title = degreeplan.english(category["name"])
@@ -365,7 +392,8 @@ def degree_of(plan: dict, semesters: list, names: Names, registered: dict | None
         ahead = [c for c in category["courses"] if c["status"] not in degreeplan.DONE and c["status"] != "in_progress"
                  and str(c.get("code") or "") in registered and str(c.get("code") or "") not in placed]
         if ahead:
-            next_term += [{**_course(c, names), "group": title, "group_ar": category["name"]} for c in ahead]
+            next_term += [{**_course(c, names), "group": title, "group_ar": category["name"],
+                           "also": _other_name(registered[str(c.get("code"))], c)} for c in ahead]
             placed.update(str(c.get("code")) for c in ahead)
             counts = min(sum(float(c.get("hours") or 0) for c in ahead), left)   # an elective beyond the group's need adds nothing
             next_hours += counts

@@ -152,7 +152,21 @@ def test_a_look_without_saved_choices_reads_every_course_you_may_take_and_saves_
             if portal_flow._portal_lock.locked():
                 portal_flow._portal_lock.release()
     script = app_js()
-    assert "regNeed90" in script and "passed < 90" in script and "regReading" in script
+    # the rule comes from the study plan (registration.py), the same one the server refuses a choice by
+    assert "regNeed90" in script and "d.held_back" in script and "regReading" in script
+    from uninotifier.web import data
+    kept = data.registration_plan
+    data.registration_plan = lambda: {"entries": [
+        {"code": "1", "state": "blocked", "reason": "senior"}, {"code": "2", "state": "blocked", "reason": "military"},
+        {"code": "3", "state": "blocked", "reason": "prereq"}, {"code": "4", "state": "open", "reason": "prereq"}]}
+    try:
+        assert register.held_back() == {"1": "senior", "2": "military"}, "only the rules the portal's list does not apply"
+        data.registration_plan = lambda: {"available": False}
+        assert register.held_back() == {}, "no study plan: the portal's word alone"
+        data.registration_plan = lambda: {"entries": [{"state": "blocked", "reason": "senior"}]}
+        assert register.held_back() == {}, "a plan of another shape: the portal's word alone"
+    finally:
+        data.registration_plan = kept
 
 
 def test_nothing_starts_on_the_portal_without_a_confirm_sheet_and_a_clash_offers_move_drop_or_cancel():
