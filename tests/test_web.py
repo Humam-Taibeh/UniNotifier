@@ -746,7 +746,7 @@ def test_reminders_from_the_app_use_the_bots_own_store():
             assert len(reminders.pending()) == 1, "nothing bad was kept"
 
             status, _, body = ask({"action": "snooze", "id": rid})
-            assert status == 200 and abs(reminders.get(rid)["due"] - (time.time() + reminders.SNOOZE.total_seconds())) < 5
+            assert status == 200 and reminders.get(rid)["due"] == ahead + reminders.SNOOZE.total_seconds(), "an hour past its own time"
             # ✏️ change it (reminders.update, as Slack's Edit): a new time moves it; the same time keeps its notices
             status, _, body = ask({"action": "edit", "id": rid, "note": " Bring the lab report and the USB ", "due": ahead + 600})
             changed = reminders.get(rid)

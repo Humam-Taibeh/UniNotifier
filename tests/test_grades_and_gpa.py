@@ -388,7 +388,8 @@ def test_gpa_screens_and_flow():
         assert "Final needed: *31 / 40*" in text, "Arabic: 72 - 41 earned before the final"
         assert _legacy_markdown_ok(text)
         assert "Out of reach" in gpa_ui.view_plan(names, "s", 95)[0]
-        assert "Already secured" in gpa_ui.view_plan(names, "s", 10)[0]
+        secured = gpa_ui.view_plan(names, "s", 10)[0]
+        assert "Already secured" in secured and "at that pace" not in secured, "no average from zeros on every final"
         # cumulative (70% over 30 h): (65*38 - 70*30 - 40*3) / 5 = 50
         text, rows = gpa_ui.view_plan(names, "c", 65)
         assert "Needed on each remaining course:* 50%" in text and "CGPA at that pace:* 65%" in text, text

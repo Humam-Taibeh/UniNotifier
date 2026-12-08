@@ -488,7 +488,8 @@ def plan(courses: dict, target: float, scope: str, cgpa: float | None = None,
       each      {name: the mark that course needs} — its ceiling where that is lower
       status    secured | reachable | out_of_reach | done | no_base
       semester / cgpa   what they come to when every open course scores `needed`
-                        (clamped to 0–100), or the final figures when all are graded"""
+                        (clamped to 0–100), or the final figures when all are graded;
+                        None when secured (any final reaches the target)"""
     locked = [(n, c, g) for n, c, g in graded(courses)]
     open_ = [(n, c) for n, c in courses.items() if course_grade(c) is None]
     open_hours = sum(c["hours"] for _, c in open_)
@@ -516,6 +517,8 @@ def plan(courses: dict, target: float, scope: str, cgpa: float | None = None,
         projected = {**courses, **filled}
     else:
         projected = courses
+    if result["status"] == "secured":
+        return result               # any final reaches the target: no one pace to project (0 everywhere is not one)
     result["semester"] = semester_average(projected)
     result["cgpa"] = cumulative(projected, cgpa, record_hours)
     return result

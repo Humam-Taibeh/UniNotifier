@@ -296,7 +296,7 @@ function guestTargetParts(i) {
   const custom = guestField({ type: "number", inputmode: "decimal", min: 40, max: 100, step: "0.1", placeholder: t("otherTarget"),
     "aria-label": t("otherTarget"), class: "field short" }, "custom");
   const go = h("button", { type: "button", class: "btn inline", disabled: app.busy.guestTarget || null, text: t("calculate"),
-    onClick: () => { const v = Number(guestForm.custom); if (guestForm.custom !== "" && Number.isFinite(v)) guestTarget(v); else notify(t("typeMarks")); } });
+    onClick: () => { const v = Number(guestForm.custom); if (guestForm.custom !== "" && Number.isFinite(v)) guestTarget(v); else notify(t("typeTarget")); } });
   const result = app.guestTarget && app.guestTarget.result;
   parts.push(enter(h("section", { class: "stack" }, sectionTitle(t("targetTitle")),
     card({ class: "card padded form" }, h("div", { class: "chips" }, chips), h("div", { class: "pair-fields" }, custom, go)),

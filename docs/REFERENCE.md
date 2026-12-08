@@ -788,6 +788,9 @@ grade × hours.
   A course that already lost marks is never asked for more than it can still reach (coursework
   30 of 50 leaves 80 at best: 🔝 Best possible); it is asked for that, and the other courses for
   the difference. A target is out of reach when the courses' best marks together fall short.
+  When the graded courses alone reach it, it is secured: any final does, so no average or CGPA
+  "at that pace" is shown (every final at zero is no pace). On the app, when the open courses
+  need different marks, the headline says the figure is an average and the table gives each one.
   A cumulative target uses your base (CGPA and record hours) and treats retakes correctly.
 * **⚙️ Course Adjustments** (the calculator): tap a course to set its hours (1 / 2 / 3),
   flag it as a retake (it asks for the previous grade), and enter its **📝 Coursework Total** —
@@ -1110,7 +1113,8 @@ a first visit is drawn whole. `web_smoke` checks all of this with motion on. Eac
   look from this term's add and drop adds nothing. A list you open or close stays so when the screen is drawn anew
   and when you come back (`keepLists`, by screen and list); opening pours it in, closing folds it away.
 - **Reminders**: today's and later ones (✏️ change the words or the time — `reminders.update`, as Slack's Edit: a
-  new time is a new delivery, the same time keeps its notices — snooze an hour, delete), + New reminder in a sheet with quick times (in an
+  new time is a new delivery, the same time keeps its notices — snooze an hour past its own time or from now, whichever
+  is later, delete; a time up to 400 days ahead, the picker and the server agree), + New reminder in a sheet with quick times (in an
   hour, tonight, tomorrow, before it is due, the next campus day, before the next lecture, or one you pick), kept
   in the bot's own `reminders.json` through `reminders.py`; and every open task with Remind me.
 - **Attendance**: Did you attend? when it is due; every course's absences with one more / one fewer; then

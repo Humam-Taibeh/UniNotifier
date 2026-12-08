@@ -4,6 +4,11 @@ What is new, in plain words, for the people who use UniNotifier. The bot shows t
 does not have yet when it tells its owner that a new version is ready (newest first; one entry is
 `## YYYY-MM-DD — Title`, then the text). The full list of changes is in [CHANGELOG.md](CHANGELOG.md).
 
+## 2026-12-09 — Small fixes, button by button
+- **Need starts from the mark Grades shows**, and the GPA target says when the courses need different marks.
+- **Snooze moves a reminder an hour past its own time**, never earlier than you asked.
+- **Messages in your language**, and a secured target no longer shows an average made of zeros.
+
 ## 2026-12-09 — Register knows the term's rules
 - **Hours as the university allows**: 12 to 18 in a regular term, 21 only in your graduation term, up to 9 in a summer (12 in your last). Register names the term and warns you past its rule; past what the portal allows it will not save.
 - **Up to five different weeks to choose from**: other courses first, not the same courses in another section.

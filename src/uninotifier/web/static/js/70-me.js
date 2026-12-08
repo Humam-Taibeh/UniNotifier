@@ -119,11 +119,23 @@ async function gpaPlan() {
   }
 }
 
+function needBase(c) {
+  /* The mark before the final that Need starts from: the one Grades shows (the site's coursework, else every part known
+     added up: a midterm and a quiz together), else the midterm alone. */
+  return c ? (c.parts && c.parts.sofar) || c.coursework || c.midterm || null : null;
+}
+
+function gpaVaries(r) {
+  /* The courses need different marks (one that lost marks gives what it can, the others make up): `needed` is then an
+     average, and each course's own mark is in the table below. */
+  return new Set(Object.values(r.each || {}).map((v) => Math.round(v * 1e4))).size > 1;
+}
+
 function viewNeed(gr, wanted) {
   const courses = gr.courses;
   if (!app.need || (wanted && app.need.from !== wanted)) {
     const c = courses.find((x) => x.name === wanted) || courses.find((x) => x.grade === null || x.grade === undefined) || courses[0];
-    const base = c && (c.coursework || c.midterm);
+    const base = needBase(c);
     app.need = { from: wanted, mode: "course", course: c ? c.name : "", got: base ? base.got : "", out_of: base ? base.out_of : "",
                  target: 70, scope: "cgpa", gtarget: gr.cumulative ? Math.ceil(gr.cumulative) : 75, result: null };
   }
@@ -137,7 +149,7 @@ function viewNeed(gr, wanted) {
     select.addEventListener("change", () => {
       n.course = select.value;
       const c = courses.find((x) => x.name === n.course);
-      const base = c && (c.coursework || c.midterm);
+      const base = needBase(c);
       n.got = base ? base.got : ""; n.out_of = base ? base.out_of : "";
       render();
     });
@@ -172,7 +184,7 @@ function viewNeed(gr, wanted) {
       parts.push(enter(h("div", { class: "result-wrap" },
         h("div", { class: "result" + (r.status === "out_of_reach" ? " bad" : "") },
           h("strong", { text: t("st_" + r.status) }),
-          r.needed !== null && r.needed !== undefined && r.status !== "secured" ? h("p", { text: t("eachNeeds", { x: num(Math.ceil(r.needed)) }) }) : null,
+          r.needed !== null && r.needed !== undefined && r.status !== "secured" ? h("p", { text: t(gpaVaries(r) ? "eachVaries" : "eachNeeds", { x: num(Math.ceil(r.needed)) }) }) : null,
           r.semester !== null && r.semester !== undefined ? h("p", { class: "muted", text: t("endsAt", { s: fmtNumber(r.semester, 1) + " (≈ " + (Number(r.semester) / 25).toFixed(2) + " / 4)", c: fmtNumber(r.cgpa, 2) + " (≈ " + (Number(r.cgpa) / 25).toFixed(2) + " / 4)" }) }) : null),
         each.length ? card({ class: "card padded table" }, each) : null), 3));
     }
