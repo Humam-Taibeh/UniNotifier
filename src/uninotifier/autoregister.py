@@ -42,6 +42,8 @@ GOAL_FILE = paths.DATA / "register_goal.json"
 STATE_FILE = paths.DATA / "register_state.json"
 ALIASES_FILE = paths.DATA / "register_aliases.json"
 STOP_FILE = paths.DATA / "register_stop"
+HISTORY_FILE = paths.DATA / "register_history.json"       # what the helper did, newest last (HISTORY_KEEP entries)
+HISTORY_KEEP = 40
 APPROVAL_FILE = paths.DATA / "register_approved.json"     # {"signature": ...}: the schedule you said yes to
 POLL_GAP = 30                 # seconds between two looks while it waits for registration or for a closed section
 DEFAULT_HOURS = 8             # how long an armed goal keeps trying when it has no "until"
@@ -99,10 +101,25 @@ def deadline(raw: dict, now: float) -> float:
         return now + DEFAULT_HOURS * 3600
 
 
-def save_state(**fields) -> None:
+def save_state(note: str = "", **fields) -> None:
+    """The run's state now; a new status is also kept in the history (with `note`, a line about it)."""
     state = _read(STATE_FILE)
+    if "status" in fields and (fields["status"] != state.get("status") or note):
+        remember(str(fields["status"]), note)
     state.update(fields, at=time.time())
     fileio.write_json_atomic(STATE_FILE, state)
+
+
+def remember(kind: str, note: str = "") -> None:
+    """One line of the history the app shows (What I did): when, what, and a short note. Never a password: the notes
+    are schedules and the portal's words, passed through the log's redaction."""
+    try:
+        history = json.loads(HISTORY_FILE.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        history = []
+    history = (history if isinstance(history, list) else [])[-(HISTORY_KEEP - 1):]
+    history.append({"at": time.time(), "kind": kind[:40], "note": notifier.redact(note)[:300]})
+    fileio.write_json_atomic(HISTORY_FILE, history)
 
 
 def learn(offer_code: str, row: rs.Registered) -> None:
@@ -172,17 +189,21 @@ def _tie(row: rs.Registered, offers: list, aliases: dict) -> tuple:
 def _split_held(rows: list, offers: list, aliases: dict) -> tuple:
     """(held Picks tied to a course of the list, locked Picks that are not): what you hold, as the chooser sees it. A
     course with a lab has one row per section: they become one Pick. A row whose times are unknown is locked: it is
-    never changed, because nothing could be said about it."""
+    never changed, because nothing could be said about it, and neither is the rest of its course (a course is never
+    half held and half locked: the chooser would add it a second time beside the locked part)."""
+    ties = [(row, *_tie(row, offers, aliases)) for row in rows]
+    broken = {row.code for row, offer, section in ties if offer is None or not row.slots or not section.slots}
     held: dict = {}
     locked: dict = {}
-    for row in rows:
-        offer, section = _tie(row, offers, aliases)
-        if offer is not None and row.slots and section.slots:
+    for row, offer, section in ties:
+        if row.code not in broken:
             held.setdefault(offer.code, [offer, row.hours or offer.hours, []])[2].append(section)
         else:
-            locked.setdefault(row.code, [row, row.hours, []])[2].append(_as_section(row))
+            entry = locked.setdefault(row.code, [row, row.hours, [], ""])
+            entry[2].append(_as_section(row))
+            entry[3] = entry[3] or (offer.code if offer is not None else "")
     return ([rp.Pick(o.code, o.name, hours, tuple(sections), "held") for o, hours, sections in held.values()],
-            [rp.Pick(r.code, r.name, hours, tuple(sections), "locked") for r, hours, sections in locked.values()])
+            [rp.Pick(r.code, r.name, hours, tuple(sections), "locked", also) for r, hours, sections, also in locked.values()])
 
 
 DEEP_MAX = 30                       # courses whose sections a deep look reads (each is a few clicks, paced)
@@ -356,7 +377,7 @@ def _same_as_plan(rows: list, best: rp.Schedule, aliases: dict, trusted: set) ->
 
 @dataclass
 class Outcome:
-    kind: str                                    # closed / unavailable / same / would / registered
+    kind: str                                    # closed / unavailable / unconfirmed / same / would / registered
     text: str = ""
     snapshot: Snapshot | None = None
 
@@ -388,7 +409,10 @@ def cycle(driver, goal: rp.Goal, password: str | None, approved: str | None = No
     if status != "ready":
         return Outcome("unavailable", status)
     snapshot = gather(driver, goal, deep)
-    if any(not r.confirmed for r in snapshot.rows):
+    unconfirmed = [r for r in snapshot.rows if not r.confirmed]
+    if unconfirmed and password is None:              # a look only reads: you may be registering by hand right now
+        return Outcome("unconfirmed", f"{len(unconfirmed)} not confirmed", snapshot)
+    if unconfirmed:                                   # a run you switched on starts from what is confirmed
         driver.discard()
         raise RegistrationRefused("the page still held unconfirmed changes: starting over")
     if not any(o.activities for o in snapshot.offers):
@@ -460,7 +484,8 @@ def run(driver, goal: rp.Goal, raw: dict, password: str, notify, sleep=time.slee
                 return "errors"
             sleep(POLL_GAP)
             continue
-        save_state(status=outcome.kind, waiting=None)
+        save_state(rp.describe(outcome.snapshot.plan.best) if outcome.kind == "registered" and outcome.snapshot and outcome.snapshot.plan.best else "",
+                   status=outcome.kind, waiting=None)
         if outcome.kind in ("closed", "unavailable"):
             sleep(POLL_GAP)
             continue

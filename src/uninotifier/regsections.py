@@ -77,6 +77,14 @@ def overlaps(a: Slot, b: Slot) -> bool:
     return any(d in days_a for d, _ in b.days) and a.start < b.end and b.start < a.end
 
 
+def is_lab(activity: str) -> bool:
+    """A lab part of a course (عملي, مختبر): registered with its lecture, but students do not come for it. A part named
+    lecture and lab at once (نظري/عملي) is a lecture."""
+    text = str(activity or "")
+    lab = "عملي" in text or "مختبر" in text or "lab" in text.lower()
+    return lab and not ("نظري" in text or "lecture" in text.lower())
+
+
 @dataclass(frozen=True)
 class Section:
     number: str

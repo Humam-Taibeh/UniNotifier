@@ -556,7 +556,7 @@ university's system (`regdriver.py` is the only place that does), so it is off u
   you); then check and start. *Check the portal now* only reads: it shows up to three schedules as a week table, what
   each one drops and adds, what it gives up, and, when nothing fits, which single rule you could let go of to get a
   schedule. Under the options, *Courses on the portal* lists every course the portal shows you and, for the ones read,
-  each section with its instructor, times, room and seats; the one *Check the portal now* button (always a deep look, up to 30 courses, paced,
+  each section with its instructor, times, room and seats; the Courses tab (`91-register-courses.js`) shows your totals read back from the portal (`rows` of the look: hours, courses confirmed, days you come), filters, *Your courses*, *You can take* (open or full; *Watch* on a course whose every section is full chooses its best-fitting section) and *Can't take* with the reason, and each section as a card with its days as boxes, the seats, its `notes` (clash, broken rule, lab) and one action; the one *Check the portal now* button (always a deep look, up to 30 courses, paced,
   read only) reads them all. Each option shows its totals (hours, days on campus, first and last lecture) for the week
   you hold and the new one, the week as *Now*, *New* or *Changes* (a new class filled, a class that leaves struck
   through, `now`/`new`/`changes` in the look), and each change in words: a course added, dropped, or moved to another
@@ -594,6 +594,50 @@ university's system (`regdriver.py` is the only place that does), so it is off u
   must never be tried again). It refuses to act on a search that hit its limit. It ends when the plan equals the ideal
   one (and holds at least one course), at `until` (8 hours when absent), after 5 errors in a row, when you disarm it
   or when `data/register_stop` exists. While it runs it holds the portal lock, so the bot's other portal looks wait.
+- **What must hold** (`93-register-rules.js`; `prefs`: `never_days`, `free` [{day, from, to}], `max_gap` minutes, 0 = no breaks,
+  `avoid_teachers`, `firm` of earliest, latest, max_days, avoid_days, max_gap): a firm rule removes a section before
+  the search (`regplanner.allowed_by`; a section you hold is exempt, a lab you do not go to keeps them all, a time kept
+  free counts online classes) or a whole week at its end (`_breaks_firm`: the most days, the longest wait); the
+  longest wait and teachers are otherwise wishes, named in `violations`. Saving keeps only these keys (at most 6 free
+  times, 10 teachers). `count` solves the choices on the page against the last look only (up to 20 weeks) and says
+  how many fit exactly and how many come close; nothing is saved or asked of the portal.
+- **Edit my week** (`92-register-week.js`, actions `drop` and `clear`, `keep` on `choose`/`drop`): the Schedule tab
+  draws the week being built (the option of your choice, else what you hold) with every time any section meets; a
+  class opens a sheet with its other sections and *Drop*, a free time one with every section of a course you may take
+  that meets exactly then. With `keep` a step starts from the look's `draft` (the courses and sections of your
+  choice so far, each read again from the look) instead of what you hold, so the steps make one option; `clear`
+  throws the draft away. A dropped course goes at once (`drops_now`, which `use` puts in the goal's `exclude`) only
+  when nothing waits on it: it is not at the time of anything new and the portal's most hours leave room for it
+  beside everything new (always: a seat open in the look can fill before the run). Otherwise it stays until what
+  replaces it is yours, and the run drops it in the same confirmed step. A week that breaks the most days or the
+  longest wait you made a must is refused with the reason (the run would only end doing nothing), and the part picked
+  with a new two-part course keeps your musts too. A pin leaves the sections you hold possible as a whole
+  (`regplanner._combos`), and the sections you chose win as soon as they can be taken (`_score`), so a course you move
+  to a full section, or to one a firm rule refuses, keeps the section you hold instead of being dropped. A section that
+  breaks a firm rule carries `firm` (the rule, in words) in `notes`, its button is off and `choose` refuses it. The
+  week and the sections can be tapped only when `editable` (a recent look, the helper off: what `choose` accepts). A
+  step under the portal's least hours is kept with `short` and `use` refuses it. A draft identical to what you hold is
+  no option at all.
+- **States on Register**: a look only reads, so changes staged on the portal and not confirmed (you may be registering
+  by hand) are left alone: the look is `unconfirmed`, the page lists them and offers no option on top of them (a run
+  you switched on still throws them away and starts from what is confirmed). A run that ended is shown by how it
+  ended: `failed` (confirming went wrong; it does not try again), `errors` (five failures in a row), `ended` (the
+  watching time is over), `done`. A portal that did not answer says so and that nothing was changed; a term with
+  nothing held yet points to Schedule. Courses says when the seats were read.
+- **A course with a lab**: both parts are registered (the portal asks for them) and both are checked for clashes,
+  but a lab part (`regsections.is_lab`: عملي, مختبر; a part named lecture and lab at once, نظري/عملي, is a lecture)
+  of a course that also has a lecture never counts as a day you come or against your earliest and latest times, a day
+  you would rather skip or the most days (`Pick.attended`, `regplanner.has_lecture`): students do not go to the lab
+  that sits alone on a Saturday or a Thursday. A course that is only a lab is a class you come to. A picked option pins each part by itself (`"activity|number"`; a plain number
+  saved by an older version allows any part). A course whose rows cannot all be tied to the list is kept whole and
+  locked (`Pick.also` names the list's course), so it is never half held and added a second time. Choosing a lecture
+  of a new two-part course in the app picks a lab that fits too (an open one with the most seats first, else a full
+  one that is then watched); none fitting is said. `notes` in the screen marks each section of the last look with the
+  courses you hold it clashes with, the rules of yours it would break that your week keeps, and whether it is a lab.
+- **What I did**: `autoregister.remember` keeps one line per change of the run's state (`save_state` with a new
+  status, or with a note: the schedule it registered) and each start from the app in `data/register_history.json`
+  (when, what, a note of at most 300 characters through `notifier.redact`; the last 40). The screen sends the newest
+  15 as `history`; Schedule shows them. `regsim.rehearse` points it at its throw-away folder like the other files.
 - **Names**: the portal's schedule can show a course under another code and name than its list; the first time it
   adds such a course it learns that (`data/register_aliases.json`). A held course it cannot match is kept, warned
   about, and its hours are taken off the limits.

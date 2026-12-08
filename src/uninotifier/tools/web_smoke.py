@@ -14,6 +14,7 @@ home with a made-up timetable, tasks, marks and updates.
 
 import json
 import os
+import re
 import sys
 import tempfile
 import threading
@@ -633,7 +634,19 @@ def _walk_register_confirm(page, where: str, problems: list, shots: Path | None,
         if "Course A" in heads.nth(i).inner_text() and not page.locator(".reg-sec", has_text="Dr. Other").count():
             heads.nth(i).click()                                        # open it, unless it is still open from before
     page.wait_for_timeout(250)
-    page.locator(".reg-sec", has_text="Dr. Other").locator(".mini-btn").click()     # full, and at Course B's time
+    browse = page.locator(".reg-browse")                              # the Courses screen: what you hold, what you can take
+    if not browse.locator(".reg-summary .reg-stat").count() == 3 or browse.locator(".reg-group-head").count() != 2:
+        problems.append(f"{where}: Courses does not show your totals, Your courses and You can take")
+    full = page.locator(".reg-sec", has_text="Dr. Other")
+    if "Course B" not in full.locator(".reg-warn").inner_text() if full.locator(".reg-warn").count() else True:
+        problems.append(f"{where}: a section at the time of a course you hold does not say it clashes with it")
+    if not page.locator(".reg-sec .reg-dayboxes .reg-daybox.campus").count() or not page.locator(".reg-sec .reg-dayboxes .reg-daybox.online").count():
+        problems.append(f"{where}: a section does not show its days on campus and online")
+    if page.evaluate("[...document.querySelectorAll('.reg-sec, .reg-summary .reg-stat, .rb-course-head')].some(e => e.scrollWidth > e.clientWidth + 1)"):
+        problems.append(f"{where}: something on Courses is cut off")
+    if shots:
+        browse.screenshot(path=str(shots / f"{name}-register-courses-home.png"))
+    full.locator(".mini-btn").click()                                   # full, and at Course B's time
     page.wait_for_timeout(600)
     clash = page.locator("#sheet .reg-clash")
     if not clash.count() or clash.locator(".reg-move").count() != 1 or not clash.locator(".danger-btn").count():
@@ -647,6 +660,102 @@ def _walk_register_confirm(page, where: str, problems: list, shots: Path | None,
     page.wait_for_timeout(300)
     if page.locator("#sheet .reg-clash").count() or page.locator(".reg-option.custom .reg-changes li").count() != 2:
         problems.append(f"{where}: moving the other course did not make an option with both changes")
+    _walk_register_week(page, where, problems, shots, name)
+    _walk_register_states(page, where, problems, shots, name, row)
+
+
+def _walk_register_week(page, where: str, problems: list, shots: Path | None, name: str) -> None:
+    """Edit my week: tap a class and drop it, tap a free time and put a section there; both steps make one option with
+    two changes; Undo all goes back to the week you hold."""
+    import time
+    from uninotifier import autoregister, fileio
+    from uninotifier.web import register
+    look = autoregister._read(register.LOOK_FILE)
+    look.update(at=time.time(), state="same", options=[], pins=[])
+    look.pop("draft", None)
+    fileio.write_json_atomic(register.LOOK_FILE, look)
+    page.evaluate("location.hash = '#today'")
+    page.wait_for_timeout(150)
+    page.evaluate("location.hash = '#register'")
+    page.wait_for_timeout(600)
+    page.locator(".reg-tabs [role=radio]").nth(1).click()
+    page.wait_for_timeout(300)
+    editor = page.locator(".reg-week-edit")
+    if not editor.count() or not editor.locator(".wk-cell:not(.free)").count() or not editor.locator(".wk-cell.free").count():
+        problems.append(f"{where}: Edit my week does not show the week with its classes and free times")
+        return
+    editor.locator(".wk-cell:not(.free)").first.click()                  # Course B, Mon 11:00: its sheet offers to drop it
+    page.wait_for_timeout(300)
+    drop = page.locator("#sheet .danger-btn")
+    if not drop.count():
+        problems.append(f"{where}: tapping a class does not offer to drop it")
+        return
+    if shots:
+        page.screenshot(path=str(shots / f"{name}-register-week-class.png"))
+    drop.click()
+    page.wait_for_timeout(700)
+    page.evaluate("""(() => { const want = t('regFreeAt') + ' ' + (REG_DAYS[prefs.lang] || REG_DAYS.en).Sun + ' 9:30';
+        const b = [...document.querySelectorAll('.reg-week-edit .wk-cell.free')].find((x) => x.getAttribute('aria-label') === want);
+        if (b) b.click(); })()""")
+    page.wait_for_timeout(300)
+    fits = page.locator("#sheet .reg-move")
+    if not fits.count() or "Course A" not in fits.first.inner_text():
+        problems.append(f"{where}: a free time does not list the section that meets then")
+        return
+    if shots:
+        page.screenshot(path=str(shots / f"{name}-register-week-free.png"))
+    fits.first.click()
+    page.wait_for_timeout(700)
+    option = page.locator(".reg-option.custom")
+    if page.locator("#sheet .reg-clash").count() or option.locator(".reg-changes li").count() != 2:
+        problems.append(f"{where}: the two steps of Edit my week did not make one option with both changes")
+    if page.evaluate("document.documentElement.scrollWidth - window.innerWidth") > 1:
+        problems.append(f"{where}: Edit my week is wider than the screen")
+    if shots:
+        page.screenshot(path=str(shots / f"{name}-register-week.png"), full_page=True)
+    page.locator(".reg-week-edit .reg-nav .btn").first.click()          # Undo all
+    page.wait_for_timeout(700)
+    if page.locator(".reg-option.custom").count():
+        problems.append(f"{where}: Undo all did not go back to the week you hold")
+
+
+def _walk_register_states(page, where: str, problems: list, shots: Path | None, name: str, row) -> None:
+    """Changes staged on the portal and not confirmed are shown and nothing is offered on top of them; a run that
+    ended because confirming failed says so in red, never as "off"."""
+    import time
+    from uninotifier import autoregister, fileio, regsections
+    from uninotifier.web import register
+    look = autoregister._read(register.LOOK_FILE)
+    staged = regsections.Registered("1000001", "Course A", 3.0, "1", "نظري", False, row.slots, "room 1")
+    look.update(at=time.time(), state="unconfirmed", options=[], pins=[], rows=[register._row_to_dict(row), register._row_to_dict(staged)])
+    fileio.write_json_atomic(register.LOOK_FILE, look)
+    fileio.write_json_atomic(autoregister.STATE_FILE, {"status": "confirm failed", "at": time.time()})
+    autoregister.remember("started", "until tomorrow")
+    autoregister.remember("registered", "Course A section 2, on campus Sun, Tue " * 6)    # a long note must wrap, not overflow
+    autoregister.remember("confirm failed")
+    page.evaluate("location.hash = '#today'")
+    page.wait_for_timeout(150)
+    page.evaluate("location.hash = '#register'")
+    page.wait_for_timeout(600)
+    state = page.locator(".reg-state.st-warn")
+    if not state.count() or "Course A" not in state.inner_text():
+        problems.append(f"{where}: changes not confirmed on the portal are not shown")
+    if not page.locator(".reg-status.st-bad").count():
+        problems.append(f"{where}: a run whose confirming failed is not shown in red")
+    page.locator(".reg-tabs [role=radio]").nth(1).click()
+    page.wait_for_timeout(300)
+    if page.locator(".reg-option").count():
+        problems.append(f"{where}: an option is offered on top of changes nobody confirmed")
+    did = page.locator(".reg-did li")
+    if did.count() != 3 or not did.nth(0).evaluate("e => e.classList.contains('st-bad')"):
+        problems.append(f"{where}: What I did does not list the helper's steps newest first, a failure in red")
+    elif page.evaluate("document.documentElement.scrollWidth > document.documentElement.clientWidth + 1"):
+        problems.append(f"{where}: a long line in What I did makes the page scroll sideways")
+    if shots:
+        page.locator(".reg-history").scroll_into_view_if_needed()
+        page.screenshot(path=str(shots / f"{name}-register-states.png"))
+    autoregister.STATE_FILE.unlink(missing_ok=True)
+    autoregister.HISTORY_FILE.unlink(missing_ok=True)
 
 
 def _walk_register(page, where: str, problems: list, shots: Path | None, name: str) -> None:
@@ -665,7 +774,7 @@ def _walk_register(page, where: str, problems: list, shots: Path | None, name: s
     days, first, last, gap, _v, _s = regplanner._measure([moved], regplanner.Goal())
     swap = register._option([held], regplanner.Schedule((moved,), 3.0, (), (), days, first, last, gap))
     register.fileio.write_json_atomic(register.LOOK_FILE, {      # a look the page can show: one course, an open and a full section
-        "at": time.time(), "state": "would", "text": "", "options": [swap], "pins": [{"1000001": ["2"]}], "help": [], "missing": [], "deep": False,
+        "at": time.time(), "state": "would", "text": "", "options": [swap], "pins": [{"1000001": ["نظري|2"]}], "help": [], "missing": [], "deep": False,
         "catalog": regsim.catalog_to_dict([regplanner.Offer("1000001", "Course A", 3.0, True, "", {"نظري": tuple(taught)})]),
         "courses": [], "rows": [], "held": [], "limits": [3, 18]})
     saved = page.evaluate("""fetch('/api/register', {method: 'POST', credentials: 'same-origin', headers: {'Content-Type': 'application/json'},
@@ -680,8 +789,24 @@ def _walk_register(page, where: str, problems: list, shots: Path | None, name: s
     else:
         page.locator(".reg-tabs [role=radio]").nth(2).click()         # My choices
     page.wait_for_timeout(300)
-    if page.locator(".reg-section").count() != 5:
-        problems.append(f"{where}: My choices does not show its five questions on one page")
+    if page.locator(".reg-section").count() != 6:
+        problems.append(f"{where}: My choices does not show its six questions on one page")
+    page.wait_for_timeout(1200)                                       # the live count asks a moment after the page shows
+    fit = page.locator(".reg-fit")
+    if not fit.count() or not any(ch.isdigit() for ch in fit.inner_text()):
+        problems.append(f"{where}: My choices does not say how many weeks fit ({fit.inner_text() if fit.count() else 'nothing'!r})")
+    page.locator(".reg-free-add .mini-btn").click()                    # keep a time free: it is listed and can be removed
+    page.wait_for_timeout(200)
+    if page.locator(".reg-free-item").count() != 1:
+        problems.append(f"{where}: a time kept free is not listed")
+    no_breaks = page.locator("[role=radio]", has_text=re.compile("^(No breaks|بدون استراحات)$"))   # zero is a choice, not "nothing"
+    if no_breaks.count() != 1:
+        problems.append(f"{where}: the longest wait has no No breaks choice")
+    else:
+        no_breaks.click()
+        page.wait_for_timeout(200)
+        if no_breaks.get_attribute("aria-checked") != "true":
+            problems.append(f"{where}: No breaks does not stay chosen when tapped")
     page.locator(".reg-head .info-btn").first.click()                 # the (i) beside a title opens a short note
     page.wait_for_timeout(250)
     if not page.locator(".sheet .info-text").count():
@@ -698,6 +823,9 @@ def _walk_register(page, where: str, problems: list, shots: Path | None, name: s
         page.screenshot(path=str(shots / f"{name}-register-choices.png"), full_page=True)
     page.locator(".reg-save .btn.primary").click()                    # saved from anywhere on the page, no steps to walk back
     page.wait_for_timeout(700)
+    from uninotifier import autoregister
+    if (autoregister._read(autoregister.GOAL_FILE).get("prefs") or {}).get("max_gap") != 0:
+        problems.append(f"{where}: No breaks was not saved as a longest wait of zero")
     if not page.locator(".reg-browse").count():
         problems.append(f"{where}: saving did not open the portal's courses")
     wide = page.evaluate("document.documentElement.scrollWidth - window.innerWidth")

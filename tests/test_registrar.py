@@ -253,10 +253,17 @@ def sandbox():
     autoregister.GOAL_FILE, autoregister.STATE_FILE = folder / "goal.json", folder / "state.json"
     autoregister.ALIASES_FILE, autoregister.STOP_FILE = folder / "aliases.json", folder / "stop"
     autoregister.APPROVAL_FILE = folder / "approved.json"
+    _HISTORY.append(autoregister.HISTORY_FILE)
+    autoregister.HISTORY_FILE = folder / "history.json"
     return keep
 
 
+_HISTORY: list = []
+
+
 def restore(keep):
+    if _HISTORY:
+        autoregister.HISTORY_FILE = _HISTORY.pop()
     (autoregister.GOAL_FILE, autoregister.STATE_FILE, autoregister.ALIASES_FILE, autoregister.STOP_FILE,
      autoregister.APPROVAL_FILE) = keep
 
@@ -557,7 +564,7 @@ def test_a_held_section_with_unreadable_times_is_locked_and_what_the_page_left_u
         assert out.kind == "registered" and any(r.code == "5555555" for r in page.rows), "improve mode never drops what it cannot read"
         left = FakePage(term_offers(), before=[rs.Registered("1000001", "تراكيب البيانات", 3.0, "2", "نظري", False, (), "")])
         try:
-            autoregister.cycle(left, goal(), None)
+            autoregister.cycle(left, goal(), "pw")
         except regdriver.RegistrationRefused as e:
             assert "unconfirmed" in str(e) and left.discarded == 1
         else:
@@ -620,6 +627,7 @@ def test_every_rehearsal_plays_out_and_touches_no_real_file():
                     autoregister.APPROVAL_FILE) == files, \
                 "the real file names are put back"
             assert not any(f.exists() for f in files), "a rehearsal writes nothing where the helper keeps its real files"
+            assert not autoregister.HISTORY_FILE.exists(), "nor in the history of what it did"
         assert any(x.startswith("dropped") for x in seen["one_change"]["did"]), "one section is swapped, the rest stay"
         assert "Not in it" in " ".join(seen["missing"]["messages"]) and seen["missing"]["setup"]
         assert "password" in " ".join(seen["password"]["messages"]) and seen["password"]["kept"] == []
@@ -916,7 +924,7 @@ def test_a_deep_look_reads_every_course_you_may_take_and_a_section_can_be_chosen
         assert not problem
         first = autoregister._read(register.LOOK_FILE)
         assert first["state"] == "would" and first["options"][0]["custom"] and not first["options"][0]["waits"]
-        assert first["pins"][0] == {"1000001": ["1"]} and first["options"][0]["adds"] and first["options"][0]["drops"] == []
+        assert first["pins"][0] == {"1000001": ["نظري|1"]} and first["options"][0]["adds"] and first["options"][0]["drops"] == []
         assert answer["look"]["options"][0]["label"].endswith("section 1")
         choose("1000003", "1")                                                      # a second choice replaces the first, not adds to it
         assert [o["custom"] for o in autoregister._read(register.LOOK_FILE)["options"]] == [True]
@@ -1002,4 +1010,629 @@ def test_a_clash_asks_to_move_or_drop_and_a_watch_never_drops_before_the_seat_is
         assert [p.code for p in plan.best.picks] == ["1000011"], "once a seat is free it is taken, and the clash dropped"
     finally:
         register.LOOK_FILE, register._switch_on = kept
+        restore(keep)
+
+
+# ---------------------------------------------------------------- a course with a lecture and a lab
+
+def lab_offer():
+    """A course in two parts: the lecture on Sun/Tue and a lab alone on Saturday, two sections of each (invented)."""
+    return rp.Offer("1000009", "مادة مع مختبر", 3.0, True, "", {
+        "نظري": (sec("1", "[ 09:30_11:00 ] ح (و) ث (و)"), sec("2", "[ 11:00_12:30 ] ح (و) ث (و)")),
+        "عملي": (sec("1", "[ 08:00_10:00 ] س (و)", activity="عملي"), sec("2", "[ 12:00_14:00 ] خ (و)", activity="عملي"))})
+
+
+def test_a_lab_day_is_never_counted_as_a_day_you_come():
+    """Students do not go to the lab that sits alone on Saturday or Thursday: it is registered (the portal asks for
+    both parts) and still checked for clashes, but its day never counts against your days, your earliest or latest
+    time or a day you would rather skip."""
+    want = rp.goal_from_dict({"wants": [{"code": "1000009", "name": "مادة مع مختبر"}], "hours": [3, 3],
+                              "prefs": {"earliest": "09:30", "max_days": 2, "avoid_days": ["Sat", "Thu"]}})
+    best = rp.solve(want, [lab_offer()]).best
+    assert best is not None and {s.activity for s in best.picks[0].sections} == {"نظري", "عملي"}, "both parts are taken"
+    assert best.violations == (), f"a lab day broke a rule: {best.violations}"
+    assert best.days == ("Sun", "Tue"), "only the lecture days are days you come"
+    clash = rp.Offer("1000010", "مادة السبت", 3.0, True, "", {"نظري": (sec("1", "[ 08:00_09:30 ] س (و)"),)})
+    both = rp.goal_from_dict({"wants": [{"code": "1000009", "name": "x"}, {"code": "1000010", "name": "y"}], "hours": [6, 6]})
+    plan = rp.solve(both, [lab_offer(), clash])
+    sat_lab = [s for p in plan.best.picks for s in p.sections if s.activity == "عملي"]
+    assert sat_lab and sat_lab[0].number == "2", "a lab still may not clash with a lecture"
+    assert rs.is_lab("عملي") and rs.is_lab("مختبر") and not rs.is_lab("نظري") and not rs.is_lab("")
+
+
+def test_a_pinned_lecture_and_lab_are_that_exact_pair():
+    """An option you picked pins each part by itself: lecture 1 with lab 2 is never lecture 2 with lab 1."""
+    data = {"wants": [{"code": "1000009", "name": "مادة مع مختبر"}], "hours": [3, 3], "pins": {"1000009": ["عملي|2", "نظري|1"]}}
+    best = rp.solve(rp.goal_from_dict(data), [lab_offer()]).best
+    assert sorted((s.activity, s.number) for s in best.picks[0].sections) == [("عملي", "2"), ("نظري", "1")]
+    old = {"wants": [{"code": "1000001", "name": "x"}], "hours": [3, 3], "pins": {"1000001": ["2"]}}
+    assert chosen(rp.solve(rp.goal_from_dict(old), term_offers()).best) == {"تراكيب البيانات": "2"}, "a pin saved before still works"
+    from uninotifier.web import register
+    pick = rp.Pick("1000009", "x", 3.0, (lab_offer().activities["نظري"][0], lab_offer().activities["عملي"][1]), "must")
+    assert register._pins([pick]) == {"1000009": ["عملي|2", "نظري|1"]}, "the page pins every part by itself"
+
+
+def test_a_course_whose_lab_cannot_be_read_is_kept_whole_and_never_added_again():
+    """Held: the lecture ties to the list, the lab's time cannot be read. The whole course is kept as it is (never half
+    held and half locked): improve mode does not add it a second time, so nothing is staged and nothing loops."""
+    keep = sandbox()
+    try:
+        lecture = rs.Registered("1000009", "مادة مع مختبر", 3.0, "1", "نظري", True, rs.parse_slots("[ 09:30_11:00 ] ح (و) ث (و)"), "room")
+        lab = rs.Registered("1000009", "مادة مع مختبر", 3.0, "1", "عملي", True, (), "")
+        held, locked = autoregister._split_held([lecture, lab], [lab_offer()], {})
+        assert held == [] and len(locked) == 1 and len(locked[0].sections) == 2, "one course, kept whole"
+        want = rp.goal_from_dict({"wants": [{"code": "1000009", "name": "مادة مع مختبر", "must": True}], "hours": [3, 18], "mode": "improve"})
+        plan = rp.solve(want, [lab_offer()], held, locked=locked)
+        assert [p.kind for p in plan.best.picks] == ["locked"] and plan.best.hours == 3, "not added beside itself"
+        page = FakePage([lab_offer()], before=[lecture, lab])
+        out = autoregister.cycle(page, want, "pw")
+        assert out.kind == "same" and not any(step[0] in ("add", "remove", "confirm") for step in page.log)
+    finally:
+        restore(keep)
+
+
+def test_each_section_says_what_it_clashes_with_and_which_rule_it_breaks_and_a_new_course_with_a_lab_takes_both():
+    """The course list marks each section of the last look: the course you hold it clashes with, a rule of yours it
+    would break that your week keeps, and whether it is a lab. Choosing a lecture of a new course in two parts picks a
+    lab that fits as well (an open one first); none fitting is said in a sentence, and nothing touches the portal."""
+    import time
+    from uninotifier import regsim
+    from uninotifier.web import register
+    keep = sandbox()
+    kept = register.LOOK_FILE
+    register.LOOK_FILE = autoregister.GOAL_FILE.parent / "look.json"
+    try:
+        offers = term_offers() + [lab_offer(), offer("1000007", "مادة تتعارض", sec("1", "[ 11:00_12:30 ] ن (و) ر (و)"))]
+        held_row = rs.Registered("1000001", "تراكيب البيانات", 3.0, "2", "نظري", True, sec("2", "[ 11:00_12:30 ] ن (و) ر (و)").slots, "room")
+        look = {"at": time.time(), "state": "same", "options": [], "pins": [], "catalog": regsim.catalog_to_dict(offers),
+                "rows": [register._row_to_dict(held_row)], "limits": [3, 18], "courses": []}
+        register.fileio.write_json_atomic(autoregister.GOAL_FILE, {"wants": [{"code": "1000001"}], "prefs": {"earliest": "09:30", "avoid_days": ["Sun"]}})
+        notes = register._notes(look, autoregister._read(autoregister.GOAL_FILE))
+        assert notes["1000003|نظري|2"]["clash"] == [], "Algorithms S2 (Mon/Wed 8:00) is not at 11:00"
+        assert any("before 9:30" in b for b in notes["1000003|نظري|2"]["breaks"]), "it starts before your earliest time"
+        assert any("Sun" in b for b in notes["1000003|نظري|1"]["breaks"]), "Sun is a day you would rather skip"
+        assert notes["1000007|نظري|1"]["clash"] == [{"code": "1000001", "name": "تراكيب البيانات"}], "same time as what you hold"
+        assert notes["1000001|نظري|1"]["clash"] == [], "your own course's other section does not clash with itself"
+        assert notes["1000004|نظري|2"]["breaks"] == [], "Mon/Wed 15:30 breaks nothing"
+        assert notes["1000009|عملي|1"]["lab"] and not notes["1000009|نظري|1"]["lab"] and notes["1000009|عملي|1"]["breaks"] == [], \
+            "a lab alone on Saturday breaks no rule"
+        assert register._notes({"catalog": "nonsense"}, {}) == {}, "a look that cannot be read gives no notes, not an error"
+        register.fileio.write_json_atomic(register.LOOK_FILE, look)
+        assert register.screen()["notes"]["1000009|عملي|2"]["lab"]
+
+        answer, problem = register.act({"action": "choose", "code": "1000009", "section": "1", "activity": "نظري"})
+        assert not problem, problem
+        option = autoregister._read(register.LOOK_FILE)["options"][0]
+        add = next(c for c in option["changes"] if c["code"] == "1000009")
+        assert add["kind"] == "add" and add["to"]["sections"] == ["1"] and len(add["to"]["labs"]) == 1, "the lecture and a lab"
+        assert any(e["lab"] for e in option["new"]) and not any(e["lab"] for e in option["now"])
+        assert option["stats"]["new"]["days"] == option["stats"]["now"]["days"] + 2, "Sun and Tue come; the lab day does not"
+        pins = autoregister._read(register.LOOK_FILE)["pins"][0]["1000009"]
+        assert len(pins) == 2 and pins[1].startswith("نظري|"), "both parts pinned, each by itself"
+
+        full_labs = [o if o.code != "1000009" else rp.Offer("1000009", o.name, 3.0, True, "", {
+            "نظري": o.activities["نظري"], "عملي": tuple(sec(s.number, "[ 08:00_10:00 ] س (و)", activity="عملي", seats=0) for s in o.activities["عملي"])})
+            for o in offers]
+        register.fileio.write_json_atomic(register.LOOK_FILE, {**look, "catalog": regsim.catalog_to_dict(full_labs)})
+        _, problem = register.act({"action": "choose", "code": "1000009", "section": "1", "activity": "نظري"})
+        assert not problem and autoregister._read(register.LOOK_FILE)["options"][0]["waits"] is True, "a full lab is watched"
+        boxed = [o if o.code != "1000009" else rp.Offer("1000009", o.name, 3.0, True, "", {
+            "نظري": o.activities["نظري"], "عملي": (sec("1", "[ 11:00_12:30 ] ن (و)", activity="عملي"),)}) for o in offers]
+        register.fileio.write_json_atomic(register.LOOK_FILE, {**look, "catalog": regsim.catalog_to_dict(boxed)})
+        _, problem = register.act({"action": "choose", "code": "1000009", "section": "1", "activity": "نظري"})
+        assert problem.startswith("No lab section of"), problem
+
+        lecture = rs.Registered("1000009", "مادة مع مختبر", 3.0, "1", "نظري", True, rs.parse_slots("[ 09:30_11:00 ] ح (و) ث (و)"), "room")
+        lab = rs.Registered("1000009", "مادة مع مختبر", 3.0, "1", "عملي", True, (), "")
+        register.fileio.write_json_atomic(register.LOOK_FILE, {**look, "rows": [register._row_to_dict(r) for r in (lecture, lab)]})
+        _, problem = register.act({"action": "choose", "code": "1000009", "section": "2", "activity": "نظري"})
+        assert "could not read all of it" in problem, "a course held in a way the app cannot read is never changed from here"
+    finally:
+        register.LOOK_FILE = kept
+        restore(keep)
+
+
+def test_the_courses_screen_groups_your_courses_what_you_can_take_and_what_you_cannot():
+    """Courses on Register: your totals read back from the portal (hours, confirmed, days you come, a lab day not
+    counted), filters, Your courses, You can take (open or full, a full course with Watch), Can't take with reasons;
+    a course opens to section cards with the days as boxes, the seats, a clash or a broken rule, and one action each.
+    The schedule rows reach the page, so the totals are the portal's own."""
+    from support import app_js, app_css
+    from uninotifier.web import register
+    import inspect
+    js, css = app_js(), app_css()
+    assert '"held", "limits", "rows")' in inspect.getsource(register.screen), "the rows the portal holds reach the page"
+    for piece in ("regSummary(look)", 't("regMineTitle")', 't("regCanTitle")', 'regCantTake', "regDayBoxes(sec.time)",
+                  "regNote(d, c.code, sec)", 't("regClashNote"', 't("regBreaks"', "watchFull(c)", 'reg.filter = id', "reg.fitOnly",
+                  't("regSwapTo"', 't("regWatchForOpen")', 't("regPlusLab")', 't("regUnconfirmedTag")', "isLab(r.activity)"):
+        assert piece in js, piece
+    for rule in (".reg-daybox.campus", ".reg-daybox.online", ".reg-daybox.blended", ".reg-warn", ".reg-summary", ".reg-filter"):
+        assert rule in css, rule
+    assert 'ar: { Sun: "أحد"' in js, "Arabic day boxes are whole words, never 'الأ' for both Sunday and Wednesday"
+    assert "regStateCard(d)" in js and 'look.state === "unconfirmed"' in js and 'look.state !== "unconfirmed") kids.push' in js,         "changes nobody confirmed are shown, and Nothing fits is not said over them"
+    assert all(f't("{k}")' in js for k in ("regFailed", "regErrors", "regEnded")), "every end of a run has its own words"
+    assert "regWeekEditor(d)" in js and 'kind: "regcell"' in js and 's.kind === "regcell" ? sheetRegCell(s)' in js, "Edit my week: a class and a free time open a sheet"
+    assert 'action: "drop", code: e.code, keep: true' in js and 'keep: true })' in js and '{ action: "clear" }' in js, "each step builds on the last; Undo all clears"
+    assert 'o.short ? t("regAddFirst")' in js, "a week under the least hours cannot be registered"
+
+
+def test_a_look_never_throws_away_changes_you_have_not_confirmed_and_every_end_of_a_run_is_shown():
+    """You may be registering by hand on the portal while the app looks: a look only reads, so changes you staged and
+    did not confirm yet are left as they are and shown as not confirmed (a run you switched on still starts over from
+    what is confirmed). A run that ended badly is not shown as off: confirming failed, stopped after errors, time over."""
+    from uninotifier.web import register
+    keep = sandbox()
+    try:
+        staged = rs.Registered("1000001", "تراكيب البيانات", 3.0, "2", "نظري", False, sec("2", "[ 11:00_12:30 ] ن (و) ر (و)").slots, "")
+        page = FakePage(term_offers(), before=[staged])
+        out = autoregister.cycle(page, goal(), None)
+        assert out.kind == "unconfirmed" and page.discarded == 0 and page.rows == [staged], "a look changes nothing"
+        assert out.snapshot is not None and "1" in out.text
+        try:
+            autoregister.cycle(page, goal(), "pw")
+        except regdriver.RegistrationRefused:
+            assert page.discarded == 1, "a run you switched on starts over from what is confirmed"
+        else:
+            raise AssertionError("a run went on over unconfirmed changes")
+        for run_status, shown in (("confirm failed", "failed"), ("stopped after errors", "errors"), ("deadline reached", "ended"),
+                                  ("stopped by you", "off"), ("done", "done"), (None, "off")):
+            assert register._status({}, {"status": run_status}) == shown, run_status
+    finally:
+        restore(keep)
+
+
+def test_the_week_is_edited_step_by_step_a_drop_leaves_at_once_and_every_step_can_be_undone():
+    """Edit my week: drop a course, put another in its place, each step building on the one before (one option, all the
+    changes); Undo throws the draft away. A course dropped with nothing new at its time leaves as soon as you say yes;
+    one that leaves because a new section takes its time stays until that seat is yours. Nothing asks the portal."""
+    import time
+    from uninotifier import regsim
+    from uninotifier.web import register
+    keep = sandbox()
+    kept = (register.LOOK_FILE, register._switch_on)
+    register.LOOK_FILE = autoregister.GOAL_FILE.parent / "look.json"
+    started = []
+    register._switch_on = lambda g: (started.append(g) or ({"ok": True}, ""))
+    try:
+        offers = term_offers() + [offer("1000007", "مادة تتعارض", sec("1", "[ 11:00_12:30 ] ن (و) ر (و)"))]
+        rows = [rs.Registered("1000001", "تراكيب البيانات", 3.0, "2", "نظري", True, sec("2", "[ 11:00_12:30 ] ن (و) ر (و)").slots, "room"),
+                rs.Registered("1000003", "الخوارزميات", 3.0, "1", "نظري", True, sec("1", "[ 09:30_11:00 ] ح (و) ث (و)").slots, "room")]
+        look = {"at": time.time(), "state": "same", "options": [], "pins": [], "catalog": regsim.catalog_to_dict(offers),
+                "rows": [register._row_to_dict(r) for r in rows], "limits": [3, 18], "courses": []}
+        register.fileio.write_json_atomic(register.LOOK_FILE, look)
+
+        def act(**req):
+            return register.act(req)
+
+        def custom():
+            return next(o for o in autoregister._read(register.LOOK_FILE)["options"] if o.get("custom"))
+        _, problem = act(action="drop", code="1000003")
+        assert not problem and [(c["kind"], c["code"]) for c in custom()["changes"]] == [("drop", "1000003")]
+        assert custom()["drops_now"] == ["1000003"] and custom()["choice"]["drop"] is True
+        _, problem = act(action="choose", code="1000004", section="1", activity="نظري", keep=True)
+        assert not problem and sorted((c["kind"], c["code"]) for c in custom()["changes"]) == [("add", "1000004"), ("drop", "1000003")], \
+            "the second step builds on the first"
+        assert len([o for o in autoregister._read(register.LOOK_FILE)["options"] if o.get("custom")]) == 1, "one option for the whole week"
+        _, problem = act(action="choose", code="1000005", section="1", activity="نظري")
+        assert not problem and [(c["kind"], c["code"]) for c in custom()["changes"]] == [("add", "1000005")], "without keep it starts again"
+        assert act(action="drop", code="9999999")[1] == "That course is not in your week."
+        assert act(action="drop", code=5)[1] == "That course is not known."
+        _, problem = act(action="clear")
+        saved = autoregister._read(register.LOOK_FILE)
+        assert not problem and not saved["options"] and "draft" not in saved and saved["state"] == "same", "Undo leaves the week you hold"
+        act(action="drop", code="1000003")
+        _, problem = act(action="drop", code="1000001", keep=True)
+        assert not problem and custom()["short"] == 3, "a step under the least hours is kept, marked"
+        stepped = autoregister._read(register.LOOK_FILE)
+        stepped["state"] = "would"
+        register.fileio.write_json_atomic(register.LOOK_FILE, stepped)
+        assert "at least 3" in act(action="use", option=0, hours=24)[1], "but it cannot be registered"
+        act(action="clear")
+        act(action="drop", code="1000003")
+        saved = autoregister._read(register.LOOK_FILE)
+        saved["state"] = "would"
+        register.fileio.write_json_atomic(register.LOOK_FILE, saved)
+        _, problem = act(action="use", option=0, hours=24)
+        assert not problem and started[-1]["exclude"] == ["1000003"], "a plain drop leaves at once"
+        held, locked = autoregister._split_held(rows, offers, {})
+        plan = rp.solve(rp.goal_from_dict(started[-1]), offers, held, locked=locked)
+        assert [p.code for p in plan.best.picks] == ["1000001"], "the dropped course is not kept by improve mode"
+        act(action="choose", code="1000007", section="1", activity="نظري", resolve=[{"code": "1000001", "do": "drop"}])
+        assert custom()["drops_now"] == [], "a course that leaves for a new section at its time waits for that seat"
+        act(action="drop", code="1000003")
+        act(action="choose", code="1000003", section="1", activity="نظري", keep=True)
+        assert not [o for o in autoregister._read(register.LOOK_FILE)["options"] if o.get("custom")], "back to the week you hold: no option"
+    finally:
+        register.LOOK_FILE, register._switch_on = kept
+        restore(keep)
+
+
+def test_firm_rules_are_never_broken_and_wishes_bend_only_when_nothing_else_fits():
+    """A day you never come, a time kept free (online classes too) and a wish made firm are never broken by a new
+    section; a lab you do not go to breaks none of them; a section you hold stays possible (it changes only when you
+    choose so). The longest wait and a teacher to avoid are wishes: named when broken, firm only when you say so."""
+    base = {"wants": goal_dict_wants(), "hours": [6, 18], "substitutes": False}
+    never = rp.goal_from_dict({**base, "prefs": {"never_days": ["Sun"]}})
+    best = rp.solve(never, term_offers()).best
+    assert best and "Sun" not in best.days and all("Sun" not in s.attends() for p in best.picks for s in p.attended())
+    gone = [m.want for m in rp.solve(never, term_offers()).missing if "firm" in m.reason]
+    assert "استرجاع المعلومات" not in gone and "بحوث العمليات" in gone, "a course whose only section is on Sunday is named"
+    free = rp.goal_from_dict({**base, "prefs": {"free": [{"day": "Mon", "from": "09:00", "to": "12:00"}]}})
+    best = rp.solve(free, term_offers()).best
+    assert not any(d == "Mon" and s.start < 720 and 540 < s.end for p in best.picks for s in p.slots() for d, _ in s.days), \
+        "nothing on Monday 9 to 12, online included"
+    firm_early = rp.goal_from_dict({**base, "prefs": {"earliest": "09:30", "firm": ["earliest"]}})
+    assert all(s.start >= 570 for p in rp.solve(firm_early, term_offers()).best.picks for s in p.attended())
+    lab_never = rp.goal_from_dict({"wants": [{"code": "1000009", "name": "x"}], "hours": [3, 3], "prefs": {"never_days": ["Sat", "Thu"]}})
+    assert rp.solve(lab_never, [lab_offer()]).best is not None, "a lab day is not a day you come"
+    held = rp.Pick("1000006", "بحوث العمليات", 3.0, term_offers()[5].activities["نظري"], "held")
+    kept = rp.solve(rp.goal_from_dict({**base, "mode": "improve", "prefs": {"never_days": ["Sun"]}}), term_offers(), [held])
+    assert "1000006" in {p.code for p in kept.best.picks}, "a section you hold is never dropped for a firm rule"
+    two = [offer("1000001", "تراكيب البيانات", sec("1", "[ 08:00_09:30 ] ن (و) ر (و)"), sec("2", "[ 14:00_15:30 ] ن (و) ر (و)")),
+           offer("1000002", "نظم الحوسبة", sec("1", "[ 09:30_11:00 ] ن (و) ر (و)"))]
+    want2 = [{"code": "1000001", "name": "a"}, {"code": "1000002", "name": "b"}]
+    wish = rp.goal_from_dict({"wants": want2, "hours": [6, 6], "prefs": {"max_gap": 60}})
+    assert rp.solve(wish, two).best.violations == () and rp.solve(wish, two).best.picks[0].sections[0].number == "1", "no wait wins"
+    two[0].activities["نظري"] = (sec("2", "[ 14:00_15:30 ] ن (و) ر (و)"),)
+    bent = rp.solve(wish, two).best
+    assert bent and any("wait" in v for v in bent.violations), "a wish bends and says so"
+    firm_gap = rp.goal_from_dict({"wants": want2, "hours": [3, 6], "prefs": {"max_gap": 60, "firm": ["max_gap"]}})
+    assert rp.solve(firm_gap, two).best.hours == 3, "a firm longest wait leaves one course out instead"
+    teacher = [offer("1000001", "تراكيب البيانات", rs.parse_section(["", "1", "[ 09:30_11:00 ] ح (و) ث (و)", "r", "د. سامي", "نظري", "مفتوحة", "9"]),
+                     rs.parse_section(["", "2", "[ 11:00_12:30 ] ح (و) ث (و)", "r", "د. ليلى", "نظري", "مفتوحة", "9"]))]
+    avoid = rp.goal_from_dict({"wants": [{"code": "1000001", "name": "x"}], "hours": [3, 3], "prefs": {"avoid_teachers": ["سامي"]}})
+    assert chosen(rp.solve(avoid, teacher).best) == {"تراكيب البيانات": "2"}
+    for bad in ({"never_days": ["Fri"]}, {"free": [{"day": "Mon", "from": "12:00", "to": "11:00"}]}, {"firm": ["teachers"]}, {"max_gap": 9999}):
+        try:
+            rp.goal_from_dict({**base, "prefs": bad})
+        except ValueError:
+            continue
+        raise AssertionError(f"accepted {bad}")
+
+
+def test_the_choices_keep_only_known_rules_and_count_the_weeks_that_fit_from_the_last_look():
+    """Saving keeps only the rules the page knows (anything else sent is dropped), with at most 6 free times and 10
+    teachers; the live count reads only the last look (no portal, nothing saved) and counts the weeks that fit exactly
+    and those that come close by bending a wish."""
+    import time
+    from uninotifier import regsim
+    from uninotifier.web import register
+    keep = sandbox()
+    kept = (register.LOOK_FILE, register.candidates)
+    register.LOOK_FILE = autoregister.GOAL_FILE.parent / "look.json"
+    register.candidates = lambda: [{"code": c, "name": n, "name_ar": n, "hours": 3} for c, n in
+                                   (("1000001", "تراكيب البيانات"), ("1000002", "نظم الحوسبة"), ("1000004", "علم الادراك"))]
+    try:
+        sent = {"wants": [{"code": "1000001"}, {"code": "1000002"}, {"code": "1000004"}], "hours": [3, 9],
+                "prefs": {"never_days": ["Sun"], "evil": "x", "free": [{"day": "Mon", "from": "09:00", "to": "10:00"}], "firm": ["earliest"]}}
+        clean, problem = register._clean_goal(sent)
+        assert not problem and "evil" not in clean["prefs"] and clean["prefs"]["never_days"] == ["Sun"]
+        many = {**sent, "prefs": {"free": [{"day": "Mon", "from": "09:00", "to": "10:00"}] * 7}}
+        assert "at most 6" in register._clean_goal(many)[1]
+        assert register.act({"action": "count", "goal": sent}) == ({"fits": None}, ""), "no look yet: nothing to count"
+        register.fileio.write_json_atomic(register.LOOK_FILE, {"at": time.time(), "state": "same", "options": [], "pins": [],
+                                                               "catalog": regsim.catalog_to_dict(term_offers()), "rows": [], "limits": [3, 18]})
+        answer, problem = register.act({"action": "count", "goal": sent})
+        assert not problem and answer["fits"] >= 1 and answer["best"], answer
+        strict = {**sent, "hours": [9, 9], "prefs": {"never_days": ["Sun", "Mon"]}}
+        answer, _ = register.act({"action": "count", "goal": strict})
+        assert answer["fits"] == 0, "no week of 9 hours without Sunday and Monday"
+        assert not autoregister.GOAL_FILE.exists(), "counting saves nothing"
+        saved = register._goal_view({**clean})
+        assert saved["prefs"]["never_days"] == ["Sun"] and saved["prefs"]["firm"] == ["earliest"] and saved["prefs"]["free"][0]["day"] == "Mon"
+    finally:
+        register.LOOK_FILE, register.candidates = kept
+        restore(keep)
+
+
+def test_what_the_helper_did_is_kept_as_a_short_history_without_secrets():
+    """Each new state of a run (and each start) is one line of What I did: when, what, a note (the schedule it
+    registered); the same state twice is one line; at most 40 are kept; the page shows the newest first."""
+    from uninotifier.web import register
+    keep = sandbox()
+    try:
+        autoregister.save_state(status="closed")
+        autoregister.save_state(status="closed")
+        autoregister.save_state("18 hours, on campus Mon, Wed", status="registered")
+        autoregister.remember("started", "MoodleSession=hunter2 until tomorrow")
+        lines = register._history()
+        assert [x["kind"] for x in lines] == ["started", "registered", "closed"], "newest first, one line per state"
+        assert lines[1]["note"].startswith("18 hours") and "hunter2" not in lines[0]["note"], "notes pass the redaction"
+        for i in range(60):
+            autoregister.remember("closed" if i % 2 else "unavailable")
+        import json
+        assert len(json.loads(autoregister.HISTORY_FILE.read_text(encoding="utf-8"))) == autoregister.HISTORY_KEEP
+        assert len(register._history()) == register.HISTORY_SHOWN and "history" in register.screen()
+    finally:
+        restore(keep)
+
+
+def test_a_look_reads_the_page_offers_what_fits_says_what_to_let_go_and_never_leaves_the_portal_held():
+    """The look the app starts, against a page that answers like the real one: changes staged by hand are shown and
+    left alone (nothing offered on top, nothing thrown away); when no week keeps a firm rule, it says which rule to let
+    go of; a page that breaks is reported as an error. Every time the portal is free again afterwards."""
+    import threading
+    from uninotifier import failsafe, regsim
+    from uninotifier.web import register
+    keep = sandbox()
+    kept = (register.LOOK_FILE, regdriver.Session, failsafe.bug)
+    register.LOOK_FILE = autoregister.GOAL_FILE.parent / "look.json"
+    reported = []
+    failsafe.bug = lambda *a, **k: reported.append(a[0])
+    try:
+        goal = rp.goal_from_dict({"wants": [{"code": "1000001", "name": "Course A"}], "hours": [3, 18],
+                                  "prefs": {"earliest": "17:00", "firm": ["earliest"]}})
+        offers = regsim.sample(goal)
+        section = offers[0].activities["نظري"][0]
+        staged = rs.Registered("1000001", "Course A", 3.0, section.number, section.activity, False, section.slots, "room")
+
+        def look_at(page):
+            class Session:
+                def __init__(self, armed=False):
+                    assert armed is False, "a look never opens the page armed"
+
+                def __enter__(self):
+                    if page is None:
+                        raise TimeoutError("page.goto: Timeout 45000ms exceeded")
+                    return page
+
+                def __exit__(self, *exc):
+                    return None
+            regdriver.Session = Session
+            lock = threading.Lock()
+            lock.acquire()
+            register._state["looking"] = True
+            register._look_thread(goal, lock)
+            assert lock.acquire(blocking=False) and not register._state["looking"], "the portal is free again"
+            return autoregister._read(register.LOOK_FILE)
+
+        page = regsim.SimPortal(offers, before=[staged], hours=(3, 18))
+        look = look_at(page)
+        assert look["state"] == "unconfirmed" and look["options"] == [] and look["help"] == []
+        assert [r["confirmed"] for r in look["rows"]] == [False] and look["catalog"], "what is staged and the sections are shown"
+        assert page.log == [], "a look never throws away, adds or confirms anything"
+
+        look = look_at(regsim.SimPortal(offers, hours=(3, 18)))
+        assert look["options"] == [] and look["missing"], "no section starts at 17:00 or later, a firm rule"
+        assert any(h["text"].startswith("If you let a lecture start before 17:00") and h["grid"] for h in look["help"])
+
+        register.log.disabled = True                     # the failure below is logged on purpose: keep the run quiet
+        look = look_at(None)
+        assert look["state"] == "error" and "TimeoutError" in look["text"] and reported == ["bot:register-look"]
+    finally:
+        register.LOOK_FILE, regdriver.Session, failsafe.bug = kept
+        register.log.disabled = False
+        restore(keep)
+
+
+def test_no_breaks_keeps_classes_back_to_back_as_a_wish_or_a_must():
+    """"No breaks" is a longest wait of zero: classes of a day follow one another (the university's times touch, 09:30
+    after 08:00-09:30). As a wish a week with a break bends and says so in words; made firm, a course that would leave a
+    break stays out; when nothing fits, letting breaks back in is suggested. Zero is kept everywhere, never read as
+    "let the app choose"."""
+    from uninotifier.web import register
+    two = [offer("1000001", "تراكيب البيانات", sec("1", "[ 08:00_09:30 ] ن (و) ر (و)"), sec("2", "[ 11:00_12:30 ] ن (و) ر (و)")),
+           offer("1000002", "نظم الحوسبة", sec("1", "[ 09:30_11:00 ] ن (و) ر (و)"))]
+    want2 = [{"code": "1000001", "name": "a"}, {"code": "1000002", "name": "b"}]
+    wish = rp.goal_from_dict({"wants": want2, "hours": [6, 6], "prefs": {"max_gap": 0}})
+    assert wish.prefs.max_gap == 0, "zero is no breaks, not nothing"
+    best = rp.solve(wish, two).best
+    assert best.violations == () and best.hours == 6, "back to back: 08:00-09:30 then 09:30-11:00 (or 09:30 then 11:00)"
+    two[0].activities["نظري"] = (sec("2", "[ 14:00_15:30 ] ن (و) ر (و)"),)
+    bent = rp.solve(wish, two).best
+    assert bent.hours == 6 and any(v.endswith("3:00 break, and you asked for no breaks") for v in bent.violations), bent.violations
+    firm = rp.goal_from_dict({"wants": want2, "hours": [3, 6], "prefs": {"max_gap": 0, "firm": ["max_gap"]}})
+    assert rp.solve(firm, two).best.hours == 3, "made firm, the course that would leave a break stays out"
+    raw, problem = register._clean_goal({"wants": want2, "hours": [3, 6], "prefs": {"max_gap": 0, "firm": ["max_gap"]}})
+    assert not problem and raw["prefs"]["max_gap"] == 0, "the choices keep zero"
+    assert register._goal_view(raw)["prefs"]["max_gap"] == 0, "and show it back as no breaks"
+    for bad in (-5, 601, "x", True):
+        _, problem = register._clean_goal({"wants": want2, "hours": [3, 6], "prefs": {"max_gap": bad}})
+        assert problem, f"{bad!r} is refused"
+    rules = (Path(register.__file__).parent / "static" / "js" / "93-register-rules.js").read_text(encoding="utf-8")
+    assert '["0", t("regNoBreaks")]' in rules and 'p.max_gap != null' in rules, "the choice exists and zero is shown chosen"
+
+
+def test_when_no_breaks_leaves_nothing_letting_breaks_back_is_suggested():
+    from uninotifier.web import register
+    two = [offer("1000001", "تراكيب البيانات", sec("1", "[ 08:00_09:30 ] ن (و) ر (و)")),
+           offer("1000002", "نظم الحوسبة", sec("1", "[ 14:00_15:30 ] ن (و) ر (و)"))]
+    goal = rp.goal_from_dict({"wants": [{"code": "1000001", "name": "a", "must": True}, {"code": "1000002", "name": "b", "must": True}],
+                              "hours": [6, 6], "prefs": {"max_gap": 0, "firm": ["max_gap"]}})
+    snapshot = autoregister.Snapshot(two, [], [], [], rp.solve(goal, two), goal, [], [], (None, None))
+    texts = [h["text"] for h in register._suggestions(snapshot, goal)]
+    assert any(x.startswith("If you allow breaks between classes, this works") for x in texts), texts
+
+
+def _choose_use_run(offers, rows, limits, steps, goal=None):
+    """The app's own path: the steps (choose, drop) on a look of `offers` with `rows` held, Use, then one run of the
+    helper with the password against a page answering like the portal. Returns (problem, page, goal used)."""
+    import time
+    from uninotifier import regsim
+    from uninotifier.web import register
+    if goal is not None:
+        register.fileio.write_json_atomic(autoregister.GOAL_FILE, goal)
+    register.fileio.write_json_atomic(register.LOOK_FILE, {"at": time.time(), "state": "same", "options": [], "pins": [],
+                                      "catalog": regsim.catalog_to_dict(offers), "rows": [register._row_to_dict(r) for r in rows],
+                                      "limits": list(limits), "courses": []})
+    for step in steps:
+        _, problem = register.act(step)
+        if problem:
+            return problem, None, None
+    started = []
+    kept = register._switch_on
+    register._switch_on = lambda g: (started.append(g) or ({"ok": True}, ""))
+    try:
+        _, problem = register.act({"action": "use", "option": 0, "hours": 8})
+    finally:
+        register._switch_on = kept
+    if problem:
+        return problem, None, None
+    page = FakePage(offers, before=tuple(rows), hours=tuple(limits))
+    autoregister.cycle(page, rp.goal_from_dict(started[-1]), "pw")
+    return "", page, started[-1]
+
+
+def test_a_course_you_hold_never_leaves_before_what_replaces_it_is_yours():
+    """Moving a course you hold to a full section, or dropping one to make room for a full one, keeps the week you hold
+    until that seat opens; then the change is made in one go. A section that breaks a rule you made a must cannot be
+    chosen (the note says why), and a held week that already breaks the most days never loses a course for it."""
+    from uninotifier.web import register
+    keep = sandbox()
+    kept = register.LOOK_FILE
+    register.LOOK_FILE = autoregister.GOAL_FILE.parent / "look.json"
+    try:
+        def x_offers(seats):
+            return [offer("1000001", "X", sec("1", "[ 09:30_11:00 ] ح (و) ث (و)", seats=seats), sec("2", "[ 11:00_12:30 ] ن (و) ر (و)")),
+                    offer("1000003", "Y", sec("1", "[ 12:30_14:00 ] ح (و) ث (و)"))]
+        offers = x_offers(0)
+        rx = rs.Registered("1000001", "X", 3.0, "2", "نظري", True, offers[0].activities["نظري"][1].slots, "room")
+        ry = rs.Registered("1000003", "Y", 3.0, "1", "نظري", True, offers[1].activities["نظري"][0].slots, "room")
+        problem, page, goal = _choose_use_run(offers, [rx, ry], (3, 18), [{"action": "choose", "code": "1000001", "section": "1"}])
+        assert not problem and page.log == [] and [(r.code, r.section) for r in page.rows] == [("1000001", "2"), ("1000003", "1")], \
+            ("a full section waited for: the section you hold stays", page.log)
+        opened = FakePage(x_offers(5), before=(rx, ry))
+        assert autoregister.cycle(opened, rp.goal_from_dict(goal), "pw").kind == "registered"
+        assert sorted((r.code, r.section) for r in opened.rows) == [("1000001", "1"), ("1000003", "1")], "the seat opened: moved"
+
+        # a section before a firm earliest: refused when chosen, and its note says so
+        firm = {"wants": [{"code": "1000001", "name": "X"}], "hours": [3, 18], "prefs": {"earliest": "10:00", "firm": ["earliest"]}}
+        problem, _, _ = _choose_use_run(x_offers(20), [rx, ry], (3, 18), [{"action": "choose", "code": "1000001", "section": "1"}], firm)
+        assert "must" in problem, problem
+        notes = register.screen()["notes"]
+        assert notes["1000001|نظري|1"]["firm"] == "it starts 9:30, before 10:00, a must of yours" and not notes["1000001|نظري|2"]["firm"], notes
+        courses = (Path(register.__file__).parent / "static" / "js" / "91-register-courses.js").read_text(encoding="utf-8")
+        week = (Path(register.__file__).parent / "static" / "js" / "92-register-week.js").read_text(encoding="utf-8")
+        assert "!note.firm" in courses and courses.count("regFirmNote") == 1 and "(note && note.firm)" in courses, "shown, not fitting, button off"
+        assert week.count("regFirmNote") == 1 and "(note && note.firm)" in week
+
+        # the week you hold already comes on two days, more than a firm "one day": nothing you hold is dropped for it
+        days = {"wants": [{"code": "1000001", "name": "X"}], "hours": [3, 18], "prefs": {"max_days": 1, "firm": ["max_days"]}}
+        problem, page, _ = _choose_use_run(x_offers(20), [rx, ry], (3, 18), [{"action": "choose", "code": "1000001", "section": "1"}], days)
+        assert problem or {r.code for r in page.rows} == {"1000001", "1000003"}, page.log
+
+        # the portal allows 6 hours: Y is dropped to make room for Z, which is full: Y stays until Z is yours
+        autoregister.GOAL_FILE.unlink(missing_ok=True)
+        three = [offer("1000001", "X", sec("1", "[ 09:30_11:00 ] ح (و) ث (و)")),
+                 offer("1000003", "Y", sec("1", "[ 12:30_14:00 ] ح (و) ث (و)")),
+                 offer("1000005", "Z", sec("1", "[ 08:00_09:30 ] ن (و) ر (و)", seats=0))]
+        x1 = rs.Registered("1000001", "X", 3.0, "1", "نظري", True, three[0].activities["نظري"][0].slots, "room")
+        problem, page, goal = _choose_use_run(three, [x1, ry], (3, 6), [{"action": "drop", "code": "1000003"},
+                                                                       {"action": "choose", "code": "1000005", "section": "1", "keep": True}])
+        assert not problem and page.log == [] and {r.code for r in page.rows} == {"1000001", "1000003"}, ("Y stays while Z is full", page.log)
+        three[2] = offer("1000005", "Z", sec("1", "[ 08:00_09:30 ] ن (و) ر (و)", seats=4))
+        opened = FakePage(three, before=(x1, ry), hours=(3, 6))
+        assert autoregister.cycle(opened, rp.goal_from_dict(goal), "pw").kind == "registered"
+        assert {r.code for r in opened.rows} == {"1000001", "1000005"}, "Z opened: Y leaves and Z comes in, confirmed together"
+
+        # with room for all three, a drop you made goes at once even while Z waits
+        problem, page, _ = _choose_use_run(three[:2] + [offer("1000005", "Z", sec("1", "[ 08:00_09:30 ] ن (و) ر (و)", seats=0))],
+                                           [x1, ry], (3, 18), [{"action": "drop", "code": "1000003"},
+                                                               {"action": "choose", "code": "1000005", "section": "1", "keep": True}])
+        assert not problem and {r.code for r in page.rows} == {"1000001"}, "a drop that makes no room for anything is yours at once"
+    finally:
+        register.LOOK_FILE = kept
+        restore(keep)
+
+
+def test_only_a_lab_that_comes_with_a_lecture_is_a_day_you_skip():
+    """A lab registered with its lecture sits alone and students do not go: its day does not count. A course that is
+    only a lab, or a part named lecture and lab at once, is a class you come to: its days count and your rules apply."""
+    from uninotifier.web import register
+    assert rs.is_lab("عملي") and rs.is_lab("مختبر") and not rs.is_lab("نظري/عملي") and not rs.is_lab("نظري وعملي")
+    saturday = sec("1", "[ 08:00_09:30 ] س (و)", activity="عملي")
+    alone = rp.Pick("1000009", "Lab only", 1.0, (saturday,), "must")
+    with_lecture = rp.Pick("1000009", "X", 3.0, (sec("1", "[ 09:30_11:00 ] ن (و) ر (و)"), saturday), "must")
+    assert alone.attended() == saturday.slots, "a lab alone is a class you come to"
+    assert with_lecture.attended() == with_lecture.sections[0].slots, "beside its lecture, it is not"
+    never = rp.goal_from_dict({"wants": [{"code": "1000009", "name": "x"}], "hours": [1, 3], "prefs": {"never_days": ["Sat"]}})
+    lab_only = rp.Offer("1000009", "Lab only", 1.0, True, "", {"عملي": (saturday,)})
+    assert rp.solve(never, [lab_only]).best is None or not rp.solve(never, [lab_only]).best.picks, "never on Saturday holds"
+    assert rp.firm_reason(never.prefs, saturday, skip_lab=False) and not rp.firm_reason(never.prefs, saturday)
+    js = (Path(register.__file__).parent / "static" / "js" / "91-register-courses.js").read_text(encoding="utf-8")
+    assert "!/نظري|lecture/i.test(activity" in js and "rows.some((x) => x.code === r.code && !isLab(x.activity))" in js
+
+
+def test_the_choices_refuse_wrong_shapes_with_a_sentence_and_store_only_what_the_helper_reads():
+    from uninotifier.web import register
+    base = {"wants": [{"code": "1000001", "name": "a"}], "hours": [3, 18]}
+    for prefs in ({"free": 5}, {"avoid_teachers": 7}, {"firm": "earliest"}, {"never_days": "Sat"}):
+        keep, problem = register._clean_goal({**base, "prefs": prefs})
+        assert keep is None and problem, f"{prefs} is refused with a sentence, not a crash"
+    keep, problem = register._clean_goal({**base, "prefs": {
+        "free": [{"day": "Mon", "from": "09:00", "to": "10:00", "extra": "x" * 5000}],
+        "avoid_teachers": ["Dr. " + "x" * 500, "Dr. " + "x" * 500, " "], "firm": ["earliest", "earliest"]}})
+    assert not problem, problem
+    assert keep["prefs"]["free"] == [{"day": "Mon", "from": "09:00", "to": "10:00"}], "unknown keys are not stored"
+    assert keep["prefs"]["avoid_teachers"] == ["Dr. " + "x" * 76] and keep["prefs"]["firm"] == ["earliest"], "short, each once"
+
+
+def test_the_week_and_the_sections_can_be_tapped_only_when_a_tap_would_work():
+    import time
+    from uninotifier.web import register
+    keep = sandbox()
+    kept = register.LOOK_FILE
+    register.LOOK_FILE = autoregister.GOAL_FILE.parent / "look.json"
+    try:
+        def look(at, state="same"):
+            register.fileio.write_json_atomic(register.LOOK_FILE, {"at": at, "state": state, "options": [], "pins": [], "rows": []})
+            return register.screen()["editable"]
+        assert look(time.time()) and not look(time.time() - register.LOOK_FRESH - 60), "an old look: Check again first"
+        assert not look(time.time(), "unconfirmed") and not look(time.time(), "closed")
+        import os
+        env = os.environ.get("AUTO_REGISTER")
+        os.environ["AUTO_REGISTER"] = "true"
+        try:
+            register.fileio.write_json_atomic(autoregister.GOAL_FILE, {"wants": [{"code": "1000001", "name": "a"}], "armed": True,
+                                                                      "until": "2999-01-01T00:00:00"})
+            assert autoregister.armed() and not look(time.time()), "while the helper is on"
+        finally:
+            os.environ.pop("AUTO_REGISTER", None)
+            if env is not None:
+                os.environ["AUTO_REGISTER"] = env
+        js = (Path(register.__file__).parent / "static" / "js")
+        assert "!d.editable" in (js / "92-register-week.js").read_text(encoding="utf-8")
+        assert "!d.editable" in (js / "91-register-courses.js").read_text(encoding="utf-8")
+    finally:
+        register.LOOK_FILE = kept
+        restore(keep)
+
+
+def test_a_drop_for_room_waits_even_when_the_new_seat_was_open_and_a_week_against_a_must_is_refused():
+    """The seat seen open can fill before the run: a course dropped to make room for it still stays until it is yours.
+    A week that breaks the most days or the longest wait you made a must is refused with the reason, instead of
+    switching on a run that would only end doing nothing. The part chosen for you with a new course keeps your musts."""
+    from uninotifier.web import register
+    keep = sandbox()
+    kept = register.LOOK_FILE
+    register.LOOK_FILE = autoregister.GOAL_FILE.parent / "look.json"
+    try:
+        three = [offer("1000001", "X", sec("1", "[ 09:30_11:00 ] ح (و) ث (و)")),
+                 offer("1000003", "Y", sec("1", "[ 12:30_14:00 ] ح (و) ث (و)")),
+                 offer("1000005", "Z", sec("1", "[ 08:00_09:30 ] ن (و) ر (و)", seats=4))]
+        x1 = rs.Registered("1000001", "X", 3.0, "1", "نظري", True, three[0].activities["نظري"][0].slots, "room")
+        y1 = rs.Registered("1000003", "Y", 3.0, "1", "نظري", True, three[1].activities["نظري"][0].slots, "room")
+        steps = [{"action": "drop", "code": "1000003"}, {"action": "choose", "code": "1000005", "section": "1", "keep": True}]
+        three_full = three[:2] + [offer("1000005", "Z", sec("1", "[ 08:00_09:30 ] ن (و) ر (و)", seats=0))]
+        problem, _, goal = _choose_use_run(three, [x1, y1], (3, 6), steps)
+        assert not problem and "1000003" not in goal["exclude"], "Y makes the room for Z: it is not dropped by itself"
+        late = FakePage(three_full, before=(x1, y1), hours=(3, 6))          # Z filled between the look and the run
+        autoregister.cycle(late, rp.goal_from_dict(goal), "pw")
+        assert late.log == [] and {r.code for r in late.rows} == {"1000001", "1000003"}, late.log
+        opened = FakePage(three, before=(x1, y1), hours=(3, 6))
+        autoregister.cycle(opened, rp.goal_from_dict(goal), "pw")
+        assert {r.code for r in opened.rows} == {"1000001", "1000005"}, "when Z can be had: Y out, Z in, one step"
+
+        days = {"wants": [{"code": "1000001", "name": "X"}], "hours": [3, 18], "prefs": {"max_days": 1, "firm": ["max_days"]}}
+        x_two = [offer("1000001", "X", sec("1", "[ 09:30_11:00 ] ح (و) ث (و)"), sec("2", "[ 11:00_12:30 ] ن (و) ر (و)")), three[1]]
+        x2 = rs.Registered("1000001", "X", 3.0, "2", "نظري", True, x_two[0].activities["نظري"][1].slots, "room")
+        problem, _, _ = _choose_use_run(x_two, [x2, y1], (3, 18), [{"action": "choose", "code": "1000001", "section": "1"}], days)
+        assert "must" in problem and "days" in problem, problem
+
+        never_sat = {"wants": [{"code": "1000009", "name": "x"}], "hours": [3, 18], "prefs": {"never_days": ["Tue"]}}
+        problem, _, _ = _choose_use_run([lab_offer()], [], (1, 18),
+                                        [{"action": "choose", "code": "1000009", "section": "1", "activity": "عملي"}], never_sat)
+        assert "must" in problem and "Tue" in problem, ("the lecture picked with the lab is on Sun/Tue", problem)
+    finally:
+        register.LOOK_FILE = kept
         restore(keep)

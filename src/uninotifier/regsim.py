@@ -264,7 +264,8 @@ def rehearse(goal_dict: dict, scenario: str, catalog: list | None = None) -> dic
     raw = {"armed": True, "until": datetime.fromtimestamp(1_000_000.0 + 6 * 3600).isoformat()}
     with LOCK, tempfile.TemporaryDirectory() as folder:
         keep = (autoregister.GOAL_FILE, autoregister.STATE_FILE, autoregister.ALIASES_FILE, autoregister.STOP_FILE,
-                autoregister.APPROVAL_FILE)
+                autoregister.APPROVAL_FILE, autoregister.HISTORY_FILE)
+        autoregister.HISTORY_FILE = Path(folder) / "history.json"
         autoregister.GOAL_FILE, autoregister.STATE_FILE = Path(folder) / "goal.json", Path(folder) / "state.json"
         autoregister.ALIASES_FILE, autoregister.STOP_FILE = Path(folder) / "aliases.json", Path(folder) / "stop"
         autoregister.APPROVAL_FILE = Path(folder) / "approved.json"
@@ -275,7 +276,7 @@ def rehearse(goal_dict: dict, scenario: str, catalog: list | None = None) -> dic
         finally:
             autoregister.log.removeFilter(quiet)
             (autoregister.GOAL_FILE, autoregister.STATE_FILE, autoregister.ALIASES_FILE, autoregister.STOP_FILE,
-             autoregister.APPROVAL_FILE) = keep
+             autoregister.APPROVAL_FILE, autoregister.HISTORY_FILE) = keep
     final = [r for r in sim.rows]
     week = _week(final, offers)
     return {"id": scenario, "title": known[scenario][0], "about": known[scenario][1], "setup": flavour, "basis": basis,
