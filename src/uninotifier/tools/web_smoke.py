@@ -402,6 +402,144 @@ def _walk_instant(page, where: str, problems: list, wide: bool) -> None:
                     problems.append(f"{where}: #{route}: the two columns' first cards are not level ({left} vs {right})")
 
 
+MOTION_PROBE = """() => {
+  if (window.__motion) { window.__motion.length = 0; return true; }
+  const log = window.__motion = [];
+  new MutationObserver(() => log.push(['redraw'])).observe(document.getElementById('main'), { childList: true });
+  const vt = document.startViewTransition && document.startViewTransition.bind(document);
+  const pill = () => { const a = document.querySelector('.nav a.desk-only[aria-current="page"]');
+    return a && a.offsetParent ? Math.round(a.getBoundingClientRect().top) : null; };
+  if (vt) document.startViewTransition = (cb) => {
+    log.push(['call', scrollY, pill()]);
+    return vt(() => { log.push(['update', scrollY]); const done = cb(); log.push(['drawn', pill()]); return done; });
+  };
+  document.addEventListener('animationstart', (e) => log.push(['anim', e.animationName, String(e.target.className || '')]), true);
+  try {
+    new PerformanceObserver((l) => l.getEntries().forEach((x) => { if (x.value > 0.001 && !x.hadRecentInput) log.push(['shift', x.value]); }))
+      .observe({ type: 'layout-shift' });
+  } catch (e) { /* a browser without it: the other checks still run */ }
+  return Boolean(vt);
+}"""
+
+
+KNOB_SLIDE = """async () => {
+  const sw = () => document.querySelector('#main .switch[aria-label="' + t('autoMarkDone') + '"]');
+  if (!sw()) return null;
+  const x = () => new DOMMatrix(getComputedStyle(sw().firstElementChild).transform).m41;
+  const was = sw().getAttribute('aria-checked'), out = [[-1, x(), false]], t0 = performance.now();
+  sw().click();
+  while (performance.now() - t0 < 600) {
+    out.push([performance.now() - t0, x(), sw().getAttribute('aria-checked') !== was]);
+    await new Promise((r) => requestAnimationFrame(r));
+  }
+  return out;
+}"""
+
+
+def _knob(page, where: str, problems: list) -> None:
+    """A switch moves the moment it is tapped (not when the PC answers), slides all the way, and never stalls halfway
+    when the screen is drawn again under it (the answer and the toast draw it two more times)."""
+    samples = page.evaluate(KNOB_SLIDE)
+    if samples is None:
+        problems.append(f"{where}: Settings has no Mark as done switch to try")
+        return
+    if not samples[1][2]:
+        problems.append(f"{where}: a switch waited for the PC before it moved")
+    start, end = samples[0][1], samples[-1][1]
+    if abs(end - start) < 19:
+        problems.append(f"{where}: a switch did not slide all the way ({start} -> {end})")
+        return
+    if not any(abs(x - start) > 2 for ms, x, _ in samples if 0 <= ms < 90):
+        problems.append(f"{where}: a switch did not start sliding at once")
+    middle = [x for _, x, _ in samples if .15 < abs(x - start) / abs(end - start) < .85]
+    if len(middle) < 3:
+        problems.append(f"{where}: a switch jumped instead of sliding")
+    elif any(a == b for a, b in zip(middle, middle[1:])) or any((b - a) * (end - start) < 0 for a, b in zip(middle, middle[1:])):
+        problems.append(f"{where}: a switch stalled or went back while sliding ({[round(x, 1) for x in middle]})")
+    page.wait_for_timeout(300)
+    page.evaluate(KNOB_SLIDE)                                         # put back as it was
+    page.wait_for_timeout(600)
+
+
+def _motion(page) -> list:
+    return page.evaluate("window.__motion.splice(0)")
+
+
+def _walk_motion(page, where: str, problems: list) -> None:
+    """With motion on, the app moves like an app: a screen change never draws the new screen before the browser took
+    its picture of the old one (the old one would vanish and the new one fade into itself); the old screen keeps its
+    scroll while it fades; a refresh with nothing new draws nothing; Updates never jumps once shown; a sheet changing
+    in place does not slide up again and slides away when closed; the note at the bottom rises once; a switch slides
+    at once and smoothly."""
+    page.evaluate("location.hash = '#today'")
+    page.wait_for_timeout(500)
+    if not page.evaluate(MOTION_PROBE):
+        return                                                        # no View Transitions here: nothing of this to see
+    size = page.viewport_size
+    page.set_viewport_size({"width": size["width"], "height": 420})   # short enough that every screen scrolls
+    try:
+        for target in ("courses", "updates", "me", "today"):
+            page.evaluate("window.scrollTo(0, 99999)")
+            page.wait_for_timeout(150)
+            before = page.evaluate("scrollY")
+            _motion(page)
+            page.evaluate(f"location.hash = '#{target}'")
+            page.wait_for_timeout(700)
+            log = _motion(page)
+            kinds = [e[0] for e in log]
+            if "call" in kinds and "update" in kinds and "redraw" in kinds[kinds.index("call"):kinds.index("update")]:
+                problems.append(f"{where}: going to #{target} drew the new screen before the change (it fades into itself)")
+            update = next((e for e in log if e[0] == "update"), None)
+            call, drawn = next((e for e in log if e[0] == "call"), None), next((e for e in log if e[0] == "drawn"), None)
+            if call and drawn and call[2] is not None and call[2] == drawn[1] and target != "me":
+                problems.append(f"{where}: going to #{target} the sidebar's pill was already there (it jumps, not slides)")
+            if before > 0 and update and update[1] != before:
+                problems.append(f"{where}: going to #{target} jumped the old screen to the top before it faded ({before} -> {update[1]})")
+            if page.evaluate("scrollY") != 0:
+                problems.append(f"{where}: #{target} did not open at its top")
+            if target == "updates" and any(e[0] == "shift" for e in log):
+                problems.append(f"{where}: Updates moved after it was shown ({[e for e in log if e[0] == 'shift']})")
+        shape = page.evaluate("shapeOf(document.getElementById('main'))")
+        page.evaluate("refresh()")
+        page.wait_for_timeout(1500)
+        # (a minute passing meanwhile changes a time on the screen: drawing that is right, so only an unchanged screen counts)
+        if [e for e in _motion(page) if e[0] == "redraw"] and page.evaluate("shapeOf(document.getElementById('main'))") == shape:
+            problems.append(f"{where}: a refresh with nothing new drew the screen again")
+        page.evaluate("location.hash = '#reminders'")
+        page.wait_for_timeout(600)
+        page.click(".head-actions .icon-btn.ink")
+        page.wait_for_timeout(400)
+        _motion(page)
+        page.locator("#sheet .time-chip").nth(1).click()
+        page.wait_for_timeout(400)
+        if any(e[0] == "anim" and e[1] in ("up", "fade", "pop") for e in _motion(page)):
+            problems.append(f"{where}: a sheet slid up again when its content changed")
+        page.keyboard.press("Escape")
+        if not page.locator("#sheet .sheet.leaving").count():
+            problems.append(f"{where}: a closing sheet does not slide away")
+        elif not page.evaluate("document.querySelector('#sheet .sheet.leaving').inert && !document.activeElement.closest('#sheet')"):
+            problems.append(f"{where}: a closing sheet can still be used (or keeps the focus) while it slides away")
+        page.wait_for_timeout(400)
+        if page.locator("#sheet > *").count():
+            problems.append(f"{where}: a closed sheet stayed on the screen")
+        _motion(page)
+        page.evaluate("render()")
+        if [e for e in _motion(page) if e[0] == "redraw"]:
+            problems.append(f"{where}: opening and closing a sheet drew the screen behind it again")
+        page.evaluate("notify('Invented note')")
+        page.wait_for_timeout(400)
+        _motion(page)
+        page.evaluate("render(); render()")
+        page.wait_for_timeout(300)
+        if any(e[0] == "anim" and e[1] == "rise" and "toast" in e[2] for e in _motion(page)):
+            problems.append(f"{where}: the note at the bottom rose again when the screen was drawn")
+        page.evaluate("location.hash = '#settings'")
+        page.wait_for_timeout(800)
+        _knob(page, where, problems)
+    finally:
+        page.set_viewport_size(size)
+
+
 def _walk_devices(page, where: str, problems: list, shots: Path | None, name: str, phone: bool) -> None:
     """Settings → Devices: this device comes first and says so; another one (each round pairs one more) is named in
     its sheet, then signed out with two taps and leaves the list. On a phone the tab bar shrinks while scrolling down."""
@@ -1070,6 +1208,8 @@ def main(argv: list[str] | None = None) -> int:
                 _walk_version(page, where, problems, shots, f"{width}-{lang}-{theme}")
                 _walk_registration_banner(page, where, problems, shots, f"{width}-{lang}-{theme}")
                 _walk_instant(page, where, problems, width >= 1280)
+                if motion == "full":
+                    _walk_motion(page, where, problems)
                 if width < 960:
                     _walk_glass_bar(page, where, problems, shots, f"{width}-{lang}-{theme}")
                 _walk_devices(page, where, problems, shots, f"{width}-{lang}-{theme}", width < 960)

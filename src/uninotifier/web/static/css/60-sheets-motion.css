@@ -48,8 +48,18 @@
 /* ------------------------------------------------------------------ motion */
 .enter { animation: rise .32s cubic-bezier(.2, .8, .2, 1) both; animation-delay: calc(var(--i, 0) * 35ms); }
 @keyframes rise { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
+.toast.leaving { animation: sink .2s ease both; pointer-events: none; }
+@keyframes sink { to { opacity: 0; transform: translateY(6px); } }
 @keyframes fade { from { opacity: 0; } }
 @keyframes up { from { transform: translateY(100%); } }
+#sheet .scrim.leaving { animation: fade-out .2s ease both; pointer-events: none; }
+.sheet.leaving { animation: down .22s cubic-bezier(.4, 0, 1, 1) both; pointer-events: none; }
+@keyframes fade-out { to { opacity: 0; } }
+@keyframes down { to { transform: translateY(100%); } }
+@media (min-width: 960px) {
+  .sheet.leaving { animation: pop-out .16s ease both; }
+  @keyframes pop-out { to { opacity: 0; transform: translate(-50%, -48%) scale(.98); } }
+}
 @keyframes pop { from { opacity: 0; transform: translate(-50%, -46%) scale(.98); } }
 @keyframes spin { to { transform: rotate(360deg); } }
 @keyframes pulse { 0%, 100% { box-shadow: 0 0 0 0 var(--accent-soft); } 50% { box-shadow: 0 0 0 7px var(--accent-soft); } }

@@ -335,6 +335,26 @@ def test_the_today_screen_data():
             data.STATE_FILE = keep
 
 
+def test_the_app_moves_without_glitches():
+    """What keeps the app smooth, where a browser is not needed to see it (web_smoke watches it move): text in the
+    other language keeps the screen's side, in a form Chrome reads too (it drops a rule with match-parent alone);
+    the tab bar is never shown empty; a redraw lets a switch or choice move from its old look; a Settings switch
+    shows the asked state at once."""
+    from uninotifier.web import server
+    css = "".join((server.STATIC_DIR / name).read_text(encoding="utf-8") for name in server.STYLES)
+    for rule in re.findall(r"[^{}]*\{[^{}]*match-parent[^{}]*\}", css):
+        assert "-webkit-match-parent" in rule, rule.strip()
+    assert re.search(r'\[dir="auto"\]:not\(input, textarea\)\)\s*\{\s*text-align: -webkit-match-parent; text-align: match-parent;', css)
+    assert ".nav:empty { visibility: hidden; }" in css
+    script = app_js()
+    assert re.search(r"const moved = holdMoving\(main\);\s*main\.replaceChildren\(\.\.\.kids\);", script)
+    assert "app.busy[name] = { on };" in script and "asked ? asked.on : s.on" in script
+    # an older screen change never draws over a newer one; the wide screen's pill slides with the change
+    assert "if (id !== navSeq || !navPending) return;" in script and "if (phoneBar()) renderNav();" in script
+    assert 'NOT_DRAWN = new Set(["sheet"' in script, "an open sheet never redraws the screen behind it"
+    assert "el.inert = true" in script, "a closing sheet is no longer usable"
+
+
 def test_the_app_files_are_safe_and_complete():
     """No inline script or style (the CSP forbids them); no innerHTML, eval or document.write in the app, and no style
     set through setAttribute (the CSP would block it; the CSSOM is allowed); every page the server lists exists;
@@ -359,7 +379,8 @@ def test_the_app_files_are_safe_and_complete():
     assert friend and all(key[:-2] in english for key in friend), "a friend's wording (\"they\") stands in for one of yours"
     assert "/api/" in (static / "sw.js").read_text(encoding="utf-8"), "the service worker never caches data"
     # a tab's answer is stored under the tab that asked (switching tabs meanwhile must not mix them up)
-    assert "async function loadTab(tab)" in script and "app[tab] = extra" in script and "api(EXTRA[tab])" in script
+    assert "async function loadTab(tab)" in script and "adopt(tab, extra)" in script and "api(EXTRA[tab])" in script
+    assert "function adopt(key, value)" in script and "app[key] = value" in script, "kept under the key that asked"
     assert "app.failed[app.tab]" in script, "Inbox and Degree have an error state, and a loading one"
     # every address has a screen, the old ones (and a notification's link) still open the right place, every screen's
     # data is one the server serves, and the font the page asks for is one of its own files

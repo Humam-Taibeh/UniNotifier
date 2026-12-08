@@ -16,16 +16,21 @@ function renderNav() {
       || (name === "grades" && app.tab === "need") ? "page" : null }, icon(name), h("span", { text: t(name) }), badge(name)));
   const s = app.settings;
   const glass = lensEl(nav);                         // the glass lens stays in the bar: its motion is never cut
-  for (const kid of [...nav.children]) if (kid !== glass) kid.remove();
-  if (!glass.parentNode) nav.prepend(glass);
-  requestAnimationFrame(() => placeLens(true));
-  nav.append(
-    h("div", { class: "brand" }, h("img", { src: "/icon.svg", alt: "", width: 30, height: 30 }), "UniNotifier"),
+  const kids = [h("div", { class: "brand" }, h("img", { src: "/icon.svg", alt: "", width: 30, height: 30 }), "UniNotifier"),
     ...phone, ...desk,
     h("div", { class: "grow" }),
     h("a", { href: "#settings", class: "desk-only", "aria-current": app.tab === "settings" ? "page" : null }, icon("settings"), h("span", { text: t("settings") })),
-    h("div", { class: "desk-only status" }, h("span", { class: "muted small", text: s && s.checking ? t("checking") : t("allRunning") })));
+    h("div", { class: "desk-only status" }, h("span", { class: "muted small", text: s && s.checking ? t("checking") : t("allRunning") }))];
+  const key = kids.map(shapeOf).join("");
+  if (key === navDrawn && glass.parentNode) return;  // the same bar: its tabs keep their state and their transitions
+  navDrawn = key;
+  for (const kid of [...nav.children]) if (kid !== glass) kid.remove();
+  if (!glass.parentNode) nav.prepend(glass);
+  requestAnimationFrame(() => placeLens(true));
+  nav.append(...kids);
 }
+
+let navDrawn = "";
 
 // ------------------------------------------------------------------ the glass tab bar (phone)
 /* One glass lens marks the screen you are on. Tapping another tab, it flows there, stretching as it goes. Pressing
@@ -209,8 +214,89 @@ function flowColumns() {
 
 WIDE.addEventListener("change", () => { if (!typing()) render(); });     // into or out of two columns
 
+let drawn = "";                                      // what #main shows now, as text (see drawnKey)
+let navPending = false;                              // a screen change is waiting for the browser's picture of the old one
+
+function shapeOf(node) {
+  /* A part of the screen as plain text (tags, attributes, words), without its one-time entrance marks: the same part
+     drawn again gives the same text. Read only: nothing is ever made from it. */
+  if (node.nodeType === 3) return node.data;
+  if (node.nodeType !== 1) return "";
+  let out = "<" + node.tagName;
+  for (const a of node.attributes) {
+    let v = a.value;
+    if (a.name === "class") v = v.split(" ").filter((x) => x && x !== "enter").join(" ");
+    else if (a.name === "style") v = v.replace(/--i: ?\d+;? ?/g, "").trim();
+    if (v || (a.name !== "class" && a.name !== "style")) out += " " + a.name + "=" + JSON.stringify(v);
+  }
+  out += ">";
+  for (const kid of node.childNodes) out += shapeOf(kid);
+  return out + "</>";
+}
+
+function drawnKey(view) {
+  return shapeOf(view) + "|" + WIDE.matches;
+}
+
+// A redraw puts a new switch or choice where the old one was: one whose state changed moves from the old look (its
+// knob slides, its colour fades) instead of jumping to the new one, and a move the redraw cut halfway carries on, on the
+// same clock, as if nothing was redrawn. Only on the same screen, and never with motion off.
+const MOVING = ".switch, [role=radio], [role=tab]";
+let drawnTab = "";
+
+function movingKey(el) {
+  const group = el.closest("[role=radiogroup], [role=tablist]");
+  return (el.getAttribute("role") || "") + "|" + (group && group.getAttribute("aria-label") || "") + "|"
+    + (el.getAttribute("aria-label") || el.textContent);
+}
+
+function movingState(el) { return el.getAttribute("aria-checked") || el.getAttribute("aria-selected") || ""; }
+
+function knobOf(el) { return el.classList.contains("switch") ? el.firstElementChild : null; }
+
+function moves(el) {                                     // the moves under way on an element, to carry over
+  if (!el || !el.getAnimations) return [];
+  return el.getAnimations().filter((a) => a.playState === "running" && a.effect && a.startTime !== null)
+    .map((a) => ({ frames: a.effect.getKeyframes(), timing: a.effect.getTiming(), start: a.startTime }));
+}
+
+function holdMoving(main) {
+  if (lessMotion() || drawnTab !== app.tab || !main.firstChild) return () => {};
+  const before = new Map();
+  try {
+    for (const el of main.querySelectorAll(MOVING)) {
+      const look = getComputedStyle(el), knob = knobOf(el);
+      before.set(movingKey(el), { on: movingState(el), bg: look.backgroundColor, color: look.color,
+        knob: knob ? getComputedStyle(knob).transform : null, moves: moves(el), knobMoves: moves(knob) });
+    }
+  } catch (e) { return () => {}; }                       // only looks: the screen is drawn whatever happens
+  const carry = (el, list) => list.forEach((m) => { el.animate(m.frames, m.timing).startTime = m.start; });
+  return () => { try { moveAll(main, before, carry); } catch (e) { /* only looks: the screen is drawn whatever happens */ } };
+}
+
+function moveAll(main, before, carry) {
+  for (const el of main.querySelectorAll(MOVING)) {
+    const was = before.get(movingKey(el)), knob = knobOf(el);
+    if (!was) continue;
+    if (was.on === movingState(el)) {                  // the same state: what was moving goes on moving
+      carry(el, was.moves);
+      if (knob) carry(knob, was.knobMoves);
+      continue;
+    }
+    const look = getComputedStyle(el);
+    el.animate([{ backgroundColor: was.bg, color: was.color }, { backgroundColor: look.backgroundColor, color: look.color }],
+      { duration: 220, easing: "ease" });
+    const at = (v) => v === "none" ? "translateX(0px)" : v;   // "none" at one end blinks on the last frame
+    if (knob && was.knob) knob.animate([{ transform: at(was.knob) }, { transform: at(getComputedStyle(knob).transform) }],
+      { duration: 250, easing: "cubic-bezier(.2, .8, .2, 1)" });
+  }
+}
+
 function render() {
   if (!booted) return;                               // the start draws once what this device keeps is read
+  // while a screen change waits for its picture of the old screen, drawing now would put the new screen in that
+  // picture (the old screen vanishes, the new one fades into itself): the change draws the newest state itself
+  if (navPending) return;
   const main = document.getElementById("main");
   const r = ROUTES[app.tab] || ROUTES.today;
   const missing = r.needs.filter((key) => !app[key]);
@@ -239,19 +325,40 @@ function render() {
   else if (app.tab === "register") view = viewRegister(app.register);
   else if (app.tab === "settings") view = viewSettings(app.settings);
   else view = viewToday(app.data);
-  main.replaceChildren(...(app.error && app.data && app.paired !== false ? [h("div", { class: "stale-bar", role: "status" }, h("span", { class: "spinner small" }), t("staleBar"))] : []), view);
+  const kids = [...(app.error && app.data && app.paired !== false ? [h("div", { class: "stale-bar", role: "status" }, h("span", { class: "spinner small" }), t("staleBar"))] : []), view];
+  const key = kids.map(drawnKey).join("") + "#" + dataVersion;    // new data objects: drawn again (their buttons hold them)
+  // the same screen again (a quiet refresh with nothing new): left as it is, so nothing blinks, no picture loads again,
+  // a row of chips keeps where it was scrolled and an animation is never cut
+  if (key !== drawn || !main.firstChild) {
+    drawn = key;
+    const moved = holdMoving(main);
+    main.replaceChildren(...kids);
+    drawnTab = app.tab;
+    flowColumns();
+    moved();
+  }
+  runDrawn();                                        // measures of the new screen, before it is painted
   if (shown && !opening.screen) opening.screen = performance.now();     // the first real screen of this opening
-  flowColumns();
   showToast();
   guestWatch();
 }
+
+let navSeq = 0;
 
 function moveTo(show) {
   /* Going to another screen: the old one fades into the new and the bar's pill slides to its place, where the browser
      can (View Transitions); otherwise, and with motion reduced, it simply changes. */
   const reduce = prefs.motion === "reduce" || matchMedia("(prefers-reduced-motion: reduce)").matches;
-  if (!document.startViewTransition || reduce || document.hidden) { show(); return; }
-  try { document.startViewTransition(() => { skipStagger = true; try { show(); } finally { skipStagger = false; } }); } catch (e) { show(); }
+  if (!document.startViewTransition || reduce || document.hidden) { navSeq++; navPending = false; show(); return; }
+  navPending = true;
+  const id = ++navSeq;                                           // a newer change owns the screen: an older one is done
+  const update = () => {
+    if (id !== navSeq || !navPending) return;
+    navPending = false; skipStagger = true;
+    try { show(); } finally { skipStagger = false; }
+  };
+  setTimeout(update, 1000);                                      // a browser that never runs the change still shows it
+  try { document.startViewTransition(update); } catch (e) { update(); }
 }
 
 function parseHash() {
@@ -278,6 +385,9 @@ function slideFor(before, name) {
   return document.documentElement.dir === "rtl" ? -way : way;
 }
 
+let routeToken = 0;                                   // the latest screen asked for: an older one never moves the screen
+const ROUTE_WAIT = 300;                               // ms a screen change waits for data it does not have yet
+
 function route() {
   const { name, arg } = parseHash();
   const before = app.tab;
@@ -290,10 +400,18 @@ function route() {
   if (app.sheet) closeSheet();
   if (app.wantCode && app.paired) refresh();          // the code notification tapped in an open app: look now
   document.documentElement.style.setProperty("--vt-x", slideFor(before, name) * 28 + "px");
-  moveTo(render);                                     // what it has, at once; then fresh data behind it
-  Promise.all(needsOf(name).map(loadTab)).then(() => { if (typing()) app.stale = true; else render(); });
+  // the phone's bar answers the tap at once (its lens flows there); a wide screen's pill slides with the change
+  if (phoneBar()) renderNav();
+  const token = ++routeToken;
+  const loads = Promise.all(needsOf(name).map(loadTab));
+  // a screen whose data is not here yet waits for it a moment, so the change goes straight to it (not to a spinner,
+  // then the screen rising again under the fade); a slow answer shows the spinner after ROUTE_WAIT
+  const missing = (ROUTES[name] || ROUTES.today).needs.some((key) => !app[key]);
+  const ready = missing ? Promise.race([loads, new Promise((done) => setTimeout(done, ROUTE_WAIT))]) : Promise.resolve();
+  // from the top; the old screen keeps its place while it fades (the scroll is part of the change)
+  const started = ready.then(() => { if (token === routeToken) moveTo(() => { render(); window.scrollTo(0, 0); }); });
+  Promise.all([loads, started]).then(() => { if (typing()) app.stale = true; else render(); });
   document.getElementById("main").focus({ preventScroll: true });
-  window.scrollTo(0, 0);
 }
 
 applyPrefs();

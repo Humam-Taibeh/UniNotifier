@@ -191,7 +191,7 @@ function feedText(e) {
   const more = h("button", { type: "button", class: "text-btn feed-more", hidden: !open || null, "aria-expanded": String(open),
     text: open ? t("showLess") : t("readMore"),
     onClick: () => { if (feedOpen.has(key)) feedOpen.delete(key); else feedOpen.add(key); render(); } });
-  if (!open) requestAnimationFrame(() => { if (p.isConnected && p.scrollHeight > p.clientHeight + 1) more.hidden = false; });
+  if (!open) whenDrawn(() => { if (p.isConnected && p.scrollHeight > p.clientHeight + 1) more.hidden = false; });
   return [p, more, table];
 }
 

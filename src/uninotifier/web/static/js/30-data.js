@@ -3,13 +3,36 @@
 
 // ------------------------------------------------------------------ data
 
-const app = { tab: "today", arg: "", data: null, failed: {}, filter: "all", paired: null, error: false, loadedAt: 0,
+let dataVersion = 0;                  // grows whenever a value the screens read is replaced by another object (see render)
+const NOT_DRAWN = new Set(["sheet", "guestTimer"]);   // the open sheet is drawn apart (renderSheet); a timer is not drawn
+const app = new Proxy({ tab: "today", arg: "", data: null, failed: {}, filter: "all", paired: null, error: false, loadedAt: 0,
               notice: "", busy: {}, changedAt: {}, seen: {}, prefetched: false, inbox: null, degree: null, settings: null,
               tasks: null, week: null, courses: null, grades: null, plan: null, record: null, planHours: null,
               weekDay: null, attendPick: null, recordPick: null, sheet: null, need: null, guest: null,
               guestTarget: null, guestTimer: null, guestTab: "overview", guestPlanHours: null,
-              seenAt: 0, seenMarked: false, readIds: new Set() };   // seenAt: everything up to it is read (Mark all read);
-                                                                     // readIds: updates read one by one since
+              seenAt: 0, seenMarked: false, readIds: new Set() }, {   // seenAt: everything up to it is read (Mark all read);
+  set(target, key, value) {                                          // readIds: updates read one by one since
+    const before = target[key];
+    if (before !== value && !NOT_DRAWN.has(key) && ((before && typeof before === "object") || (value && typeof value === "object"))) dataVersion++;
+    target[key] = value;
+    return true;
+  } });
+
+const CLOCK_KEYS = ["now", "generated"];             // stamped on every answer: not news
+
+function adopt(key, value) {
+  /* A new answer of the PC. When it says the same as the one shown (its clock aside), the object shown stays, with the
+     new clock: nothing is drawn again for nothing, and the buttons on the screen keep the object they act on. */
+  const old = app[key];
+  const bare = (o) => { const copy = Object.assign({}, o); CLOCK_KEYS.forEach((k) => delete copy[k]); return JSON.stringify(copy); };
+  try {
+    if (old && value && typeof old === "object" && typeof value === "object" && !Array.isArray(value) && bare(old) === bare(value)) {
+      CLOCK_KEYS.forEach((k) => { if (k in value) old[k] = value[k]; });
+      return;
+    }
+  } catch (e) { /* not comparable: taken as new */ }
+  app[key] = value;
+}
 let booted = false;                   // nothing is drawn before what this device keeps is read (STORE_WAIT at most)
 
 function deviceKind(agent) {
@@ -113,7 +136,7 @@ async function loadTab(tab) {
   try {
     const extra = await api(EXTRA[tab]);
     if (!extra || (app.changedAt[tab] || 0) > asked) return;          // a change landed meanwhile: this answer is older
-    app[tab] = extra;
+    adopt(tab, extra);
     if (extra.this_device) app.thisDevice = extra.this_device;       // Settings: which listed device is this one
     app.failed[tab] = false;
   } catch (e) {
@@ -172,7 +195,7 @@ async function refresh() {
      after it. Every request has its time limit (api), so the app never waits on one that hangs. */
   const route = app.tab;                              // the screen asked for, even if another is open when it answers
   const today = api("/api/today").then((data) => {
-    if (data) { app.data = data; app.error = false; clearTimeout(retryTimer); retryTimer = null; app.loadedAt = Date.now(); prefetchTabs(); offerCode(data.code, app.wantCode); offerSignin(data.signin, app.wantSignin); app.wantCode = app.wantSignin = false; }
+    if (data) { adopt("data", data); app.error = false; clearTimeout(retryTimer); retryTimer = null; app.loadedAt = Date.now(); prefetchTabs(); offerCode(data.code, app.wantCode); offerSignin(data.signin, app.wantSignin); app.wantCode = app.wantSignin = false; }
     if (data && !opening.fresh) opening.fresh = performance.now();
     // kept at once, not after every other answer: an app closed a moment later still opens at once next time
     if (data && booted && app.paired) saveScreens();
@@ -213,7 +236,15 @@ function notify(text) {
 }
 
 function showToast() {
-  document.querySelectorAll(".toast").forEach((old) => old.remove());
+  /* The note at the bottom: the same note stays as it is (a screen drawn again never makes it rise twice); a note that
+     goes fades out. */
+  const shown = [...document.querySelectorAll(".toast:not(.leaving)")];
+  if (app.notice && shown.length === 1 && shown[0].textContent === app.notice) return;
+  shown.forEach((old) => {
+    old.classList.add("leaving");
+    old.addEventListener("animationend", () => old.remove(), { once: true });
+    setTimeout(() => old.remove(), 400);                               // motion reduced: no animation ends
+  });
   if (app.notice) document.body.append(h("div", { class: "toast", role: "status", "aria-live": "polite", text: app.notice }));
 }
 
@@ -251,7 +282,7 @@ function markOneRead(e) {
 
 async function flip(name, on) {
   if (app.busy[name]) return;                            // one change at a time per switch
-  app.busy[name] = true;
+  app.busy[name] = { on };                               // the switch moves at once; it moves back if the PC says no
   render();
   try {
     const answer = await post("/api/settings", { name, on });
