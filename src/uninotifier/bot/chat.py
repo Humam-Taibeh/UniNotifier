@@ -78,7 +78,10 @@ def age_text(ts: float) -> str:
     if minutes < 60:
         return f"{minutes} min"
     hours = minutes // 60
-    return f"{hours} h" if hours < 48 else f"{hours // 24} days"
+    if hours < 24:
+        return f"{hours} h"
+    days, hours = divmod(hours, 24)
+    return f"{days} d {hours} h" if hours else f"{days} d"          # never "40 h": a day and more reads as days
 
 
 def link(text: str, url: str | None) -> str:

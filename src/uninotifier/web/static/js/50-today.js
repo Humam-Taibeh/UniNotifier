@@ -129,7 +129,8 @@ function dayRail(d) {
     if (e === upcoming) {
       const live = e.at <= now;
       const mins = Math.round((e.at - now) / 60);
-      const when = live ? t("liveNow") : mins < 60 ? t("inMin", { n: mins }) : t("inHours", { h: Math.floor(mins / 60), m: mins % 60 });
+      const when = live ? t("liveNow") : mins < 60 ? t("inMin", { n: mins }) : mins < 1440 ? t("inHours", { h: Math.floor(mins / 60), m: mins % 60 })
+        : fmtSpan(mins * 60);                                         // a day or more away: days and hours
       if (live && !nowShown) nowShown = true;
       items.push(h("li", { class: "rail-item next" + (live ? " live" : "") },
         h("span", { class: "rail-time", text: fmtTime(e.at) }), h("span", { class: "rail-dot", "aria-hidden": "true" }),

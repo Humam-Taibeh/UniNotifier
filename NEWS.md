@@ -4,6 +4,16 @@ What is new, in plain words, for the people who use UniNotifier. The bot shows t
 does not have yet when it tells its owner that a new version is ready (newest first; one entry is
 `## YYYY-MM-DD — Title`, then the text). The full list of changes is in [CHANGELOG.md](CHANGELOG.md).
 
+## 2026-12-08 — Next term, and lists that stay open
+- **Next term on your Degree plan**: the courses you registered for next term show under This term, and leave the courses still to take. They change when your registration changes.
+- **Days and hours**: "1 day 16 hours ago" instead of "40 hours ago".
+- **Register keeps showing your courses** while it checks the portal again; a change slides in when it arrives.
+- **Lists stay open**: Still to take and the others no longer close by themselves, and they open and close with an animation.
+- **Your photo and the timetable show at once**: both are kept on your phone, and change only when the picture does.
+- **No green marks where your finger rested**, and tapping the tab you are on no longer flashes the screen.
+- **Quicker, smoother screen changes**, and every screen is ready the first time you open it.
+- **Edit my week fits your phone**: whole course names, no broken words, and Save sits in one tidy bar.
+
 ## 2026-12-08 — Smoother everywhere
 - **Moving between screens is smooth**: the old screen fades out where it was and the new one fades in at its top, with no blink, no spinner flash and no jump.
 - **Nothing blinks while the app refreshes**: the screen stays as it is unless something on it changed.

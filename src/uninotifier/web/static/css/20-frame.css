@@ -132,9 +132,9 @@
   .nav a, .nav.compact a { flex: none; flex-direction: row; justify-content: flex-start; gap: 12px; height: auto; min-height: 42px;
     padding: 0 12px; border-radius: 12px; font-size: 14px; color: var(--muted); opacity: 1; }
   .nav a span:not(.badge), .nav.compact a span:not(.badge) { opacity: 1; max-height: none; }
-  .nav a:hover { color: var(--ink); background: var(--sunk); }
+  @media (hover: hover) and (pointer: fine) { .nav a:hover { color: var(--ink); background: var(--sunk); } }
   .nav a[aria-current="page"] { background: var(--accent-soft); color: var(--ink); box-shadow: none; }
-  .nav a[aria-current="page"]:hover { background: var(--accent-soft); }
+  @media (hover: hover) and (pointer: fine) { .nav a[aria-current="page"]:hover { background: var(--accent-soft); } }
   .nav .brand { display: flex; align-items: center; gap: 10px; padding: 0 10px 20px; font-weight: 600; font-size: 16px; }
   .nav .sep.desk-only { display: block; height: 1px; background: var(--line); margin: 10px 12px; }
   .nav .grow { display: block; }

@@ -571,3 +571,31 @@ def test_the_best_mark_and_the_total_so_far_count_every_quiz():
     assert gpa.ceiling(course, quiz) == 80.0 and gpa.breakdown(course, quiz)["sofar"] == {"got": 40.0, "out_of": 60.0}
     js = app_js()
     assert js.count("m.parts && m.parts.sofar") == 1 and "c.parts && c.parts.sofar" in js
+
+
+def test_a_review_of_the_smoother_app_found_these_and_each_holds():
+    """A sign-in notification tapped on the screen you are on still looks for the code; a screen still missing its
+    data is read again when its tab is tapped; your photo and timetable leave the device with you; a list closed
+    while a redraw comes stays closed; an option is never registered by number while the options are read anew."""
+    from uninotifier.web import register
+    js = app_js()
+    route = js[js.index("function route()"):js.index("app.tab = name;", js.index("function route()"))]
+    assert "!app.wantCode && !app.wantSignin" in route and ".needs.every(" in route and "settled &&" in route
+    drop = js[js.index("function dropSaved()"):js.index("}", js.index("function dropSaved()") + 60)]
+    assert 'store.del("pic:" + name)' in drop and "delete pictures[name]" in drop
+    assert "app.paired = false; dropSaved();" in js[js.index("function freshPicture("):]
+    fold = js[js.index("function foldAway("):js.index("const done", js.index("function foldAway("))]
+    assert "listsLeft.set(listKey(el), false)" in fold, "closed at the tap, not after the fold"
+    old = js[js.index("function regOptionCardOld"):js.index("function ", js.index("function regOptionCardOld") + 10)]
+    assert "reg.busy" not in old and "regBusy()" in old
+    keep = register._state["looking"]
+    register._state["looking"] = True
+    try:
+        _none, error = register._use({"option": 0})
+        assert error and "reading the portal again" in error
+    finally:
+        register._state["looking"] = keep
+    assert 'leftAfterNext: "{n} left after next term"' in js and 'countOf(after, "hour")' in js, "never 1 hours"
+    assert 'countOf(days.length, "lecture")' in js and 'lecture: ["محاضرة", "محاضرتين", "محاضرات"]' in js, "never 1 lectures"
+    week = js[js.index("function regWeekEditor("):js.index("return card(", js.index("function regWeekEditor("))]
+    assert "meets.has(day)" in week, "a day no section meets on takes no room from the others"

@@ -56,7 +56,7 @@
 
 /* ------------------------------------------------------------------ Courses */
 .course-row { display: flex; align-items: center; gap: 12px; padding: 14px 16px; transition: background .15s ease; }
-.course-row:hover { background: var(--sunk); }
+@media (hover: hover) and (pointer: fine) { .course-row:hover { background: var(--sunk); } }
 .course-row + .course-row { border-top: 1px solid var(--line); }
 .tone-bar { width: 6px; align-self: stretch; border-radius: 3px; background: var(--accent); flex-shrink: 0; }
 .tone-amber .tone-bar { background: var(--amber); }

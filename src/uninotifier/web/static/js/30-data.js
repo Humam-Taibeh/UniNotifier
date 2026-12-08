@@ -112,6 +112,7 @@ function loadSaved(text) {
 
 function dropSaved() {
   store.del(SAVED_KEY);
+  for (const name of ["photo", "timetable"]) { store.del("pic:" + name); delete pictures[name]; }   // your pictures leave with you
   store.del(LEGACY_DONE);                            // the old copy, if still there, goes the next time the app is left
   if (legacyWiped === true) legacyWiped = false;
 }
@@ -176,10 +177,14 @@ function reportOpening(fresh) {
 }
 
 function prefetchTabs() {
-  /* The main screens' data is fetched once, soon after the first, so moving between them is at once and smooth. */
+  /* The screens' data is fetched once, soon after the first, so moving between them is at once and smooth: no
+     screen drawn half (Me without your plan, Courses without the marks) and then again when the rest arrives, and no
+     wait on a first visit. The four places first, then the screens behind Me. */
   if (app.prefetched || !app.paired) return;
   app.prefetched = true;
-  setTimeout(() => ["week", "courses", "inbox", "tasks"].forEach((key) => { if (!app[key]) loadTab(key); }), 1200);
+  const fetchMissing = (keys) => keys.forEach((key) => { if (!app[key] && !document.hidden) loadTab(key); });
+  setTimeout(() => fetchMissing(["week", "courses", "inbox", "tasks", "degree", "grades"]), 1200);
+  setTimeout(() => fetchMissing(["settings", "record", "register", "plan"]), 3500);
 }
 
 let retryTimer = null;

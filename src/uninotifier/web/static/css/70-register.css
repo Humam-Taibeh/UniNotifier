@@ -37,7 +37,8 @@
 .reg-msg { display: flex; flex-direction: column; gap: 4px; }
 .reg-result { display: flex; flex-direction: column; gap: 10px; }
 .info-btn { width: 20px; height: 20px; border-radius: 50%; border: 1.5px solid var(--muted); background: transparent; color: var(--muted); font: italic 700 12px/1 Georgia, serif; display: inline-flex; align-items: center; justify-content: center; flex: none; padding: 0; cursor: pointer; }
-.info-btn:hover, .info-btn:focus-visible { border-color: var(--accent); color: var(--accent); }
+.info-btn:focus-visible { border-color: var(--accent); color: var(--accent); }
+@media (hover: hover) and (pointer: fine) { .info-btn:hover { border-color: var(--accent); color: var(--accent); } }
 .info-text { font-size: 16px; line-height: 1.6; color: var(--ink); }
 .seg { max-width: 100%; flex-wrap: wrap; }
 .reg-groups { display: flex; flex-direction: column; gap: 4px; }
@@ -79,9 +80,15 @@
 .reg-waits { margin: 0; padding: 8px 12px; border-radius: 12px; background: var(--amber-soft); color: var(--amber-ink); font-size: 13px; }
 .reg-option.custom { box-shadow: 0 0 0 2px var(--accent); }
 .reg-tabs { position: sticky; top: 8px; z-index: 5; }
+.reg-tabs .seg { display: flex; width: 100%; box-shadow: var(--shadow); }   /* stuck on top, nothing shows beside it */
+.reg-tabs .seg > * { flex: 1; }
+.reg-tabs::before { content: ""; position: absolute; left: 0; right: 0; top: -8px; height: 8px; background: var(--bg); }   /* the strip above it hides what scrolls by */
 .reg-section { display: flex; flex-direction: column; gap: 10px; }
 .reg-section + .reg-section { margin-top: 18px; }
-.reg-save { position: sticky; bottom: calc(env(safe-area-inset-bottom) + 100px); padding-top: 8px; }
+.reg-save { position: sticky; bottom: calc(env(safe-area-inset-bottom) + 100px); z-index: 4; margin-top: 8px; display: flex;
+  align-items: center; gap: 10px; padding: 8px 8px 8px 14px; border-radius: 18px; background: var(--surface); box-shadow: var(--shadow); }
+.reg-save .reg-fit, .reg-save .reg-fit.warn { flex: 1; margin: 0; padding: 0; background: none; box-shadow: none; }
+.reg-save .btn { flex: none; }
 .reg-check { display: flex; flex-direction: column; gap: 6px; align-items: stretch; }
 .reg-check .muted { text-align: center; }
 
@@ -178,15 +185,18 @@
 .reg-week-edit { display: flex; flex-direction: column; gap: 10px; }
 .reg-week-edit p { margin: 0; }
 .week-table.edit td { padding: 2px; }
-.week-table.edit .wk-cell { width: 100%; min-height: 48px; border: none; border-radius: 8px; padding: 4px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; font: inherit; font-weight: 600; font-size: 11px; color: var(--accent-ink); background: var(--accent); cursor: pointer; overflow-wrap: anywhere; }
+.week-table.edit .wk-cell { width: 100%; min-height: 48px; border: none; border-radius: 8px; padding: 4px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; font: inherit; font-weight: 600; font-size: 10px; line-height: 1.15; color: var(--accent-ink); background: var(--accent); cursor: pointer;
+  padding: 4px 2px; overflow-wrap: break-word; word-break: normal; -webkit-hyphens: auto; hyphens: auto; }   /* "Struc-tures" where the phone can */
+.week-table.edit .wk-cell > span { max-width: 100%; }
 .week-table.edit .wk-lab .wk-cell { background: var(--info-soft); color: var(--info); border: 1px dashed var(--info); }
 .week-table.edit .wk-cell .wk-online { color: inherit; opacity: .85; margin: 0; }
 .week-table.edit .wk-cell.free { background: transparent; color: var(--muted); border: 1px dashed var(--line-2); font-size: 16px; font-weight: 400; }
-.week-table.edit .wk-cell.free:hover, .week-table.edit .wk-cell.free:focus-visible { border-color: var(--accent); color: var(--accent); }
+.week-table.edit .wk-cell.free:focus-visible { border-color: var(--accent); color: var(--accent); }
+@media (hover: hover) and (pointer: fine) { .week-table.edit .wk-cell.free:hover { border-color: var(--accent); color: var(--accent); } }
 .week-table.edit .wk-cover { background: var(--accent-soft); border-radius: 8px; }
 .reg-move .reg-seat { align-self: flex-start; }
 .week-table.edit { width: 100%; min-width: 0; table-layout: fixed; }
-.week-table.edit td { min-width: 0; max-width: none; }
+.week-table.edit td { min-width: 64px; max-width: none; }   /* whole words; a sixth day scrolls the grid sideways */
 .week-table.edit th.time { width: 40px; }
 
 /* What must hold: free times, teachers, firm switches, the live count */
@@ -204,3 +214,4 @@
 .reg-did li { display: grid; gap: 2px; padding-inline-start: 10px; border-inline-start: 3px solid var(--line-2); }
 .reg-did li.st-good { border-inline-start-color: var(--accent); }
 .reg-did li.st-bad { border-inline-start-color: var(--danger); }
+.reg-updating { display: flex; align-items: center; gap: 8px; padding: 2px 4px; color: var(--muted); font-size: 13px; animation: fade .3s ease both; }

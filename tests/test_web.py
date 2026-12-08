@@ -353,6 +353,9 @@ def test_the_app_moves_without_glitches():
     assert "if (id !== navSeq || !navPending) return;" in script and "if (phoneBar()) renderNav();" in script
     assert 'NOT_DRAWN = new Set(["sheet"' in script, "an open sheet never redraws the screen behind it"
     assert "el.inert = true" in script, "a closing sheet is no longer usable"
+    assert re.search(r"main\.replaceChildren\(\.\.\.kids\);\s*keepLists\(main\);", script), "a list stays as you left it"
+    assert "function regReady(d)" in script and "if (regReady(d)) {" in script, "Register keeps its last look while it reads"
+    assert script.count("renderSoft()") >= 2, "an answer that came by itself eases in"
 
 
 def test_the_app_files_are_safe_and_complete():
@@ -556,6 +559,59 @@ def test_the_inbox_and_degree_screens():
             os.environ.pop("WEB_APP", None)
             data.TRANSCRIPT_FILE = keep
             feed.FEED_FILE = keep_feed
+
+
+def test_the_degree_plan_shows_what_you_registered_for_next_term():
+    """The courses registered on the portal for next term (Register's last look; nothing new is read) show as Next
+    term, leave what is still to take, and a group they finish says so; a course taken now or passed is never next
+    term (a look from this term's add and drop adds nothing); one in no open group still shows; no look, no section."""
+    from support import PLAN_CATEGORIES, _plan_html
+    from uninotifier import degreeplan
+    from uninotifier.web import data, register
+    pick = [list(c) for c in PLAN_CATEGORIES]
+    pick[1] = ["متطلبات تخصص (اختيارية)", 9, 3, 6, [("مجتازة", "0900201", "تصميم الواجهات", 3),
+                                                   ("قيد الدراسة", "0900202", "أمن الشبكات", 3),
+                                                   ("راسب", "0900203", "الحوسبة السحابية", 3),
+                                                   ("", "0900204", "تطوير الألعاب", 3)]]
+    plan = degreeplan.parse(_plan_html(pick))
+    names = data.Names(plan, {})
+    row = lambda code, name, hours=3: {"code": code, "name": name, "hours": hours, "section": "1", "activity": "lecture"}
+    held = {c: row(c, n) for c, n in (("0900204", "تطوير الألعاب"), ("0900302", "نظم التشغيل"), ("0900202", "أمن الشبكات"),
+                                      ("0900201", "تصميم الواجهات"), ("0999999", "مادة مخترعة حرة"))}
+    d = data.degree_of(plan, [], names, held)
+    assert {c["code"] for c in d["next_term"]} == {"0900204", "0900302", "0999999"}, "never one taken now or passed"
+    assert next(c for c in d["next_term"] if c["code"] == "0999999")["group"] == ""
+    still = {c["code"] for g in d["groups"] for c in g["courses"]}
+    assert "0900204" not in still and "0900302" not in still and {"0900301", "0900303"} <= still
+    assert [c["title"] for c in d["completes_next"]] == ["Major · Elective"], "the elective group is done once next term is"
+    assert "Major · Elective" not in {g["title"] for g in d["groups"]}
+    assert d["progress"]["next"] == 6
+    plain = data.degree_of(plan, [], names)
+    assert plain["next_term"] == [] and plain["completes_next"] == [] and plain["progress"]["next"] == 0
+    assert data.degree_of(plan, [], names, {"0900202": held["0900202"]})["next_term"] == [], "this term's own add and drop"
+    twice = [list(c) for c in pick] + [["متطلبات حرة", 3, 0, 3, [("", "0900204", "تطوير الألعاب", 3)]]]
+    again = data.degree_of(degreeplan.parse(_plan_html(twice)), [], names, held)
+    assert [c["code"] for c in again["next_term"]].count("0900204") == 1, "a course in two groups is next term once"
+    json.dumps(d)
+    with tempfile.TemporaryDirectory() as tmp:                # through degree(): Register's look file, read as it is
+        keep = (data.TRANSCRIPT_FILE, register.LOOK_FILE)
+        data.TRANSCRIPT_FILE, register.LOOK_FILE = Path(tmp) / "transcript.json", Path(tmp) / "register_look.json"
+        try:
+            data.TRANSCRIPT_FILE.write_text(json.dumps({"at": 1, "result": {"data": {"plan": plan}}}, ensure_ascii=False),
+                                            encoding="utf-8")
+            assert data.degree()["next_term"] == []
+            register.LOOK_FILE.write_text(json.dumps({"at": time.time(), "rows": [row("0900204", "تطوير الألعاب"),
+                                                               {**row("0900204", "تطوير الألعاب"), "activity": "lab"}]},
+                                                     ensure_ascii=False), encoding="utf-8")
+            assert [c["code"] for c in data.degree()["next_term"]] == ["0900204"], "a lab beside its lecture: one course"
+            old = time.time() - (data.NEXT_TERM_DAYS + 1) * 86400
+            register.LOOK_FILE.write_text(json.dumps({"at": old, "rows": [row("0900204", "تطوير الألعاب")]},
+                                                     ensure_ascii=False), encoding="utf-8")
+            assert data.degree()["next_term"] == [], "a look from an earlier registration is not next term"
+            register.LOOK_FILE.write_text("broken", encoding="utf-8")
+            assert data.degree()["next_term"] == []
+        finally:
+            data.TRANSCRIPT_FILE, register.LOOK_FILE = keep
 
 
 def test_the_app_changes_the_same_settings_as_slack():
@@ -1299,6 +1355,12 @@ def test_the_timetable_picture_from_the_app():
             status, headers, body = srv.ask("GET", "/api/timetable.png", headers=jar)
             assert status == 200 and body == b"\x89PNG yours" and headers["content-type"] == "image/png"
             assert "nosniff" in headers["x-content-type-options"] and headers["cache-control"] == "no-store"
+            tag = headers["etag"]                     # the app's kept copy asks with its tag: the same picture, no body
+            status, headers, body = srv.ask("GET", "/api/timetable.png", headers={**jar, "If-None-Match": tag})
+            assert status == 304 and body == b"" and headers["etag"] == tag and headers["cache-control"] == "no-store"
+            own_png.write_bytes(b"\x89PNG yours, changed")
+            status, headers, body = srv.ask("GET", "/api/timetable.png", headers={**jar, "If-None-Match": tag})
+            assert status == 200 and body == b"\x89PNG yours, changed" and headers["etag"] != tag, "a new picture comes whole"
             assert srv.ask("GET", "/api/timetable.pdf", headers=jar)[0] == 404
             own_png.unlink()
             timetable_image.ensure = lambda sched, hours=None: None

@@ -10,7 +10,7 @@ function viewMe(d) {
   const head = pageHead(t("me"), t("meSub"));
   const me = d.me || {};
   const who = me.name ? enter(card({ class: "card me-card" },
-    me.photo ? h("img", { class: "me-photo", src: `/api/photo?v=${me.v}`, alt: "", width: 64, height: 64 })
+    me.photo && photoSrc(me) ? h("img", { class: "me-photo", src: photoSrc(me), alt: "", width: 64, height: 64, decoding: "sync" })
       : h("span", { class: "me-photo initials", "aria-hidden": "true", text: initials(me.name) }),
     h("div", { class: "grow" }, h("strong", { class: "me-name", dir: "auto", text: me.name }),
       h("span", { class: "muted small", text: t("meUni") }))), 1) : null;
@@ -28,6 +28,19 @@ function viewMe(d) {
     enter(h("section", { class: "stack" }, h("h2", { class: "group-title", text: t("meTools") }),
       list([["register", t("registerSub")], ["guest", t("guestSub")]])), 3),
     enter(list([["settings", t("settingsSub")]]), 4));
+}
+
+let photoTried = null;
+
+function photoSrc(me) {
+  /* Your photo from this device's copy, whole at once (never drawn line by line as it arrives); a new one (its
+     version changed) is fetched by itself and replaces it once whole. Until there is a copy, your initials. */
+  const kept = pictures.photo;
+  if ((!kept || kept.v !== me.v) && !asking.photo && photoTried !== me.v) {
+    photoTried = me.v;                                   // asked once per version: a failure is not asked on every draw
+    freshPicture("photo", `/api/photo?v=${me.v}`, me.v).then(() => render()).catch(() => null);
+  }
+  return kept ? kept.url : null;
 }
 
 function initials(name) {
@@ -323,16 +336,26 @@ function planParts(d, p, hoursKey) {
     d.read_at ? h("span", { class: "muted small", text: t("readOn", { x: fmtSpan(d.read_at - Date.now() / 1000) }) }) : null), i++));
   if (d.graduation) parts.push(enter(gradPlanner(d.graduation, hoursKey) || graduationCard(d.graduation), i++));
 
-  const nm = oneLang([...d.this_term, ...d.groups.flatMap((g) => g.courses)], (c) => c.name_en, (c) => c.name_ar || c.name);
+  const ahead = d.next_term || [];
+  const nm = oneLang([...d.this_term, ...ahead, ...d.groups.flatMap((g) => g.courses)], (c) => c.name_en, (c) => c.name_ar || c.name);
   if (d.this_term.length) {
-    parts.push(h("details", { class: "more", open: "open" }, h("summary", {}, t("thisTermTitle"), icon("down", 16)),
+    parts.push(h("details", { class: "more", open: "open", "data-key": "thisTerm" }, h("summary", {}, t("thisTermTitle"), icon("down", 16)),
       h("p", { class: "foot", text: t("thisTermNote") }),
       card({ class: "card list" }, d.this_term.map((c) => h("div", { class: "row slim" }, h("span", { class: "bullet now", "aria-hidden": "true" }),
         rowText(nm(c), prefs.lang === "ar" ? c.group_ar : c.group), h("span", { class: "end num", text: hours(c.hours) })))),
       d.completes.length ? h("p", { class: "foot", text: `${t("completes")}: ${d.completes.map((c) => (prefs.lang === "ar" ? c.title_ar : c.title)).join(" · ")}` }) : null));
   }
+  if (ahead.length) {                                  // what you registered for next term (Register's last look)
+    const after = Math.max(left - (Number(g.next) || 0), 0);
+    parts.push(h("details", { class: "more", open: "open", "data-key": "nextTerm" }, h("summary", {}, t("nextTermTitle"), icon("down", 16)),
+      h("p", { class: "foot", text: t("nextTermNote") }),
+      card({ class: "card list" }, ahead.map((c) => h("div", { class: "row slim" }, h("span", { class: "bullet next", "aria-hidden": "true" }),
+        rowText(nm(c), prefs.lang === "ar" ? c.group_ar : c.group), h("span", { class: "end num", text: hours(c.hours) })))),
+      h("p", { class: "foot", text: [t("leftAfterNext", { n: countOf(after, "hour") }),
+        ...((d.completes_next || []).length ? [`${t("completesNext")}: ${d.completes_next.map((c) => (prefs.lang === "ar" ? c.title_ar : c.title)).join(" · ")}`] : [])].join(" · ") })));
+  }
   if (d.groups.length) {
-    parts.push(h("details", { class: "more" }, h("summary", {}, t("stillToTake"), icon("down", 16)),
+    parts.push(h("details", { class: "more", "data-key": "stillToTake" }, h("summary", {}, t("stillToTake"), icon("down", 16)),
       d.groups.map((grp) => {
         const label = grp.choice ? (grp.pick === 1 ? t("pickOne") : grp.pick ? t("pickN", { n: grp.pick }) : t("pickH", { h: grp.left })) : hours(grp.left);
         return card({ class: "card list group" },
@@ -341,7 +364,7 @@ function planParts(d, p, hoursKey) {
       })));
   }
   if (d.placement) {
-    parts.push(h("details", { class: "more" }, h("summary", {}, `${t("placementTitle")} · +${d.placement.extra}${d.placement.left ? "" : " · " + t("placementDone")}`, icon("down", 16)),
+    parts.push(h("details", { class: "more", "data-key": "placement" }, h("summary", {}, `${t("placementTitle")} · +${d.placement.extra}${d.placement.left ? "" : " · " + t("placementDone")}`, icon("down", 16)),
       card({ class: "card list" }, d.placement.exams.map(examLine))));
   }
   return parts;
@@ -414,7 +437,7 @@ function attendByCourse(w) {
       const missed = days.filter(([, s]) => s === "absent").length;
       return h("details", { class: "term att-course" },
         h("summary", {}, h("span", { class: "grow", dir: "auto", text: name.get(course) || course }),
-          h("span", { class: "muted small", text: t("attLectures", { n: days.length, m: missed }) }), icon("down", 14)),
+          h("span", { class: "muted small", text: t("attLectures", { n: countOf(days.length, "lecture"), m: missed }) }), icon("down", 14)),
         days.length ? h("table", { class: "att-table" },
           h("thead", {}, h("tr", {}, h("th", { text: t("attDate") }), h("th", { text: t("attDay") }), h("th", { text: t("attHere") }))),
           h("tbody", {}, days.map(([day, state]) => h("tr", { class: state },

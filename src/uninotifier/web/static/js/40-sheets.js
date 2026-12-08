@@ -271,7 +271,10 @@ async function fileAsDataUrl(path) {
   const response = await fetch(path, { credentials: "same-origin" });
   if (response.status === 401) { app.paired = false; render(); return null; }
   if (!response.ok) throw new Error("HTTP " + response.status);
-  const blob = await response.blob();
+  return blobAsDataUrl(await response.blob());
+}
+
+function blobAsDataUrl(blob) {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
     reader.onload = () => resolve(String(reader.result));
@@ -280,12 +283,45 @@ async function fileAsDataUrl(path) {
   });
 }
 
+/* Pictures kept on this device (your photo, the timetable): shown at once, whole, from the copy; the PC is asked
+   with the copy's tag whether it changed (no body when it did not), and a new one replaces it once it is whole. */
+const pictures = {};                                     // name -> { tag, url, v }
+
+async function keptPicture(name) {
+  if (!pictures[name]) {
+    const saved = await store.read("pic:" + name);
+    if (saved && typeof saved.url === "string" && saved.url.startsWith("data:image/") && !pictures[name]) pictures[name] = saved;
+  }
+  return pictures[name] || null;
+}
+
+const asking = {};                                       // name -> the question under way (one at a time)
+
+function freshPicture(name, path, v) {
+  /* The picture `name` as the PC has it now; the kept copy when it did not change. Resolves to its data: URL. */
+  if (asking[name]) return asking[name];
+  asking[name] = (async () => {
+    const was = await keptPicture(name);
+    const response = await fetch(path, { credentials: "same-origin", cache: "no-store",
+      headers: was && was.tag ? { "If-None-Match": was.tag } : {} });
+    if (response.status === 304 && was) { if (v !== undefined && was.v !== v) { was.v = v; store.set("pic:" + name, was); } return was.url; }
+    if (response.status === 401) { app.paired = false; dropSaved(); render(); return null; }
+    if (!response.ok) throw new Error("HTTP " + response.status);
+    const url = await blobAsDataUrl(await response.blob());
+    pictures[name] = { tag: response.headers.get("ETag") || "", url, v };
+    store.set("pic:" + name, pictures[name]);
+    return url;
+  })().finally(() => { delete asking[name]; });
+  return asking[name];
+}
+
 function sheetPicture(s) {
   /* The weekly timetable as a picture (press and hold to save it on a phone), and its PDF. */
   if (!s.started) {
     s.started = true;
-    fileAsDataUrl("/api/timetable.png").then((url) => { s.url = url; s.failed = !url; })
-      .catch(() => { s.failed = true; }).finally(() => { if (app.sheet === s) renderSheet(); });
+    if (pictures.timetable) s.url = pictures.timetable.url;              // the kept copy at once; the PC asked meanwhile
+    freshPicture("timetable", "/api/timetable.png").then((url) => { if (url !== s.url) { s.url = url; s.failed = !url; } })
+      .catch(() => { if (!s.url) s.failed = true; }).finally(() => { if (app.sheet === s) renderSheet(); });
   }
   const savePdf = async () => {
     if (s.pdfBusy) return;

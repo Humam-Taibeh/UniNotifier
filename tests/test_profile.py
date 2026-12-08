@@ -114,7 +114,9 @@ def test_me_shows_your_name_and_photo_and_the_gpa_in_two_lines_and_a_postponed_t
     from uninotifier.web import data
     js = app_js()
     me = js[js.index("function viewMe("):js.index("function initials(")]
-    assert "me.photo ?" in me and "/api/photo?v=" in me and "initials(me.name)" in me and "head, who, stats" in me
+    assert "me.photo && photoSrc(me) ?" in me and "initials(me.name)" in me and "head, who, stats" in me
+    kept = js[js.index("function photoSrc("):]
+    assert "/api/photo?v=" in kept and "pictures.photo" in kept, "the photo is drawn whole from this device's copy"
     assert 'h("span", { class: "cap" }, t("gpaNow")' in me, "GPA and its out-of-4 share one line under the number"
     assert "term.postponed ?" in js and 't("postponed")' in js
 
