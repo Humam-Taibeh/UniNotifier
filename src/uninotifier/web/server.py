@@ -242,6 +242,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self._file(*FILES[url.path], renew or [])
             if url.path.startswith("/api/file/"):
                 return self._saved_file(url.path[len("/api/file/"):], renew or [])
+            if url.path.startswith("/api/picture/"):
+                return self._feed_picture(url.path[len("/api/picture/"):], renew or [])
             screen = SCREENS.get(url.path)
             if screen:
                 started = time.monotonic()
@@ -488,6 +490,21 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(404, {"error": "no photo"})
             return self._send(200, body, media, extra=[("Content-Disposition", 'inline; filename="Photo"'), *extra])
         return self._send(200, body, media, extra=[("Content-Disposition", f'inline; filename="{"Registration.png" if kind == "registration" else "Weekly Timetable." + kind}"'), *extra])
+
+    def _feed_picture(self, entry_id: str, extra: list) -> None:
+        """The picture an Updates entry was sent with, named by the entry: the path comes from the feed, never from
+        the request, and it is served only when its bytes are a picture."""
+        from uninotifier import feed
+        try:
+            found = feed.picture_path(entry_id)
+            body = found.read_bytes() if found else None
+        except OSError:
+            body = None
+        ext = feed.picture_kind(body)
+        if ext is None:
+            return self._json(404, {"error": "no picture"})
+        return self._send(200, body, "image/png" if ext == "png" else "image/jpeg",
+                          extra=[("Content-Disposition", f'inline; filename="Picture.{ext}"'), *extra])
 
     def _saved_file(self, entry_id: str, extra: list) -> None:
         """A file a Moodle notification saved, named by its Updates entry: the path comes from the feed and must be a

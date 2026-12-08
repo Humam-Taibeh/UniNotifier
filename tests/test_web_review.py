@@ -211,3 +211,363 @@ def test_register_names_courses_in_the_apps_language_and_puts_your_choices_next(
     assert "regNames = d.names_en || {}" in js and 'dir: regNameDir(regName(c.code, c.name))' in js
     assert 'wanted.has(c.code) ? 1' in js and 't("regInChoices")' in js
     assert "e.name, online(e)" not in js and 'text: c.name })' not in js, "no portal name drawn as it is where an English one may exist"
+
+
+def test_attendance_is_shown_lecture_by_lecture_and_week_by_week():
+    """Every day with counted lectures since the first answer, up to the last that is over, newest first: absent where
+    you said so, present on an answered day, not answered otherwise; the page draws it per course and per week."""
+    from datetime import datetime
+    from uninotifier.web import data
+    lecture = {"start": "08:00", "end": "09:30", "course": "Course A", "course_ar": "مادة أ", "section": "1",
+               "mode": "In-Person", "place": "Room 1"}
+    sched = {"days": {"sun": [lecture], "tue": [lecture]}}
+    record = {"absences": {"Course A": ["2026-11-29"]}, "answered": {"2026-11-29": "none", "2026-12-01": "all"}}
+    got = data.attendance_history(datetime(2026, 12, 8, 12, 0), sched, record)
+    assert [(d["day"], d["courses"][0]["state"]) for d in got] == [
+        ("2026-12-08", "unknown"), ("2026-12-06", "unknown"), ("2026-12-01", "present"), ("2026-11-29", "absent")]
+    assert [d["day"] for d in data.attendance_history(datetime(2026, 12, 8, 8, 30), sched, record)][0] == "2026-12-06", \
+        "a lecture not over yet is not in the table"
+    assert data.attendance_history(datetime(2026, 12, 8), sched, {"absences": {}, "answered": {}}) == [], "nothing answered yet"
+    js = app_js()
+    assert "attendByCourse(w)" in js and "attendByWeek(w)" in js and 'infoButton("attByCourse")' in js
+    assert "recordDayTitle" not in js and "recent.map" not in js, "no Record a whole day card"
+
+
+def test_today_stops_the_lectures_for_the_finals_and_waits_for_every_final_before_a_new_timetable():
+    """Finals season (Finals Watch on, or some marks out): no lectures on Today. Every mark out: still none while the
+    timetable is that term's, even when the next term's was published during the exams; a timetable different from
+    the one in force when the last mark came out is the new term's, and its lectures show."""
+    from datetime import datetime
+    from uninotifier.web import data
+    keep = (data.finals.load, data.finals.active, data.TERM_END_FILE)
+    with tempfile.TemporaryDirectory() as tmp:
+        data.TERM_END_FILE = Path(tmp) / "term_end.json"
+        state = {"complete": False, "published": 0, "term": "First 2026"}
+        on = {"v": False}
+        data.finals.load, data.finals.active = (lambda: dict(state)), (lambda now, st, sch: on["v"])
+        try:
+            now = datetime(2027, 1, 20, 10, 0)
+            old = {"days": {"sun": [{"course": "Course A", "start": "08:00", "end": "09:30"}]}}
+            new = {"days": {"mon": [{"course": "Course B", "start": "10:00", "end": "11:30"}]}}
+            assert data.lectures_off(now, old) is None, "an ordinary week"
+            on["v"] = True
+            assert data.lectures_off(now, old) == "exams", "Finals Watch on"
+            on["v"], state["published"] = False, 2
+            assert data.lectures_off(now, new) == "exams", "a new timetable published during the exams waits"
+            state["complete"] = True
+            assert data.lectures_off(now, new) is None, "every mark out: the timetable published meanwhile shows"
+            assert data.lectures_off(now, old) == "done", "every mark out, the old timetable still in force: none"
+            on["v"] = True
+            assert data.lectures_off(now, new) == "exams", "the next finals season"
+            on["v"] = False
+            assert data.lectures_off(now, new) == "done", "its marks all out, that term's timetable still in force"
+            data.TERM_END_FILE.unlink()
+            assert data.lectures_off(now, old) == "done", "the marks were out before anything was kept: as it is now"
+        finally:
+            data.finals.load, data.finals.active, data.TERM_END_FILE = keep
+    js = app_js()
+    assert 'd.lectures_off === "exams"' in js and 't("examsTitle")' in js
+
+
+def test_a_list_of_course_names_is_never_half_english_half_arabic():
+    """English on the English app only when every course of the list has an English name; else the Arabic of each.
+    The transcript, the degree plan and a friend's record use it. The app's own function runs in node."""
+    import json
+    import re
+    import shutil
+    import subprocess
+    js = app_js()
+    source = re.search(r"function oneLang\(items, en, ar\) \{.*?\n\}\n", js.replace("\r\n", "\n"), re.S).group(0)
+    node = shutil.which("node")
+    assert node, "node is needed to run the app's own functions in the offline suite"
+    program = ("let prefs = { lang: 'en' };\n" + source + """
+const both = [{ en: "Data Structures", ar: "تراكيب البيانات" }, { en: "Algorithms", ar: "الخوارزميات" }];
+const half = [{ en: "Data Structures", ar: "تراكيب البيانات" }, { en: null, ar: "العلوم العسكرية" }];
+const out = [both.map(oneLang(both, (x) => x.en, (x) => x.ar)), half.map(oneLang(half, (x) => x.en, (x) => x.ar))];
+prefs.lang = 'ar';
+out.push(both.map(oneLang(both, (x) => x.en, (x) => x.ar)));
+console.log(JSON.stringify(out));
+""")
+    done = subprocess.run([node, "-"], input=program, capture_output=True, text=True, encoding="utf-8", timeout=180)
+    assert done.returncode == 0, done.stderr
+    assert json.loads(done.stdout) == [["Data Structures", "Algorithms"], ["تراكيب البيانات", "العلوم العسكرية"],
+                                       ["تراكيب البيانات", "الخوارزميات"]]
+    assert "const nm = termNames(terms)" in js and "courseRow(c, grp.choice, nm)" in js and js.count("oneLang(") >= 6
+
+
+def test_a_course_shows_its_marks_part_by_part_and_the_site_coursework_wins():
+    """Midterm /30, participation (the rest of the coursework), final /40 (the course mark less the coursework);
+    a course without a midterm takes quizzes you type; when your own parts add up to more than the site's
+    coursework, the app says so and does not guess. Bad quizzes are refused and change nothing."""
+    import json
+    import tempfile
+    from uninotifier import gpa
+    from uninotifier.web import actions
+    course = gpa.new_course()
+    gpa.set_coursework(course, 48.0, 60.0)
+    course["midterm"] = {"got": 24.0, "out_of": 30.0}
+    parts = gpa.breakdown(course)
+    assert parts["midterm"] == {"got": 24.0, "out_of": 30.0} and parts["participation"] == {"got": 24.0, "out_of": 30.0}
+    assert parts["final"] is None and parts["mismatch"] is None
+    course["portal_grade"] = 81.0
+    assert gpa.breakdown(course)["final"] == {"got": 33.0, "out_of": 40.0}
+    gpa.set_parts(course, True, [{"name": "  Quiz   one ", "got": 9, "out_of": 10}, {"got": 8, "out_of": 10}])
+    parts = gpa.breakdown(course)
+    assert parts["midterm"] is None and parts["no_midterm"], "without a midterm the exams site's mark is not used"
+    assert [q["name"] for q in parts["quizzes"]] == ["Quiz one", "Quiz 2"]
+    assert parts["participation"] == {"got": 31.0, "out_of": 40.0}
+    gpa.set_parts(course, True, [{"got": 30, "out_of": 30}, {"got": 25, "out_of": 30}])
+    parts = gpa.breakdown(course)
+    assert parts["mismatch"] == {"own": 55.0, "own_out": 60.0, "site": 48.0, "site_out": 60.0} and parts["participation"] is None
+
+    def one(work, mid=None, official=None, syllabus=None):
+        c = gpa.new_course()
+        if syllabus:
+            c["syllabus"], c["marks"] = syllabus, work
+        else:
+            gpa.set_coursework(c, *work)
+        if mid:
+            c["midterm"] = {"got": mid[0], "out_of": mid[1]}
+        c["portal_grade"] = official
+        return gpa.breakdown(c)
+    found = one((50.0, 60.0), (10.0, 30.0))                 # the rest would be 40 of 30: never shown
+    assert found["participation"] is None and found["mismatch"]
+    found = one((25.0, 30.0), (20.0, 30.0))                 # same out-of, different marks: said, not hidden
+    assert found["participation"] is None and found["mismatch"]
+    assert one((20.0, 60.0), official=95.0)["final"] is None, "a final of 75 / 40 is never shown"
+    partial = one({"Midterm": 24.0}, official=80.0, syllabus=[["Midterm", 30.0], ["Assign", 30.0], ["Final", 40.0]])
+    assert partial["final"] is None, "the final is worked out only when every part before it has its mark"
+    plain = gpa.new_course()
+    plain.update(midterm={"got": 10.0, "out_of": 30.0}, no_midterm=True)
+    assert gpa.ceiling(plain) == 100.0, "a course without a midterm is not lowered by one"
+
+    from test_web import _isolated_auth, _isolated_term
+    with tempfile.TemporaryDirectory() as tmp:
+        _isolated_auth(tmp)
+        _isolated_term(tmp)
+        state = gpa.load()
+        state["courses"] = {"Invented Course": gpa.new_course()}
+        gpa.save(state)
+        assert actions.marks({"course": "Invented Course", "parts": {"no_midterm": True, "quizzes": [{"name": "Q", "got": 5, "out_of": 10}]}}) == (True, "")
+        saved = gpa.load()["courses"]["Invented Course"]
+        assert saved["no_midterm"] is True and saved["quizzes"] == [{"name": "Q", "got": 5.0, "out_of": 10.0}]
+        assert gpa.coursework(saved) is None, "parts alone leave the coursework as it was"
+        before = json.dumps(gpa.load(), sort_keys=True)
+        for bad in ({"no_midterm": "yes", "quizzes": []}, {"no_midterm": True, "quizzes": [{"got": 11, "out_of": 10}]},
+                    {"no_midterm": True, "quizzes": [{"got": True, "out_of": 10}]}, {"no_midterm": True, "quizzes": [{"got": 1, "out_of": 0}]},
+                    {"no_midterm": True, "quizzes": [{"got": 1, "out_of": 10}] * 11}, {"no_midterm": True, "quizzes": "x"}, "parts"):
+            done, problem = actions.marks({"course": "Invented Course", "parts": bad})
+            assert not done and problem, bad
+        done, problem = actions.marks({"course": "Invented Course", "got": 70, "out_of": 60, "parts": {"no_midterm": False, "quizzes": []}})
+        assert not done and problem
+        assert json.dumps(gpa.load(), sort_keys=True) == before, "a refused change saves nothing"
+
+    js = app_js()
+    assert "function marksLines(m)" in js and 'infoButton("marksSoFar")' in js and "partsMismatch" in js
+    assert "function quizFields(s)" in js
+
+
+def test_the_marks_sheet_never_offers_the_midterm_as_the_coursework():
+    """Opening Change marks filled "Before the final" with the midterm (22 / 30); saving then made it the whole
+    coursework. Only the coursework itself fills it (What do I need? may start from the midterm: it saves nothing)."""
+    js = app_js()
+    sheet = js[js.index("function sheetMarks(s)"):js.index("function quizFields(s)")]
+    opener = js[js.index("function openMarks(key)"):js.index("// ------------------------------------------------------------------ Updates")]
+    assert "c.midterm" not in sheet and "c.midterm" not in opener and js.count('post("/api/marks"') == 3
+    # half a coursework is asked again, and an unchanged one is not sent (quizzes alone keep a detailed syllabus)
+    assert "empty(s.got) !== empty(s.out_of)" in sheet and "String(s.got) !== String(s.got0)" in sheet and "got0:" in opener
+    assert "const base = c.coursework;" in js and "const base = c && c.coursework;" in js
+
+
+def test_every_text_the_app_asks_for_exists_in_both_languages():
+    """A key missing from the strings shows as itself ("needNote" under Change marks did, in both languages).
+    Every t("key") and infoButton("key") of the app has its English and Arabic text."""
+    import re
+    import shutil
+    import subprocess
+    js = app_js().replace("\r\n", "\n")
+    start = js.index("const STRINGS = ") + len("const STRINGS = ")
+    table = js[start:js.index("\n};\n", start) + 2]
+    used = set(re.findall(r'\bt\("([A-Za-z0-9_]+)"[),]', js)) | {k + "Info" for k in re.findall(r'infoButton\("([A-Za-z0-9_]+)"\)', js)}
+    node = shutil.which("node")
+    assert node, "node is needed to read the app's strings"
+    program = f"const S = ({table});\nconst want = {sorted(used)!r};\n" + \
+        'console.log(JSON.stringify(want.flatMap((k) => ["en", "ar"].filter((l) => !(k in S[l])).map((l) => l + ":" + k))));'
+    done = subprocess.run([node, "-"], input=program, capture_output=True, text=True, encoding="utf-8", timeout=180)
+    assert done.returncode == 0, done.stderr
+    assert done.stdout.strip() == "[]", done.stdout
+
+
+def test_the_complicated_places_explain_themselves():
+    """An "i" next to the parts a student has to work out: the GPA, this term's marks, a course's marks, absences,
+    the record's terms, the attendance tables (each text in both languages: the key-scan test above)."""
+    js = app_js()
+    for key in ("gpaNow", "termMarks", "marksSoFar", "everyCourse", "everyTerm", "attByCourse"):
+        assert f'infoButton("{key}")' in js, key
+
+
+def test_the_picture_tools_never_open_your_own_data():
+    """readme_shots once imported the project's folders before the browser check's throw-away home was set, so the
+    pictures showed the owner's own data and a test browser was paired as one of his devices. The tools import no
+    project folder at their top, and the throw-away home refuses to start when the folders were already loaded."""
+    import ast
+    import subprocess
+    import sys
+    root = Path(__file__).resolve().parents[1] / "src" / "uninotifier" / "tools"
+    for name in ("readme_shots.py", "web_smoke.py"):
+        tree = ast.parse((root / name).read_text(encoding="utf-8"))
+        top = [n for n in tree.body if isinstance(n, (ast.Import, ast.ImportFrom))]
+        mods = [a.name for n in top for a in n.names if isinstance(n, ast.Import)] + \
+               [f"{n.module}.{a.name}" for n in top if isinstance(n, ast.ImportFrom) for a in n.names]
+        assert all(m in ("uninotifier.tools.web_smoke",) or not m.startswith("uninotifier") for m in mods), (name, mods)
+    probe = ("import os, sys, tempfile\nos.environ['UNINOTIFIER_DATA'] = tempfile.mkdtemp()\n"
+             "import uninotifier.paths\nfrom uninotifier.tools import web_smoke\n"
+             "try:\n    web_smoke._home()\nexcept SystemExit as e:\n    print('refused', e)\n")
+    done = subprocess.run([sys.executable, "-c", probe], capture_output=True, text=True, timeout=120,
+                          cwd=str(root.parents[2]), env={**os.environ, "PYTHONPATH": str(root.parents[1])})
+    assert "refused" in done.stdout, done.stdout + done.stderr
+
+
+def test_the_readme_phone_frame_shows_twelve_full_signal_and_a_full_battery():
+    """The README's phone pictures: each screen in an iPhone frame with 12:00, the Dynamic Island, full signal and
+    battery 100, as the owner asked."""
+    from uninotifier.tools import readme_shots
+    html = readme_shots.page_html([b"\x89PNG", b"\x89PNG"])
+    assert html.count('class="phone"') == 2 and html.count("12:00") == 2 and html.count('class="island"') == 2
+    assert html.count(">100</text>") == 2 and html.count("<rect x=\"15\" y=\"0\"") == 2
+    assert "{phones}" not in html and "{w}" not in html
+
+
+def test_e_learning_quizzes_count_once_and_a_twin_is_asked_about():
+    """The quizzes the e-learning site marked (read by the check, nothing new asked of Moodle) show on the course and
+    count in its parts. One with the same mark as a quiz you typed is asked about ("same quiz?") and not counted
+    until you answer: same counts it once, different counts both. Clear marks takes the typed quizzes too."""
+    import tempfile
+    from uninotifier import gpa
+    from uninotifier.web import actions, data
+    saved = {"content": {
+        "7-11": {"type": "quiz", "name": "Quiz 1", "course": "Invented Course", "url": "https://moodle.example.invalid/mod/quiz/view.php?id=11"},
+        "7-12": {"type": "quiz", "name": "Quiz 2", "course": "20261-Invented Course-AllSec-3-", "url": "https://moodle.example.invalid/mod/quiz/view.php?id=12"},
+        "7-13": {"type": "quiz", "name": "Not marked", "course": "Invented Course", "url": "https://moodle.example.invalid/mod/quiz/view.php?id=13"},
+        "8-14": {"type": "quiz", "name": "Other course", "course": "Another Course", "url": "https://moodle.example.invalid/mod/quiz/view.php?id=14"},
+        "7-15": {"type": "assign", "name": "Report", "course": "Invented Course", "url": "https://moodle.example.invalid/mod/assign/view.php?id=15"},
+        "7-16": {"type": "quiz", "name": "Odd", "course": "Invented Course", "url": "https://moodle.example.invalid/mod/quiz/view.php?id=16"}},
+        "grades": {"quiz-11": {"grade": "8/10"}, "quiz-12": {"grade": "4.5/5"}, "quiz-14": {"grade": "3/5"},
+                   "assign-15": {"grade": "9/10"}, "quiz-16": {"grade": "12/10"}}}
+    online = data.online_quizzes(saved, "Invented Course")
+    assert [(q["key"], q["got"], q["out_of"]) for q in online] == [("quiz-11", 8.0, 10.0), ("quiz-12", 4.5, 5.0)]
+
+    course = gpa.new_course()
+    gpa.set_coursework(course, 50.0, 60.0)
+    course["midterm"] = {"got": 25.0, "out_of": 30.0}
+    gpa.set_parts(course, False, [{"name": "In class", "got": 8, "out_of": 10}])
+    parts = gpa.breakdown(course, online)
+    assert [q["key"] for q in parts["ask"]] == ["quiz-11"] and parts["ask"][0]["typed"] == "In class"
+    assert [q["key"] for q in parts["online"]] == ["quiz-12"]
+    assert parts["participation"] == {"got": 12.5, "out_of": 15.0}, "the asked one is not counted yet"
+    gpa.set_link(course, parts["ask"][0], "same")
+    assert not gpa.breakdown(course, online)["ask"] and gpa.breakdown(course, online)["participation"] == {"got": 12.5, "out_of": 15.0}
+    course["quizzes"][0]["got"] = 7.0                         # you corrected your typed mark: the old answer no longer holds
+    parts = gpa.breakdown(course, online)
+    assert [q["key"] for q in parts["online"]] == ["quiz-11", "quiz-12"] and not parts["ask"]
+    course["quizzes"][0]["got"] = 8.0
+    gpa.set_link(course, {"key": "quiz-11", "typed": "In class", "got": 8.0, "out_of": 10.0}, "separate")
+    parts = gpa.breakdown(course, online)
+    assert not parts["ask"] and [q["key"] for q in parts["online"]] == ["quiz-11", "quiz-12"]
+    assert parts["participation"] == {"got": 4.5, "out_of": 5.0}
+    assert gpa.breakdown(course, [{**online[0], "got": 9.0}])["online"][0]["got"] == 9.0, "a regraded quiz is counted anew"
+
+    twins = gpa.new_course()                                  # two typed quizzes with one mark: paired one to one
+    gpa.set_parts(twins, True, [{"name": "A", "got": 8, "out_of": 10}, {"name": "B", "got": 8, "out_of": 10}])
+    asked = gpa.breakdown(twins, online[:1])["ask"]
+    assert [q["typed"] for q in asked] == ["A"]
+    gpa.set_link(twins, asked[0], "separate")                 # not A: then is it B?
+    assert [q["typed"] for q in gpa.breakdown(twins, online[:1])["ask"]] == ["B"]
+    gpa.set_link(twins, gpa.breakdown(twins, online[:1])["ask"][0], "same")
+    assert not gpa.breakdown(twins, online[:1])["ask"] and not gpa.breakdown(twins, online[:1])["online"]
+    one = gpa.new_course()                                    # one typed quiz cannot stand for two e-learning ones
+    gpa.set_parts(one, True, [{"name": "A", "got": 8, "out_of": 10}])
+    pair = [online[0], {**online[0], "key": "quiz-99", "name": "Quiz 9"}]
+    assert len(gpa.breakdown(one, pair)["ask"]) == 1 and len(gpa.breakdown(one, pair)["online"]) == 1
+
+    from test_web import _isolated_auth, _isolated_term
+    with tempfile.TemporaryDirectory() as tmp:
+        _isolated_auth(tmp)
+        _isolated_term(tmp)
+        state = gpa.load()
+        state["courses"] = {"Invented Course": gpa.new_course()}
+        gpa.save(state)
+        real = data._saved_state
+        data._saved_state = lambda: saved
+        try:
+            assert actions.marks({"course": "Invented Course", "quiz": {"key": "quiz-11", "answer": "same"}})[0] is False,                 "nothing to answer: no typed quiz has that mark"
+            actions.marks({"course": "Invented Course", "parts": {"no_midterm": True, "quizzes": [{"name": "Mine", "got": 8, "out_of": 10}]}})
+            assert actions.marks({"course": "Invented Course", "quiz": {"key": "quiz-11", "answer": "same"}}) == (True, "")
+            assert gpa.load()["courses"]["Invented Course"]["quiz_links"]["quiz-11"]["typed"] == "Mine"
+            for bad in ({"key": "quiz-14", "answer": "same"}, {"key": "quiz-13", "answer": "same"}, {"key": "quiz-11", "answer": "maybe"},
+                        {"key": ["quiz-11"], "answer": "same"}, "quiz-11", None):
+                done, problem = actions.marks({"course": "Invented Course", "quiz": bad})
+                assert not done and problem, bad
+        finally:
+            data._saved_state = real
+        assert gpa.load()["courses"]["Invented Course"]["quiz_links"]["quiz-11"]["answer"] == "same"
+        actions.marks({"course": "Invented Course", "got": 40, "out_of": 60, "parts": {"no_midterm": True, "quizzes": [{"got": 5, "out_of": 10}]}})
+        assert actions.marks({"course": "Invented Course", "clear": True}) == (True, "")
+        cleared = gpa.load()["courses"]["Invented Course"]
+        assert cleared["quizzes"] == [] and cleared["quiz_links"] == {} and gpa.coursework(cleared) is None,             "Clear marks takes the typed quizzes and their answers too"
+    js = app_js()
+    assert "function answerQuiz(course, key, answer)" in js and 'class: "note quiz-ask"' in js and "partsOnline" in js
+
+
+def test_a_course_page_lists_the_tasks_moodle_names_under_its_long_course_name():
+    """Moodle names a course "20261-Invented Course-AllSec-3-"; the timetable says "Invented Course". The course
+    page's To do compared the two as they are and stayed empty for every real task."""
+    from uninotifier.web import data
+    assert data._course_matches("20261-Invented Course-AllSec-3-", "Invented Course")
+    assert data._course_matches("Invented Course", "invented course")
+    assert not data._course_matches("20261-Another Course-AllSec-3-", "Invented Course")
+    source = Path(data.__file__).read_text(encoding="utf-8")
+    assert 'for t in open_now if _course_matches(str(t["course"]), name)' in source
+
+
+def test_quizzes_in_any_course_and_every_e_learning_quiz_opens():
+    """Quizzes from the lecture can be typed for any course (part of participation), not only one without a
+    midterm. Every quiz of the course on e-learning is listed, marked or not, and opens on Moodle. A coursework that
+    is exactly the midterm (saved by the old Change marks) is pointed out."""
+    from uninotifier import gpa
+    from uninotifier.web import data
+    saved = {"content": {
+        "7-11": {"type": "quiz", "name": "Quiz 1", "course": "20261-Invented Course-AllSec-3-", "url": "https://moodle.example.invalid/mod/quiz/view.php?id=11"},
+        "7-12": {"type": "quiz", "name": "Quiz 2", "course": "Invented Course", "url": "javascript:alert(1)"}},
+        "grades": {"quiz-11": {"grade": "8/10"}}}
+    listed = data.course_quizzes(saved, "Invented Course")
+    assert listed == [{"name": "Quiz 1", "url": "https://moodle.example.invalid/mod/quiz/view.php?id=11", "got": 8.0, "out_of": 10.0},
+                      {"name": "Quiz 2", "url": None, "got": None, "out_of": None}], "never a link that is not https"
+    course = gpa.new_course()
+    gpa.set_coursework(course, 26.0, 30.0)
+    course["midterm"] = {"got": 8.0, "out_of": 30.0}
+    assert not gpa.breakdown(course)["suspect"]
+    gpa.set_coursework(course, 8.0, 30.0)
+    assert gpa.breakdown(course)["suspect"]
+    js = app_js()
+    assert "    quizFields(s)," in js and "s.no_midterm ? quizFields(s)" not in js and "quizzes };" in js
+    assert 'sectionTitle(t("quizzesTitle"), infoButton("quizzesTitle"))' in js and "row({ href: safeUrl(q.url) }" in js
+    assert "partsSuspect" in js
+
+
+def test_the_best_mark_and_the_total_so_far_count_every_quiz():
+    """The owner's case: a 2 / 5 quiz on e-learning left "Best you can still reach: 100". Every part with a mark
+    lowers it, typed or from e-learning, and the course list adds the parts up: midterm 28/30 and a quiz 2/5 are
+    30/35, the best then 95. Once the site's coursework is typed it is the one used."""
+    from uninotifier import gpa
+    quiz = [{"key": "quiz-1", "name": "Quiz 1", "got": 2.0, "out_of": 5.0}]
+    course = gpa.new_course()
+    assert gpa.ceiling(course, quiz) == 97.0 and gpa.breakdown(course, quiz)["sofar"] == {"got": 2.0, "out_of": 5.0}
+    course["midterm"] = {"got": 28.0, "out_of": 30.0}
+    assert gpa.ceiling(course, quiz) == 95.0 and gpa.breakdown(course, quiz)["sofar"] == {"got": 30.0, "out_of": 35.0}
+    gpa.set_parts(course, False, [{"name": "In class", "got": 4, "out_of": 5}])
+    assert gpa.ceiling(course, quiz) == 94.0, "a typed quiz counts the same way"
+    gpa.set_coursework(course, 40.0, 60.0)
+    assert gpa.ceiling(course, quiz) == 80.0 and gpa.breakdown(course, quiz)["sofar"] == {"got": 40.0, "out_of": 60.0}
+    js = app_js()
+    assert js.count("m.parts && m.parts.sofar") == 1 and "c.parts && c.parts.sofar" in js

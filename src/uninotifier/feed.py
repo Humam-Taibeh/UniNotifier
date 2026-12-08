@@ -26,7 +26,14 @@ KEEP = 200                     # entries kept (the oldest go first)
 TEXT_LIMIT = 2500              # characters of a message's text kept (a longer one is cut at a word, with "…")
 TITLE_LIMIT = 200
 LOCK_WAIT = 2                  # seconds to wait for the file: an entry lost beats a notification run held up
-KINDS = ("moodle", "message", "notification", "grade", "reminder", "signin", "other")      # signin: entries kept before sign-ins were pushed straight (mfa._tell_app)
+KINDS = ("moodle", "message", "notification", "grade", "reminder", "lecture", "alert", "signin", "other")   # signin: entries kept before sign-ins were pushed straight (mfa._tell_app)
+# alert: a problem of the bot itself (failsafe, a failed check): its picture only, red when it is bad news
+# lecture: a lecture about to start: its meeting link and your attendance, nothing else
+PICTURES = paths.DATA / "feed_pictures"          # the picture a message was sent with, one file per entry
+PICTURE_MAX = 8 * 1024 * 1024
+PICTURE_KINDS = {b"\x89PNG\r\n\x1a\n": "png", b"\xff\xd8\xff": "jpg"}
+PICTURE_NAME = re.compile(r"[0-9a-f]{16}\.(?:png|jpg)")
+ATTACH_WINDOW = 60             # seconds: a picture sent on its own belongs to the message just before it
 LEADING_SYMBOLS = re.compile(r"^[^\w؀-ۿ]+")     # "💬 New Moodle Message" -> "New Moodle Message"
 
 
@@ -81,14 +88,75 @@ def _extra(extra: dict | None) -> dict:
     cmid = (extra or {}).get("cmid")
     if isinstance(cmid, (str, int)) and _CMID.fullmatch(str(cmid)):
         kept.update(cmid=str(cmid), done=bool((extra or {}).get("done")))
+    if (extra or {}).get("danger") is True:
+        kept["danger"] = True
     return kept
+
+
+def picture_kind(data) -> str | None:
+    """"png" / "jpg" when the bytes are such a picture of a sane size, else None (never kept, never served)."""
+    if not isinstance(data, (bytes, bytearray)) or not 0 < len(data) <= PICTURE_MAX:
+        return None
+    return next((ext for magic, ext in PICTURE_KINDS.items() if bytes(data[:len(magic)]) == magic), None)
+
+
+def _keep_picture(entry: dict, picture) -> None:
+    """Write the picture beside the feed and name it in the entry (inside the lock: one writer at a time)."""
+    ext = picture_kind(picture)
+    if ext is None:
+        return
+    name = f"{entry['id']}.{ext}"
+    PICTURES.mkdir(parents=True, exist_ok=True)
+    fileio.write_bytes_atomic(PICTURES / name, bytes(picture))
+    entry["picture"] = name
+
+
+def _prune_pictures(entries: list) -> None:
+    """A picture whose entry has left the feed goes too."""
+    kept = {e.get("picture") for e in entries}
+    try:
+        for path in PICTURES.glob("*"):
+            if path.name not in kept:
+                path.unlink(missing_ok=True)
+    except OSError as e:
+        log.warning("Feed: an old picture could not be removed (%s)", type(e).__name__)
+
+
+def picture_path(entry_id):
+    """The picture of one entry, by the entry's id; never a path from the request. None when there is none."""
+    entry = find(entry_id)
+    name = (entry or {}).get("picture")
+    if not isinstance(name, str) or not PICTURE_NAME.fullmatch(name):
+        return None
+    path = PICTURES / name
+    return path if path.is_file() else None
+
+
+def attach_picture(picture, now: float | None = None) -> bool:
+    """A picture sent on its own (after its message): kept with the newest entry when that came in the last
+    ATTACH_WINDOW seconds and has no picture yet. Never raises."""
+    if not enabled() or picture_kind(picture) is None or not FEED_FILE.exists():
+        return False
+    now = time.time() if now is None else now
+    try:
+        with fileio.write_lock(FEED_FILE, wait=LOCK_WAIT):
+            entries = _load()
+            last = max(entries, key=_when, default=None)
+            if last is None or last.get("picture") or now - _when(last) > ATTACH_WINDOW:
+                return False
+            _keep_picture(last, picture)
+            fileio.write_json_atomic(FEED_FILE, entries)
+    except (OSError, ValueError, TimeoutError) as e:
+        log.warning("Feed: a picture was not kept (%s)", type(e).__name__)
+        return False
+    return True
 
 
 HELD_MERGE = 30                # seconds: a message held from the paused chat and the sender's own entry are one
 
 
 def add(kind: str, title: str, text: str = "", url: str | None = None, now: float | None = None,
-        extra: dict | None = None, held: bool = False) -> bool:
+        extra: dict | None = None, held: bool = False, picture=None) -> bool:
     """Keep one entry. Returns whether it was kept (False when the web app is off or the file is busy/unreadable).
     `held`: a message the paused chat did not send (notifier.held keeps every one, so none is lost). When its sender
     then keeps it too (the same title, within HELD_MERGE), the two become one entry with the sender's kind and link."""
@@ -109,9 +177,15 @@ def add(kind: str, title: str, text: str = "", url: str | None = None, now: floa
             if same is not None:
                 same.update({k: v for k, v in entry.items() if k not in ("id", "at")})
                 same.pop("held", None)
+                if picture is not None and not same.get("picture"):
+                    _keep_picture(same, picture)
             else:
+                if picture is not None:
+                    _keep_picture(entry, picture)
                 entries.append(entry)
             fileio.write_json_atomic(FEED_FILE, entries[-KEEP:])
+            if len(entries) > KEEP or picture is not None:
+                _prune_pictures(entries[-KEEP:])
     except ValueError as e:                           # the file is there but unreadable: the feed has stopped
         from uninotifier import failsafe
         failsafe.bug("feed:unreadable", "The web app's Inbox stopped recording", e,
@@ -137,9 +211,9 @@ def _wake_push() -> None:
 
 
 def add_message(kind: str, markdown: str, url: str | None = None, extra: dict | None = None,
-                held: bool = False) -> bool:
+                held: bool = False, picture=None) -> bool:
     title, text = split(markdown)
-    return add(kind, title, text, url, extra=extra, held=held)
+    return add(kind, title, text, url, extra=extra, held=held, picture=picture)
 
 
 def record(kind: str, markdown: str, url: str | None = None, extra: dict | None = None) -> bool:

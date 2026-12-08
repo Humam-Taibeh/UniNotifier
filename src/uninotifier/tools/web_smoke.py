@@ -191,6 +191,7 @@ def _walk_saved_file(page, where: str, problems: list, shots: Path | None, name:
             problems.append(f"{where}: a saved lecture file shows no Open file button in Updates")
             return
         _walk_read_more(page, where, problems, shots, name)
+        _walk_unread(page, where, problems, shots, name)
         if shots:
             page.screenshot(path=str(shots / f"{name}-updates-file.png"))
         try:
@@ -206,6 +207,55 @@ def _walk_saved_file(page, where: str, problems: list, shots: Path | None, name:
             problems.append(f"{where}: Mark as done did not reach Moodle or the card did not say so ({told})")
     finally:
         archive.ARCHIVE_ROOT, archive._ARCHIVE_ROOT_RESOLVED, moodle.http_set_completion, bot_app.set_item_done = keep
+
+
+def _walk_unread(page, where: str, problems: list, shots: Path | None, name: str) -> None:
+    """Updates: opening it marks nothing read; a tap on an update reads it; a problem of the bot is red, offers its
+    picture and no reminder; Mark all read reads the rest and goes away."""
+    from uninotifier import feed
+    feed.add("alert", "The check failed", "Moodle did not answer.", picture=_big_png(), extra={"danger": True})
+    page.reload()
+    try:
+        page.wait_for_selector(".feed.danger.unread", timeout=6000)
+    except Exception:
+        problems.append(f"{where}: a new alert is not shown unread (seen {page.evaluate('app.seenAt')}, "
+                        f"read {page.evaluate('[...app.readIds].length')}, items "
+                        f"{page.evaluate('app.inbox && app.inbox.items.slice(0, 2).map(e => [e.kind, e.at, e.id])')})")
+        return
+    alert = page.locator(".feed.danger.unread").first                # earlier rounds left theirs, read
+    if not alert.locator(".feed-picture").count() or alert.locator(".feed-remind").count() or not alert.locator(".tile.danger").count():
+        problems.append(f"{where}: a problem of the bot is not red with its picture and without a reminder")
+    before = page.locator(".feed.unread").count()
+    if not before or "unread" not in (alert.get_attribute("class") or ""):
+        problems.append(f"{where}: opening Updates marked the new update read")
+    alert.locator(".feed-top strong").click()
+    page.wait_for_timeout(250)
+    if page.locator(".feed.unread").count() != before - 1:
+        problems.append(f"{where}: a tap on an update did not read it")
+    page.locator(".feed.danger .feed-picture").first.click()
+    page.wait_for_timeout(900)
+    size = page.evaluate("(() => { const i = document.querySelector('#sheet img'); const s = document.querySelector('#sheet .sheet');"
+                         " return i && s ? [i.naturalWidth, s.scrollWidth - s.clientWidth] : null; })()")
+    if not size or not size[0] or size[1] > 1:
+        problems.append(f"{where}: the update's picture did not open in its sheet ({size})")
+    elif shots:
+        page.screenshot(path=str(shots / f"{name}-updates-picture.png"))
+    page.keyboard.press("Escape")
+    page.wait_for_timeout(200)
+    feed.add("notification", "A second notice", "Unread until you read it.")
+    page.reload()
+    try:
+        page.wait_for_selector(".feed.unread", timeout=6000)
+    except Exception:
+        second = page.locator(".feed", has_text="A second notice")
+        problems.append(f"{where}: a new update is not shown unread ({second.count()} card, class "
+                        f"{second.first.get_attribute('class') if second.count() else None}, seen "
+                        f"{page.evaluate('app.seenAt')}, newest {page.evaluate('app.inbox && app.inbox.items[0].at')})")
+        return
+    page.locator(".page-head .mini-btn").click()                     # Mark all read
+    page.wait_for_timeout(250)
+    if page.locator(".feed.unread").count() or page.locator(".page-head .mini-btn").count():
+        problems.append(f"{where}: Mark all read left an update unread or kept its button")
 
 
 def _walk_read_more(page, where: str, problems: list, shots: Path | None, name: str) -> None:
@@ -416,6 +466,53 @@ def _walk_picture(page, where: str, problems: list, shots: Path | None, name: st
         page.screenshot(path=str(shots / f"{name}-sheet-picture.png"))
     page.keyboard.press("Escape")
     page.wait_for_timeout(200)
+
+
+def _walk_quizzes(page, where: str, problems: list, shots: Path | None, name: str) -> None:
+    """A course without a midterm: Change marks, No midterm, Add a quiz, save; the course shows the quiz and no
+    midterm. Put back as it was for the next round."""
+    page.evaluate(f"location.hash = '#course/{quote(COURSE)}'")
+    page.wait_for_timeout(700)
+    change = page.locator("#main .marks-card .line.head .text-btn")
+    if not change.count():
+        problems.append(f"{where}: a course with marks has no Change marks button")
+        return
+    change.click()
+    page.wait_for_timeout(500)
+    page.locator("#sheet .seg button").nth(1).click()
+    page.wait_for_timeout(200)
+    page.locator("#sheet .quiz-fields .mini-btn").click()
+    page.wait_for_timeout(200)
+    fields = page.locator("#sheet .quiz-fields .pair-fields input")
+    if fields.count() != 3:
+        problems.append(f"{where}: No midterm did not offer a quiz to type ({fields.count()} fields)")
+        page.keyboard.press("Escape")
+        return
+    fields.nth(0).fill("Invented quiz")
+    fields.nth(1).fill("8")
+    fields.nth(2).fill("10")
+    if shots:
+        page.screenshot(path=str(shots / f"{name}-sheet-quizzes.png"))
+    page.click("#sheet .btn.primary")
+    page.wait_for_timeout(900)
+    first = page.locator("#main .quiz-ask").count()
+    if where.startswith("390px en light") and not first:
+        problems.append(f"{where}: a typed quiz with the same mark as an e-learning one was not asked about")
+    if first:
+        if shots:
+            page.screenshot(path=str(shots / f"{name}-course-quiz-ask.png"))
+        page.locator("#main .quiz-ask .mini-btn.strong").first.click()
+        page.wait_for_timeout(900)
+        if page.locator("#main .quiz-ask").count():
+            problems.append(f"{where}: answering Same quiz did not close the question")
+    lines = " | ".join(page.locator("#main .marks-card .line.kv").all_inner_texts())
+    if "Invented quiz" not in lines or "8 / 10" not in lines or "22 / 30" in lines:
+        problems.append(f"{where}: the quiz typed for a course without a midterm is not shown in its place ({lines})")
+    if shots:
+        page.screenshot(path=str(shots / f"{name}-course-quizzes.png"))
+    page.evaluate(f"""fetch('/api/marks', {{method: 'POST', credentials: 'same-origin', headers: {{'Content-Type': 'application/json'}},
+        body: JSON.stringify({{course: {json.dumps(COURSE)}, parts: {{no_midterm: false, quizzes: []}}}})}})""")
+    page.wait_for_timeout(300)
 
 
 def _walk_edit_reminder(page, where: str, problems: list) -> None:
@@ -730,6 +827,10 @@ def _home() -> Path:
     os.environ.update(UNINOTIFIER_ENV=str(home / ".env"), UNINOTIFIER_DATA=str(data),
                       UNINOTIFIER_SCHEDULE=str(home / "schedule.json"),
                       UNINOTIFIER_ASSETS=str(home / "assets"))          # never your own timetable pictures or logo
+    loaded = sys.modules.get("uninotifier.paths")
+    if loaded is not None and Path(loaded.DATA).resolve() != data.resolve():
+        raise SystemExit("The project's folders were loaded before the throw-away home was set: "
+                         "this run would show and change your own data. Nothing was opened.")
     early = {"start": "08:00", "end": "09:30", "course": COURSE, "course_ar": "مادة مخترعة",
              "section": "1", "mode": "In-Person", "place": "Room 1"}
     late = {"start": "18:00", "end": "19:15", "course": "Another Course", "course_ar": "مادة ثانية",
@@ -740,7 +841,11 @@ def _home() -> Path:
     days["sun"] = days["tue"] = [early, middle, late]            # a campus gap with the guest's timetable (Free together)
     (home / "schedule.json").write_text(json.dumps({"days": days, "course_codes": {"0900101": COURSE}}), encoding="utf-8")
     now = time.time()
-    (data / "saved_items.json").write_text(json.dumps({"deadlines": {
+    (data / "saved_items.json").write_text(json.dumps({
+        "content": {"7-21": {"type": "quiz", "name": "Invented e-learning quiz", "course": COURSE,
+                             "url": "https://moodle.example.invalid/mod/quiz/view.php?id=21"}},
+        "grades": {"quiz-21": {"grade": "8/10"}},                   # the same mark as the quiz _walk_quizzes types
+        "deadlines": {
         "assign-1": {"type": "assign", "name": "Invented Assignment", "course": COURSE,
                      "url": "https://moodle.example.invalid/1", "timestamp": now + 3 * 3600},
         "assign-2": {"type": "assign", "name": "Invented Report", "course": "Another Course",
@@ -819,7 +924,7 @@ def main(argv: list[str] | None = None) -> int:
                 size = page.evaluate("(() => { const i = document.querySelector('.me-card .me-photo'); return i && i.complete ? [i.clientWidth, i.clientHeight, i.naturalWidth] : null; })()")
                 if not size or size[0] != 64 or size[1] != 64 or not size[2] or "سامي المخترع" not in page.locator(".me-card").inner_text():
                     problems.append(f"{where}: Me does not show the name and the photo in its circle ({size})")
-                for route, button in (("today", ".head-actions .icon-btn.ink"),):
+                for route, button in (("reminders", ".head-actions .icon-btn.ink"),):
                     page.evaluate(f"location.hash = '#{route}'")
                     page.wait_for_timeout(400)
                     page.click(button)
@@ -841,6 +946,7 @@ def main(argv: list[str] | None = None) -> int:
                     _walk_glass_bar(page, where, problems, shots, f"{width}-{lang}-{theme}")
                 _walk_devices(page, where, problems, shots, f"{width}-{lang}-{theme}", width < 960)
                 _walk_edit_reminder(page, where, problems)
+                _walk_quizzes(page, where, problems, shots, f"{width}-{lang}-{theme}")
                 _walk_picture(page, where, problems, shots, f"{width}-{lang}-{theme}")
                 _walk_guest(page, where, problems, shots, f"{width}-{lang}-{theme}")
                 _walk_register(page, where, problems, shots, f"{width}-{lang}-{theme}")

@@ -34,6 +34,7 @@ TOPICS = ("test_cambridge",
           "test_web",
           "test_web_review",
           "test_profile",
+          "test_updates",
           "test_phone")
 
 

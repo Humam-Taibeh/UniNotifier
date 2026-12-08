@@ -291,8 +291,113 @@ def set_coursework(course: dict, got: float, out_of: float) -> None:
     course["marks"] = {COURSEWORK: got}
 
 
+MAX_QUIZZES = 10
+QUIZ_NAME = 40                                   # characters of a quiz's name
+
+
+def set_parts(course: dict, no_midterm: bool, quizzes: list) -> None:
+    """A course without a midterm, and the quizzes you typed for it ({"name", "got", "out_of"} each; marks the
+    e-learning site does not hold, as quizzes in the lecture). Raises InputError on anything else."""
+    if not isinstance(no_midterm, bool) or not isinstance(quizzes, list) or len(quizzes) > MAX_QUIZZES:
+        raise InputError(f"Up to {MAX_QUIZZES} quizzes.")
+    kept = []
+    for n, quiz in enumerate(quizzes, 1):
+        got, out_of = (quiz.get("got"), quiz.get("out_of")) if isinstance(quiz, dict) else (None, None)
+        if any(isinstance(v, bool) or not isinstance(v, (int, float)) for v in (got, out_of)) or not 0 < out_of <= 100:
+            raise InputError(f"Quiz {n}: type its mark and what it is out of.")
+        if not 0 <= got <= out_of:
+            raise InputError(f"Quiz {n}: the mark cannot be more than what it is out of.")
+        name = quiz.get("name") if isinstance(quiz.get("name"), str) else ""
+        kept.append({"name": " ".join(name.split())[:QUIZ_NAME] or f"Quiz {n}", "got": float(got), "out_of": float(out_of)})
+    course["no_midterm"], course["quizzes"] = no_midterm, kept
+
+
+LINK_ANSWERS = ("same", "separate")
+
+
+def set_link(course: dict, asked: dict, answer: str) -> None:
+    """Your answer to the question breakdown() asked (`asked`, one of its "ask"): "same" (counted once, as you typed
+    it) or "separate" (both count). The answer remembers which typed quiz and which marks it was about: when either
+    changes, the question comes back instead of a stale answer counting a quiz twice or not at all."""
+    if answer not in LINK_ANSWERS:
+        raise InputError("Answer same or separate.")
+    course.setdefault("quiz_links", {})[asked["key"]] = {
+        "answer": answer, "typed": asked["typed"], "online": {"got": asked["got"], "out_of": asked["out_of"]}}
+
+
+def _own(course: dict, parts: dict) -> list[tuple[float, float]]:
+    """(got, out of) of every part you have a mark in outside the coursework total: the midterm and the quizzes."""
+    mid = parts["midterm"]
+    return ([(mid["got"], mid["out_of"])] if mid else []) + [(q["got"], q["out_of"]) for q in parts["quizzes"] + parts["online"]]
+
+
+def _same_mark(a, b) -> bool:
+    try:
+        return abs(float(a["got"]) - float(b["got"])) <= 1e-9 and abs(float(a["out_of"]) - float(b["out_of"])) <= 1e-9
+    except (KeyError, TypeError, ValueError):
+        return False
+
+
+def breakdown(course: dict, online: list[dict] | None = None) -> dict:
+    """A course's marks part by part, as the university gives them: the midterm (or, without one, the quizzes you
+    typed), the quizzes the e-learning site marked (`online`: {"key", "name", "got", "out_of"}, read by the check),
+    participation (the rest of the coursework), the final (the official mark less the coursework). The coursework
+    total you copied from the site is the truth: when your own parts add up to more than it, `mismatch` says so
+    and participation is not guessed. An e-learning quiz with the same mark as one you typed is asked about
+    (`ask`) and not counted until you answer; one you called the same is not counted twice."""
+    work = coursework(course)
+    no_mid = bool(course.get("no_midterm"))
+    mid = course.get("midterm") if isinstance(course.get("midterm"), dict) and not no_mid else None
+    quizzes = [q for q in course.get("quizzes") or [] if isinstance(q, dict)]
+    links = course.get("quiz_links") if isinstance(course.get("quiz_links"), dict) else {}
+    counted, ask = [], []
+    free = list(range(len(quizzes)))                 # typed quizzes not yet paired with an e-learning one (one to one)
+    for quiz in online or []:
+        link = links.get(quiz["key"])
+        if not (isinstance(link, dict) and link.get("answer") in LINK_ANSWERS and _same_mark(link.get("online"), quiz)):
+            link = None                              # never answered, or the e-learning mark changed since
+        if link and link["answer"] == "same":
+            at = next((i for i in free if quizzes[i]["name"] == link["typed"] and _same_mark(quizzes[i], quiz)), None)
+            if at is not None:
+                free.remove(at)
+                continue
+        rejected = link["typed"] if link and link["answer"] == "separate" else None
+        candidates = [i for i in free if _same_mark(quizzes[i], quiz) and quizzes[i]["name"] != rejected]
+        if candidates:
+            free.remove(candidates[0])
+            ask.append({**quiz, "typed": quizzes[candidates[0]]["name"]})
+            continue
+        counted.append(quiz)
+    own = [(mid["got"], mid["out_of"])] if mid else []
+    own += [(q["got"], q["out_of"]) for q in quizzes + counted]
+    own_got, own_out = sum(g for g, _ in own), sum(o for _, o in own)
+    # what the course list shows: the site's coursework, else every part known so far added up (28/30 + 2/5 = 30/35)
+    sofar = {"got": work[0], "out_of": work[1]} if work else {"got": own_got, "out_of": own_out} if own else None
+    participation = mismatch = final = None
+    eps = 1e-9
+    if work and own:
+        rest_got, rest_out = work[0] - own_got, work[1] - own_out
+        if rest_got < -eps or rest_out < -eps or rest_got > rest_out + eps or (rest_out <= eps and abs(rest_got) > eps):
+            mismatch = {"own": own_got, "own_out": own_out, "site": work[0], "site_out": work[1]}
+        elif rest_out > eps:
+            participation = {"got": rest_got, "out_of": rest_out}
+    official = course.get("portal_grade")
+    syllabus = course.get("syllabus") or []
+    last = final_part(syllabus) if syllabus else None
+    complete = bool(work and last and abs(work[1] - (100.0 - last[1])) <= eps)     # every part before the final has its mark
+    if complete and isinstance(official, (int, float)) and -eps <= official - work[0] <= 100.0 - work[1] + eps:
+        final = {"got": float(official) - work[0], "out_of": 100.0 - work[1]}
+    return {"no_midterm": no_mid, "midterm": {"got": mid["got"], "out_of": mid["out_of"]} if mid else None,
+            "quizzes": quizzes, "online": counted, "ask": ask, "sofar": sofar,
+            # the coursework is exactly the midterm: saved by mistake (Change marks once filled it with the midterm)
+            "suspect": bool(work and mid and _same_mark({"got": work[0], "out_of": work[1]}, mid)), "participation": participation, "final": final, "mismatch": mismatch}
+
+
 def clear_coursework(course: dict) -> None:
+    """Clear marks: the coursework and the quizzes you typed go (the e-learning site's stay, they are its own)."""
     course["syllabus"], course["marks"] = None, {}
+    if course.get("quizzes") or course.get("quiz_links"):
+        course["quizzes"], course["quiz_links"] = [], {}
 
 
 def coursework(course: dict) -> tuple[float, float] | None:
@@ -305,13 +410,15 @@ def coursework(course: dict) -> tuple[float, float] | None:
     return sum(marks.get(n, 0) for n, _ in others), sum(w for n, w in others if n in marks)
 
 
-def ceiling(course: dict) -> float:
+def ceiling(course: dict, online: list[dict] | None = None) -> float:
     """The highest mark the course can still end on: 100 minus what was already lost in the
-    parts that have a mark (coursework 30 of 50 leaves 80 at best). 100 without a syllabus."""
+    parts that have a mark (coursework 30 of 50 leaves 80 at best). Without the coursework from the site, what was
+    lost in the midterm and every quiz known (typed, or marked on e-learning: `online`) counts: 28/30 and 2/5
+    leave 95 at best."""
     syllabus = course.get("syllabus")
     if not syllabus:
-        mid = course.get("midterm")                  # the midterm alone (until the coursework total is known and takes over)
-        return float(max(0.0, 100.0 - max(mid["out_of"] - mid["got"], 0.0))) if mid else 100.0
+        lost = sum(max(o - g, 0.0) for g, o in _own(course, breakdown(course, online)))
+        return float(max(0.0, 100.0 - lost))
     marks = course.get("marks") or {}
     return float(sum(min(marks.get(name, weight), weight) for name, weight in syllabus))
 

@@ -4,6 +4,20 @@ What is new, in plain words, for the people who use UniNotifier. The bot shows t
 does not have yet when it tells its owner that a new version is ready (newest first; one entry is
 `## YYYY-MM-DD — Title`, then the text). The full list of changes is in [CHANGELOG.md](CHANGELOG.md).
 
+## 2026-12-07 — Your attendance, day by day
+- **Quizzes for any course**: type the quizzes from the lecture in any course, and tap a quiz from e-learning to open it on Moodle.
+- **Your marks added up**: the course list shows everything so far together (30/35), and the best mark you can still reach counts every quiz.
+- **Your e-learning quizzes in the course**: their marks appear by themselves. If one has the same mark as a quiz you typed, the app asks whether it is the same quiz.
+- **Your marks, part by part**: open a course to see the midterm, participation and the final exam. No midterm in a course? Say so under Change marks and type your quizzes.
+- **Course names in one language**: your transcript and plan no longer mix English and Arabic names in one list.
+- **No lectures during the finals**: Today says it is the finals season, and the next term's timetable appears only after your last final mark is out.
+- **Absences now has two tables**: every lecture of a course with its date and day and whether you were there, and each week with its days.
+
+## 2026-12-07 — Updates you read yourself
+- **Unread stays unread until you tap it** (or press Mark all read), and unread updates stand out.
+- **Pictures**: an update that came with a screenshot has a Picture button. A problem of the bot shows in red.
+- **The right buttons**: a lecture offers Join and Attendance record; a reminder from a doctor's message keeps the whole message.
+
 ## 2026-12-07 — Your name and photo on Me
 - **Me shows your name and photo** as Moodle has them (initials when there is no photo), the GPA reads in two tidy lines, and a postponed term says Postponed.
 

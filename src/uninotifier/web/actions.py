@@ -149,9 +149,15 @@ def attend_day(request: dict, now: float | None = None) -> tuple[bool, str]:
 
 def marks(request: dict) -> tuple[bool, str]:
     """Your marks before the final in one course, typed by you (as the GPA screen's Coursework on Slack):
-    {"course": name, "got": 42, "out_of": 60} — the final is the rest of the 100 — or {"course": name, "clear": true}."""
+    {"course": name, "got": 42, "out_of": 60} — the final is the rest of the 100 — or {"course": name, "clear": true}.
+    With "parts": {"no_midterm": bool, "quizzes": [{"name", "got", "out_of"}]} (gpa.set_parts) the course's own
+    parts are saved too, or alone when no coursework is sent."""
     from uninotifier import gpa
     course = request.get("course")
+    online = []
+    if "quiz" in request and isinstance(course, str):            # read before the lock: saved_items.json is big
+        from uninotifier.web import data
+        online = data.online_quizzes(data._saved_state(), course)
     with gpa.lock:
         state = gpa.load()
         found = state["courses"].get(course) if isinstance(course, str) else None
@@ -161,6 +167,17 @@ def marks(request: dict) -> tuple[bool, str]:
             found["grade"] = None
         elif request.get("clear") is True:
             gpa.clear_coursework(found)
+        elif "quiz" in request:                                   # "is the quiz you typed this e-learning one?"
+            quiz = request.get("quiz")
+            asked = {q["key"]: q for q in gpa.breakdown(found, online)["ask"]}
+            if not isinstance(quiz, dict) or not isinstance(quiz.get("key"), str) or quiz["key"] not in asked:
+                return False, "That quiz is not waiting for an answer."
+            try:
+                gpa.set_link(found, asked[quiz["key"]], quiz.get("answer"))
+            except gpa.InputError as e:
+                return False, str(e)
+        elif "parts" in request and "got" not in request:
+            pass
         else:
             got, out_of = request.get("got"), request.get("out_of")
             if any(isinstance(v, bool) or not isinstance(v, (int, float)) for v in (got, out_of)):
@@ -170,6 +187,14 @@ def marks(request: dict) -> tuple[bool, str]:
             if not 0 <= got <= out_of:
                 return False, "Your marks cannot be more than what they are out of."
             gpa.set_coursework(found, float(got), float(out_of))
+        if "parts" in request:
+            parts = request.get("parts")
+            if not isinstance(parts, dict):
+                return False, "Those marks are not known."
+            try:
+                gpa.set_parts(found, parts.get("no_midterm", False), parts.get("quizzes", []))
+            except gpa.InputError as e:
+                return False, str(e)
         gpa.save(state)
     return True, ""
 

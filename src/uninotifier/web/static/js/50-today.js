@@ -62,6 +62,8 @@ function stepper(course, a) {
 function marksSummary(m) {
   if (!m) return ["—", t("noMarks")];
   if (m.grade !== null && m.grade !== undefined && !m.typed) return [num(m.grade), m.official ? t("finalMark") : t("yourMark")];
+  const sofar = m.parts && m.parts.sofar;                // the site's coursework, else every part known added up
+  if (sofar) return [`${num(sofar.got)}/${num(sofar.out_of)}`, t("soFar")];
   if (m.coursework) return [`${num(m.coursework.got)}/${num(m.coursework.out_of)}`, t("soFar")];
   if (m.midterm) return [`${num(m.midterm.got)}/${num(m.midterm.out_of)}`, t("midterm")];
   if (m.grade !== null && m.grade !== undefined) return [num(m.grade), t("typedMark")];
@@ -181,7 +183,7 @@ function todayWeekSwitch() {
 }
 
 function topActions() {
-  return [plusButton()];
+  return [];                       // a new reminder is made from Reminders (or from an update), not from the top of Today
 }
 
 function reminderLine(r) {
@@ -207,6 +209,9 @@ function viewToday(d) {
   const main = h("div", { class: "col" },
     d.registration_open ? enter(h("a", { href: "#register", class: "banner reg-banner" },
       h("span", { class: "grow" }, h("strong", { text: t("regBannerTitle") }), h("span", { class: "muted small", text: t("regBannerSub") })),
+      icon("chevron", 16)), i++) : null,
+    d.lectures_off === "exams" ? enter(h("a", { href: "#grades", class: "banner term-done" },
+      h("span", { class: "grow" }, h("strong", { text: t("examsTitle") }), h("span", { class: "muted small", text: t("examsSub") })),
       icon("chevron", 16)), i++) : null,
     d.term_done ? enter(h("a", { href: "#grades", class: "banner term-done" },
       h("span", { class: "grow" }, h("strong", { text: t("termDoneTitle") }), h("span", { class: "muted small", text: t("termDoneSub", { n: d.term_done.total }) })),

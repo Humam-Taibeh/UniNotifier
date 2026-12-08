@@ -22,7 +22,7 @@ function renderSheet() {
   if (!app.sheet) { holder.replaceChildren(); return; }
   const s = app.sheet;
   const body = s.kind === "marks" ? sheetMarks(s) : s.kind === "picture" ? sheetPicture(s)
-    : s.kind === "code" ? sheetCode(s) : s.kind === "signin" ? sheetSignin(s) : s.kind === "device" ? sheetDevice(s) : s.kind === "info" ? sheetInfo(s) : s.kind === "regclash" ? sheetRegClash(s) : s.kind === "regconfirm" ? sheetRegConfirm(s) : s.kind === "limit" ? sheetLimit(s) : sheetReminder(s);
+    : s.kind === "code" ? sheetCode(s) : s.kind === "signin" ? sheetSignin(s) : s.kind === "device" ? sheetDevice(s) : s.kind === "info" ? sheetInfo(s) : s.kind === "regclash" ? sheetRegClash(s) : s.kind === "feedpic" ? sheetFeedPicture(s) : s.kind === "regconfirm" ? sheetRegConfirm(s) : s.kind === "limit" ? sheetLimit(s) : sheetReminder(s);
   holder.replaceChildren(
     h("div", { class: "scrim", onClick: closeSheet }),
     h("section", { class: "sheet", role: "dialog", "aria-modal": "true", "aria-label": body.label },
@@ -282,6 +282,21 @@ function sheetPicture(s) {
       h("button", { type: "button", class: "btn", onClick: closeSheet, text: t("close") }))) };
 }
 
+function sheetFeedPicture(s) {
+  /* The picture an update was sent with, as the bot saw it (press and hold to save it on a phone). */
+  if (!s.started) {
+    s.started = true;
+    fileAsDataUrl("/api/picture/" + encodeURIComponent(s.id)).then((url) => { s.url = url; s.failed = !url; })
+      .catch(() => { s.failed = true; }).finally(() => { if (app.sheet === s) renderSheet(); });
+  }
+  return { label: t("showPicture"), el: h("div", { class: "sheet-body" },
+    h("h2", { dir: "auto", text: s.title }),
+    s.url ? h("img", { class: "timetable-img", src: s.url, alt: s.title })
+      : s.failed ? h("p", { class: "muted", text: t("pictureGone") }) : h("div", { class: "loading" }, h("span", { class: "spinner" })),
+    s.url ? h("p", { class: "muted small", text: t("holdToSave") }) : null,
+    h("button", { type: "button", class: "btn", onClick: closeSheet, text: t("close") })) };
+}
+
 function sheetLimit(s) {
   /* How many absences a course allows: the rule's number, unless your instructor says otherwise. */
   const save = async (limit) => {
@@ -311,8 +326,10 @@ function sheetMarks(s) {
   select.addEventListener("change", () => {
     s.course = select.value;
     const c = grades.find((x) => x.name === s.course);
-    const base = c && (c.coursework || c.midterm);
-    s.got = base ? base.got : ""; s.out_of = base ? base.out_of : "";
+    const base = c && c.coursework;
+    s.got = s.got0 = base ? base.got : ""; s.out_of = s.out0 = base ? base.out_of : "";
+    s.no_midterm = !!(c && c.parts && c.parts.no_midterm);
+    s.quizzes = (c && c.parts && c.parts.quizzes || []).map((q) => ({ ...q }));
     renderSheet();
   });
   const got = h("input", { type: "number", inputmode: "decimal", class: "field", min: 0, max: 99, step: "0.5", "aria-label": t("beforeFinal") });
@@ -323,8 +340,15 @@ function sheetMarks(s) {
   outOf.addEventListener("input", () => { s.out_of = outOf.value; });
   const save = async (clear) => {
     if (app.busy.marks) return;
-    const payload = clear ? { course: s.course, clear: true } : { course: s.course, got: Number(s.got), out_of: Number(s.out_of) };
-    if (!clear && (s.got === "" || s.out_of === "")) { notify(t("typeMarks")); return; }
+    const quizzes = (s.quizzes || []).map((q) => ({ name: q.name || "", got: Number(q.got), out_of: Number(q.out_of) }));
+    if (!clear && (s.quizzes || []).some((q) => String(q.got).trim() === "" || String(q.out_of).trim() === "")) { notify(t("typeMarks")); return; }
+    const own = { no_midterm: !!s.no_midterm, quizzes };          // quizzes in any course: part of participation
+    const empty = (v) => String(v === undefined || v === null ? "" : v).trim() === "";
+    if (!clear && empty(s.got) !== empty(s.out_of)) { notify(t("typeMarks")); return; }
+    // the coursework goes only when you changed it: saving quizzes alone keeps a detailed syllabus as it is
+    const typed = !empty(s.got) && (String(s.got) !== String(s.got0) || String(s.out_of) !== String(s.out0));
+    const payload = clear ? { course: s.course, clear: true }
+      : typed ? { course: s.course, got: Number(s.got), out_of: Number(s.out_of), parts: own } : { course: s.course, parts: own };
     app.busy.marks = true;
     try {
       const answer = await post("/api/marks", payload);
@@ -348,9 +372,32 @@ function sheetMarks(s) {
     h("span", { class: "label", text: t("beforeFinal") }),
     h("div", { class: "pair-fields" }, got, h("span", { class: "muted", text: t("outOf") }), outOf),
     h("p", { class: "muted", text: t("needNote") }),
+    segmented(t("partsMidterm"), [[false, t("partsHasMid")], [true, t("partsNoMid")]], !!s.no_midterm, (v) => { s.no_midterm = v; renderSheet(); }),
+    quizFields(s),
     h("div", { class: "btn-row" },
       h("button", { type: "button", class: "btn primary", onClick: () => save(false), text: t("attendSave") }),
       h("button", { type: "button", class: "btn", onClick: () => save(true), text: t("clearMarks") }))) };
+}
+
+function quizFields(s) {
+  /* The quizzes of a course without a midterm, typed by you (up to 10): a name, the mark, what it is out of. */
+  s.quizzes = s.quizzes || [];
+  const field = (q, key, attrs) => {
+    const input = h("input", { class: "field", ...attrs });
+    input.value = q[key] === undefined || q[key] === null ? "" : q[key];
+    input.addEventListener("input", () => { q[key] = input.value; });
+    return input;
+  };
+  return h("div", { class: "stack quiz-fields" }, h("span", { class: "label", text: t("partsQuizzes") }),
+    h("p", { class: "muted small", text: t("partsQuizzesNote") }),
+    s.quizzes.map((q, n) => h("div", { class: "pair-fields" },
+      field(q, "name", { type: "text", maxlength: 40, "aria-label": t("partsQuizName"), placeholder: `${t("partsQuizName")} ${n + 1}` }),
+      field(q, "got", { type: "number", inputmode: "decimal", min: 0, max: 100, step: "0.5", "aria-label": t("beforeFinal") }),
+      h("span", { class: "muted", text: t("outOf") }),
+      field(q, "out_of", { type: "number", inputmode: "decimal", min: 1, max: 100, step: "1", "aria-label": t("outOf") }),
+      h("button", { type: "button", class: "text-btn", onClick: () => { s.quizzes.splice(n, 1); renderSheet(); }, text: t("partsRemove") }))),
+    s.quizzes.length < 10 ? h("button", { type: "button", class: "mini-btn", onClick: () => { s.quizzes.push({ name: "", got: "", out_of: "" }); renderSheet(); },
+      text: t("partsAddQuiz") }) : null);
 }
 
 function remindSheet(note, dueAt) {

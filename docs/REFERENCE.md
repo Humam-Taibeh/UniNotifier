@@ -931,7 +931,11 @@ browser has them; never with Reduce motion). Each thing has one home:
   A banner counts the updates that are new since you last opened Updates. **Did you attend today?** comes once the day's
   last counted lecture is over (the day of the last three still unanswered): All, None, or Missed some (tap the
   ones you missed) — one save for the whole day, `attendance.record_day`, as Slack's 🎒 question records it.
-  Coming up lists the tasks due later. A Today / Week switch and + (a new reminder) sit on top; refreshing is only in Settings.
+  Coming up lists the tasks due later. A Today / Week switch sits on top (a new reminder is made from Reminders or
+  an update); refreshing is only in Settings. After the term (`data.lectures_off`): in the finals season (Finals
+  Watch on, or some marks out but not all) Today shows no lectures and no Did you attend?, with a Finals season
+  banner; once every mark is out it stays so while the timetable is the one in force when the season began
+  (`term_end.json`), so a next term's timetable published during the exams shows only after the last final.
 - **Week**: the timetable one day at a time (a day picker, today marked), each lecture with its room or online.
   🖼️ Timetable picture opens the same files as Slack's Weekly Timetable button (`/api/timetable.png` and `.pdf`,
   `data.timetable_file`: yours in `assets/` when you keep one, else the drawn one, never one of each): the picture
@@ -939,11 +943,29 @@ browser has them; never with Reduce motion). Each thing has one home:
 - **Courses**: each course of the term (the timetable's, then any other in `gpa.json`) with its next lecture, the
   one thing it needs from you (an absence limit close, or the nearest task) and its marks so far; the colour bar is
   olive when fine, amber when it needs you soon. **One course** has everything about it on one page: the next
-  lecture, the absences with one more / one fewer (`attendance.adjust`), the marks (midterm from the Midterm
-  Watch, your marks before the final, the official mark) with the best it can still reach (`gpa.ceiling`) and
+  lecture, the absences with one more / one fewer (`attendance.adjust`), the marks part by part (`gpa.breakdown`:
+  the coursework you copied from the site, the midterm from the Midterm Watch, or for a course marked "no midterm"
+  the quizzes you typed (`gpa.set_parts`, up to 10, stored as `no_midterm` and `quizzes` in `gpa.json`),
+  participation as the rest of the coursework, the final exam as the official mark less the coursework; when your
+  own parts add up to more than the site's coursework the page says so and the site's figure stays the one used;
+  e-learning quizzes the check already read (`data.online_quizzes`, from `saved_items.json` "grades") count too,
+  and one with the same mark as a typed quiz asks "same quiz?" (`gpa.set_link`: same counts it once, separate
+  counts both; not counted until answered); Clear marks also clears the typed quizzes; typed quizzes are taken for any course, as part of participation;
+  every e-learning quiz of the course is listed and opens on Moodle (`data.course_quizzes`); without the site's
+  coursework the course list shows the parts known added up (`breakdown` "sofar") and `gpa.ceiling` takes off what
+  was lost in the midterm and every quiz; a coursework equal to the midterm is pointed out; an "i" explains it) with the best it can still reach (`gpa.ceiling`) and
   Change marks, its open tasks (each with Remind me), and the latest updates that name it.
 - **Updates**: what the bot told you lately (the feed below), grouped New / Today / Earlier, filtered by Messages,
-  Moodle, Marks or Other; each with Open and Remind me; Mark all read. What was seen is remembered on the device.
+  Moodle, Marks or Other. New holds what is unread: an update is read when you tap it (`markOneRead`, the ids kept on
+  the device as `readUpdates`) or with Mark all read (`seenUpdates`, shown only while something is unread); opening
+  Updates never marks anything. Buttons by kind: a problem of the bot (`alert`, from `failsafe` and the check's error
+  alerts, `danger` in the entry) is red with its Picture only; a lecture about to start (`lecture`) has Join and
+  Attendance record; notices, messages, Moodle items and marks have Picture, Open and Remind me, and a reminder from
+  a message or a notice carries all its words. Pictures: `notifier._request` hands the picture a call sends (a photo,
+  a file, an album's first) to the feed when it keeps the words for the app (`_for_app`, `held`); a picture sent alone
+  joins the entry kept in the last `ATTACH_WINDOW` seconds. Kept in `data/feed_pictures/<entry id>.png|jpg`, only
+  when the bytes are a PNG or JPEG under `PICTURE_MAX`, pruned with their entries, served at
+  `GET /api/picture/<entry id>` by the entry (never a path from the request) as the type the bytes say.
   A Moodle item the check saved also has **Open file** and, when the activity has Moodle's own toggle, **Mark as
   done**. The feed keeps the file relative to the archive and the activity's id (`notify.app_extra`, checked again by
   `feed._extra`: never absolute, never climbing out); the app sees only the file's name and whether it is done.
@@ -982,9 +1004,11 @@ browser has them; never with Reduce motion). Each thing has one home:
   new time is a new delivery, the same time keeps its notices — snooze an hour, delete), + New reminder in a sheet with quick times (in an
   hour, tonight, tomorrow, before it is due, the next campus day, before the next lecture, or one you pick), kept
   in the bot's own `reminders.json` through `reminders.py`; and every open task with Remind me.
-- **Attendance**: Did you attend? when it is due; Record a whole day (any day of the last 14 with counted
-  lectures: tap the ones you missed, save once; answering a day again replaces its answer); every course's
-  absences with one more / one fewer.
+- **Attendance**: Did you attend? when it is due; every course's absences with one more / one fewer; then
+  *Lecture by lecture* (each course's lectures with date, day and present, absent or not answered) and *Week by
+  week* (Sunday first, newest open), both from `data.attendance_history`: every day with counted lectures since the
+  first answer kept (at most `HISTORY_DAYS` back), up to the last one that is over, absent where you said so,
+  present on an answered day, not answered otherwise.
 - **Transcript & balance**: the tuition balance and every term (its average and the cumulative, each course's
   mark) from the portal answers the bot keeps (`portal_cache/`, the same saved copies Slack answers from) —
   nothing is read from the portal here.

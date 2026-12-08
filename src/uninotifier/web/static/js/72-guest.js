@@ -175,9 +175,10 @@ function togetherSection(g) {
   parts.push(h("p", { class: "muted small together-facts", text: tg.both_days.length ? t("bothDays", { d: days(tg.both_days) }) : t("noBothDays") }),
     togetherWeek(tg));
   if (tg.shared && tg.shared.length) {
+    const nm = oneLang(tg.shared, (c) => c.name_en, (c) => c.name_ar);
     parts.push(sectionTitle(t("sharedTitle")), card({ class: "card list" }, tg.shared.map((c) => h("div", { class: "row" },
       h("span", { class: "tile olive" }, icon("courses", 16)),
-      rowText(inLang(c.name_en, c.name_ar) || c.code,
+      rowText(nm(c) || c.code,
         c.same_section === true ? t("sameSection") : c.same_section === false ? t("otherSection") : null)))));
   }
   return parts;
@@ -194,11 +195,12 @@ function thisTermCard(r) {
     sectionTitle(t("termMarksTitle")),
     h("p", { class: "muted small together-facts", text: t("publishedOf", { a: out.length, b: term.courses.length })
       + (avg !== null ? " · " + t("avgSoFar", { x: fmtNumber(avg, 1) + " (≈ " + (avg / 25).toFixed(2) + " / 4)" }) : "") }),
-    card({ class: "card list" }, term.courses.map((c) => {
+    card({ class: "card list" }, term.courses.map((c, _n, all) => {
+      const nm = oneLang(all, (x) => x.name_en, (x) => x.name_ar);
       const has = c.mark !== null && c.mark !== undefined;
       const low = has && Number(c.mark) < (r.pass_mark || 50);
       return h("div", { class: "row bar-row" },
-        h("span", { class: "body" }, h("span", { class: "title", dir: "auto", text: inLang(c.name_en, c.name_ar) }),
+        h("span", { class: "body" }, h("span", { class: "title", dir: "auto", text: nm(c) }),
           h("span", { class: "bar" + (low ? " amber" : "") }, h("i", { style: `width:${has ? Math.max(0, Math.min(100, Number(c.mark))) : 0}%` }))),
         h("span", { class: "end num" + (!has ? " muted" : low ? " danger" : ""), text: has ? num(c.mark) : t("notOut") }));
     })));
@@ -237,9 +239,9 @@ function guestRecord(g) {
   } else if (tab === "terms") {
     if (r.owed && r.owed.length) {
       parts.push(enter(h("section", { class: "stack" }, sectionTitle(t("owedTitle")),
-        card({ class: "card list" }, r.owed.map((c) => h("div", { class: "row" },
+        card({ class: "card list" }, r.owed.map((c, _n, all) => h("div", { class: "row" },
           h("span", { class: "tile amber" }, icon("cross", 16)),
-          rowText(inLang(c.name_en, c.name_ar), [termName(c.term || ""), c.retaking ? t("retakingNow") : ""].filter(Boolean).join(" · ")),
+          rowText(oneLang(all, (x) => x.name_en, (x) => x.name_ar)(c), [termName(c.term || ""), c.retaking ? t("retakingNow") : ""].filter(Boolean).join(" · ")),
           h("span", { class: "end num danger", text: num(c.mark) }))))), i++));
     }
     parts.push(enter(termsSection(r.terms), i++));

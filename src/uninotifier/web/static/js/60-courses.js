@@ -83,18 +83,29 @@ function viewCourse(cs, name) {
   }
   const m = c.marks;
   if (m) {
-    const lines = [];
-    if (m.midterm) lines.push([t("midtermRow"), `${num(m.midterm.got)} / ${num(m.midterm.out_of)}`]);
-    if (m.coursework) lines.push([t("courseworkRow"), `${num(m.coursework.got)} / ${num(m.coursework.out_of)}`]);
-    if (m.grade !== null && m.grade !== undefined) lines.push([m.official ? t("officialRow") : m.typed ? t("typedMark") : t("yourMark"), `${num(m.grade)} / 100`]);
+    const lines = marksLines(m);
+    const mismatch = m.parts && m.parts.mismatch;
     parts.push(enter(card({ class: "card marks-card", "aria-label": t("marksSoFar") },
-      h("div", { class: "line head" }, h("strong", { text: t("marksSoFar") }),
+      h("div", { class: "line head" }, h("strong", {}, t("marksSoFar"), infoButton("marksSoFar")),
         h("button", { type: "button", class: "text-btn", onClick: () => openMarks(m.key), text: t("changeMarks") })),
+      (m.parts && m.parts.ask || []).map((q) => h("div", { class: "note quiz-ask" },
+        h("p", { text: t("partsAsk", { typed: q.typed, name: q.name, mark: `${num(q.got)} / ${num(q.out_of)}` }) }),
+        h("div", { class: "btn-row" },
+          h("button", { type: "button", class: "mini-btn strong", onClick: () => answerQuiz(m.key, q.key, "same"), text: t("partsSame") }),
+          h("button", { type: "button", class: "mini-btn", onClick: () => answerQuiz(m.key, q.key, "separate"), text: t("partsSeparate") })))),
+      m.parts && m.parts.suspect && m.coursework ? h("p", { class: "note amber", text: t("partsSuspect", { x: `${num(m.coursework.got)} / ${num(m.coursework.out_of)}` }) }) : null,
+      mismatch ? h("p", { class: "note amber", text: t("partsMismatch", { own: `${num(mismatch.own)} / ${num(mismatch.own_out)}`, site: `${num(mismatch.site)} / ${num(mismatch.site_out)}` }) }) : null,
       lines.length ? lines.map(([k, v], n) => h("div", { class: "line kv" }, h("span", { text: k }), h("span", { class: "num", text: v }),
         m.typed && n === lines.length - 1 ? h("button", { type: "button", class: "text-btn", onClick: () => removeTyped(m.key), text: t("removeTyped") }) : null))
         : h("p", { class: "muted", text: t("noMarks") }),
       h("div", { class: "line foot-line" }, h("span", {}, `${t("bestReach")}: `, h("b", { text: num(m.ceiling) })),
         link("#need/" + encodeURIComponent(m.key), t("need")))), i++));
+  }
+  if (c.quizzes && c.quizzes.length) {
+    parts.push(enter(h("section", { class: "stack" }, sectionTitle(t("quizzesTitle"), infoButton("quizzesTitle")),
+      card({ class: "card list quiz-list" }, c.quizzes.map((q) => row({ href: safeUrl(q.url) },
+        h("span", { class: "tile " + (q.got === null ? "" : "olive") }, icon("check", 18)),
+        rowText(q.name, q.got === null ? t("quizNotMarked") : `${num(q.got)} / ${num(q.out_of)}`))))), i++));
   }
   parts.push(enter(h("section", { class: "stack" }, sectionTitle(t("toDo")),
     card({ class: "card list" }, c.tasks.length ? c.tasks.map((task) => h("div", { class: "row-wrap" }, taskRow(task, now),
@@ -107,6 +118,33 @@ function viewCourse(cs, name) {
         rowText(feedTitle(e), fmtSpan(e.at - Date.now() / 1000)))))), i++));
   }
   return h("div", { class: "page narrow" }, parts);
+}
+
+function marksLines(m) {
+  /* A course's marks part by part, as the university gives them: the coursework (as the site has it), the midterm or
+     the quizzes typed for a course without one, participation (the rest of the coursework), the final exam (the
+     course mark less the coursework) and the course mark. A part not known yet is left out. */
+  const p = m.parts || {};
+  const of = (x) => `${num(x.got)} / ${num(x.out_of)}`;
+  const lines = [];
+  if (m.coursework) lines.push([t("courseworkRow"), of(m.coursework)]);
+  if (p.no_midterm) lines.push([t("partsMidterm"), t("partsNoMid")]);
+  else if (m.midterm) lines.push([t("partsMidterm"), of(m.midterm)]);
+  (p.quizzes || []).forEach((q) => lines.push([q.name, of(q)]));
+  (p.online || []).forEach((q) => lines.push([t("partsOnline", { x: q.name }), of(q)]));
+  if (p.participation) lines.push([t("partsParticipation"), of(p.participation)]);
+  if (p.final) lines.push([t("partsFinal"), of(p.final)]);
+  if (m.grade !== null && m.grade !== undefined) lines.push([m.official ? t("partsTotal") : m.typed ? t("typedMark") : t("yourMark"), `${num(m.grade)} / 100`]);
+  return lines;
+}
+
+async function answerQuiz(course, key, answer) {
+  /* "Is the quiz you typed this e-learning one?": same (counted once, as typed) or different (both count). */
+  try {
+    const answer_ = await post("/api/marks", { course, quiz: { key, answer } });
+    if (answer_.ok) { app.changedAt.grades = Date.now(); await Promise.all([loadTab("courses"), loadTab("grades")]); notify(t("saved")); render(); }
+    else if (answer_.status !== 401) notify(answer_.body.error || t("actionFailed"));
+  } catch (e) { notify(t("offline")); }
 }
 
 async function removeTyped(key) {
@@ -124,14 +162,20 @@ function openMarks(key) {
   const list = app.grades.courses || [];
   const c = key ? list.find((x) => x.name === key) : list[0];
   if (!c) { notify(t("courseMissing")); return; }             // never a different course than the one tapped
-  const base = c.coursework || c.midterm;
-  openSheet({ kind: "marks", course: c.name, got: base ? base.got : "", out_of: base ? base.out_of : "" });
+  const base = c.coursework;               // never the midterm: saved here, it would become the whole coursework
+  const p = c.parts || {};
+  openSheet({ kind: "marks", course: c.name, got: base ? base.got : "", out_of: base ? base.out_of : "",
+    got0: base ? base.got : "", out0: base ? base.out_of : "",
+    no_midterm: !!p.no_midterm, quizzes: (p.quizzes || []).map((q) => ({ ...q })) });
 }
 
 // ------------------------------------------------------------------ Updates
 
-const FEED_ICON = { message: "chat", notification: "bell", moodle: "file", grade: "grades", reminder: "clock", signin: "lock", other: "bell" };
-const FEED_TONE = { message: "info", notification: "amber", moodle: "olive", grade: "amber", reminder: "", signin: "amber", other: "" };
+const FEED_ICON = { message: "chat", notification: "bell", moodle: "file", grade: "grades", reminder: "clock", lecture: "clock", alert: "lock", signin: "lock", other: "bell" };
+const FEED_TONE = { message: "info", notification: "amber", moodle: "olive", grade: "amber", reminder: "", lecture: "info", alert: "danger", signin: "amber", other: "" };
+/* What each kind of update offers. A reminder: from a university notification, a doctor's message or a Moodle item,
+   never from a problem of the bot, a lecture about to start, or a reminder itself. */
+const FEED_REMIND = new Set(["message", "notification", "moodle", "grade", "other"]);
 const FILTERS = [["all", () => true], ["messages", (e) => e.kind === "message"], ["moodle", (e) => e.kind === "moodle"],
                  ["marksFilter", (e) => e.kind === "grade"], ["other", (e) => !["message", "moodle", "grade"].includes(e.kind)]];
 
@@ -151,9 +195,18 @@ function feedText(e) {
   return [p, more, table];
 }
 
+function feedReminderNote(e) {
+  /* A reminder made from a doctor's message or a university notification carries all of its words. */
+  const limit = (app.tasks && app.tasks.note_limit) || 500;
+  const full = ["message", "notification"].includes(e.kind) && e.text ? feedTitle(e) + "\n" + e.text : feedTitle(e);
+  return full.length > limit ? full.slice(0, limit - 1) + "…" : full;
+}
+
 function feedCard(e, now, fresh) {
   const url = safeUrl(e.url);
-  return h("article", { class: "card feed" + (fresh ? " fresh" : "") },
+  const lecture = e.kind === "lecture", alert = e.kind === "alert";
+  return h("article", { class: "card feed" + (fresh ? " fresh unread" : "") + (alert && e.danger ? " danger" : ""),
+    onClick: () => markOneRead(e) },                         // a tap on an update reads it (opening Updates does not)
     h("span", { class: "tile " + (FEED_TONE[e.kind] || "") }, icon(FEED_ICON[e.kind] || "bell", 18)),
     h("div", { class: "feed-body" },
       h("div", { class: "feed-top" }, h("strong", { dir: "auto", text: feedTitle(e) }), h("span", { class: "time", text: fmtSpan(e.at - now) })),
@@ -161,10 +214,14 @@ function feedCard(e, now, fresh) {
       h("div", { class: "feed-actions" },
         e.file_name ? h("button", { type: "button", class: "text-btn feed-file", title: e.file_name,
           "aria-label": t("openFile") + ": " + e.file_name, onClick: (ev) => openSaved(e, ev.currentTarget) }, icon("file", 15), t("openFile")) : null,
-        url ? h("a", { class: "text-btn", href: url, target: "_blank", rel: "noopener noreferrer" }, icon("out", 15), t(e.file_name ? "onMoodle" : "open")) : null,
+        e.picture && !lecture ? h("button", { type: "button", class: "text-btn feed-picture",
+          onClick: () => openSheet({ kind: "feedpic", id: e.id, title: feedTitle(e) }) }, icon("file", 15), t("showPicture")) : null,
+        url && !alert ? h("a", { class: "text-btn" + (lecture ? " feed-join" : ""), href: url, target: "_blank", rel: "noopener noreferrer" },
+          icon("out", 15), t(lecture ? "join" : e.file_name ? "onMoodle" : "open")) : null,
+        lecture ? h("a", { class: "text-btn", href: "#attendance" }, icon("check", 15), t("attendanceRecord")) : null,
         "done" in e ? doneButton(e) : null,
-        h("button", { type: "button", class: "icon-btn small feed-remind", "aria-label": t("remindMe"), title: t("remindMe"),
-          onClick: () => remindSheet(feedTitle(e)) }, icon("reminders", 18)))));
+        FEED_REMIND.has(e.kind) ? h("button", { type: "button", class: "icon-btn small feed-remind", "aria-label": t("remindMe"), title: t("remindMe"),
+          onClick: () => remindSheet(feedReminderNote(e)) }, icon("reminders", 18)) : null)));
 }
 
 const savedFiles = new Map();                 // a lecture file already fetched, so the next tap hands it over inside that tap
@@ -244,21 +301,20 @@ function viewUpdates(d) {
   const pass = (FILTERS.find(([name]) => name === app.filter) || FILTERS[0])[1];
   const all = (d && Array.isArray(d.items) ? d.items : []);
   const items = all.filter(pass);
-  const since = app.updatesSince;
-  const fresh = all.filter((e) => e.at > since).length;
+  const fresh = all.filter(isUnread).length;
   const startOfDay = new Date(); startOfDay.setHours(0, 0, 0, 0);
-  const groups = [[t("groupNew"), items.filter((e) => e.at > since)],
-    [t("groupToday"), items.filter((e) => e.at <= since && e.at >= startOfDay.getTime() / 1000)],
-    [t("groupEarlier"), items.filter((e) => e.at <= since && e.at < startOfDay.getTime() / 1000)]];
+  const groups = [[t("groupNew"), items.filter(isUnread)],
+    [t("groupToday"), items.filter((e) => !isUnread(e) && e.at >= startOfDay.getTime() / 1000)],
+    [t("groupEarlier"), items.filter((e) => !isUnread(e) && e.at < startOfDay.getTime() / 1000)]];
   let i = 2;
   const head = pageHead(t("updates"), fresh ? t("nOfTotal", { n: fresh }) : t("allCaught"),
-    [h("button", { type: "button", class: "mini-btn", onClick: () => { markRead(); app.updatesSince = app.seenAt; render(); }, text: t("markAllRead") })]);
+    fresh ? [h("button", { type: "button", class: "mini-btn", onClick: () => { markRead(); render(); }, text: t("markAllRead") })] : []);
   const filters = enter(h("div", { class: "chips filters", role: "tablist", "aria-label": t("updates") },
     FILTERS.map(([name]) => h("button", { type: "button", role: "tab", "aria-selected": String(app.filter === name),
       class: "chip" + (app.filter === name ? " on" : ""), onClick: () => { app.filter = name; render(); }, text: t(name) }))), 1);
   const blocks = groups.filter(([, list]) => list.length).map(([title, list]) => enter(h("section", { class: "stack" },
     h("h2", { class: "group-title", text: title }),
-    h("div", { class: "feed-list" }, list.map((e) => feedCard(e, now, e.at > since)))), i++));
+    h("div", { class: "feed-list" }, list.map((e) => feedCard(e, now, isUnread(e))))), i++));
   return h("div", { class: "page narrow" }, head, filters,
     blocks.length ? blocks : enter(emptyCard(t("inboxEmpty")), i),
     null);

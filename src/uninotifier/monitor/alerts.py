@@ -25,7 +25,7 @@ def send_telegram(text: str, url: str | None = None, kind: str = "other") -> boo
     sent = notifier.send_message(config.BOT_TOKEN, config.CHAT_ID, text, url)
     if sent:
         from uninotifier import feed
-        feed.record(kind, text, url)                    # never raises: the message is out
+        feed.record(kind, text, url, extra={"danger": True} if kind == "alert" else None)   # never raises: the message is out
     return sent
 
 
@@ -41,8 +41,8 @@ def alert_error(saved: dict, kind: str, text: str, png: bytes | None = None) -> 
         shown = bool(png and notifier.send_png_file(config.BOT_TOKEN, config.CHAT_ID, png, maintenance.SNAPSHOT.name, text))
         if shown:
             from uninotifier import feed
-            feed.record("other", text)
-        sent = shown or send_telegram(text)
+            feed.record("alert", text, extra={"danger": True})
+        sent = shown or send_telegram(text, kind="alert")
     if sent:
         saved["alerts"][kind] = now
         saved["failures"]["alerted"] = True
