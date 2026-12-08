@@ -29,31 +29,27 @@
 **The app on your phone:** what is next today, your courses with their marks and absences, registration help, and your degree and settings, all in one place. It looks at Moodle and the portal every minute by itself.
 
 <p align="center">
+  <img src="docs/images/preview-app-register.png" width="100%" alt="Register for me in four iPhone frames: the courses you hold with your hours and confirmed courses; one course's sections with their days, seats and a clash; Edit my week as a grid of your classes; and your choices with how many weeks fit them">
+</p>
+
+**Register for me:** it watches the portal's seats and registers your courses for you, even while you sleep. See every
+section with its days, seats and clashes, edit your week class by class, set the rules that must hold, and say yes
+before anything is registered.
+
+<p align="center">
+  <img src="docs/images/preview-app-more.png" width="100%" alt="The web app in four iPhone frames: Updates with a released grade, a message and new files; the degree plan with this term and next term; Grades with the GPA; and Attendance course by course">
+</p>
+
+**Everything else in one place:** updates as they happen, your degree plan (this term, next term and what is left),
+your grades and GPA, and your attendance.
+
+<p align="center">
   <img src="docs/images/preview-app-desktop.png" width="100%" alt="The web app on a wide screen: the sidebar, today's lectures and tasks, and the attendance question beside them">
 </p>
 
 **On a computer:** the same app with a sidebar and two columns.
 
-<p align="center">
-  <img src="docs/images/preview-alerts.png" width="100%" alt="New assignment and final reminder, an instructor's announcement, a new file saved to the course folder, marks found in a spreadsheet and a released grade">
-</p>
-
-**Alerts the moment they happen:** deadlines, announcements, new files (saved for you), marks and grades.
-
-<p align="center">
-  <img src="docs/images/preview-assistant.png" width="100%" alt="The main menu, upcoming tasks, the GPA planner, a lecture reminder and the semester results with the new cumulative GPA">
-</p>
-
-**Your assistant:** menus, upcoming tasks, the GPA planner ("what do I need?") and your semester results.
-
-<p align="center">
-  <img src="docs/images/preview-more.png" width="100%" alt="A Teams lecture with its Join button, attendance check-in, Microsoft sign-in relayed to your chat and a personal reminder">
-</p>
-
-**Lectures, sign-in and reminders:** a Join button for Teams lectures, attendance, Microsoft 2FA answered from your phone, your own reminders.
-
-*The chat previews are drawn with the bot's real message texts and invented sample data — the people, courses and
-marks are made up, and so are the app's. In Slack they are cards with tappable buttons; in Telegram they read the same.*
+*Every picture shows invented sample data: the people, courses and marks are made up.*
 
 ## Overview
 
