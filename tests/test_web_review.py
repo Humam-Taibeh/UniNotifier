@@ -619,3 +619,29 @@ def test_a_look_over_every_screen_found_these_and_each_holds():
     assert ".enter .bar i { animation: grow-in" in css and '[dir="rtl"] .enter .bar i' in css
     assert js.count('h("b", { class: "num", dir: "ltr" }') >= 2, "hours done read 90 / 120 on the Arabic app too"
     assert 'addEventListener("touchstart", () => {}, { passive: true })' in js, "iOS shows :active only then"
+
+
+def test_the_iphone_answers_every_tap_delete_asks_in_the_app_and_a_reminder_from_an_update_is_short():
+    """On the owner's iPhone the app stopped answering: leaving a long screen (Courses, Week, Marks) through the
+    browser's View Transitions crashed Safari's engine, the page reloaded at once and taps seemed lost. There the app
+    now moves the screen itself (a fade of the new screen); news on the screen you look at simply shows. Delete asked
+    in the browser's grey box: it asks in the app's own sheet now, naming the reminder. A reminder made from an
+    update carried the whole message: now its title and the start of its first line. (web_smoke walks the iPhone.)"""
+    js = app_js()
+    assert "const SMOOTH_SWAP = !!document.startViewTransition &&" in js and "/AppleWebKit/.test(navigator.userAgent)" in js
+    move = js[js.index("function moveTo("):js.index("function parseHash(")]
+    assert "if (!SMOOTH_SWAP || reduce || document.hidden)" in move and "swapScreen(show, !reduce && !document.hidden && !quiet)" in move
+    assert "moveTo(draw, true)" in js, "news on the screen you look at: no fade from nothing"
+    swap = js[js.index("function swapScreen("):js.index("function enter(")]
+    assert "skipStagger = true" in swap and "main.animate([{ opacity: 0" in swap and "finally { skipStagger = false; }" in swap
+    for box in ("confirm(", "alert(", "prompt("):
+        assert f" {box}" not in js and f"({box}" not in js and f"!{box}" not in js, f"the browser's own box: {box}"
+    asked = js[js.index("function sheetAsk("):js.index("function sheetLimit(")]
+    assert 'class: "btn danger-btn sure", onClick: yes' in asked and 'onClick: closeSheet, text: t("cancel")' in asked
+    assert 's.kind === "ask" ? sheetAsk(s)' in js
+    assert 'openSheet({ kind: "ask", title: t("deleteConfirm"), yesText: t("delete"),' in js
+    assert 'yes: () => reminderAction({ action: "delete", id: r.id }, t("deleted"))' in js
+    note = js[js.index("function feedReminderNote("):js.index("function feedCard(")]
+    assert "const GIST = 70;" in js and "chars.slice(0, GIST + 1)" in note and '+ "…"' in note and "Array.from(line)" in note
+    assert '"#sheet .ask .btn:not(.danger-btn)"' in js, "a question before a delete: the keyboard lands on Cancel"
+    assert "e.text ? feedTitle(e) + " not in note, "never the whole message"

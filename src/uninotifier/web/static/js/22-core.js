@@ -110,6 +110,24 @@ function icon(name, size) {
 let skipStagger = false;                           // a screen change animates as a whole: its cards do not also rise one by one
 let animating = false;                              // only a screen's first showing animates in
 
+/* The browser's own screen change (View Transitions) only where its engine copes with it. On Safari, and so on every
+   iPhone browser (they all use its engine), leaving a long screen through one crashed the page: it reloaded at once,
+   so a tap seemed lost and the app would not answer. There the app moves the screen itself (swapScreen). */
+const SMOOTH_SWAP = !!document.startViewTransition &&
+  !(/AppleWebKit/.test(navigator.userAgent) && !/Chrome\/|Chromium\//.test(navigator.userAgent));
+
+function swapScreen(show, ease) {
+  /* A screen change made by the app: the new screen is drawn at once, then (with motion on) it fades in as a whole
+     from the side it comes from, the same look as the browser's change. */
+  if (!ease) { show(); return; }
+  skipStagger = true;
+  try { show(); } finally { skipStagger = false; }
+  const x = parseFloat(document.documentElement.style.getPropertyValue("--vt-x")) || 0;
+  const main = document.getElementById("main");
+  if (main.animate) main.animate([{ opacity: 0, transform: `translate(${x}px, 8px)` }, { opacity: 1, transform: "none" }],
+    { duration: 280, easing: "cubic-bezier(.16, 1, .3, 1)" });
+}
+
 function enter(el, index) {
   if (!animating) return el;
   el.classList.add("enter");

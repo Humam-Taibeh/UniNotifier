@@ -421,7 +421,7 @@ function render() {
     // news that came by itself (not a tap) changing the screen you look at: the screen eases into the new one
     if (softly && drawnTab === app.tab && main.firstChild && !app.sheet && !typing()) {
       document.documentElement.style.setProperty("--vt-x", "0px");
-      moveTo(draw);
+      moveTo(draw, true);
     } else draw();
   } else runDrawn();
   if (shown && !opening.screen) opening.screen = performance.now();     // the first real screen of this opening
@@ -431,11 +431,12 @@ function render() {
 
 let navSeq = 0;
 
-function moveTo(show) {
+function moveTo(show, quiet) {
   /* Going to another screen: the old one fades into the new and the bar's pill slides to its place, where the browser
-     can (View Transitions); otherwise, and with motion reduced, it simply changes. */
+     does it well (View Transitions); elsewhere the app fades the new screen in itself (news on the screen you look at
+     simply shows), and with motion reduced it simply changes. */
   const reduce = prefs.motion === "reduce" || matchMedia("(prefers-reduced-motion: reduce)").matches;
-  if (!document.startViewTransition || reduce || document.hidden) { navSeq++; navPending = false; show(); return; }
+  if (!SMOOTH_SWAP || reduce || document.hidden) { navSeq++; navPending = false; swapScreen(show, !reduce && !document.hidden && !quiet); return; }
   navPending = true;
   const id = ++navSeq;                                           // a newer change owns the screen: an older one is done
   const update = () => {

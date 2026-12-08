@@ -4,6 +4,11 @@ What is new, in plain words, for the people who use UniNotifier. The bot shows t
 does not have yet when it tells its owner that a new version is ready (newest first; one entry is
 `## YYYY-MM-DD — Title`, then the text). The full list of changes is in [CHANGELOG.md](CHANGELOG.md).
 
+## 2026-12-08 — Every tap works on the iPhone
+- **The app answers every tap on an iPhone** again: moving away from Courses, Week or Marks no longer makes it start over.
+- **Delete asks in the app's own style**, naming the reminder, with Delete and Cancel.
+- **A reminder from an update is short**: its title and the start of the message, not the whole text.
+
 ## 2026-12-08 — Polished everywhere
 - **Arabic numbers read the right way**: "1 / 5" absences and "22 / 30" marks, never backwards.
 - **Rows answer your finger** while you press them, and bars fill as a screen opens.

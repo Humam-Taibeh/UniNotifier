@@ -227,7 +227,7 @@ function guestRecord(g) {
   const tab = ["overview", "degree", "terms", "together", "register"].includes(app.guestTab) ? app.guestTab : "overview";
   const parts = [enter(guestSummary(g), 1),
     enter(segmented(t("guest"), [["overview", t("tabOverview")], ["degree", t("tabDegree")], ["terms", t("tabTerms")], ["together", t("tabTogether")], ["register", t("tabRegister")]],
-      tab, (v) => { app.guestTab = v; app.seen.guest = false; moveTo(render); }), 2)];
+      tab, (v) => { app.guestTab = v; app.seen.guest = false; document.documentElement.style.setProperty("--vt-x", "0px"); moveTo(render); }), 2)];
   let i = 3;
   if (tab === "degree") {
     voice = "_f";

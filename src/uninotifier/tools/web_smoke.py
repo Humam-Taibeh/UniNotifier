@@ -688,6 +688,34 @@ def _walk_edit_reminder(page, where: str, problems: list) -> None:
     notes = page.locator("#main .reminder-row .title").all_inner_texts()
     if notes.count("Invented reminder, changed") != 1 or "Invented reminder" in notes:
         problems.append(f"{where}: the changed reminder is not shown once, changed ({notes})")
+    # Delete asks in the app's own sheet (never the browser's box): Cancel keeps it, the red button removes it
+    rows = page.locator("#main .reminder-row")
+    kept = rows.count()
+    trash = rows.filter(has_text="Invented reminder, changed").locator(".icon-btn.danger").first
+    trash.click()
+    page.wait_for_timeout(400)
+    ask = page.locator("#sheet .sheet-body.ask")
+    if not ask.count() or "Invented reminder, changed" not in ask.inner_text():
+        problems.append(f"{where}: Delete did not ask in the app's sheet, naming the reminder")
+    else:
+        page.click("#sheet .sheet-body.ask .btn:not(.danger-btn)")
+        page.wait_for_timeout(500)
+        if rows.count() != kept:
+            problems.append(f"{where}: Cancel on Delete did not keep the reminder")
+        trash.click()
+        page.wait_for_timeout(400)
+        page.click("#sheet .sheet-body.ask .btn.danger-btn")
+        page.wait_for_timeout(900)
+        if rows.count() != kept - 1:
+            problems.append(f"{where}: Delete in the sheet did not remove the reminder")
+    # a reminder made from an update is short: the title and the start of the message, never all its words
+    note = page.evaluate("""feedReminderNote({kind: 'message', title: 'A message from your instructor',
+        text: '\\n  The lab moves to Thursday because the hall is booked for the exams of the other faculty this week.\\n' +
+        'Bring the lab report. '.repeat(30)})""")
+    lines = note.split("\n")
+    if len(lines) != 2 or lines[0] != "A message from your instructor" or not lines[1].startswith("The lab moves") \
+            or len(lines[1]) > 71 or not lines[1].endswith("…") or lines[1].endswith(" …"):
+        problems.append(f"{where}: a reminder from an update is not its title and a short start ({note!r})")
     page.evaluate("""fetch('/api/tasks').then(r => r.json()).then(d => Promise.all(d.reminders.map(x =>
         fetch('/api/reminders', {method: 'POST', credentials: 'same-origin', headers: {'Content-Type': 'application/json'},
         body: JSON.stringify({action: 'delete', id: x.id})}))))""")                # leave none for the next round
@@ -1237,6 +1265,55 @@ def _home() -> Path:
     return home
 
 
+def _walk_iphone(p, port: int, problems: list) -> None:
+    """The phone the app is made for: Safari's engine (every iPhone browser uses it) on an iPhone's screen, in Arabic,
+    dark, with motion on. A finger goes from tab to tab and over the long screens (leaving one through the browser's
+    View Transitions crashed this engine: the page reloaded at once and taps seemed lost), opens a sheet, and the page
+    must stay alive, answer each tap and show each screen."""
+    from uninotifier.web import auth
+    where = "iPhone (WebKit) ar dark motion=full"
+    try:
+        browser = p.webkit.launch()
+    except Exception as e:                              # the engine is fetched once: playwright install webkit
+        problems.append(f"{where}: WebKit is not installed ({str(e).splitlines()[0]})")
+        return
+    try:
+        page = browser.new_context(**p.devices["iPhone 15"]).new_page()
+        page.on("pageerror", lambda e: problems.append(f"{where}: {e}"))
+        page.on("dialog", lambda d: (problems.append(f"{where}: the browser's own box: {d.message}"), d.dismiss()))
+        page.goto(f"http://127.0.0.1:{port}/pair?code={auth.new_pairing()}")
+        page.tap("button[type=submit]")
+        for _ in range(150):                           # booted: its store is open
+            if page.evaluate("() => typeof booted !== 'undefined' && booted"):
+                break
+            page.wait_for_timeout(100)
+        page.evaluate(SET_PREFS, {"lang": "ar", "theme": "dark", "motion": "full"})
+        page.reload()
+        page.wait_for_timeout(1500)
+        if page.evaluate("typeof SMOOTH_SWAP === 'undefined' || SMOOTH_SWAP"):
+            problems.append(f"{where}: the browser's View Transitions are used on this engine")
+        steps = [("tap", r) for r in ("courses", "updates", "me", "today", "courses", "me", "updates", "today")]
+        steps += [("go", r) for r in ("week", "today", "grades", "attendance", "courses", "plan", "me", "register", "today")]
+        for how, name in steps:
+            if how == "tap":
+                page.locator(f"#nav a[href='#{name}']:visible").tap(timeout=3000)
+            else:
+                page.evaluate(f"location.hash = '#{name}'")
+            page.wait_for_timeout(900)
+            if page.evaluate("app.tab") != name or not page.locator("#main h1").count():
+                problems.append(f"{where}: {how} to #{name} did not show it")
+        page.evaluate("location.hash = '#reminders'")
+        page.wait_for_timeout(800)
+        page.locator(".head-actions .icon-btn.ink").tap(timeout=3000)
+        page.wait_for_timeout(600)
+        if not page.locator("#sheet .sheet").count():
+            problems.append(f"{where}: + on Reminders did not open its sheet")
+    except Exception as e:                              # "Page crashed" and every other failure: the walk stops here
+        problems.append(f"{where}: {str(e).splitlines()[0]}")
+    finally:
+        browser.close()
+
+
 def main(argv: list[str] | None = None) -> int:
     argv = sys.argv[1:] if argv is None else argv
     shots = Path(argv[argv.index("--shots") + 1]) if "--shots" in argv else None
@@ -1260,6 +1337,7 @@ def main(argv: list[str] | None = None) -> int:
                 page.on("pageerror", lambda e, w=where: problems.append(f"{w}: {e}"))
                 page.on("console", lambda m, w=where: problems.append(f"{w}: console {m.type}: {m.text}")
                         if m.type == "error" and "ERR_TIMED_OUT" not in m.text else None)   # _walk_instant's own
+                page.on("dialog", lambda d, w=where: (problems.append(f"{w}: the browser's own box: {d.message}"), d.dismiss()))
                 page.goto(f"http://127.0.0.1:{port}/pair?code={auth.new_pairing()}")
                 page.click("button[type=submit]")
                 for _ in range(100):                   # booted: its store is open (the page's CSP forbids wait_for_function)
@@ -1331,6 +1409,7 @@ def main(argv: list[str] | None = None) -> int:
                     problems.append(f"{where}: nothing shown after a reload")
                 page.close()
             browser.close()
+            _walk_iphone(p, port, problems)
     finally:
         httpd.shutdown()
         httpd.server_close()
