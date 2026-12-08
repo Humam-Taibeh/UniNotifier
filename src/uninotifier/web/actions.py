@@ -83,8 +83,10 @@ def reminder(request: dict, now: float | None = None) -> tuple[bool, str]:
             return False, "Write what to remind you of."
         if len(note) > reminders.NOTE_LIMIT:
             return False, f"Keep it under {reminders.NOTE_LIMIT} characters."
-        if isinstance(due, bool) or not isinstance(due, (int, float)) or not now < due < now + MAX_AHEAD:
+        if isinstance(due, bool) or not isinstance(due, (int, float)) or not now < due:
             return False, "Pick a time in the future."
+        if due >= now + MAX_AHEAD:
+            return False, f"Pick a time within the next {MAX_AHEAD // 86400} days."
         if action == "add":
             reminders.add(note, float(due))
             return True, ""

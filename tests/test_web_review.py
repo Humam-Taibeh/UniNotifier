@@ -659,3 +659,60 @@ def test_the_iphone_answers_every_tap_delete_asks_in_the_app_and_a_reminder_from
     assert "const GIST = 70;" in js and "chars.slice(0, GIST + 1)" in note and '+ "…"' in note and "Array.from(line)" in note
     assert '"#sheet .ask .btn:not(.danger-btn)"' in js, "a question before a delete: the keyboard lands on Cancel"
     assert "e.text ? feedTitle(e) + " not in note, "never the whole message"
+
+
+def test_a_tap_through_every_screen_found_these_and_each_holds():
+    """Pressed one by one: Need started from the midterm while Grades showed the coursework; a page that left before
+    its answer was sent was reported as a failure of the app; a reminder too far ahead was refused without saying
+    how far is allowed; an already secured target showed an average made of zeros on every final, and a headline
+    said each course needs the same mark while the table below asked more of some; a few toasts were English on the
+    Arabic app."""
+    import json
+    import shutil
+    import subprocess
+    from uninotifier import failsafe, gpa
+    from uninotifier.web import actions, server
+    js = app_js()
+    node = shutil.which("node")
+    assert node
+    parts = "".join(js[js.index(f"function {name}("):].split("\n}\n", 1)[0] + "\n}\n" for name in ("needBase", "gpaVaries"))
+    calls = ("[needBase({ parts: { sofar: 41 }, coursework: 30, midterm: 20 }), needBase({ coursework: 30, midterm: 20 }),"
+             " needBase({ midterm: 20 }), needBase({}), needBase(null),"
+             " gpaVaries({ each: { A: 72, B: 72 } }), gpaVaries({ each: { A: 58, B: 81.5 } }), gpaVaries({})]")
+    done = subprocess.run([node, "-"], input=parts + f"console.log(JSON.stringify({calls}));",
+                          capture_output=True, text=True, encoding="utf-8", timeout=180)
+    assert done.returncode == 0, done.stderr
+    assert json.loads(done.stdout) == [41, 30, 20, None, None, False, True, False]
+    assert js.count("needBase(c)") >= 2 and 't(gpaVaries(r) ? "eachVaries" : "eachNeeds"' in js
+
+    class Gone:
+        def write(self, body):
+            raise ConnectionAbortedError("the page left")
+    handler = object.__new__(server.Handler)
+    handler.wfile, handler.close_connection = Gone(), False
+    handler.command, handler._secure = "GET", lambda: False
+    handler.send_response = handler.send_header = lambda *a, **k: None
+    handler.end_headers = lambda: None
+    reported, real = [], failsafe.report
+    failsafe.report = lambda *a, **k: reported.append(a)
+    try:
+        handler._send(200, b"{}")
+        assert handler.close_connection is True, "a page that left"
+        handler.close_connection, Gone.write = False, lambda self, body: (_ for _ in ()).throw(TimeoutError("slow"))
+        handler._send(200, b"{}")
+    finally:
+        failsafe.report = real
+    assert handler.close_connection is True and not reported, "a page that left (or stopped reading) is no failure of the app"
+
+    now = time.time()
+    assert actions.reminder({"action": "add", "note": "x", "due": now - 5})[1] == "Pick a time in the future."
+    far = actions.reminder({"action": "add", "note": "x", "due": now + actions.MAX_AHEAD + 60})[1]
+    assert far == f"Pick a time within the next {actions.MAX_AHEAD // 86400} days.", far
+    assert "const REMINDER_DAYS = 400;" in js and actions.MAX_AHEAD // 86400 == 400, "the picker and the server agree"
+
+    courses = {"A": {"hours": 3, "grade": 90}, "B": {"hours": 3}}
+    secured = gpa.plan(courses, 40, "semester")
+    assert secured["status"] == "secured" and secured["semester"] is None and secured["cgpa"] is None
+    assert gpa.plan(courses, 80, "semester")["semester"] is not None, "a target still to reach keeps its pace"
+    for key in ("pickSooner", "quizFill", "markPair", "typeTarget", "eachVaries"):
+        assert js.count(f"{key}:") >= 2 and f'"{key}"' in js, key

@@ -570,8 +570,12 @@ def test_tasks_and_reminders_planner():
             assert replies[-1] is None, "a typed reminder quotes nothing"
             assert [b["callback_data"] for b in rows[1]] == [f"rem:z:{item['id']}", f"rem:done:{item['id']}"]
             assert reminders.pending() == [], "delivered: no longer upcoming"
-            reminders.snooze(item["id"], now=time.time() - 3600 - 60)   # due a minute ago: a new delivery
-            assert reminders.send_due("t", "c") == 1, "snoozed: sent again"
+            later = reminders.snooze(item["id"])["due"]                 # an hour from now: a new delivery then
+            assert reminders.send_due("t", "c") == 0 and reminders.send_due("t", "c", later + 1) == 1, "snoozed: sent again"
+            future = reminders.add("Submit the form", time.time() + 30 * 86400)
+            assert reminders.snooze(future["id"])["due"] == future["due"] + 3600, \
+                "a reminder for next month moves an hour after its own time, never to an hour from now"
+            reminders.remove(future["id"])
 
             # 📌 under a forum post: the monitor files the source, the button carries a short key
             delivered = []

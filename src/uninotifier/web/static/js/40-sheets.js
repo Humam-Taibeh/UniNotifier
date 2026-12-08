@@ -1,6 +1,8 @@
 // The bottom sheets (a reminder, a mark, a picture, a code, a device, an info).
 "use strict";
 
+const REMINDER_DAYS = 400;            // a reminder is set at most this far ahead (actions.MAX_AHEAD)
+
 // ------------------------------------------------------------------ sheets (a reminder, a check, a mark)
 
 function openSheet(sheet) {
@@ -75,7 +77,8 @@ function sheetReminder(s) {
     placeholder: t("reminderPlaceholder"), "aria-label": t("newReminder") });
   note.value = s.note || "";
   note.addEventListener("input", () => { s.note = note.value; });
-  const picker = h("input", { type: "datetime-local", class: "field", "aria-label": t("pickTime") });
+  const soon = Date.now() / 1000, farthest = soon + REMINDER_DAYS * 86400;     // the server's own limit (actions.MAX_AHEAD)
+  const picker = h("input", { type: "datetime-local", class: "field", "aria-label": t("pickTime"), min: localInput(soon), max: localInput(farthest) });
   if (s.pick && s.due) picker.value = localInput(s.due);
   picker.addEventListener("change", () => {
     const [day, time] = picker.value.split("T");          // read as local time, in every browser
@@ -90,6 +93,7 @@ function sheetReminder(s) {
     onClick: async () => {
       if (!(s.note || "").trim()) { notify(t("writeFirst")); return; }
       if (!s.due) { notify(t("pickFirst")); return; }
+      if (s.due >= farthest) { notify(t("pickSooner", { n: REMINDER_DAYS })); return; }
       app.busy.reminder = true;
       const done = s.id
         ? await reminderAction({ action: "edit", id: s.id, note: s.note, due: s.due }, t("reminderChanged", { x: fmtWhen(s.due) }))
@@ -416,10 +420,10 @@ function sheetMarks(s) {
   const save = async (clear) => {
     if (app.busy.marks) return;
     const quizzes = (s.quizzes || []).map((q) => ({ name: q.name || "", got: Number(q.got), out_of: Number(q.out_of) }));
-    if (!clear && (s.quizzes || []).some((q) => String(q.got).trim() === "" || String(q.out_of).trim() === "")) { notify(t("typeMarks")); return; }
+    if (!clear && (s.quizzes || []).some((q) => String(q.got).trim() === "" || String(q.out_of).trim() === "")) { notify(t("quizFill")); return; }
     const own = { no_midterm: !!s.no_midterm, quizzes };          // quizzes in any course: part of participation
     const empty = (v) => String(v === undefined || v === null ? "" : v).trim() === "";
-    if (!clear && empty(s.got) !== empty(s.out_of)) { notify(t("typeMarks")); return; }
+    if (!clear && empty(s.got) !== empty(s.out_of)) { notify(t("markPair")); return; }
     // the coursework goes only when you changed it: saving quizzes alone keeps a detailed syllabus as it is
     const typed = !empty(s.got) && (String(s.got) !== String(s.got0) || String(s.out_of) !== String(s.out0));
     const payload = clear ? { course: s.course, clear: true }

@@ -148,10 +148,12 @@ def update(reminder_id: int, note: str | None = None, due: float | None = None) 
 
 @_locked
 def snooze(reminder_id: int, now: float | None = None) -> dict | None:
+    """One hour later than it would come: an hour after its time, or after now once that time has passed (a reminder
+    for next month moves to an hour after its own time, never to an hour from now)."""
     state = load()
     found = next((r for r in state["items"] if r["id"] == reminder_id), None)
     if found:
-        found["due"] = (now or time.time()) + SNOOZE.total_seconds()
+        found["due"] = max(float(found["due"]), now or time.time()) + SNOOZE.total_seconds()
         found["stages_from"] = now or time.time()     # snoozed: only its new time counts, not the early notices
         save(state)
     return found

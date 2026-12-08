@@ -164,9 +164,13 @@ class Handler(BaseHTTPRequestHandler):
             self.send_header("Strict-Transport-Security", "max-age=31536000")
         for name, value in extra or []:
             self.send_header(name, value)
-        self.end_headers()
-        if self.command != "HEAD":
-            self.wfile.write(body)
+        try:
+            self.end_headers()
+            if self.command != "HEAD":
+                self.wfile.write(body)
+        except (ConnectionError, TimeoutError):     # the page closed or moved on before the answer came (as handle_error)
+            log.info("Web app: the page left before its answer was sent")
+            self.close_connection = True
 
     def _json(self, status: int, payload, extra: list | None = None) -> None:
         self._send(status, json.dumps(payload, ensure_ascii=False).encode("utf-8"),
