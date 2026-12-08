@@ -979,7 +979,9 @@ likewise rebuilt only when they change. A switch or choice drawn again in a new 
 move the redraw cut carries on on the same clock (`holdMoving`); a Settings switch shows the asked state at once and
 goes back if the PC refuses. A tap on the screen you are on (or Today at the bare address) changes nothing (`route`
 returns early); the fade's overlay lets taps through (`::view-transition { pointer-events: none }`). Hover colours
-apply only with a mouse (`@media (hover: hover) and (pointer: fine)`), never where a finger rested. A few seconds after
+apply only with a mouse (`@media (hover: hover) and (pointer: fine)`), never where a finger rested. A pressed row darkens
+while pressed (`:active`); bars fill as a screen opens (`.enter`). A fraction is drawn by `frac()` inside an
+isolate, so "1 / 5" reads left to right on the Arabic app too. A few seconds after
 the start the app reads the other screens' answers from the PC (`prefetchTabs`: files only, no portal or Moodle) so
 a first visit is drawn whole. `web_smoke` checks all of this with motion on. Each thing has one home:
 

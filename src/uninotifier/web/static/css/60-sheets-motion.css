@@ -47,6 +47,13 @@
 
 /* ------------------------------------------------------------------ motion */
 .enter { animation: rise .32s cubic-bezier(.2, .8, .2, 1) both; animation-delay: calc(var(--i, 0) * 35ms); }
+/* a screen that opens fills its bars as it rises: marks, absences one cell after another */
+.enter .bar i { animation: grow-in .7s cubic-bezier(.2, .8, .2, 1) both; animation-delay: calc(var(--i, 0) * 35ms + .12s); transform-origin: left center; }
+.enter .cells i.used, .enter .cells i.over { animation: grow-in .4s cubic-bezier(.2, .8, .2, 1) both; transform-origin: left center; }
+.enter .cells i:nth-child(1) { animation-delay: .14s; } .enter .cells i:nth-child(2) { animation-delay: .2s; }
+.enter .cells i:nth-child(3) { animation-delay: .26s; } .enter .cells i:nth-child(4) { animation-delay: .32s; }
+.enter .cells i:nth-child(n+5) { animation-delay: .38s; }
+[dir="rtl"] .enter .bar i, [dir="rtl"] .enter .cells i { transform-origin: right center; }
 @keyframes rise { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
 .toast.leaving { animation: sink .2s ease both; pointer-events: none; }
 @keyframes sink { to { opacity: 0; transform: translateY(6px); } }

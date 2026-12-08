@@ -98,6 +98,9 @@ a.row { transition: background .15s ease; }
 .row .sub.accent { color: var(--accent); font-weight: 600; }
 button.row-btn { width: 100%; border: none; background: none; color: inherit; text-align: start; cursor: pointer; transition: background .15s ease; }
 @media (hover: hover) and (pointer: fine) { button.row-btn:hover { background: var(--sunk); } }
+/* a finger on a row: it answers while pressed, as a phone's own lists do, and leaves no colour behind */
+a.row:active, button.row-btn:active, .course-row:active, .rb-course-head:active:not(:disabled), details > summary:active {
+  background: var(--sunk); transition-duration: 0s; }
 .device-bell { color: var(--accent); display: inline-flex; }
 .device-head { display: flex; align-items: center; gap: 14px; }
 .device-head .tile { width: 52px; height: 52px; border-radius: 16px; }
