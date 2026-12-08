@@ -101,8 +101,9 @@ const SWITCH_TEXT = { AUTO_CHECK_IN: ["autoCheckIn", "autoCheckInSub"], AUTO_MAR
 
 function switchRow(s) {
   const [name, sub] = SWITCH_TEXT[s.name] || [s.name, ""];
+  const asked = app.busy[s.name];                         // being saved: shown as asked until the PC answers
   return h("div", { class: "row" }, rowText(t(name), t(sub)),
-    switchButton(s.on, t(name), app.busy[s.name], () => flip(s.name, !s.on)));
+    switchButton(asked ? asked.on : s.on, t(name), !!asked, () => flip(s.name, !s.on)));
 }
 
 function viewSettings(s) {

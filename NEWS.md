@@ -4,6 +4,12 @@ What is new, in plain words, for the people who use UniNotifier. The bot shows t
 does not have yet when it tells its owner that a new version is ready (newest first; one entry is
 `## YYYY-MM-DD — Title`, then the text). The full list of changes is in [CHANGELOG.md](CHANGELOG.md).
 
+## 2026-12-08 — Smoother everywhere
+- **Moving between screens is smooth**: the old screen fades out where it was and the new one fades in at its top, with no blink, no spinner flash and no jump.
+- **Nothing blinks while the app refreshes**: the screen stays as it is unless something on it changed.
+- **Switches move the moment you tap them** and slide back if saving fails; sheets and notes slide away instead of vanishing.
+- **English text on the Arabic app** (a room, a course, a notice) stays on the right with the rest of the card.
+
 ## 2026-12-08 — Register: your courses, what you can take, every section
 - **Courses on Register is easier to read**: your hours, how many courses are confirmed and how many days you come at the top; then your courses, then every course you can take (open or full), then the ones you cannot and why. Filter by Mine, Open or Full.
 - **Every section shows its week**: the six days as boxes (on campus, online or the blended day), the time, the seats left, and what it would do to your week: the course it clashes with or the rule of yours it breaks. One button: Choose, Swap, Watch, or Watch for it to open. A course whose sections are all full has a Watch button of its own.

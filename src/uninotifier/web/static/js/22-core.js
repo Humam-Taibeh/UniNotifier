@@ -117,6 +117,19 @@ function enter(el, index) {
   return el;
 }
 
+const drawnHooks = [];
+
+function whenDrawn(fn) {
+  /* Run once the screen is in place and before it is painted (a measure that changes the layout then never shows as
+     a jump); for a part drawn elsewhere (a sheet), at the next frame at the latest. */
+  drawnHooks.push(fn);
+  if (drawnHooks.length === 1) requestAnimationFrame(runDrawn);
+}
+
+function runDrawn() {
+  for (const fn of drawnHooks.splice(0)) { try { fn(); } catch (e) { /* a measure never breaks the screen */ } }
+}
+
 function card(props, ...kids) {
   return h("section", Object.assign({ class: "card" }, props), ...kids);
 }

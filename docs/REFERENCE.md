@@ -967,7 +967,13 @@ the computer, in English or Arabic (right to left), light or dark (or as the dev
 **Four places** on the phone's bar — Today, Courses, Updates, Me — and a sidebar on a wide screen that lists every
 screen. On a wide screen (1280 px and more) a page's cards flow into two columns, each card whole, its title and
 tabs across both; a laptop below that keeps one centred column. Moving between screens cross-fades and the bar's pill glides to its place (View Transitions, where the
-browser has them; never with Reduce motion). Each thing has one home:
+browser has them; never with Reduce motion). The change draws the new screen only once the browser has its picture of
+the old one (`moveTo`, `navPending`), waits up to `ROUTE_WAIT` (300 ms) for the next screen's data so it goes straight
+to it, and opens it at its top. `render()` replaces a screen only when its shape or its data objects changed
+(`shapeOf`, `dataVersion`; `adopt` keeps an answer equal apart from its clock); the tab bar and an open sheet are
+likewise rebuilt only when they change. A switch or choice drawn again in a new state moves from its old look, and a
+move the redraw cut carries on on the same clock (`holdMoving`); a Settings switch shows the asked state at once and
+goes back if the PC refuses. `web_smoke` checks all of this with motion on. Each thing has one home:
 
 - **Today**: the day as a rail — the day's lectures (past ones faded), the deadlines and reminders due today, a
   Now mark, and the next lecture as a card (when nothing is left today, the next day's first lecture), with Join

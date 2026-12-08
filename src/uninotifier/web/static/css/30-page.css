@@ -98,7 +98,6 @@ a.row:hover { background: var(--sunk); }
 .row .sub.accent { color: var(--accent); font-weight: 600; }
 button.row-btn { width: 100%; border: none; background: none; color: inherit; text-align: start; cursor: pointer; transition: background .15s ease; }
 button.row-btn:hover { background: var(--sunk); }
-button.row-btn .body > span { text-align: match-parent; }       /* an English name on the Arabic app keeps the row's side */
 .device-bell { color: var(--accent); display: inline-flex; }
 .device-head { display: flex; align-items: center; gap: 14px; }
 .device-head .tile { width: 52px; height: 52px; border-radius: 16px; }

@@ -16,17 +16,44 @@ function closeSheet() {
   if (app.stale) { app.stale = false; render(); }
 }
 
+let sheetShown = null, sheetToken = 0;              // the sheet on the screen; which closing is the latest
+
 function renderSheet() {
   const holder = document.getElementById("sheet");
   document.body.classList.toggle("sheet-open", !!app.sheet);
-  if (!app.sheet) { holder.replaceChildren(); return; }
+  if (!app.sheet) { leaveSheet(holder); return; }
   const s = app.sheet;
   const body = s.kind === "marks" ? sheetMarks(s) : s.kind === "picture" ? sheetPicture(s)
     : s.kind === "code" ? sheetCode(s) : s.kind === "signin" ? sheetSignin(s) : s.kind === "device" ? sheetDevice(s) : s.kind === "info" ? sheetInfo(s) : s.kind === "regclash" ? sheetRegClash(s) : s.kind === "feedpic" ? sheetFeedPicture(s) : s.kind === "regconfirm" ? sheetRegConfirm(s) : s.kind === "regcell" ? sheetRegCell(s) : s.kind === "limit" ? sheetLimit(s) : sheetReminder(s);
+  const box = holder.querySelector(".sheet:not(.leaving)");
+  if (box && sheetShown === s) {
+    // the same sheet changed (a time picked, a quiz added): its content changes in place; it does not slide up again
+    // nor go back to its top
+    const top = box.scrollTop;
+    box.setAttribute("aria-label", body.label);
+    box.replaceChildren(h("span", { class: "grabber", "aria-hidden": "true" }), body.el);
+    box.scrollTop = top;
+    return;
+  }
+  sheetShown = s;
+  sheetToken++;
   holder.replaceChildren(
     h("div", { class: "scrim", onClick: closeSheet }),
     h("section", { class: "sheet", role: "dialog", "aria-modal": "true", "aria-label": body.label },
       h("span", { class: "grabber", "aria-hidden": "true" }), body.el));
+}
+
+function leaveSheet(holder) {
+  /* A sheet closing slides away and its shade fades (at once with motion reduced); what is behind is usable at once. */
+  sheetShown = null;
+  const token = ++sheetToken;
+  const parts = [...holder.children];
+  if (!parts.length) return;
+  // the focus leaves with it: a key pressed again on the button that closed it never acts a second time
+  if (holder.contains(document.activeElement)) document.getElementById("main").focus({ preventScroll: true });
+  if (lessMotion()) { holder.replaceChildren(); return; }
+  parts.forEach((el) => { el.classList.add("leaving"); el.inert = true; });   // seen leaving, no longer usable
+  setTimeout(() => { if (token === sheetToken) holder.replaceChildren(); }, 240);
 }
 
 function quickTimes(s) {
