@@ -129,7 +129,7 @@ function swapScreen(show, ease) {
 }
 
 function enter(el, index) {
-  if (!animating) return el;
+  if (!animating || !el) return el;            // nothing to show (a card with nothing to say) is drawn as nothing
   el.classList.add("enter");
   el.style.setProperty("--i", String(Math.min(index, 6)));
   return el;
@@ -218,7 +218,7 @@ function countOf(n, unit) {
   /* "3 days", "1 hour"; in Arabic as it is said: يوم، يومين، 3 أيام، 11 يوم (ساعة، ساعتين، 3 ساعات، 11 ساعة). */
   if (prefs.lang !== "ar") return `${n} ${unit}${n === 1 ? "" : "s"}`;
   const [one, two, few] = { day: ["يوم", "يومين", "أيام"], hour: ["ساعة", "ساعتين", "ساعات"],
-    lecture: ["محاضرة", "محاضرتين", "محاضرات"] }[unit];
+    lecture: ["محاضرة", "محاضرتين", "محاضرات"], section: ["شعبة", "شعبتين", "شعب"], course: ["مادة", "مادتين", "مواد"] }[unit];
   return n === 1 ? one : n === 2 ? two : n <= 10 ? `${n} ${few}` : `${n} ${one}`;
 }
 
@@ -290,6 +290,8 @@ function courseName(item) {
 }
 
 function hours(n) {
+  /* "3 hrs"; in Arabic as it is said (ساعة، ساعتين، 3 ساعات، 18 ساعة) for a whole number. */
+  if (prefs.lang === "ar" && Number.isInteger(Number(n))) return countOf(Number(n), "hour");
   return Number(n) === 1 ? t("hr") : t("hrs", { h: n });
 }
 

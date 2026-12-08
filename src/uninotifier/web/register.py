@@ -70,6 +70,38 @@ def candidates() -> list:
     return out
 
 
+HELD_BACK = ("senior", "military")      # the university's rules the portal's list does not apply: training, project, military
+
+
+def held_back() -> dict:
+    """{code: the rule's code} of the courses your study plan holds back although the portal lists them as allowed:
+    field training and the graduation project before 90 passed hours, military science before the graduation term
+    (registration.py). Nothing here may be chosen or watched."""
+    try:
+        from uninotifier.web import data
+        return {e["code"]: e["reason"] for e in data.registration_plan().get("entries") or []
+                if e.get("state") == "blocked" and e.get("reason") in HELD_BACK}
+    except (OSError, ValueError, KeyError, TypeError, AttributeError) as e:     # a plan of another shape: the portal's word alone
+        log.info("Register page: the study plan's rules could not be read (%s)", type(e).__name__)
+        return {}
+
+
+def _with_held(courses: list, rows: list) -> list:
+    """The courses you may choose, and after them every course you hold that the study plan's rules would not suggest
+    (one whose prerequisite you are retaking beside it): you hold it, so it can be kept in your choices. No list (no
+    study plan read yet: nothing is restricted then) stays no list."""
+    if not courses:
+        return courses
+    known = {c["code"] for c in courses}
+    for row in rows:
+        code = str(row.get("code") or "")
+        if code and code not in known:
+            known.add(code)
+            courses.append({"code": code, "name": str(row.get("name") or code), "name_ar": str(row.get("name") or code),
+                            "hours": row.get("hours"), "kind": "held"})
+    return courses
+
+
 RUN_ENDS = {"done": "done", "confirm failed": "failed", "stopped after errors": "errors", "deadline reached": "ended"}
 
 
@@ -114,13 +146,17 @@ def screen() -> dict:
     raw = autoregister._read(autoregister.GOAL_FILE)
     run = autoregister._read(autoregister.STATE_FILE)
     look = autoregister._read(LOOK_FILE)
+    # what you hold under the course list's codes: the page matches it against the list, the sections and the options
+    rows, held, also = listed(look) if look else ([], [], {})
     return {"goal": _goal_view(raw) if raw else None, "status": _status(raw, run), "armed": autoregister.armed(raw),
             "run": {"status": run.get("status"), "at": run.get("at"), "waiting": run.get("waiting")},
-            "look": {k: _timing(look) if k == "options" else look.get(k)
-                     for k in ("at", "state", "text", "options", "help", "missing", "deep", "courses", "catalog",
-                               "held", "limits", "rows")} if look else None,
+            "look": {**{k: _timing(look) if k == "options" else look.get(k)
+                        for k in ("at", "state", "text", "options", "help", "missing", "deep", "courses", "catalog",
+                                  "limits")}, "rows": rows, "held": held} if look else None,
+            "also_named": also, "held_back": held_back(),
             "looking": _state["looking"], "busy": portal_flow._portal_lock.locked(),
-            "login": portal.credentials() is not None, "courses": candidates(), "watch": registration_watch.summary(),
+            "login": portal.credentials() is not None, "courses": _with_held(candidates(), rows),
+            "watch": registration_watch.summary(),
             "passed_hours": _passed_hours(), "names_en": _names_en(look) if look else {},
             "practice": [{"id": k, "title": t, "about": a} for k, t, a in regsim.SCENARIOS], "days": list(rs.WEEK),
             "notes": _notes(look, raw) if look and look.get("catalog") else {}, "history": _history(),
@@ -201,7 +237,8 @@ def _clean_goal(sent) -> tuple:
     """(the goal as it will be stored, a problem): checked by the same rules the helper uses."""
     if not isinstance(sent, dict):
         return None, "Choose your courses first."
-    allowed = {c["code"]: c for c in candidates()}
+    look = autoregister._read(LOOK_FILE)
+    allowed = {c["code"]: c for c in _with_held(candidates(), listed(look)[0] if look else [])}
     pick = sent.get("pick_for_me") is True
     if pick:
         if not allowed:
@@ -414,6 +451,40 @@ def _row_from_dict(item: dict) -> rs.Registered:
                          bool(item.get("confirmed", True)), rs.parse_slots(item.get("time", "")), str(item.get("room", "")))
 
 
+def listed(look: dict) -> tuple:
+    """(rows, held, also) of a look, each course you hold under the code and name of the portal's course list (the
+    study plan's): the schedule the portal shows names some courses by an older code and title, so a course you hold
+    would otherwise look like one you do not. Tied as the helper ties them (autoregister._tie: the code, the name, else
+    the same section at the same times). A row nothing ties stays as the portal wrote it; one that changed keeps
+    portal_code and portal_name. also: {list code: the schedule's other name} where the two names differ. Reads the
+    look only and never fails: the rows as they were when the look cannot be read."""
+    raw = [r for r in look.get("rows") or [] if isinstance(r, dict)]
+    try:
+        offers = regsim.catalog_from_dict(look.get("catalog"))
+        aliases = autoregister._read(autoregister.ALIASES_FILE)
+        parsed = [_row_from_dict(r) for r in raw]
+        ties = [autoregister._tie(r, offers, aliases)[0] for r in parsed]
+        # a course is renamed only as the helper holds it whole: one it keeps under the portal's code (a part that does
+        # not tie, a row without times) stays under that code on every row, so it is never split in two
+        held_picks, locked_picks = autoregister._split_held(parsed, offers, aliases)
+        whole, kept = {p.code for p in held_picks}, {p.code for p in locked_picks}
+        ties = [o if o is not None and o.code in whole and r.code not in kept else None for r, o in zip(parsed, ties)]
+    except (ValueError, TypeError, KeyError, AttributeError) as e:
+        log.info("Register page: the courses you hold could not be tied to the course list (%s)", type(e).__name__)
+        ties = [None] * len(raw)
+    rows, held, also = [], [], {}
+    for row, offer in zip(raw, ties):
+        shown = dict(row)
+        other = str(row.get("name") or "")
+        if offer is not None and offer.code != row.get("code"):
+            shown.update(code=offer.code, name=offer.name, portal_code=row.get("code"), portal_name=other)
+            if other and rp.norm(offer.name) != rp.norm(other):        # brackets only for a course under another code
+                also[offer.code] = other
+        rows.append(shown)
+        held.append({"code": shown.get("code"), "section": shown.get("section"), "activity": shown.get("activity")})
+    return rows, held, also
+
+
 def _look(request: dict) -> tuple:
     from uninotifier.bot import portal_flow
     if autoregister.armed():
@@ -558,8 +629,9 @@ def _run_goal(look: dict, option: dict, pins: dict) -> dict:
     return {"wants": [{"code": code, "name": name, "must": True} for (code, name) in
                       ((c, next((x["name"] for x in look.get("catalog") or [] if x["code"] == c), c)) for c in pins)],
             # between the hours you hold and the new ones: while a full section waits, the week you hold stays possible,
-            # so nothing is dropped before the seat is really there
-            "hours": [min(now, option["hours"]), max(now, option["hours"])], "mode": "improve", "substitutes": False,
+            # so nothing is dropped before the seat is really there. Holding nothing, the new hours (0 is not a goal).
+            "hours": [min(now, option["hours"]) or option["hours"], max(now, option["hours"])], "mode": "improve",
+            "substitutes": False,
             "ask_first": False, "prefs": saved.get("prefs") if isinstance(saved.get("prefs"), dict) else {},
             "pins": pins, "pick_for_me": False,
             # a course you dropped with nothing new at its time leaves at once; one a new section replaces stays until
@@ -738,6 +810,10 @@ def _choose(request: dict) -> tuple:
         return None, "You already have this section."
     if mine is None and not offer.allowed and not any(p.code == code for p in held):
         return None, f"The portal does not let you take {offer.name}: {look_reason(look, code)}"
+    rule = held_back().get(code) if mine is None and not any(p.code == code for p in held) else None
+    if rule:
+        return None, (f"{offer.name} waits for your graduation term." if rule == "military"
+                      else f"{offer.name} waits until you have passed 90 hours, with the department head's approval.")
     breaks = rp.firm_reason(_saved_goal().prefs, section, rp.has_lecture(offer))
     if breaks and not any(p.code == code and (section.activity, section.number) in {(s.activity, s.number) for s in p.sections}
                           for p in held):

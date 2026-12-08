@@ -1141,7 +1141,8 @@ def test_the_courses_screen_groups_your_courses_what_you_can_take_and_what_you_c
     from uninotifier.web import register
     import inspect
     js, css = app_js(), app_css()
-    assert '"held", "limits", "rows")' in inspect.getsource(register.screen), "the rows the portal holds reach the page"
+    source = inspect.getsource(register.screen)
+    assert '"rows": rows, "held": held' in source and "listed(look)" in source, "the rows the portal holds reach the page"
     for piece in ("regSummary(look)", 't("regMineTitle")', 't("regCanTitle")', 'regCantTake', "regDayBoxes(sec.time)",
                   "regNote(d, c.code, sec)", 't("regClashNote"', 't("regBreaks"', "watchFull(c)", 'reg.filter = id', "reg.fitOnly",
                   't("regSwapTo"', 't("regWatchForOpen")', 't("regPlusLab")', 't("regUnconfirmedTag")', "isLab(r.activity)"):
@@ -1781,3 +1782,142 @@ def test_every_rule_sentence_of_the_planner_is_said_in_arabic_on_the_arabic_app(
 def support_static(name: str) -> str:
     from uninotifier.web import server
     return (server.STATIC_DIR / name).read_text(encoding="utf-8")
+
+
+def renamed_week():
+    """What you hold, as the portal's schedule shows it: one course under an older code and title (only its section and
+    times tie it), one under an older code with the list's own name, one as the list has it."""
+    offers = term_offers()
+    part = lambda i, n: offers[i].activities["نظري"][n].slots          # noqa: E731
+    return offers, [rs.Registered("0900006", "النماذج القديمة", 3.0, "1", "نظري", True, part(5, 0), "room"),
+                    rs.Registered("0900001", "تراكيب البيانات", 3.0, "2", "نظري", True, part(0, 1), "room"),
+                    rs.Registered("1000003", "الخوارزميات", 3.0, "1", "نظري", True, part(2, 0), "room")]
+
+
+def test_a_course_your_schedule_names_by_an_older_code_is_yours_on_the_page_with_both_names():
+    """The page matches what you hold against the course list, the sections and the options by the list's code: a course
+    the schedule calls by an older code is yours (not one to take again, to watch or to choose), the other name in
+    brackets. The look file keeps the portal's words; choose and drop take the list's code."""
+    import time
+    from uninotifier import regsim
+    from uninotifier.web import register
+    keep = sandbox()
+    kept = (register.LOOK_FILE, register.candidates, register.held_back)
+    register.LOOK_FILE = autoregister.GOAL_FILE.parent / "look.json"
+    register.candidates = lambda: [{"code": "1000002", "name": "نظم الحوسبة", "name_ar": "نظم الحوسبة", "hours": 3.0, "kind": "x"}]
+    register.held_back = lambda: {"1000004": "senior"}
+    try:
+        offers, rows = renamed_week()
+        look = {"at": time.time(), "state": "same", "options": [], "pins": [], "catalog": regsim.catalog_to_dict(offers),
+                "rows": [register._row_to_dict(r) for r in rows], "limits": [3, 18], "courses": [],
+                "held": [{"code": r.code, "section": r.section, "activity": r.activity} for r in rows]}
+        register.fileio.write_json_atomic(register.LOOK_FILE, look)
+        shown = register.screen()
+        assert [x["code"] for x in shown["look"]["held"]] == [x["code"] for x in shown["look"]["rows"]] == ["1000006", "1000001", "1000003"]
+        first = shown["look"]["rows"][0]
+        assert (first["name"], first["portal_code"], first["portal_name"]) == ("بحوث العمليات", "0900006", "النماذج القديمة")
+        assert shown["also_named"] == {"1000006": "النماذج القديمة"}, "the same name under another code needs no brackets"
+        assert "portal_code" not in shown["look"]["rows"][2] and shown["held_back"] == {"1000004": "senior"}
+        assert [c["code"] for c in shown["courses"]] == ["1000002", "1000006", "1000001", "1000003"], "what you hold stays choosable"
+        assert register._clean_goal({"wants": [{"code": "1000003", "name": "x"}]})[1] == ""
+        assert "passed 90 hours" in register.act({"action": "choose", "code": "1000004", "section": "1"})[1], "held back by the plan"
+        assert register.act({"action": "drop", "code": "1000006"})[1] == "", "dropped by the code the page knows it by"
+        assert autoregister._read(register.LOOK_FILE)["rows"][0]["code"] == "0900006", "the look keeps the portal's words"
+        assert register.listed({"rows": look["rows"]})[0][0]["code"] == "0900006", "no course list: the rows as they are"
+        assert register.listed({"rows": look["rows"], "catalog": "not a list"})[0][0]["code"] == "0900006"
+        no_times = [{**look["rows"][0], "time": ""}] + look["rows"][1:]          # the helper keeps it as it is: so does the page
+        assert register.listed({**look, "rows": no_times})[0][0]["code"] == "0900006"
+        assert register._with_held([], shown["look"]["rows"]) == [], "no study plan read: nothing is restricted, nothing added"
+    finally:
+        register.LOOK_FILE, register.candidates, register.held_back = kept
+        restore(keep)
+
+
+def test_the_degree_plan_counts_a_course_registered_under_an_older_code_once_in_its_group():
+    """Next term's courses are the study plan's (under its code and group, the schedule's other name beside it): never
+    also among what is still to take, and their hours count. One the look could not tie is found by its name."""
+    from types import SimpleNamespace
+    from uninotifier.web import data
+    course = lambda code, name, status="open": {"code": code, "name": name, "hours": 3.0, "status": status, "prereqs": []}  # noqa: E731
+    plan = {"categories": [{"name": "متطلبات تخصص (اجبارية)", "required": 9.0, "passed": 0.0, "remaining": 9.0, "courses": [
+        course("1000006", "بحوث العمليات"), course("1000001", "تراكيب البيانات", "failed"), course("1000007", "الروبوتات")]}]}
+    registered = {"1000006": {"code": "1000006", "name": "بحوث العمليات", "hours": 3.0, "portal_code": "0900006",
+                              "portal_name": "النماذج القديمة"},
+                  "0900001": {"code": "0900001", "name": "تراكيب البيانات", "hours": 3.0}}
+    out = data.degree_of(plan, [], SimpleNamespace(en={}, ar={}, ar_by_en={}), registered)
+    assert [(c["code"], c["also"], c["group_ar"]) for c in out["next_term"]] == [
+        ("1000006", "النماذج القديمة", "متطلبات تخصص (اجبارية)"), ("1000001", "", "متطلبات تخصص (اجبارية)")]
+    assert [c["code"] for g in out["groups"] for c in g["courses"]] == ["1000007"] and out["progress"]["next"] == 6.0
+    assert data._in_plan({"0900009": {"name": "مادة أخرى"}}, plan) == {"0900009": {"name": "مادة أخرى"}}, "not in the plan: as it is"
+
+
+def test_a_course_you_hold_under_another_code_is_remembered_and_never_added_beside_itself():
+    """Tied once by its section and times, the older code is remembered as that course's face: after its room or time
+    changes it is still that course, and even when no section ties it the chooser never adds the course beside it."""
+    keep = sandbox()
+    try:
+        offers, rows = renamed_week()
+        page = FakePage(offers, before=tuple(rows))
+        wants = goal(hours=[9, 18])
+        assert {p.code for p in autoregister.gather(page, wants).held} >= {"1000006", "1000001"}
+        assert autoregister._read(autoregister.ALIASES_FILE)["1000006"] == {"code": "0900006", "name": "النماذج القديمة"}
+        moved = rs.parse_slots("[ 08:00_09:30 ] خ (و)")
+        page.rows = [rs.Registered("0900006", "النماذج القديمة", 3.0, "1", "نظري", True, moved, "another room")] + rows[1:]
+        assert "1000006" in {p.code for p in autoregister.gather(page, wants).held}, "tied by the face it was learned under"
+        page.rows = [rs.Registered("0900006", "النماذج القديمة", 3.0, "7", "نظري", True, moved, "x")] + rows[1:]
+        snap = autoregister.gather(page, wants)
+        assert [p.also for p in snap.locked] == ["1000006"]
+        assert all(p.code != "1000006" for s in snap.plan.schedules for p in s.picks if p.kind != "locked"), "never beside itself"
+        assert page.log == []
+        # only a tie that one section alone can make is kept: twins at the same times, or no room, teach nothing
+        twin = offers[0].activities["نظري"][0]                         # 1000001 S1 and 1000003 S1 meet at the same times
+        aliases: dict = {}
+        autoregister._learn_ties([rs.Registered("0900003", "قديمة", 3.0, "1", "نظري", True, twin.slots, "room")], offers, aliases)
+        autoregister._learn_ties([rs.Registered("0900005", "قديمة", 3.0, "1", "نظري", True,
+                                                offers[4].activities["نظري"][0].slots, "")], offers, aliases)
+        assert aliases == {}, "a doubtful tie is never kept"
+        aliases = {"1000006": {"code": "0800006", "name": "the face the helper saw when it added it"}}
+        autoregister._learn_ties(rows[:1], offers, aliases)
+        assert aliases["1000006"]["code"] == "0800006", "a face already known is never replaced"
+    finally:
+        restore(keep)
+
+
+def test_an_option_can_be_registered_when_you_hold_nothing_yet():
+    """At the start of registration you hold nothing: the goal an option runs with still asks for its own hours (a
+    least of 0 hours is not a goal), so saying yes works instead of 'That does not work'."""
+    from uninotifier.web import register
+    keep = sandbox()
+    try:
+        option = {"hours": 6.0, "stats": {"now": {"hours": 0.0}}, "changes": []}
+        made = register._run_goal({"catalog": []}, option, {"1000001": ["نظري|1"], "1000002": ["نظري|2"]})
+        assert made["hours"] == [6.0, 6.0] and rp.goal_from_dict(made).hours_min == 6.0
+        held = register._run_goal({"catalog": []}, {**option, "stats": {"now": {"hours": 9.0}}}, {"1000001": ["نظري|1"]})
+        assert held["hours"] == [6.0, 9.0], "holding a week: between it and the new one, as before"
+    finally:
+        restore(keep)
+
+
+def test_the_page_names_a_renamed_course_twice_and_counts_in_arabic_as_it_is_said():
+    """regName puts the schedule's other name in brackets (not when the caller shows it apart); hours, sections and
+    courses are counted the Arabic way (ساعتين، 3 ساعات، 18 ساعة; شعبة; مادتين)."""
+    import json
+    import re
+    import shutil
+    import subprocess
+    from support import app_js
+    script = app_js()
+    parts = [re.search(r"function t\(key, vars\) \{.*?\n\}\n", script, re.S).group(0),
+             re.search(r"function countOf\(n, unit\) \{.*?\n\}\n", script, re.S).group(0),
+             re.search(r"function hours\(n\) \{.*?\n\}\n", script, re.S).group(0),
+             re.search(r"let regNames = .*?\nfunction regName\(code, name, bare\) \{.*?\n\}\n", script, re.S).group(0)]
+    node = shutil.which("node")
+    assert node
+    program = (support_static("js/10-strings.js") + "\nlet voice = '';\nconst prefs = { lang: 'ar' };\n" + "\n".join(parts)
+               + "\nregAlso = { '1000006': 'النماذج القديمة' };\nconsole.log(JSON.stringify([regName('1000006', 'بحوث العمليات'),"
+               " regName('1000006', 'بحوث العمليات', true), regName('1000003', 'الخوارزميات'), hours(18), hours(2), hours(3),"
+               " countOf(1, 'section'), countOf(2, 'course'), t('pickN', { n: countOf(2, 'course') })]));")
+    done = subprocess.run([node, "-"], input=program, capture_output=True, text=True, encoding="utf-8", timeout=180)
+    assert done.returncode == 0, done.stderr
+    assert json.loads(done.stdout) == ["بحوث العمليات (النماذج القديمة)", "بحوث العمليات", "الخوارزميات", "18 ساعة", "ساعتين",
+                                       "3 ساعات", "شعبة", "مادتين", "اختار مادتين"]

@@ -32,7 +32,10 @@ function regWeekEditor(d) {
   const days = REG_DAYS[prefs.lang] || REG_DAYS.en;
   const times = new Map(), meets = new Set(week.map((e) => e.day));
   week.forEach((e) => times.set(`${e.start}-${e.end}`, [e.start, e.end]));
-  (look.catalog || []).forEach((c) => (c.sections || []).forEach((s) => regSlots(s.time).forEach((x) => {
+  const usable = (c) => week.some((e) => e.code === c.code)
+    || (c.allowed !== false && !(d.held_back || {})[c.code] && ((look.courses || []).find((x) => x.code === c.code) || {}).allowed !== false);
+  // the times of a course you cannot take are no row and no column: nothing could be put there
+  (look.catalog || []).filter(usable).forEach((c) => (c.sections || []).forEach((s) => regSlots(s.time).forEach((x) => {
     times.set(`${x.start}-${x.end}`, [x.start, x.end]);
     Object.keys(x.days || {}).forEach((day) => meets.add(day));
   })));
@@ -47,8 +50,9 @@ function regWeekEditor(d) {
       return h("td", { class: "wk-tap" + (exact.lab ? " wk-lab" : "") }, h("button", { type: "button", class: "wk-cell", dir: "auto",
         "aria-label": `${regName(exact.code, exact.name)}, ${days[day]} ${regMin(b[0])}`,
         onClick: () => openSheet({ kind: "regcell", entry: exact, day, block: b }) },
-        h("span", { class: "wk-name", text: regName(exact.code, exact.name) }),
-        h("span", { class: "wk-online", text: exact.held === "online" ? t("onlineTag") : exact.lab ? t("regLabWord") : "S" + exact.section, dir: "ltr" })));
+        h("span", { class: "wk-name", text: regName(exact.code, exact.name, true) }),
+        regAlso[exact.code] ? h("span", { class: "wk-also", text: `(${regAlso[exact.code]})` }) : null,      // the schedule's other name
+        h("span", { class: "wk-online", text: exact.held === "online" ? t("onlineTag") : exact.lab ? t("regLabWord") : t("regSecMark", { s: exact.section }), dir: "auto" })));
     }
     return h("td", { class: "wk-free" }, h("button", { type: "button", class: "wk-cell free", "aria-label": `${t("regFreeAt")} ${days[day]} ${regMin(b[0])}`,
       onClick: () => openSheet({ kind: "regcell", day, block: b }), text: "+" }));
@@ -115,7 +119,7 @@ function sheetRegCell(s) {
   const fits = [];
   (look.catalog || []).forEach((c) => {
     const course = (look.courses || []).find((x) => x.code === c.code);
-    if (inWeek.has(c.code) || c.allowed === false || (course && course.allowed === false)) return;
+    if (inWeek.has(c.code) || c.allowed === false || (course && course.allowed === false) || (d.held_back || {})[c.code]) return;
     c.sections.forEach((sec) => { if (regSlots(sec.time).some((x) => x.start === s.block[0] && x.end === s.block[1] && x.days[s.day])) fits.push([c, sec]); });
   });
   fits.sort((a, b) => (b[1].open - a[1].open) || (regFits(regNote(d, b[0].code, b[1])) - regFits(regNote(d, a[0].code, a[1]))));

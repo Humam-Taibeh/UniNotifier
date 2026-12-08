@@ -196,6 +196,8 @@
 .week-table.edit .wk-cell { width: 100%; min-height: 48px; border: none; border-radius: 8px; padding: 4px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; font: inherit; font-weight: 600; font-size: 10px; line-height: 1.15; color: var(--accent-ink); background: var(--accent); cursor: pointer;
   padding: 4px 2px; overflow-wrap: break-word; word-break: normal; -webkit-hyphens: auto; hyphens: auto; }   /* "Struc-tures" where the phone can */
 .week-table.edit .wk-cell > span { max-width: 100%; }
+.week-table.edit .wk-cell .wk-name, .week-table.edit .wk-cell .wk-also { overflow-wrap: normal; }
+.week-table.edit .wk-cell .wk-also { font-size: 8.5px; font-weight: 400; opacity: .85; }   /* a word is never cut in two (an Arabic one cannot be hyphenated): the column widens */
 .week-table.edit .wk-lab .wk-cell { background: var(--info-soft); color: var(--info); border: 1px dashed var(--info); }
 .week-table.edit .wk-cell .wk-online { color: inherit; opacity: .85; margin: 0; }
 .week-table.edit .wk-cell.free { background: transparent; color: var(--muted); border: 1px dashed var(--line-2); font-size: 16px; font-weight: 400; }

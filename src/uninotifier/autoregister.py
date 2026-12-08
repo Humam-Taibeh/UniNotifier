@@ -186,6 +186,32 @@ def _tie(row: rs.Registered, offers: list, aliases: dict) -> tuple:
     return None, None
 
 
+def _course_of(row: rs.Registered, offers: list, aliases: dict) -> str:
+    """The code of the course of the list a schedule row is, by its code, a face learned before or its name; "" when
+    none is."""
+    return next((o.code for o in offers if o.code == row.code or aliases.get(o.code, {}).get("code") == row.code
+                 or rp.same_course(row.code, row.name, o.code, o.name)), "")
+
+
+def _learn_ties(rows: list, offers: list, aliases: dict) -> None:
+    """A row under a code no course of the list has, that only ONE section of the list can be (the same number, times,
+    room and hours: a room on both sides, so two room-less twins at the same times never decide it), is that course's
+    face from now on: the next look ties it by the code even after its room or time changed. A face already known for
+    a course (one learned when the helper added it) is never replaced, and nothing doubtful is ever kept."""
+    room = lambda text: (text or "").replace(" ", "")          # noqa: E731
+    codes = {o.code for o in offers}
+    for row in rows:
+        if row.code in codes or not row.slots or not room(row.room) or any(f.get("code") == row.code for f in aliases.values()
+                                                                           if isinstance(f, dict)):
+            continue
+        same = [o for o in offers for group in o.activities.values() for s in group
+                if s.number == row.section and s.slots == row.slots and room(s.room) == room(row.room)
+                and (not row.activity or s.activity == row.activity) and float(o.hours) == float(row.hours)]
+        if len(same) == 1 and same[0].code not in aliases:
+            learn(same[0].code, row)
+            aliases[same[0].code] = {"code": row.code, "name": row.name}
+
+
 def _split_held(rows: list, offers: list, aliases: dict) -> tuple:
     """(held Picks tied to a course of the list, locked Picks that are not): what you hold, as the chooser sees it. A
     course with a lab has one row per section: they become one Pick. A row whose times are unknown is locked: it is
@@ -201,7 +227,8 @@ def _split_held(rows: list, offers: list, aliases: dict) -> tuple:
         else:
             entry = locked.setdefault(row.code, [row, row.hours, [], ""])
             entry[2].append(_as_section(row))
-            entry[3] = entry[3] or (offer.code if offer is not None else "")
+            # the course of the list it is, even when no section ties it: never added a second time beside it
+            entry[3] = entry[3] or (offer.code if offer is not None else _course_of(row, offers, aliases))
     return ([rp.Pick(o.code, o.name, hours, tuple(sections), "held") for o, hours, sections in held.values()],
             [rp.Pick(r.code, r.name, hours, tuple(sections), "locked", also) for r, hours, sections, also in locked.values()])
 
@@ -239,6 +266,7 @@ def gather(driver, goal: rp.Goal, deep: bool = False) -> Snapshot:
         for row in [c for c in courses if c.allowed and c.has_sections and not c.done and not c.taken][:DEEP_MAX]:
             offer_of(row)
     offers = list(read.values())
+    _learn_ties(rows, offers, aliases)
     held, locked = _split_held(rows, offers, aliases)
     plan = rp.solve(replace(goal, substitutes=False), offers, held, locked=locked)
     best = plan.best

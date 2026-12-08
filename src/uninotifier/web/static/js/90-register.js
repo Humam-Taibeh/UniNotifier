@@ -30,12 +30,16 @@ async function regChooseSection(req) {
 }
 
 let regNames = {};                        // portal code -> English name, where one is known (the server's names_en)
+let regAlso = {};                         // course list code -> the other name your registered schedule gives it (also_named)
 const ARABIC = /[؀-ۿ]/;
 
-function regName(code, name) {
+function regName(code, name, bare) {
   /* A course in the app's language: English on the English app where its English name is known; otherwise the
-     portal's Arabic name, as it is. */
-  return prefs.lang === "ar" ? (name || code || "") : (regNames[code] || name || code || "");
+     portal's Arabic name, as it is. A course the schedule calls by another name has that name in brackets (not when
+     `bare`: the caller shows it on a line of its own). */
+  const shown = prefs.lang === "ar" ? (name || code || "") : (regNames[code] || name || code || "");
+  const other = regAlso[code];
+  return !bare && other && other !== shown && !shown.includes(`(${other})`) ? `${shown} (${other})` : shown;
 }
 
 function regNameDir(text) {
@@ -207,7 +211,7 @@ function regRules(g, d) {
   /* The choices in plain sentences. */
   const days = REG_DAYS[prefs.lang] || REG_DAYS.en;
   const p = g.prefs, list = (xs) => xs.map((x) => days[x] || x).join(", ");
-  const known = new Map(((d && d.courses) || []).map((c) => [c.code, inLang(c.name, c.name_ar || c.name)]));
+  const known = new Map(((d && d.courses) || []).map((c) => [c.code, regName(c.code, inLang(c.name, c.name_ar || c.name))]));
   const rules = [g.pick_for_me ? t("regRuleAuto", { n: g.hours[1] })
     : t("regRuleMine", { n: g.hours[1], x: g.wants.map((w) => (w.must ? "★ " : "") + (known.get(w.code) || w.name || w.code)).join(", ") }),
     g.ask_first ? t("regRuleAsk") : t("regRuleGo")];
@@ -227,6 +231,7 @@ function regRules(g, d) {
 
 function regBodies(d, g) {
   const p = g.prefs, hoursNow = g.hours[1];
+  const held = new Set(((d.look && d.look.held) || []).map((x) => x.code));      // registered on the portal now
   return {
     1: () => {
       const list = (d.courses || []).map((c) => {
@@ -235,8 +240,8 @@ function regBodies(d, g) {
           h("button", { type: "button", class: "reg-tick" + (want ? " on" : ""), role: "checkbox", "aria-checked": String(!!want), "aria-label": c.name,
             onClick: () => { if (want) g.wants.splice(g.wants.indexOf(want), 1); else g.wants.push({ code: c.code, name: c.name, must: false }); render(); } },
             want ? icon("check", 16) : null),
-          h("span", { class: "reg-name grow" }, h("strong", { dir: "auto", text: inLang(c.name, c.name_ar || c.name) }),
-            h("span", { class: "muted small", text: t("regHoursUnit", { n: c.hours }) })),
+          h("span", { class: "reg-name grow" }, h("strong", { dir: "auto", text: regName(c.code, inLang(c.name, c.name_ar || c.name)) }),
+            h("span", { class: "muted small", text: [hours(c.hours), held.has(c.code) ? t("regYours") : ""].filter(Boolean).join(" · ") })),
           want ? h("button", { type: "button", class: "mini-btn" + (want.must ? " strong" : ""), "aria-pressed": String(want.must),
             onClick: () => { want.must = !want.must; render(); }, text: "★ " + t("regMust") }) : null);
       });
@@ -245,7 +250,7 @@ function regBodies(d, g) {
           regChoice(t("regMine"), "regMine", !g.pick_for_me, () => { g.pick_for_me = false; render(); })),
         !g.pick_for_me ? card({ class: "card padded reg-courses" }, list.length ? list : h("p", { class: "empty", text: t("regNoCourses") })) : null,
         card({ class: "card padded" }, regLine(t("regHoursTitle"), "regHoursTitle",
-          regStepper(hoursNow, 3, 21, (v) => { g.hours = [Math.min(12, v), v]; }, t("regHoursTitle"), t("regHoursUnit", { n: hoursNow }))))];
+          regStepper(hoursNow, 3, 21, (v) => { g.hours = [Math.min(12, v), v]; }, t("regHoursTitle"), hours(hoursNow))))];
     },
     2: () => [card({ class: "card padded" }, regChips("prefer_days", p))],
     3: () => [card({ class: "card padded" }, regChips("avoid_days", p)),
@@ -463,7 +468,7 @@ function regCoursesTab(d) {
   }
   if (!look || regShut(d)) {                              // nothing read yet, or registration is shut: what your study plan lets you take
     kids.push(h("section", { class: "stack" }, h("h2", { class: "group-title", text: t("regYouMayTake") }),
-      card({ class: "card list" }, (d.courses || []).length ? d.courses.map((c) => row({}, rowText(inLang(c.name, c.name_ar || c.name), t("regHoursUnit", { n: c.hours }))))
+      card({ class: "card list" }, (d.courses || []).length ? d.courses.map((c) => row({}, rowText(inLang(c.name, c.name_ar || c.name), hours(c.hours))))
         : h("p", { class: "empty", text: t("regNoCourses") }))));
   }
   return h("div", { class: "reg-body" }, kids);
@@ -561,6 +566,7 @@ function regAskCard(d) {
 
 function viewRegister(d) {
   regNames = d.names_en || {};
+  regAlso = d.also_named || {};
   reg.looking = !!d.looking;
   regWatch();
   const head = pageHead(t("register"), t("registerSub"));

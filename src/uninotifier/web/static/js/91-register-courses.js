@@ -60,11 +60,12 @@ function regSectionRow(d, c, sec, held, holding) {
     note.clash.forEach((x) => warn.push(t("regClashNote", { x: regName(x.code, x.name) })));
     note.breaks.forEach((x) => warn.push(t("regBreaks", { x: regRuleWords(x) })));
   }
-  const action = mine ? null : sec.open ? (holding ? t("regSwapTo", { s: sec.number }) : t("regChoose"))
+  // a course you hold is "registered already" on the portal's list: its other sections still move or are watched
+  const action = mine || (c.allowed === false && !holding) ? null : sec.open ? (holding ? t("regSwapTo", { s: sec.number }) : t("regChoose"))
     : sec.seats === 0 ? t("regWatchIt") : t("regWatchForOpen");
   return h("div", { class: "reg-sec" + (mine ? " mine" : "") },
     h("div", { class: "reg-sec-top" },
-      h("span", { class: "reg-badge" + (mine ? " on" : ""), dir: "ltr", text: (lab ? "L" : "S") + sec.number }),
+      h("span", { class: "reg-badge" + (mine ? " on" : ""), dir: "auto", text: t(lab ? "regLabMark" : "regSecMark", { s: sec.number }) }),
       h("div", { class: "reg-sec-main" },
         h("strong", { dir: "auto", text: sec.teacher || t("regNoTeacher") }),
         h("span", { class: "muted small", dir: "auto", text: [sec.room, lab ? t("regLab") : t("regLecture")].filter(Boolean).join(" · ") })),
@@ -105,13 +106,15 @@ function regBrowse(d, look) {
   const rows = listed.filter((c) => !c.done && !c.taken || held.some((x) => x.code === c.code)).map((c) => ({ ...c, ...(byCode.get(c.code) || {}), sections: (byCode.get(c.code) || {}).sections || [] }));
   if (!rows.length) return null;
   const mine = (c) => held.some((x) => x.code === c.code);
-  /* Courses the portal allows but that have no sections to choose from (graduation project, field training, project
-     method, military science): nothing to register, so they are not offered as available. */
+  /* Courses the portal allows that your study plan holds back (the server's held_back: training and the project before
+     90 passed hours, military science before the graduation term), and those with no sections to choose from: not
+     offered as available, and none of their sections can be chosen or watched (the server refuses them too). */
+  const back = d.held_back || {};
   const passed = typeof d.passed_hours === "number" ? d.passed_hours : null;
   rows.forEach((c) => {
-    if (c.allowed === false || mine(c) || !NO_TIMETABLE.test(c.name || "")) return;
-    if (passed !== null && passed < 90) { c.allowed = false; c.reason = t("regNeed90", { x: passed }); }   // these need 90 passed hours, whatever their sections say
-    else if (look.deep && !c.sections.length) { c.allowed = false; c.reason = t("regNoTimetable"); }
+    if (c.allowed === false || mine(c)) return;
+    if (back[c.code]) { c.allowed = false; c.reason = back[c.code] === "senior" && passed !== null ? t("regNeed90", { x: passed }) : t("reason_" + back[c.code]); }
+    else if (NO_TIMETABLE.test(c.name || "") && look.deep && !c.sections.length) { c.allowed = false; c.reason = t("regNoTimetable"); }
   });
   const wanted = new Set(((d.goal && d.goal.wants) || []).map((w) => w.code));
   const openCount = (c) => c.sections.filter((x) => x.open).length;
@@ -120,7 +123,7 @@ function regBrowse(d, look) {
   rows.sort((a, b) => rank(a) - rank(b));
   const yours = rows.filter(mine), can = rows.filter((c) => c.allowed !== false && !mine(c)), blocked = rows.filter((c) => c.allowed === false && !mine(c));
   const filter = reg.filter || "all";
-  const shownCan = can.filter((c) => filter === "all" || (filter === "open" && openCount(c) > 0) || (filter === "full" && !openCount(c)));
+  const shownCan = can.filter((c) => filter === "all" || (filter === "open" && openCount(c) > 0) || (filter === "full" && isFull(c)));
   const lookRows = look.rows || [];
 
   const sections = (c) => {
@@ -131,7 +134,7 @@ function regBrowse(d, look) {
     return h("div", { class: "reg-secs" },
       heldRows.length ? h("p", { class: "reg-hold", dir: "auto" }, h("strong", { text: t("regHoldSec", { s: heldRows.filter((r) => !isLab(r.activity)).map((r) => r.section).join(", ") || heldRows[0].section }) }),
         " · ", heldRows.every((r) => r.confirmed !== false) ? t("regConfirmedTag") : t("regUnconfirmedTag")) : null,
-      h("div", { class: "reg-secs-head" }, h("span", { class: "muted small", text: t("regSecCount", { n: c.sections.length, m: openCount(c) }) }),
+      h("div", { class: "reg-secs-head" }, h("span", { class: "muted small", text: t("regSecCount", { n: countOf(c.sections.length, "section"), m: openCount(c) }) }),
         holding ? null : segmented(t("regFitOnly"), [["all", t("regFiltAll")], ["fit", t("regFitOnly")]], reg.fitOnly ? "fit" : "all", (v) => { reg.fitOnly = v === "fit"; render(); })),
       list.length ? list.map((x) => regSectionRow(d, c, x, held, holding)) : h("p", { class: "muted small", text: t("regNoneFits") }));
   };
@@ -166,7 +169,7 @@ function regBrowse(d, look) {
     return h("div", { class: "rb-course" + (open ? " open" : "") + (holding ? " held" : "") },
       h("button", { type: "button", class: "rb-course-head", "aria-expanded": String(open), disabled: (!c.sections.length && c.allowed !== false) || null,
         onClick: () => { if (open) reg.openCourse.delete(c.code); else reg.openCourse.add(c.code); render(); } },
-        holding ? h("span", { class: "reg-badge on", dir: "ltr", text: "S" + (heldRows.find((r) => !isLab(r.activity)) || heldRows[0] || {}).section }) : null,
+        holding ? h("span", { class: "reg-badge on", dir: "auto", text: t("regSecMark", { s: (heldRows.find((r) => !isLab(r.activity)) || heldRows[0] || {}).section }) }) : null,
         h("span", { class: "rb-course-name", dir: regNameDir(regName(c.code, c.name)) }, h("strong", { text: name }), h("span", { class: "muted small", dir: "auto", text: holding ? sub : sub || hours(c.hours) })),
         h("span", { class: "rb-tags" },
           !holding && c.allowed !== false && wanted.has(c.code) ? h("span", { class: "reg-seat pick", text: t("regInChoices") }) : null,
