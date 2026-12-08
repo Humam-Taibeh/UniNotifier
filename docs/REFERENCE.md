@@ -1151,7 +1151,9 @@ GPA screen and the app), `attendance.json` under `attendance.lock`.
   `<pc>.<tailnet>.ts.net`, and relays it to `127.0.0.1:WEB_PORT`: `tailscale funnel --bg 8765` (approved once in
   the Tailscale admin page), then `WEB_HOST=<that name>` in `.env` — `setup --app` does all of it (see *The
   setup*). The original Host reaches the server, so the
-  Host check and the Secure cookie work as they should. Nothing is opened on the router.
+  Host check and the Secure cookie work as they should. Nothing is opened on the router. The tunnel opens a dozen
+  connections at once for the app's files, so the server queues 128 waiting connections (`Server.request_queue_size`;
+  the base class's 5 made Windows refuse the last scripts, shown as 502 and a page stuck on its spinner).
 - **Pairing a phone.** `/app` (the word `app` on Slack) sends a 📱 Open the App button with a one-time link to
   the tunnel's name; tapping it on the phone shows the Pair page.
 - **Only your devices.** `python -m uninotifier.web pair` prints a one-time link (10 minutes, once): this PC's
