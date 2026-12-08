@@ -601,6 +601,10 @@ university's system (`regdriver.py` is the only place that does), so it is off u
   longest wait and teachers are otherwise wishes, named in `violations`. Saving keeps only these keys (at most 6 free
   times, 10 teachers). `count` solves the choices on the page against the last look only (up to 20 weeks) and says
   how many fit exactly and how many come close; nothing is saved or asked of the portal.
+- **A new read never empties the page**: while the portal is read again (`looking`), the last look stays on the
+  screen with a "Checking the portal for changes" line, and only the steps that need the portal wait (`regBusy`); an
+  answer that arrived by itself and changes the page eases in (`renderSoft`, a View Transition), one that changes
+  nothing leaves it as it is.
 - **Edit my week** (`92-register-week.js`, actions `drop` and `clear`, `keep` on `choose`/`drop`): the Schedule tab
   draws the week being built (the option of your choice, else what you hold) with every time any section meets; a
   class opens a sheet with its other sections and *Drop*, a free time one with every section of a course you may take
@@ -973,7 +977,11 @@ to it, and opens it at its top. `render()` replaces a screen only when its shape
 (`shapeOf`, `dataVersion`; `adopt` keeps an answer equal apart from its clock); the tab bar and an open sheet are
 likewise rebuilt only when they change. A switch or choice drawn again in a new state moves from its old look, and a
 move the redraw cut carries on on the same clock (`holdMoving`); a Settings switch shows the asked state at once and
-goes back if the PC refuses. `web_smoke` checks all of this with motion on. Each thing has one home:
+goes back if the PC refuses. A tap on the screen you are on (or Today at the bare address) changes nothing (`route`
+returns early); the fade's overlay lets taps through (`::view-transition { pointer-events: none }`). Hover colours
+apply only with a mouse (`@media (hover: hover) and (pointer: fine)`), never where a finger rested. A few seconds after
+the start the app reads the other screens' answers from the PC (`prefetchTabs`: files only, no portal or Moodle) so
+a first visit is drawn whole. `web_smoke` checks all of this with motion on. Each thing has one home:
 
 - **Today**: the day as a rail — the day's lectures (past ones faded), the deadlines and reminders due today, a
   Now mark, and the next lecture as a card (when nothing is left today, the next day's first lecture), with Join
@@ -989,7 +997,8 @@ goes back if the PC refuses. `web_smoke` checks all of this with motion on. Each
 - **Week**: the timetable one day at a time (a day picker, today marked), each lecture with its room or online.
   🖼️ Timetable picture opens the same files as Slack's Weekly Timetable button (`/api/timetable.png` and `.pdf`,
   `data.timetable_file`: yours in `assets/` when you keep one, else the drawn one, never one of each): the picture
-  in a sheet (press and hold to save it on a phone) and Save as PDF.
+  in a sheet (press and hold to save it on a phone) and Save as PDF. The picture is kept on the device and shown at
+  once; the PC answers 304 to its `ETag` when it did not change (`server._file`), so a new one replaces it only then.
 - **Courses**: each course of the term (the timetable's, then any other in `gpa.json`) with its next lecture, the
   one thing it needs from you (an absence limit close, or the nearest task) and its marks so far; the colour bar is
   olive when fine, amber when it needs you soon. **One course** has everything about it on one page: the next
@@ -1031,7 +1040,8 @@ goes back if the PC refuses. `web_smoke` checks all of this with motion on. Each
 - **Me**: your name and photo (`profile.py`: read from the Moodle dashboard the check opens for its session key, the
   picture linked to your own profile only, downloaded again only when its address changes, from Moodle's own site,
   kept only when its bytes are a picture under 2 MB, served at `/api/photo` with the type its bytes say; initials
-  when there is none), the GPA and the hours done, then Degree plan, Transcript & balance, Register for me, Look up a
+  when there is none; the app keeps the picture on the device as a `data:` URL, `freshPicture`/`keptPicture`, and
+  draws it whole at once, asking with `If-None-Match` whether it changed), the GPA and the hours done, then Degree plan, Transcript & balance, Register for me, Look up a
   friend and Settings. A transcript term with no courses (postponed) says Postponed instead of a GPA.
 - **Grades**: the GPA and with this term so far; this term's marks as bars (each opens its course); + Add or change
   a mark yourself (your marks before the final and what they are out of — the final is the rest of the 100 —
@@ -1049,7 +1059,12 @@ goes back if the PC refuses. `web_smoke` checks all of this with motion on. Each
   course passed and offered when needed. The 🗓️ Registration Plan for the next term (a suggestion for each number of
   hours offered; the courses not open yet with their reasons — pure rules over the saved plan, `registration.py`;
   nothing is ever registered), Open the registration portal, and, folded away, everything still to take, this
-  term's courses and the placement exams.
+  term's courses and the placement exams. **Next term** (`data._registered_next`, `degree_of(registered=)`): the
+  courses Register's last look found registered on the portal (`register_look.json` rows, read as it is, nothing new
+  asked of the portal) show between this term and what is still to take, which no longer lists them; a group they
+  finish says so, and the hours left after next term are given. A course taken now or passed is never next term, so a
+  look from this term's add and drop adds nothing. A list you open or close stays so when the screen is drawn anew
+  and when you come back (`keepLists`, by screen and list); opening pours it in, closing folds it away.
 - **Reminders**: today's and later ones (✏️ change the words or the time — `reminders.update`, as Slack's Edit: a
   new time is a new delivery, the same time keeps its notices — snooze an hour, delete), + New reminder in a sheet with quick times (in an
   hour, tonight, tomorrow, before it is due, the next campus day, before the next lecture, or one you pick), kept

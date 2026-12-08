@@ -272,7 +272,31 @@ def degree() -> dict:
         semesters = fileio.read_json_cached(TRANSCRIPT_FILE)["result"]["data"].get("semesters") or []
     except (OSError, ValueError, KeyError, TypeError, AttributeError):
         semesters = []
-    return {**degree_of(plan, semesters, Names(plan, _saved_state())), "read_at": read_at, "portal_url": portal.LOGIN_URL}
+    return {**degree_of(plan, semesters, Names(plan, _saved_state()), _registered_next()), "read_at": read_at,
+            "portal_url": portal.LOGIN_URL}
+
+
+NEXT_TERM_DAYS = 100           # a registration's look counts for next term this long (terms are four months apart or more)
+
+
+def _registered_next() -> dict:
+    """{code: the course as registered} on the portal, as Register's last look read it (nothing new is read): what you
+    hold for the coming term. A course you are taking now or have passed is left out by degree_of, so a look made in
+    this term's own add and drop adds nothing; a look older than NEXT_TERM_DAYS belongs to an earlier registration
+    (a course you then failed or withdrew from would show as registered) and is not used."""
+    from uninotifier.web import register
+    try:
+        look = fileio.read_json_cached(register.LOOK_FILE)
+        if time.time() - float(look.get("at") or 0) > NEXT_TERM_DAYS * 86400:
+            return {}
+        rows = look.get("rows") or []
+    except (OSError, ValueError, TypeError, AttributeError):
+        return {}
+    held = {}
+    for row in rows:
+        if isinstance(row, dict) and row.get("code") and str(row["code"]) not in held:
+            held[str(row["code"])] = row
+    return held
 
 
 PLAN_TERMS = 12                 # terms laid out for the graduation planner (four years with summers)
@@ -320,10 +344,14 @@ def graduation(progress: dict, semesters: list) -> dict | None:
             "no_summer": plan_terms(left, terms, False), "fastest": plan_terms(left, terms, True)}
 
 
-def degree_of(plan: dict, semesters: list, names: Names) -> dict:
-    """degree() for any study plan: yours (the saved transcript) or a guest's (read once, in memory)."""
+def degree_of(plan: dict, semesters: list, names: Names, registered: dict | None = None) -> dict:
+    """degree() for any study plan: yours (the saved transcript) or a guest's (read once, in memory). `registered`:
+    {code: course} registered for the coming term (yours only): shown as next term's courses, and no longer among what
+    is still to take."""
     progress = degreeplan.progress(plan)
     groups, this_term, completes = [], [], []
+    registered = registered or {}
+    next_term, completes_next, placed, next_hours = [], [], set(), 0.0
     for category in degreeplan._counted(plan):
         title = degreeplan.english(category["name"])
         if category["remaining"] <= 0:
@@ -334,8 +362,19 @@ def degree_of(plan: dict, semesters: list, names: Names) -> dict:
         if left <= 0:
             completes.append({"title": title, "title_ar": category["name"]})
             continue
-        others = sorted((c for c in category["courses"] if c["status"] not in degreeplan.DONE and c["status"] != "in_progress"),
-                        key=lambda c: c["status"] != "failed")
+        ahead = [c for c in category["courses"] if c["status"] not in degreeplan.DONE and c["status"] != "in_progress"
+                 and str(c.get("code") or "") in registered and str(c.get("code") or "") not in placed]
+        if ahead:
+            next_term += [{**_course(c, names), "group": title, "group_ar": category["name"]} for c in ahead]
+            placed.update(str(c.get("code")) for c in ahead)
+            counts = min(sum(float(c.get("hours") or 0) for c in ahead), left)   # an elective beyond the group's need adds nothing
+            next_hours += counts
+            left -= counts
+            if left <= 0:
+                completes_next.append({"title": title, "title_ar": category["name"]})
+                continue
+        others = sorted((c for c in category["courses"] if c["status"] not in degreeplan.DONE and c["status"] != "in_progress"
+                         and str(c.get("code") or "") not in placed), key=lambda c: c["status"] != "failed")
         choice = degreeplan.is_choice(category)
         sizes = {c["hours"] for c in others}
         pick = int(-(-left // next(iter(sizes)))) if choice and len(sizes) == 1 and next(iter(sizes)) > 0 else None
@@ -347,10 +386,18 @@ def degree_of(plan: dict, semesters: list, names: Names) -> dict:
         placement = {"extra": exams["extra"], "left": exams["left"],
                      "exams": [{"subject": _subject(c), "subject_ar": PLACEMENT_AR.get(_subject(c), c.get("name") or ""), "status": c["status"], "hours": c["hours"]} for c in exams["courses"]]}
     counted = progress["remaining"] - progress["after"]      # this term's hours that count (an extra elective does not)
+    taken = {str(c.get("code") or "") for cat in plan["categories"] for c in cat["courses"]
+             if c["status"] in degreeplan.DONE or c["status"] == "in_progress"}
+    for code, row in registered.items():                      # registered, but in none of the groups still open
+        if code not in placed and code not in taken:
+            arabic = str(row.get("name") or code)
+            next_term.append({"name": arabic, "name_ar": arabic, "name_en": names.en.get(code), "code": code,
+                              "hours": row.get("hours"), "status": "registered", "group": "", "group_ar": ""})
     return {"available": True,
             "progress": {**{k: progress[k] for k in ("degree", "passed", "remaining", "term", "after", "failed")},
-                         "term_counted": counted},
+                         "term_counted": counted, "next": next_hours},
             "groups": groups, "this_term": this_term, "completes": completes, "placement": placement,
+            "next_term": next_term, "completes_next": completes_next,
             "graduation": graduation({**progress, "term": counted}, semesters)}
 
 

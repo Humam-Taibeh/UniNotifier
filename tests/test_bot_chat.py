@@ -116,6 +116,9 @@ def test_bot_views():
     assert notifier.clock12(0, 5) == "12:05 AM" and notifier.clock12(12, 0) == "12:00 PM"
     assert notifier.format_timestamp(1.7e9).endswith(("AM", "PM"))
     assert bot.remaining_text(time.time() + 90000).startswith("1d")
+    from uninotifier.bot import chat
+    now = time.time()
+    assert [chat.age_text(now - s) for s in (300, 5 * 3600, 40 * 3600, 48 * 3600)] == ["5 min", "5 h", "1 d 16 h", "2 d"]
 
 
 def test_messages_stay_short():

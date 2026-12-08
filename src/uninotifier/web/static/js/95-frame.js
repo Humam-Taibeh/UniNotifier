@@ -154,8 +154,8 @@ function lensUp(e) {
     lens.w = target.offsetWidth;
     lensSet(target.offsetLeft);                       // settles with the bar's spring (app.css)
     const name = target.getAttribute("href");
-    if (name && name !== location.hash) location.hash = name;
-    else window.scrollTo({ top: 0, behavior: lessMotion() ? "auto" : "smooth" });   // the tab you are on: back to its top
+    if (name && name.slice(1) !== app.tab) location.hash = name;   // another screen (or this tab's own top screen)
+    else if (!navPending) window.scrollTo({ top: 0, behavior: lessMotion() ? "auto" : "smooth" });   // the tab you are on: back to its top
   }
 }
 
@@ -292,6 +292,84 @@ function moveAll(main, before, carry) {
   }
 }
 
+// ------------------------------------------------------------------ lists that open (details)
+/* A list you opened stays open, and one you closed stays closed: when a refresh or a change draws the screen anew,
+   and when you come back to the screen. Opening pours its content in (the list grows, its cards rise one after
+   another); closing folds it away. With motion reduced it simply opens and closes. */
+const listsLeft = new Map();                           // screen|list -> open, as you left it
+
+function listKey(el) {
+  const head = el.querySelector(":scope > summary");
+  return app.tab + "|" + (el.dataset.key || (head ? head.textContent.trim() : ""));
+}
+
+function keepLists(main) {
+  for (const el of main.querySelectorAll("details")) {
+    const open = listsLeft.get(listKey(el));
+    if (open !== undefined && open !== el.open) el.open = open;      // as you left it, without moving
+  }
+}
+
+function listParts(el) {
+  const head = el.querySelector(":scope > summary");
+  return { head, body: [...el.children].filter((c) => c !== head), top: head.offsetHeight + parseFloat(getComputedStyle(el).paddingTop || 0) };
+}
+
+function pourIn(el) {
+  const { body, top } = listParts(el);
+  el.style.overflow = "hidden";
+  const grow = el.animate([{ height: top + "px" }, { height: el.offsetHeight + "px" }], { duration: 460, easing: "cubic-bezier(.16, 1, .3, 1)" });
+  grow.onfinish = grow.oncancel = () => { el.style.overflow = ""; };
+  body.forEach((part, n) => part.animate([{ opacity: 0, transform: "translateY(-14px) scale(.97)" }, { opacity: 1, transform: "none" }],
+    { duration: 420, delay: 50 + Math.min(n * 55, 330), easing: "cubic-bezier(.16, 1, .3, 1)", fill: "backwards" }));
+}
+
+function foldAway(el) {
+  const { body, top } = listParts(el);
+  listsLeft.set(listKey(el), false);                 // asked closed now: a redraw while it folds keeps it closed
+  el.dataset.folding = "1";
+  el.classList.add("folding");
+  el.style.overflow = "hidden";
+  const fades = body.map((part) => part.animate([{ opacity: 1 }, { opacity: 0, transform: "translateY(-8px) scale(.98)" }],
+    { duration: 200, easing: "cubic-bezier(.4, 0, 1, 1)", fill: "forwards" }));
+  const shrink = el.animate([{ height: el.offsetHeight + "px" }, { height: top + "px" }], { duration: 320, easing: "cubic-bezier(.4, 0, .2, 1)", fill: "forwards" });
+  const done = () => {
+    el.open = false;
+    [shrink, ...fades].forEach((a) => a.cancel());
+    el.style.overflow = "";
+    el.classList.remove("folding");
+    delete el.dataset.folding;
+  };
+  shrink.finished.then(done, done);
+}
+
+document.addEventListener("click", (e) => {
+  const head = e.target.closest && e.target.closest("#main details > summary");
+  if (!head) return;
+  const el = head.parentElement;
+  if (el.dataset.folding) { e.preventDefault(); return; }
+  if (!el.open) { el.dataset.asked = "1"; return; }               // opening: the toggle below pours it in
+  if (lessMotion()) { listsLeft.set(listKey(el), false); return; }
+  e.preventDefault();
+  foldAway(el);
+});
+
+document.addEventListener("toggle", (e) => {
+  const el = e.target;
+  if (!(el instanceof HTMLDetailsElement) || !el.dataset.asked) return;   // only one you opened (not one drawn open)
+  delete el.dataset.asked;
+  listsLeft.set(listKey(el), el.open);
+  if (el.open && !lessMotion()) pourIn(el);
+}, true);
+
+let softly = false;
+
+function renderSoft() {
+  /* render() for an answer that arrived by itself: unchanged, nothing moves; changed, the screen eases into it. */
+  softly = true;
+  try { render(); } finally { softly = false; }
+}
+
 function render() {
   if (!booted) return;                               // the start draws once what this device keeps is read
   // while a screen change waits for its picture of the old screen, drawing now would put the new screen in that
@@ -331,13 +409,21 @@ function render() {
   // a row of chips keeps where it was scrolled and an animation is never cut
   if (key !== drawn || !main.firstChild) {
     drawn = key;
-    const moved = holdMoving(main);
-    main.replaceChildren(...kids);
-    drawnTab = app.tab;
-    flowColumns();
-    moved();
-  }
-  runDrawn();                                        // measures of the new screen, before it is painted
+    const draw = () => {
+      const moved = holdMoving(main);
+      main.replaceChildren(...kids);
+      keepLists(main);
+      drawnTab = app.tab;
+      flowColumns();
+      moved();
+      runDrawn();                                    // measures of the new screen, before it is painted
+    };
+    // news that came by itself (not a tap) changing the screen you look at: the screen eases into the new one
+    if (softly && drawnTab === app.tab && main.firstChild && !app.sheet && !typing()) {
+      document.documentElement.style.setProperty("--vt-x", "0px");
+      moveTo(draw);
+    } else draw();
+  } else runDrawn();
   if (shown && !opening.screen) opening.screen = performance.now();     // the first real screen of this opening
   showToast();
   guestWatch();
@@ -391,6 +477,14 @@ const ROUTE_WAIT = 300;                               // ms a screen change wait
 function route() {
   const { name, arg } = parseHash();
   const before = app.tab;
+  const settled = !app.wantCode && !app.wantSignin && (ROUTES[name] || ROUTES.today).needs.every((key) => app[key]);
+  if (name === before && arg === (app.lastArg || "") && booted && settled && document.getElementById("main").firstChild) {
+    // the screen you are on (its tab tapped again, or the address written out the same): nothing moves, nothing fades
+    // (a sign-in notification, or a screen still missing its data, goes on below: it has something to do)
+    if (app.sheet) closeSheet();
+    if (phoneBar()) renderNav();
+    return;
+  }
   app.tab = name;
   app.arg = arg;
   // opening Updates marks nothing read: a tap on an update does, or Mark all read
@@ -470,8 +564,9 @@ if ("serviceWorker" in navigator) {
 ({ name: app.tab, arg: app.arg } = parseHash());
 app.lastArg = app.arg;
 refresh();                                            // the PC at once; what this device keeps, read alongside
+const keptAtOnce = (name) => Promise.race([keptPicture(name), new Promise((done) => setTimeout(done, STORE_WAIT))]);
 Promise.all([store.get("prefs", STORE_WAIT), store.get("seenUpdates", STORE_WAIT), store.get(SAVED_KEY, STORE_WAIT),
-  store.get("readUpdates", STORE_WAIT)])
+  store.get("readUpdates", STORE_WAIT), keptAtOnce("photo"), keptAtOnce("timetable")])
   .then(([savedPrefs, seen, saved, readOnes]) => {
     if (Array.isArray(readOnes)) app.readIds = new Set(readOnes.filter((x) => typeof x === "string"));
     opening.stored = performance.now();
@@ -498,5 +593,7 @@ Promise.all([store.get("prefs", STORE_WAIT), store.get("seenUpdates", STORE_WAIT
     if (app.data && app.paired) saveScreens();        // fresh data came first: kept now, merged with the rest
     booted = true;
     render();                                         // ... and the fresh data replaces them as it arrives
+    // the timetable picture made ready meanwhile, so its button opens it at once (one small question when unchanged)
+    setTimeout(() => { if (app.paired !== false && !document.hidden) freshPicture("timetable", "/api/timetable.png").catch(() => null); }, 2500);
     if (opening.fresh) reportOpening(opening.fresh);  // the fresh data came first: told now
   });

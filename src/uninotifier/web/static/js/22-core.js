@@ -196,12 +196,25 @@ function fmtWhen(ts) {
     { weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit", hour12: true }).format(new Date(ts * 1000));
 }
 
+function countOf(n, unit) {
+  /* "3 days", "1 hour"; in Arabic as it is said: يوم، يومين، 3 أيام، 11 يوم (ساعة، ساعتين، 3 ساعات، 11 ساعة). */
+  if (prefs.lang !== "ar") return `${n} ${unit}${n === 1 ? "" : "s"}`;
+  const [one, two, few] = { day: ["يوم", "يومين", "أيام"], hour: ["ساعة", "ساعتين", "ساعات"],
+    lecture: ["محاضرة", "محاضرتين", "محاضرات"] }[unit];
+  return n === 1 ? one : n === 2 ? two : n <= 10 ? `${n} ${few}` : `${n} ${one}`;
+}
+
 function fmtSpan(seconds) {
+  /* How long ago or until: minutes under an hour, hours under a day, then days and hours ("1 day 16 hours ago",
+     never "40 hours ago"). */
   const rtf = new Intl.RelativeTimeFormat(prefs.lang, { numeric: "auto" });
   const abs = Math.abs(seconds);
-  if (abs < 3600) return rtf.format(Math.round(seconds / 60), "minute");
-  if (abs < 48 * 3600) return rtf.format(Math.round(seconds / 3600), "hour");
-  return rtf.format(Math.round(seconds / 86400), "day");
+  if (Math.round(abs / 60) < 60) return rtf.format(Math.round(seconds / 60), "minute");
+  const whole = Math.round(abs / 3600);
+  if (whole < 24) return rtf.format(Math.sign(seconds) * whole, "hour");
+  const days = Math.floor(whole / 24), hrs = whole % 24, ar = prefs.lang === "ar";
+  const span = !hrs ? countOf(days, "day") : ar ? `${countOf(days, "day")} و${countOf(hrs, "hour")}` : `${countOf(days, "day")} ${countOf(hrs, "hour")}`;
+  return seconds < 0 ? (ar ? `قبل ${span}` : `${span} ago`) : (ar ? `بعد ${span}` : `in ${span}`);
 }
 
 function remaining(seconds) {

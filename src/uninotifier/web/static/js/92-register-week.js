@@ -30,11 +30,15 @@ function regWeekEditor(d) {
   if (!look || !(look.catalog || []).length || !d.editable) return null;     // only when choose and drop would work
   const week = regWeekNow(d), draft = regDraftOption(d);
   const days = REG_DAYS[prefs.lang] || REG_DAYS.en;
-  const times = new Map();
+  const times = new Map(), meets = new Set(week.map((e) => e.day));
   week.forEach((e) => times.set(`${e.start}-${e.end}`, [e.start, e.end]));
-  (look.catalog || []).forEach((c) => (c.sections || []).forEach((s) => regSlots(s.time).forEach((x) => times.set(`${x.start}-${x.end}`, [x.start, x.end]))));
+  (look.catalog || []).forEach((c) => (c.sections || []).forEach((s) => regSlots(s.time).forEach((x) => {
+    times.set(`${x.start}-${x.end}`, [x.start, x.end]);
+    Object.keys(x.days || {}).forEach((day) => meets.add(day));
+  })));
   const blocks = [...times.values()].sort((a, b) => a[0] - b[0] || a[1] - b[1]);
-  const cols = REG_ORDER.filter((day) => day !== "Sat" || week.some((e) => e.day === "Sat"));
+  // a day no section meets on has nothing to add or move: no column (the others get the room for whole words)
+  const cols = REG_ORDER.filter((day) => meets.has(day) || (day !== "Sat" && !meets.size));
   const cell = (day, b) => {
     const here = week.filter((e) => e.day === day && e.start < b[1] && b[0] < e.end);
     const exact = here.find((e) => e.start === b[0] && e.end === b[1]);
@@ -44,7 +48,7 @@ function regWeekEditor(d) {
         "aria-label": `${regName(exact.code, exact.name)}, ${days[day]} ${regMin(b[0])}`,
         onClick: () => openSheet({ kind: "regcell", entry: exact, day, block: b }) },
         h("span", { class: "wk-name", text: regName(exact.code, exact.name) }),
-        h("span", { class: "wk-online", text: exact.held === "online" ? t("onlineTag") : exact.lab ? t("regLabWord") : t("regSection", { s: exact.section }) })));
+        h("span", { class: "wk-online", text: exact.held === "online" ? t("onlineTag") : exact.lab ? t("regLabWord") : "S" + exact.section, dir: "ltr" })));
     }
     return h("td", { class: "wk-free" }, h("button", { type: "button", class: "wk-cell free", "aria-label": `${t("regFreeAt")} ${days[day]} ${regMin(b[0])}`,
       onClick: () => openSheet({ kind: "regcell", day, block: b }), text: "+" }));
@@ -56,7 +60,7 @@ function regWeekEditor(d) {
       h("thead", {}, h("tr", {}, h("th", {}), cols.map((day) => h("th", { text: days[day] || day })))),
       h("tbody", {}, blocks.map((b) => h("tr", {}, h("th", { class: "time", dir: "ltr", text: `${regMin(b[0])}–${regMin(b[1])}` }), cols.map((day) => cell(day, b))))))),
     draft ? h("div", { class: "reg-nav" },
-      h("button", { type: "button", class: "btn", disabled: !!reg.busy || null, onClick: async () => { regTake(await regAct({ action: "clear" }, "clear")); render(); }, text: t("regUndoAll") }),
+      h("button", { type: "button", class: "btn", disabled: regBusy() || null, onClick: async () => { regTake(await regAct({ action: "clear" }, "clear")); render(); }, text: t("regUndoAll") }),
       h("button", { type: "button", class: "btn primary", onClick: () => { const el = document.querySelector(".reg-option.custom"); if (el) el.scrollIntoView({ behavior: "smooth", block: "start" }); }, text: t("regReview") })) : null);
 }
 
@@ -64,7 +68,7 @@ function sheetRegCell(s) {
   /* A class: its other sections (each saying what it clashes with or breaks) and Drop it. A free time: every section of
      a course you may take that meets exactly then. */
   const d = app.register || {}, look = d.look || {}, days = REG_DAYS[prefs.lang] || REG_DAYS.en;
-  const busy = !!reg.busy || null;
+  const busy = regBusy() || null;
   const when = `${days[s.day] || s.day} \u2066${regMin(s.block[0])}–${regMin(s.block[1])}\u2069`;
   const pickBtn = (c, sec, label) => {
     const note = regNote(d, c.code, sec), warn = note ? [...(note.firm ? [t("regFirmNote", { x: note.firm })] : []), ...note.clash.map((x) => t("regClashNote", { x: regName(x.code, x.name) })), ...note.breaks.map((x) => t("regBreaks", { x }))] : [];

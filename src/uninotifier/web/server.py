@@ -488,8 +488,14 @@ class Handler(BaseHTTPRequestHandler):
             media = profile.kind(body)
             if media is None:
                 return self._json(404, {"error": "no photo"})
-            return self._send(200, body, media, extra=[("Content-Disposition", 'inline; filename="Photo"'), *extra])
-        return self._send(200, body, media, extra=[("Content-Disposition", f'inline; filename="{"Registration.png" if kind == "registration" else "Weekly Timetable." + kind}"'), *extra])
+        # the app keeps a copy (its own store, never the browser's cache: no-store) and asks with its tag: the same
+        # picture answers 304, with no body, so it opens at once from the copy
+        tag = '"' + hashlib.sha256(body).hexdigest()[:32] + '"'
+        extra = [("ETag", tag), *extra]
+        if tag in [t.strip() for t in self.headers.get("If-None-Match", "").split(",")]:
+            return self._send(304, b"", media, extra=extra)
+        name = "Photo" if kind == "photo" else "Registration.png" if kind == "registration" else "Weekly Timetable." + kind
+        return self._send(200, body, media, extra=[("Content-Disposition", f'inline; filename="{name}"'), *extra])
 
     def _feed_picture(self, entry_id: str, extra: list) -> None:
         """The picture an Updates entry was sent with, named by the entry: the path comes from the feed, never from

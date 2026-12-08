@@ -499,6 +499,17 @@ def _walk_motion(page, where: str, problems: list) -> None:
                 problems.append(f"{where}: #{target} did not open at its top")
             if target == "updates" and any(e[0] == "shift" for e in log):
                 problems.append(f"{where}: Updates moved after it was shown ({[e for e in log if e[0] == 'shift']})")
+        tab = page.locator("#nav a[href='#today']:visible").first
+        tab.click()
+        page.wait_for_timeout(450)
+        _motion(page)                                                 # the tab you are on, tapped again: nothing fades
+        tab.click()
+        page.wait_for_timeout(450)
+        page.evaluate("history.replaceState(null, '', location.pathname)")   # opened at the bare address: Today, no #today
+        tab.click()
+        page.wait_for_timeout(450)
+        if any(e[0] == "call" for e in _motion(page)):
+            problems.append(f"{where}: tapping the screen you are on faded it into itself")
         shape = page.evaluate("shapeOf(document.getElementById('main'))")
         page.evaluate("refresh()")
         page.wait_for_timeout(1500)
@@ -896,6 +907,85 @@ def _walk_register_states(page, where: str, problems: list, shots: Path | None, 
     autoregister.HISTORY_FILE.unlink(missing_ok=True)
 
 
+SPANS = {"en": ["5 minutes ago", "5 hours ago", "1 day 16 hours ago", "2 days ago", "in 3 days 1 hour"],
+         "ar": ["قبل 5 دقائق", "قبل 5 ساعات", "قبل يوم و16 ساعة", "قبل يومين", "بعد 3 أيام وساعة"]}
+
+
+def _walk_lists(page, where: str, problems: list) -> None:
+    """Times read as people say them (a day and more in days and hours, never "40 hours ago"); a list you open on the
+    Degree plan stays open when the screen is drawn anew and when you come back, pours in when opened and folds away
+    when closed; what you registered for next term (Register's last look) sits between this term and what is still
+    to take, which no longer lists it. An invented plan and look, taken away again afterwards."""
+    from uninotifier import fileio
+    from uninotifier.web import data as web_data, register
+    lang = page.evaluate("prefs.lang")
+    spans = page.evaluate("[-300, -5 * 3600, -40 * 3600, -48 * 3600, 73 * 3600].map(fmtSpan)")
+    if lang in SPANS and spans != SPANS[lang]:
+        problems.append(f"{where}: times read {spans}, not {SPANS[lang]}")
+    planned = lambda code, name, status: {"code": code, "name": name, "hours": 3, "status": status, "prereqs": []}
+    plan = {"categories": [
+        {"name": "متطلبات جامعية (اجبارية)", "required": 9, "passed": 3, "remaining": 6,
+         "courses": [planned("0900104", "مادة رابعة", "passed"), planned("0900101", "مادة مخترعة", "in_progress"),
+                     planned("0900106", "مادة سادسة", "open")]},
+        {"name": "متطلبات تخصص (اجبارية)", "required": 12, "passed": 0, "remaining": 12,
+         "courses": [planned("0900103", "مادة ثالثة", "failed"), planned("0900102", "مادة ثانية", "in_progress"),
+                     planned("0900107", "مادة سابعة", "open"), planned("0900108", "مادة ثامنة", "open")]}]}
+    had_look = register.LOOK_FILE.is_file()
+    kept = web_data.TRANSCRIPT_FILE.read_bytes() if web_data.TRANSCRIPT_FILE.is_file() else None
+    web_data.TRANSCRIPT_FILE.parent.mkdir(parents=True, exist_ok=True)
+    fileio.write_json_atomic(web_data.TRANSCRIPT_FILE, {"at": time.time(), "result": {"data": {"plan": plan, "semesters": []}}})
+    if not had_look:
+        fileio.write_json_atomic(register.LOOK_FILE, {"at": time.time(), "state": "same", "rows": [
+            {"code": "0900107", "name": "مادة سابعة", "hours": 3, "section": "1", "activity": "نظري", "confirmed": True}]})
+    try:
+        page.evaluate("location.hash = '#me'")
+        page.wait_for_timeout(300)
+        page.evaluate("location.hash = '#plan'")
+        page.wait_for_timeout(900)
+        keys = page.evaluate("[...document.querySelectorAll('#main details.more')].map((e) => e.dataset.key)")
+        if not had_look:
+            ahead = page.evaluate("[...document.querySelectorAll('#main details[data-key=nextTerm] .row')].map((r) => r.innerText)")
+            still = page.evaluate("document.querySelector('#main details[data-key=stillToTake]').textContent")
+            if keys[:3] != ["thisTerm", "nextTerm", "stillToTake"] or len(ahead) != 1 or "مادة سابعة" in still:
+                problems.append(f"{where}: next term's course is not between this term and Still to take ({keys}, {ahead})")
+        still = "#main details[data-key=stillToTake]"
+        if not page.locator(still).count():
+            problems.append(f"{where}: the Degree plan has no Still to take list ({keys})")
+            return
+        moving = not page.evaluate("lessMotion()")
+        page.locator(still + " > summary").click()
+        page.wait_for_timeout(60)
+        if moving and not page.evaluate(f"document.querySelector('{still}').getAnimations().length"):
+            problems.append(f"{where}: Still to take opened without its animation")
+        page.wait_for_timeout(600)
+        page.evaluate("app.degree = Object.assign({}, app.degree); render()")      # drawn anew, as a refresh does
+        page.wait_for_timeout(100)
+        if not page.evaluate(f"document.querySelector('{still}').open"):
+            problems.append(f"{where}: Still to take closed by itself when the screen was drawn again")
+        page.evaluate("location.hash = '#me'")
+        page.wait_for_timeout(500)
+        page.evaluate("location.hash = '#plan'")
+        page.wait_for_timeout(800)
+        if not page.evaluate(f"document.querySelector('{still}').open"):
+            problems.append(f"{where}: Still to take closed by itself when coming back to the Degree plan")
+        page.locator(still + " > summary").click()
+        page.wait_for_timeout(60)
+        if moving and not page.evaluate(f"document.querySelector('{still}').open"):
+            problems.append(f"{where}: Still to take vanished at once instead of folding away")
+        page.wait_for_timeout(600)
+        if page.evaluate(f"document.querySelector('{still}').open"):
+            problems.append(f"{where}: Still to take did not close")
+    finally:
+        if kept is None:
+            web_data.TRANSCRIPT_FILE.unlink(missing_ok=True)
+        else:
+            web_data.TRANSCRIPT_FILE.write_bytes(kept)
+        if not had_look:
+            register.LOOK_FILE.unlink(missing_ok=True)
+        page.evaluate("location.hash = '#today'")
+        page.wait_for_timeout(400)
+
+
 def _walk_register(page, where: str, problems: list, shots: Path | None, name: str) -> None:
     """Register for me as a person uses it: begin (the first time), answer the questions on one page, save, then the
     portal's courses with their sections, choose a full one, and see it as an option in the Schedule tab."""
@@ -966,6 +1056,13 @@ def _walk_register(page, where: str, problems: list, shots: Path | None, name: s
         problems.append(f"{where}: No breaks was not saved as a longest wait of zero")
     if not page.locator(".reg-browse").count():
         problems.append(f"{where}: saving did not open the portal's courses")
+    else:                                                             # a new read of the portal never empties the page
+        page.evaluate("app.register = Object.assign({}, app.register, { looking: true }); render()")
+        page.wait_for_timeout(150)
+        if not page.locator(".reg-browse").count() or not page.locator(".reg-updating").count():
+            problems.append(f"{where}: while the portal is read again, Register hides what it showed")
+        page.evaluate("app.register = Object.assign({}, app.register, { looking: false }); render()")
+        page.wait_for_timeout(150)
     wide = page.evaluate("document.documentElement.scrollWidth - window.innerWidth")
     if wide > 1:
         problems.append(f"{where}: the registration picture makes Register {wide}px wider than the screen")
@@ -1190,6 +1287,14 @@ def main(argv: list[str] | None = None) -> int:
                 size = page.evaluate("(() => { const i = document.querySelector('.me-card .me-photo'); return i && i.complete ? [i.clientWidth, i.clientHeight, i.naturalWidth] : null; })()")
                 if not size or size[0] != 64 or size[1] != 64 or not size[2] or "سامي المخترع" not in page.locator(".me-card").inner_text():
                     problems.append(f"{where}: Me does not show the name and the photo in its circle ({size})")
+                photo = "(document.querySelector('.me-card img.me-photo') || {}).src || ''"
+                if not page.evaluate(photo).startswith("data:image/"):
+                    problems.append(f"{where}: Me's photo is not shown whole from this device's copy")
+                page.reload()                                         # opened again: the photo is there at the first draw
+                page.wait_for_function("() => typeof booted !== 'undefined' && booted", timeout=8000)
+                page.wait_for_timeout(120)
+                if not page.evaluate(photo).startswith("data:image/"):
+                    problems.append(f"{where}: after opening the app again, Me showed the initials before the photo")
                 for route, button in (("reminders", ".head-actions .icon-btn.ink"),):
                     page.evaluate(f"location.hash = '#{route}'")
                     page.wait_for_timeout(400)
@@ -1214,6 +1319,7 @@ def main(argv: list[str] | None = None) -> int:
                     _walk_glass_bar(page, where, problems, shots, f"{width}-{lang}-{theme}")
                 _walk_devices(page, where, problems, shots, f"{width}-{lang}-{theme}", width < 960)
                 _walk_edit_reminder(page, where, problems)
+                _walk_lists(page, where, problems)
                 _walk_quizzes(page, where, problems, shots, f"{width}-{lang}-{theme}")
                 _walk_picture(page, where, problems, shots, f"{width}-{lang}-{theme}")
                 _walk_guest(page, where, problems, shots, f"{width}-{lang}-{theme}")

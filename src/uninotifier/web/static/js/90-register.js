@@ -47,7 +47,7 @@ function sheetRegClash(s) {
   const c = { ...s.clash, name: regName(s.clash.code, s.clash.name) }, first = c.with[0];
   const other = { ...first, name: regName(first.code, first.name) };
   const pick = (answer) => regChooseSection({ ...s.req, resolve: [...(s.req.resolve || []), { code: other.code, ...answer }] });
-  const busy = !!reg.busy || null;
+  const busy = regBusy() || null;
   return { label: t("regClashTitle", { y: other.name }), el: h("div", { class: "sheet-body reg-clash" },
     h("h2", { dir: "auto", text: t("regClashTitle", { y: other.name }) }),
     h("p", { class: "info-text", dir: "auto", text: t("regClashText", { x: c.name, s: c.section, y: other.name }) }),
@@ -79,7 +79,7 @@ function sheetRegConfirm(s) {
     o.waits ? h("span", { class: "label", text: t("regWatch") }) : null,
     o.waits ? segmented(t("regWatch"), [[8, t("regH8")], [24, t("regD1")], [72, t("regD3")], [168, t("regD7")]], reg.watch,
       (v) => { reg.watch = v; renderSheet(); }) : null,
-    h("button", { type: "button", class: "btn primary", disabled: !!reg.busy || null, onClick: go,
+    h("button", { type: "button", class: "btn primary", disabled: regBusy() || null, onClick: go,
       text: reg.busy === "use" ? "…" : o.waits ? t("regYesWatch") : t("regSure") }),
     h("button", { type: "button", class: "btn", onClick: closeSheet, text: t("cancel") })) };
 }
@@ -125,7 +125,19 @@ function regWatch() {
   clearTimeout(reg.timer);
   const d = app.register;
   if (app.tab !== "register" || !d || !(d.looking || d.armed)) return;
-  reg.timer = setTimeout(async () => { await loadTab("register"); if (app.tab === "register" && !typing()) render(); }, d.looking ? 3000 : 10000);
+  reg.timer = setTimeout(async () => { await loadTab("register"); if (app.tab === "register" && !typing()) renderSoft(); }, d.looking ? 3000 : 10000);
+}
+
+function regBusy() {
+  /* Something is under way on the portal: a step of yours, or a read of it (which holds the portal until done). */
+  return !!reg.busy || !!reg.looking;
+}
+
+function regReady(d) {
+  /* A look to show: kept on the screen while a new one is read (the screen never empties), unless it found
+     registration shut. */
+  const look = d.look;
+  return !!look && !(d.watch && d.watch.open === false) && !["closed", "unavailable", "error"].includes(look.state);
 }
 
 function weekTable(lines) {
@@ -365,7 +377,7 @@ function regOptionCard(o, i) {
       : h("p", { class: "reg-ok small", text: t("regRulesHold") }),
     o.short ? h("p", { class: "reg-waits", text: t("regShort", { n: o.short }) }) : null,
     o.same || o.short ? h("button", { type: "button", class: "btn", disabled: true, text: o.short ? t("regAddFirst") : t("regNothingToDo") })
-      : h("button", { type: "button", class: "btn primary", disabled: !!reg.busy || null,
+      : h("button", { type: "button", class: "btn primary", disabled: regBusy() || null,
         onClick: () => openSheet({ kind: "regconfirm", option: o, index: i }), text: o.waits ? t("regWatchSwap") : t("regUse") }));
 }
 
@@ -380,7 +392,7 @@ function regOptionCardOld(o, i) {
       ? [...o.drops.map((x) => h("li", { dir: "auto", text: t("regDrop", { x }) })), ...o.adds.map((x) => h("li", { dir: "auto", text: t("regAdd", { x }) }))]
       : [h("li", { text: t("regNoChange") })]),
     o.gives_up.length ? h("p", { class: "muted small", dir: "auto", text: t("regGives", { x: o.gives_up.join("; ") }) }) : null,
-    changes ? h("button", { type: "button", class: "btn danger-btn" + (sure ? " sure" : ""), disabled: !!reg.busy || null,
+    changes ? h("button", { type: "button", class: "btn danger-btn" + (sure ? " sure" : ""), disabled: regBusy() || null,
       onClick: async () => {
         if (!sure) { reg.sure = i; render(); return; }
         reg.sure = -1;
@@ -407,7 +419,7 @@ function regAutoLook(d) {
   const old = !d.look || !d.look.at || Date.now() / 1000 - d.look.at > 180;
   if (!w.open || !d.login || d.looking || d.busy || reg.busy || !old || (reg.autoAt && Date.now() - reg.autoAt < 120000)) return;
   reg.autoAt = Date.now();
-  setTimeout(async () => { regTake(await regAct({ action: "look", deep: true }, "look")); render(); }, 300);
+  setTimeout(async () => { regTake(await regAct({ action: "look", deep: true }, "look")); renderSoft(); }, 300);
 }
 
 function regShut(d) {
@@ -418,8 +430,7 @@ function regShut(d) {
 
 function regCoursesTab(d) {
   const look = d.look, kids = [];
-  reg.looking = !!d.looking;
-  if (look && !d.looking && !regShut(d)) {
+  if (regReady(d)) {
     kids.push(regBrowse(d, look));
   } else if (!regShut(d) && (d.looking || reg.busy === "look" || (d.watch && d.watch.open))) {
     kids.push(card({ class: "card padded" }, h("div", { class: "line" }, h("span", { class: "spinner small", "aria-hidden": "true" }), h("strong", { text: t("regReading") }))));
@@ -436,7 +447,7 @@ function regCoursesTab(d) {
 
 function regScheduleTab(d) {
   const g = regDraft(d), look = d.look, kids = [];
-  if (look && !d.looking && !regShut(d)) {
+  if (regReady(d)) {
     kids.push(regWeekEditor(d));
     (look.options || []).forEach((o, i) => kids.push(regOptionCard(o, i)));
     if (!(look.options || []).length && look.state !== "unconfirmed") kids.push(card({ class: "card padded" }, h("strong", { text: t("regNothing") }),
@@ -490,7 +501,7 @@ function regStateCard(d) {
   /* What the last look found that needs saying before anything else: changes on the portal nobody confirmed (left alone,
      nothing offered on top), the portal not answering, or nothing held yet this term. */
   const look = d.look;
-  if (!look || d.looking) return null;
+  if (!look || (d.looking && !regReady(d))) return null;
   if (look.state === "unconfirmed") {
     const rows = (look.rows || []).filter((r) => r.confirmed === false);
     return card({ class: "card padded reg-state st-warn" }, h("strong", { text: rows.length === 1 ? t("regUnconfOne") : t("regUnconfTitle", { n: rows.length }) }),
@@ -521,6 +532,7 @@ function regAskCard(d) {
 
 function viewRegister(d) {
   regNames = d.names_en || {};
+  reg.looking = !!d.looking;
   regWatch();
   const head = pageHead(t("register"), t("registerSub"));
   if (!d.goal && !reg.began) {
@@ -535,6 +547,8 @@ function viewRegister(d) {
     h("div", { class: "reg-tabs" }, segmented(t("register"), [["courses", t("regTabCourses")], ["schedule", t("regTabSchedule")], ["choices", t("regTabChoices")]], tab,
       (v) => { reg.tab = v; reg.sure = -1; render(); })),
     d.status === "off" ? null : regStatusCard(d), regAskCard(d), regWatchCard(d), tab === "choices" ? null : regStateCard(d),
+    d.looking && regReady(d) && tab !== "choices" ? h("div", { class: "reg-updating", role: "status" },
+      h("span", { class: "spinner small", "aria-hidden": "true" }), h("span", { text: t("regUpdating") })) : null,
     content));
 }
 

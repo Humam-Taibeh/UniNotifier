@@ -501,6 +501,8 @@ def _use(request: dict) -> tuple:
     number = request.get("option")
     if autoregister.armed():
         return None, "It is on already."
+    if _state["looking"]:                             # the options are being read anew: the number may name another one
+        return None, "I am reading the portal again: try in a moment."
     if not look or look.get("state") not in ("would", "same") or time.time() - float(look.get("at") or 0) > LOOK_FRESH:
         return None, "Check the portal again first: what I saw is too old."
     if isinstance(number, bool) or not isinstance(number, int) or not 0 <= number < len(look.get("pins") or []):

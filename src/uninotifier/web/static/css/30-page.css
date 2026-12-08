@@ -37,8 +37,8 @@
 }
 .icon-btn.ink { background: var(--ink); color: var(--bg); }
 .icon-btn.small { width: 38px; height: 38px; border-radius: 11px; background: transparent; color: var(--muted); }
-.icon-btn.small:hover { background: var(--sunk); color: var(--ink); }
-.icon-btn.danger:hover { color: var(--danger); }
+/* hover only with a mouse: a phone applies it on a mere touch (a row turning green while you scroll) */
+@media (hover: hover) and (pointer: fine) { .icon-btn.small:hover { background: var(--sunk); color: var(--ink); } .icon-btn.danger:hover { color: var(--danger); } }
 .icon-btn:active, .btn:active, .chip:active, .mini-btn:active { transform: scale(0.96); }
 
 .seg { display: inline-flex; padding: 3px; border-radius: 12px; background: var(--sunk); gap: 2px; }
@@ -73,7 +73,7 @@
 .row { display: flex; align-items: center; gap: 12px; padding: 12px 16px; min-height: 56px; }
 .card.list > * + *, .card.list > .row-wrap + .row-wrap { border-top: 1px solid var(--line); }
 a.row { transition: background .15s ease; }
-a.row:hover { background: var(--sunk); }
+@media (hover: hover) and (pointer: fine) { a.row:hover { background: var(--sunk); } }
 .row .body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
 .row .title { font-size: 15px; font-weight: 500; overflow: hidden; text-overflow: ellipsis; }
 .row .sub { font-size: 12px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; }
@@ -97,7 +97,7 @@ a.row:hover { background: var(--sunk); }
 .tile.on { background: var(--accent); color: var(--accent-ink); }
 .row .sub.accent { color: var(--accent); font-weight: 600; }
 button.row-btn { width: 100%; border: none; background: none; color: inherit; text-align: start; cursor: pointer; transition: background .15s ease; }
-button.row-btn:hover { background: var(--sunk); }
+@media (hover: hover) and (pointer: fine) { button.row-btn:hover { background: var(--sunk); } }
 .device-bell { color: var(--accent); display: inline-flex; }
 .device-head { display: flex; align-items: center; gap: 14px; }
 .device-head .tile { width: 52px; height: 52px; border-radius: 16px; }
@@ -111,6 +111,7 @@ button.row-btn:hover { background: var(--sunk); }
 .tick { width: 22px; height: 22px; border-radius: 7px; background: var(--accent); color: var(--accent-ink); display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; }
 .bullet { width: 8px; height: 8px; border-radius: 50%; background: var(--line-2); flex-shrink: 0; }
 .bullet.now { background: var(--accent); }
+.bullet.next { background: none; box-shadow: inset 0 0 0 2px var(--accent); }     /* registered, not begun */
 .tag { font-size: 11px; font-weight: 700; color: #1A1203; background: var(--amber); border-radius: 6px; padding: 3px 7px; flex-shrink: 0; }
 
 /* buttons */
@@ -119,8 +120,7 @@ button.row-btn:hover { background: var(--sunk); }
   font-size: 14px; font-weight: 600; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; gap: 8px;
   transition: transform .15s ease, filter .15s ease;
 }
-.btn:hover { filter: brightness(0.97); }
-[data-theme="dark"] .btn:hover { filter: brightness(1.12); }
+@media (hover: hover) and (pointer: fine) { .btn:hover { filter: brightness(0.97); } [data-theme="dark"] .btn:hover { filter: brightness(1.12); } }
 .btn.primary { background: var(--accent); color: var(--accent-ink); }
 .btn.soft { background: var(--accent-soft); }
 .btn.dashed { background: transparent; border: 1px dashed var(--line-2); font-weight: 500; }
