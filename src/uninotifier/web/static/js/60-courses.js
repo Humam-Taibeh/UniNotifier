@@ -195,11 +195,18 @@ function feedText(e) {
   return [p, more, table];
 }
 
+const GIST = 70;                                   // characters of a message kept in a reminder made from it
+
 function feedReminderNote(e) {
-  /* A reminder made from a doctor's message or a university notification carries all of its words. */
+  /* A reminder made from an update is short: its title, and for a doctor's message or a university notification the
+     start of what it says (its first line, cut at a word), never the whole text (Updates keeps that). */
   const limit = (app.tasks && app.tasks.note_limit) || 500;
-  const full = ["message", "notification"].includes(e.kind) && e.text ? feedTitle(e) + "\n" + e.text : feedTitle(e);
-  return full.length > limit ? full.slice(0, limit - 1) + "…" : full;
+  const title = feedTitle(e).slice(0, limit);
+  const line = ["message", "notification"].includes(e.kind) && e.text ? String(e.text).split("\n").map((x) => x.trim()).find(Boolean) : "";
+  if (!line) return title;
+  const chars = Array.from(line);                                  // an emoji is never cut in half
+  const gist = chars.length > GIST ? Array.from(chars.slice(0, GIST + 1).join("").replace(/\s+\S*$/, "")).slice(0, GIST).join("") + "…" : line;
+  return title.length + gist.length < limit ? title + "\n" + gist : title;
 }
 
 function feedCard(e, now, fresh) {

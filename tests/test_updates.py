@@ -109,7 +109,7 @@ def test_each_kind_of_update_has_its_own_buttons_and_an_update_is_read_when_tapp
     for kind in ("alert", "lecture", "reminder", "signin"):
         assert f'"{kind}"' not in remind, kind
     note = js[js.index("function feedReminderNote("):js.index("function feedCard(")]
-    assert '["message", "notification"].includes(e.kind)' in note and "e.text" in note, "a doctor's message: all of it"
+    assert '["message", "notification"].includes(e.kind) && e.text' in note and "GIST" in note, "a doctor's message: a short start"
     assert "function topActions() {\n  return [];" in js.replace("\r\n", "\n"), "no + on Today"
     assert 'store.set("readUpdates"' in js and 'store.get("readUpdates"' in js
     assert 'fresh ? [h("button"' in js, "Mark all read only when something is unread"

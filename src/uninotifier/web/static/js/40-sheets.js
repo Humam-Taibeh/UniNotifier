@@ -6,7 +6,8 @@
 function openSheet(sheet) {
   app.sheet = sheet;
   renderSheet();
-  const first = document.querySelector("#sheet button");            // never a field: that would open the phone's keyboard
+  // never a field (that would open the phone's keyboard); a question before a delete: Cancel, never the red answer
+  const first = document.querySelector(sheet.kind === "ask" ? "#sheet .ask .btn:not(.danger-btn)" : "#sheet button");
   if (first) first.focus({ preventScroll: true });
 }
 
@@ -24,7 +25,7 @@ function renderSheet() {
   if (!app.sheet) { leaveSheet(holder); return; }
   const s = app.sheet;
   const body = s.kind === "marks" ? sheetMarks(s) : s.kind === "picture" ? sheetPicture(s)
-    : s.kind === "code" ? sheetCode(s) : s.kind === "signin" ? sheetSignin(s) : s.kind === "device" ? sheetDevice(s) : s.kind === "info" ? sheetInfo(s) : s.kind === "regclash" ? sheetRegClash(s) : s.kind === "feedpic" ? sheetFeedPicture(s) : s.kind === "regconfirm" ? sheetRegConfirm(s) : s.kind === "regcell" ? sheetRegCell(s) : s.kind === "limit" ? sheetLimit(s) : sheetReminder(s);
+    : s.kind === "code" ? sheetCode(s) : s.kind === "signin" ? sheetSignin(s) : s.kind === "device" ? sheetDevice(s) : s.kind === "info" ? sheetInfo(s) : s.kind === "regclash" ? sheetRegClash(s) : s.kind === "feedpic" ? sheetFeedPicture(s) : s.kind === "regconfirm" ? sheetRegConfirm(s) : s.kind === "regcell" ? sheetRegCell(s) : s.kind === "limit" ? sheetLimit(s) : s.kind === "ask" ? sheetAsk(s) : sheetReminder(s);
   const box = holder.querySelector(".sheet:not(.leaving)");
   if (box && sheetShown === s) {
     // the same sheet changed (a time picked, a quiz added): its content changes in place; it does not slide up again
@@ -358,6 +359,16 @@ function sheetFeedPicture(s) {
       : s.failed ? h("p", { class: "muted", text: t("pictureGone") }) : h("div", { class: "loading" }, h("span", { class: "spinner" })),
     s.url ? h("p", { class: "muted small", text: t("holdToSave") }) : null,
     h("button", { type: "button", class: "btn", onClick: closeSheet, text: t("close") })) };
+}
+
+function sheetAsk(s) {
+  /* A question before something that cannot be undone, in the app's own sheet (never the browser's grey box): what
+     it is about, the red answer, and Cancel. */
+  const yes = () => { closeSheet(); s.yes(); };
+  return { label: s.title, el: h("div", { class: "sheet-body ask" }, h("h2", { text: s.title }),
+    s.text ? h("p", { class: "info-text", dir: "auto", text: s.text }) : null,
+    h("button", { type: "button", class: "btn danger-btn sure", onClick: yes, text: s.yesText }),
+    h("button", { type: "button", class: "btn", onClick: closeSheet, text: t("cancel") })) };
 }
 
 function sheetLimit(s) {

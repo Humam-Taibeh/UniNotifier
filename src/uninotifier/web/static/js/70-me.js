@@ -381,7 +381,9 @@ function viewReminders(d) {
     h("div", { class: "row-actions" },
       iconButton("edit", t("editReminder"), () => openSheet({ kind: "reminder", id: r.id, note: r.note, due: r.due, pick: true, dueAt: null }), "small"),
       iconButton("snooze", t("snooze"), () => reminderAction({ action: "snooze", id: r.id }, t("snoozed")), "small"),
-      iconButton("trash", t("delete"), () => { if (confirm(t("deleteConfirm"))) reminderAction({ action: "delete", id: r.id }, t("deleted")); }, "small danger")));
+      iconButton("trash", t("delete"), () => openSheet({ kind: "ask", title: t("deleteConfirm"), yesText: t("delete"),
+        text: `${r.note.split("\n")[0]} · ${fmtWeekday(r.due)} ${fmtTime(r.due)}`,
+        yes: () => reminderAction({ action: "delete", id: r.id }, t("deleted")) }), "small danger")));
   let i = 1;
   const parts = [pageHead(t("reminders"), t("comingUpN", { n: d.reminders.length }), [plusButton()])];
   if (!d.reminders.length) {                          // titled like Open tasks beside it, so the two stand level

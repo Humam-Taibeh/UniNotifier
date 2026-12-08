@@ -6,6 +6,11 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+- **The app answers every tap on an iPhone**: leaving a long screen (Courses, Week, Marks) through the browser's View Transitions crashed Safari's engine, which every iPhone browser uses; the page reloaded at once, so taps seemed lost. On that engine the app now changes screens itself: the new screen fades in from the side it comes from, and news on the screen you look at simply shows. `web_smoke` walks the app on an iPhone (WebKit) too, and fails on a crash.
+- **Delete asks in the app**: deleting a reminder asks in the app's own sheet, naming the reminder, with a red Delete and Cancel, instead of the browser's grey box.
+- **A reminder from an update is short**: one made from a doctor's message or a notice keeps its title and the start of its first line (up to 70 characters, cut at a word), never the whole message; Updates keeps all of it.
+
 ### Added
 - **Next term on the Degree plan**: the courses you registered on the portal for next term (as Register last read them; nothing new is asked of the portal) show under This term, with the hours left after next term and the groups they finish, and leave the courses still to take. They change when your registration does.
 - **Quizzes for every course, each opening on Moodle**: quizzes from the lecture can be typed for any course (part of participation), not only one without a midterm; a course lists every quiz it has on e-learning, marked or not, and a tap opens it.
@@ -29,7 +34,7 @@ All notable changes to this project are documented here. The format follows
 - **A list of course names is never half English, half Arabic**: the transcript, the degree plan, the failed-courses note and a friend's record show English names on the English app only when every course of that list has one; otherwise the whole list is in Arabic.
 - **Today stops the lectures for the finals**: in the finals season Today shows no lectures and no attendance question, with a Finals season banner; when every final mark is out it keeps them off while the timetable is still that term's, and a next term's timetable published during the exams shows only after the last final.
 - **An update is read when you tap it**: opening Updates (or starting the app on it) no longer marks everything read; unread updates are tinted with a dot, and Mark all read appears only while something is unread.
-- **Each kind of update has its own buttons**: a problem of the bot is red with its picture and no reminder; a lecture about to start offers Join and Attendance record; notices, messages and Moodle items keep picture, link and reminder, and a reminder made from a doctor's message or a notice carries all its words. Today has no + reminder button any more (Reminders has it).
+- **Each kind of update has its own buttons**: a problem of the bot is red with its picture and no reminder; a lecture about to start offers Join and Attendance record; notices, messages and Moodle items keep picture, link and reminder. Today has no + reminder button any more (Reminders has it).
 - **GPA on Me reads in two lines**, like its neighbour: the number, then "GPA · ≈ 3.10 / 4" (the out-of-4 figure reads left to right on the Arabic app too).
 - **A postponed term says Postponed** in the transcript instead of repeating the term before's GPA.
 - **Register names courses in the app's language and puts your choices next**: on the English app a course shows its English name wherever one is known (by its portal code: the courses Moodle or your timetable know), in the course list, the week, the changes and the clash and confirm sheets; a course with only its Arabic name reads right to left. The course list shows your courses first, then the ones in your choices (marked Your choice), then the rest.

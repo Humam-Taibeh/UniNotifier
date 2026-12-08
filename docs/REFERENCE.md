@@ -971,7 +971,10 @@ the computer, in English or Arabic (right to left), light or dark (or as the dev
 **Four places** on the phone's bar — Today, Courses, Updates, Me — and a sidebar on a wide screen that lists every
 screen. On a wide screen (1280 px and more) a page's cards flow into two columns, each card whole, its title and
 tabs across both; a laptop below that keeps one centred column. Moving between screens cross-fades and the bar's pill glides to its place (View Transitions, where the
-browser has them; never with Reduce motion). The change draws the new screen only once the browser has its picture of
+browser has them and copes with them, `SMOOTH_SWAP`; never with Reduce motion). Safari's engine, and so every iPhone
+browser, crashed leaving a long screen through one: there `swapScreen` draws the new screen and fades it in itself
+(news on the screen you look at simply shows). Delete asks in the app's own sheet (`sheetAsk`), never the browser's
+`confirm`. The change draws the new screen only once the browser has its picture of
 the old one (`moveTo`, `navPending`), waits up to `ROUTE_WAIT` (300 ms) for the next screen's data so it goes straight
 to it, and opens it at its top. `render()` replaces a screen only when its shape or its data objects changed
 (`shapeOf`, `dataVersion`; `adopt` keeps an answer equal apart from its clock); the tab bar and an open sheet are
@@ -1021,8 +1024,9 @@ a first visit is drawn whole. `web_smoke` checks all of this with motion on. Eac
   the device as `readUpdates`) or with Mark all read (`seenUpdates`, shown only while something is unread); opening
   Updates never marks anything. Buttons by kind: a problem of the bot (`alert`, from `failsafe` and the check's error
   alerts, `danger` in the entry) is red with its Picture only; a lecture about to start (`lecture`) has Join and
-  Attendance record; notices, messages, Moodle items and marks have Picture, Open and Remind me, and a reminder from
-  a message or a notice carries all its words. Pictures: `notifier._request` hands the picture a call sends (a photo,
+  Attendance record; notices, messages, Moodle items and marks have Picture, Open and Remind me; a reminder from a
+  message or a notice is its title and the start of its first line (`feedReminderNote`, `GIST` 70 characters, cut at
+  a word), never the whole text. Pictures: `notifier._request` hands the picture a call sends (a photo,
   a file, an album's first) to the feed when it keeps the words for the app (`_for_app`, `held`); a picture sent alone
   joins the entry kept in the last `ATTACH_WINDOW` seconds. Kept in `data/feed_pictures/<entry id>.png|jpg`, only
   when the bytes are a PNG or JPEG under `PICTURE_MAX`, pruned with their entries, served at
