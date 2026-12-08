@@ -315,7 +315,8 @@ def test_another_device_can_be_named_and_signed_out_for_good():
             assert srv.ask("POST", "/api/devices", headers={**phone, **srv.origin, "Content-Type": "text/plain"},
                            body=b'{"action": "forget"}')[0] == 415
             assert srv.ask("POST", "/api/devices", headers={**phone, **srv.origin, "Content-Type": "application/json"}, body=b"[1]")[0] == 400
-            for odd in (laptop_id[:8], laptop_id.upper(), None, ["x"], "", "../" + laptop_id):
+            shouted = "A" + laptop_id[1:]          # capitals: .upper() changes nothing in an id of digits only
+            for odd in (laptop_id[:8], shouted, None, ["x"], "", "../" + laptop_id):
                 assert ask(phone, "/api/devices", {"action": "forget", "id": odd})[0] == 400, odd
             assert ask(phone, "/api/devices", {"action": "explode", "id": laptop_id})[0] == 400
             assert ask(phone, "/api/devices", {"action": "forget", "id": auth.session_id(phone_token)})[0] == 400, \
