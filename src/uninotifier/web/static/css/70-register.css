@@ -53,6 +53,11 @@
 .week-table { min-width: 100%; width: max-content; border-collapse: collapse; table-layout: auto; font-size: 12px; line-height: 1.35; }
 .week-table th, .week-table td { padding: 8px 6px; text-align: center; vertical-align: middle; word-break: normal; overflow-wrap: break-word; hyphens: none; }
 .week-table td { min-width: 92px; max-width: 132px; }
+@media (max-width: 520px) {                         /* a phone sees four days of Now, New and Changes at once */
+  .week-table.compare:not(.edit) { width: 100%; }
+  .week-table.compare:not(.edit) td { min-width: 70px; max-width: none; padding: 6px 3px; font-size: 11px; }
+  .week-table.compare:not(.edit) th.time { width: 44px; white-space: normal; font-size: 10px; }
+}
 .week-table thead th { font-weight: 600; color: var(--muted); font-size: 12px; }
 .week-table th.time { width: 62px; font-weight: 500; color: var(--muted); font-size: 11px; white-space: nowrap; }
 .week-table td { font-weight: 600; }
@@ -69,7 +74,8 @@
 .rb-course-head:disabled { cursor: default; opacity: .8; }
 .rb-course-name { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1; }
 .rb-course-name[dir="rtl"] { text-align: right; }
-.rb-tags { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; flex-shrink: 0; }
+.rb-tags { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; flex: 0 1 auto; max-width: 46%; }   /* the name keeps its room */
+.rb-tags .reg-seat { white-space: normal; text-align: center; }
 .reg-seat.pick { background: var(--accent); color: var(--accent-ink); }
 .reg-secs { padding: 0 16px 12px; display: flex; flex-direction: column; gap: 8px; }
 .reg-sec-main { display: flex; flex-direction: column; gap: 2px; min-width: 0; font-size: 14px; }
@@ -202,7 +208,8 @@
 /* What must hold: free times, teachers, firm switches, the live count */
 .reg-free { display: flex; flex-direction: column; gap: 8px; }
 .reg-free-item { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 6px 6px 12px; border-radius: 10px; background: var(--sunk); font-size: 14px; }
-.reg-free-add { display: grid; grid-template-columns: 1.3fr 1fr 1fr auto; gap: 6px; align-items: center; }
+.reg-free-add { display: grid; grid-template-columns: minmax(0, 1fr) repeat(2, minmax(76px, 1fr)) auto; gap: 6px; align-items: center; }
+.reg-free-add select { min-width: 0; }
 .reg-mini-select { min-width: 0; width: 100%; padding-inline: 8px; }
 .reg-teachers .chip { font-size: 13px; padding: 8px 12px; }
 .reg-fit { margin: 0 0 8px; padding: 8px 12px; border-radius: 12px; font-size: 13px; font-weight: 600; background: var(--surface); box-shadow: var(--shadow); }

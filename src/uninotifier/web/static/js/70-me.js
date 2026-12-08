@@ -18,7 +18,7 @@ function viewMe(d) {
   const stats = enter(card({ class: "card stats" },
     h("div", { class: "stat" }, h("b", { class: "num", text: fmtNumber(g.cumulative, 2) }),     // two lines, like its neighbour
       h("span", { class: "cap" }, t("gpaNow"), gpaKnown ? " · " : "", ofFour(g.cumulative))),
-    h("div", { class: "stat" }, h("b", { class: "num" }, deg ? String(deg.passed) : "—", deg ? h("small", { text: ` / ${deg.degree}` }) : null),
+    h("div", { class: "stat" }, h("b", { class: "num", dir: "ltr" }, deg ? String(deg.passed) : "—", deg ? h("small", { text: ` / ${deg.degree}` }) : null),
       h("span", { text: deg ? t("hoursDone", { n: left }) : t("notYet") }))), 1);
   const list = (items) => card({ class: "card list" }, items.map(([name, sub]) =>
     row({ href: "#" + name }, h("span", { class: "tile" }, icon(name, 18)), rowText(t(name), sub), chevron())));
@@ -92,7 +92,7 @@ function needResult(n) {
     const word = x.need <= 0 ? t("safe") : share > 1 ? t("outOfReach", { w: num(x.weight) }) : share > 0.85 ? t("hard") : share > 0.7 ? t("stretch") : t("reachable");
     const tone = share > 1 || share > 0.85 ? "danger" : share > 0.7 ? "amber" : "";
     return h("div", { class: "line kv" }, h("b", { text: String(target) }),
-      h("span", { class: "grow muted", text: x.need <= 0 ? "—" : t("needs", { x: `${num(Math.max(x.need, 0))} / ${num(x.weight)}` }) }),
+      h("span", { class: "grow muted", text: x.need <= 0 ? "—" : t("needs", { x: frac(num(Math.max(x.need, 0)), num(x.weight)) }) }),
       h("span", { class: "small " + tone, text: word }));
   });
   return h("div", { class: "result-wrap" },
@@ -407,7 +407,7 @@ function viewAttendance(w) {
     card({ class: "card list" }, w.attendance.length ? w.attendance.map((a) => h("div", { class: "row abs-row state-" + a.state },
       h("span", { class: "body" },
         h("span", { class: "line" }, h("span", { class: "title", dir: "auto", text: inLang(a.course, a.course_ar) }),
-          h("span", { class: "count", text: `${a.count} / ${a.allowed}` })),
+          h("span", { class: "count", text: frac(a.count, a.allowed) })),
         absenceCells(a), h("span", { class: "sub", text: absenceText(a) })),
       stepper(a.course, a))) : h("p", { class: "empty", text: t("noAbsences") }))), i++));
   if ((w.history || []).length) {
@@ -514,5 +514,5 @@ function termsSection(terms) {
     term.courses.map((c) => h("div", { class: "line kv" }, h("span", { class: "grow", dir: "auto", text: nm(c) }),
       h("b", { class: "num" + (c.passed === false ? " danger" : ""), text: c.mark === null || c.mark === undefined ? "—" : num(c.mark) })))));
   return h("section", { class: "stack" }, sectionTitle(t("everyTerm"), h("span", { class: "muted small" }, t("termGpa"), infoButton("everyTerm"))),
-    card({ class: "card list terms" }, rows));
+    rows.length ? card({ class: "card list terms" }, rows) : card({ class: "card padded" }, h("p", { class: "muted small", text: t("noTermsYet") })));
 }

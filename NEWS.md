@@ -4,6 +4,11 @@ What is new, in plain words, for the people who use UniNotifier. The bot shows t
 does not have yet when it tells its owner that a new version is ready (newest first; one entry is
 `## YYYY-MM-DD — Title`, then the text). The full list of changes is in [CHANGELOG.md](CHANGELOG.md).
 
+## 2026-12-08 — Polished everywhere
+- **Arabic numbers read the right way**: "1 / 5" absences and "22 / 30" marks, never backwards.
+- **Rows answer your finger** while you press them, and bars fill as a screen opens.
+- **Tidier Register**: course names get their room, and the week comparison shows four days on a phone.
+
 ## 2026-12-08 — Next term, and lists that stay open
 - **Next term on your Degree plan**: the courses you registered for next term show under This term, and leave the courses still to take. They change when your registration changes.
 - **Days and hours**: "1 day 16 hours ago" instead of "40 hours ago".

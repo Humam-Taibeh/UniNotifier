@@ -599,3 +599,23 @@ def test_a_review_of_the_smoother_app_found_these_and_each_holds():
     assert 'countOf(days.length, "lecture")' in js and 'lecture: ["محاضرة", "محاضرتين", "محاضرات"]' in js, "never 1 lectures"
     week = js[js.index("function regWeekEditor("):js.index("return card(", js.index("function regWeekEditor("))]
     assert "meets.has(day)" in week, "a day no section meets on takes no room from the others"
+
+
+def test_a_look_over_every_screen_found_these_and_each_holds():
+    """Every screen drawn on a phone in both languages: a fraction reads left to right on the Arabic app too (an
+    Arabic page showed "5 / 1" absences); a transcript with no terms says so instead of an empty card; the GPA's (i)
+    sits beside its label; Register's course rows keep room for the name; Now, New and Changes show four days on a
+    phone; the free-time row has room for its times; a pressed row answers while pressed; bars fill as a screen opens."""
+    from support import app_css
+    js, css = app_js(), app_css()
+    assert "function frac(" in js and "\\u2066${got} / ${of}\\u2069" in js
+    assert "frac(a.count, a.allowed)" in js and "frac(num(x.got), num(x.out_of))" in js
+    assert "rows.length ? card(" in js and 't("noTermsYet")' in js and "noTermsYet:" in js
+    assert ".card.summary .label { flex-direction: row;" in css
+    assert ".rb-tags { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; flex: 0 1 auto; max-width: 46%; }" in css
+    assert ".week-table.compare:not(.edit) { width: 100%; }" in css
+    assert "repeat(2, minmax(76px, 1fr))" in css
+    assert "a.row:active, button.row-btn:active, .course-row:active" in css
+    assert ".enter .bar i { animation: grow-in" in css and '[dir="rtl"] .enter .bar i' in css
+    assert js.count('h("b", { class: "num", dir: "ltr" }') >= 2, "hours done read 90 / 120 on the Arabic app too"
+    assert 'addEventListener("touchstart", () => {}, { passive: true })' in js, "iOS shows :active only then"

@@ -89,12 +89,12 @@ function viewCourse(cs, name) {
       h("div", { class: "line head" }, h("strong", {}, t("marksSoFar"), infoButton("marksSoFar")),
         h("button", { type: "button", class: "text-btn", onClick: () => openMarks(m.key), text: t("changeMarks") })),
       (m.parts && m.parts.ask || []).map((q) => h("div", { class: "note quiz-ask" },
-        h("p", { text: t("partsAsk", { typed: q.typed, name: q.name, mark: `${num(q.got)} / ${num(q.out_of)}` }) }),
+        h("p", { text: t("partsAsk", { typed: q.typed, name: q.name, mark: frac(num(q.got), num(q.out_of)) }) }),
         h("div", { class: "btn-row" },
           h("button", { type: "button", class: "mini-btn strong", onClick: () => answerQuiz(m.key, q.key, "same"), text: t("partsSame") }),
           h("button", { type: "button", class: "mini-btn", onClick: () => answerQuiz(m.key, q.key, "separate"), text: t("partsSeparate") })))),
-      m.parts && m.parts.suspect && m.coursework ? h("p", { class: "note amber", text: t("partsSuspect", { x: `${num(m.coursework.got)} / ${num(m.coursework.out_of)}` }) }) : null,
-      mismatch ? h("p", { class: "note amber", text: t("partsMismatch", { own: `${num(mismatch.own)} / ${num(mismatch.own_out)}`, site: `${num(mismatch.site)} / ${num(mismatch.site_out)}` }) }) : null,
+      m.parts && m.parts.suspect && m.coursework ? h("p", { class: "note amber", text: t("partsSuspect", { x: frac(num(m.coursework.got), num(m.coursework.out_of)) }) }) : null,
+      mismatch ? h("p", { class: "note amber", text: t("partsMismatch", { own: frac(num(mismatch.own), num(mismatch.own_out)), site: frac(num(mismatch.site), num(mismatch.site_out)) }) }) : null,
       lines.length ? lines.map(([k, v], n) => h("div", { class: "line kv" }, h("span", { text: k }), h("span", { class: "num", text: v }),
         m.typed && n === lines.length - 1 ? h("button", { type: "button", class: "text-btn", onClick: () => removeTyped(m.key), text: t("removeTyped") }) : null))
         : h("p", { class: "muted", text: t("noMarks") }),
@@ -105,7 +105,7 @@ function viewCourse(cs, name) {
     parts.push(enter(h("section", { class: "stack" }, sectionTitle(t("quizzesTitle"), infoButton("quizzesTitle")),
       card({ class: "card list quiz-list" }, c.quizzes.map((q) => row({ href: safeUrl(q.url) },
         h("span", { class: "tile " + (q.got === null ? "" : "olive") }, icon("check", 18)),
-        rowText(q.name, q.got === null ? t("quizNotMarked") : `${num(q.got)} / ${num(q.out_of)}`))))), i++));
+        rowText(q.name, q.got === null ? t("quizNotMarked") : frac(num(q.got), num(q.out_of))))))), i++));
   }
   parts.push(enter(h("section", { class: "stack" }, sectionTitle(t("toDo")),
     card({ class: "card list" }, c.tasks.length ? c.tasks.map((task) => h("div", { class: "row-wrap" }, taskRow(task, now),
@@ -125,7 +125,7 @@ function marksLines(m) {
      the quizzes typed for a course without one, participation (the rest of the coursework), the final exam (the
      course mark less the coursework) and the course mark. A part not known yet is left out. */
   const p = m.parts || {};
-  const of = (x) => `${num(x.got)} / ${num(x.out_of)}`;
+  const of = (x) => frac(num(x.got), num(x.out_of));
   const lines = [];
   if (m.coursework) lines.push([t("courseworkRow"), of(m.coursework)]);
   if (p.no_midterm) lines.push([t("partsMidterm"), t("partsNoMid")]);

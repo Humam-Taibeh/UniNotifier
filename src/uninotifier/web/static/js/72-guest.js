@@ -213,7 +213,7 @@ function guestSummary(g) {
     h("div", { class: "line" }, h("span", { class: "tile olive" }, icon("guest", 18)), h("strong", { class: "grow", dir: "auto", text: t("guestOf", { u: g.user }) })),
     h("div", { class: "stats inline-stats" },
       h("div", { class: "stat" }, h("b", { class: "num", text: fmtNumber(r.cgpa, 2) }), ofFour(r.cgpa), h("span", { text: t("cgpaNow") })),
-      h("div", { class: "stat" }, h("b", { class: "num" }, num(deg ? deg.passed : r.passed_hours), deg ? h("small", { text: ` / ${num(deg.degree)}` }) : null),
+      h("div", { class: "stat" }, h("b", { class: "num", dir: "ltr" }, num(deg ? deg.passed : r.passed_hours), deg ? h("small", { text: ` / ${num(deg.degree)}` }) : null),
         h("span", { text: t("passedHours") }))),
     r.portal_cgpa !== null && r.portal_cgpa !== undefined && r.cgpa !== r.portal_cgpa
       ? h("span", { class: "muted small", text: t("portalShows", { x: fmtNumber(r.portal_cgpa, 2) }) }) : null,

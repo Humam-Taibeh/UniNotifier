@@ -204,6 +204,11 @@ function countOf(n, unit) {
   return n === 1 ? one : n === 2 ? two : n <= 10 ? `${n} ${few}` : `${n} ${one}`;
 }
 
+function frac(got, of) {
+  /* "22 / 30" read left to right on the Arabic app too (an isolate: the sentence around it keeps its side) */
+  return `\u2066${got} / ${of}\u2069`;
+}
+
 function fmtSpan(seconds) {
   /* How long ago or until: minutes under an hour, hours under a day, then days and hours ("1 day 16 hours ago",
      never "40 hours ago"). */
@@ -303,3 +308,6 @@ function modeClass(mode) {
 function joinNames(list) {
   return list.join(prefs.lang === "ar" ? "، " : ", ");
 }
+
+// iOS Safari shows :active (a pressed row darkening) only on a page that listens to touches: an empty, passive one
+document.addEventListener("touchstart", () => {}, { passive: true });
