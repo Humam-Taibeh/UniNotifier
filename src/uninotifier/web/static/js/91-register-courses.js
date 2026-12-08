@@ -56,9 +56,9 @@ function regSectionRow(d, c, sec, held, holding) {
   const lab = isLab(sec.activity);
   const warn = [];
   if (!mine && note) {
-    if (note.firm) warn.push(t("regFirmNote", { x: note.firm }));
+    if (note.firm) warn.push(t("regFirmNote", { x: regRuleWords(note.firm) }));
     note.clash.forEach((x) => warn.push(t("regClashNote", { x: regName(x.code, x.name) })));
-    note.breaks.forEach((x) => warn.push(t("regBreaks", { x })));
+    note.breaks.forEach((x) => warn.push(t("regBreaks", { x: regRuleWords(x) })));
   }
   const action = mine ? null : sec.open ? (holding ? t("regSwapTo", { s: sec.number }) : t("regChoose"))
     : sec.seats === 0 ? t("regWatchIt") : t("regWatchForOpen");

@@ -1636,3 +1636,148 @@ def test_a_drop_for_room_waits_even_when_the_new_seat_was_open_and_a_week_agains
     finally:
         register.LOOK_FILE = kept
         restore(keep)
+
+
+def test_an_option_that_waits_for_a_seat_says_which_changes_happen_as_soon_as_you_say_yes():
+    """An option with a full section and other changes is not all-or-nothing: the helper's first round makes what it can
+    now (a plain drop, an open seat) and waits for the full one. The option marks exactly those changes, worked out by the
+    same chooser the run uses, so the page never says "your week stays as it is" while part of it changes at once."""
+    from uninotifier.web import register
+    keep = sandbox()
+    kept = register.LOOK_FILE
+    register.LOOK_FILE = autoregister.GOAL_FILE.parent / "look.json"
+    try:
+        four = [offer("1000001", "X", sec("1", "[ 09:30_11:00 ] ح (و) ث (و)"), sec("2", "[ 14:00_15:30 ] ح (و) ث (و)", seats=0)),
+                offer("1000003", "Y", sec("1", "[ 12:30_14:00 ] ح (و) ث (و)")),
+                offer("1000005", "Z", sec("1", "[ 08:00_09:30 ] ن (و) ر (و)")),
+                offer("1000007", "W", sec("1", "[ 11:00_12:30 ] ن (و) ر (و)", seats=0))]
+        x1 = rs.Registered("1000001", "X", 3.0, "1", "نظري", True, four[0].activities["نظري"][0].slots, "room")
+        y1 = rs.Registered("1000003", "Y", 3.0, "1", "نظري", True, four[1].activities["نظري"][0].slots, "room")
+        steps = [{"action": "drop", "code": "1000003"}, {"action": "choose", "code": "1000005", "section": "1", "keep": True},
+                 {"action": "choose", "code": "1000007", "section": "1", "keep": True}]
+        def shown():                                                     # as the page gets it
+            return register.screen()["look"]["options"][0]
+        problem, page, _ = _choose_use_run(four, [x1, y1], (3, 12), steps)
+        option = shown()
+        assert not problem and option["waits"] is True
+        marked = sorted((option["changes"][i]["kind"], option["changes"][i]["code"]) for i in option["at_once"])
+        assert marked == [("add", "1000005"), ("drop", "1000003")], marked
+        assert {r.code for r in page.rows} == {"1000001", "1000005"}, "the first round did exactly what the option marks"
+        saved = autoregister._read(autoregister.GOAL_FILE)                # a rule saved after the option was made
+        register.fileio.write_json_atomic(autoregister.GOAL_FILE, {**saved, "prefs": {"never_days": ["Mon"]}})
+        option = shown()
+        assert ("add", "1000005") not in [(option["changes"][i]["kind"], option["changes"][i]["code"]) for i in option["at_once"]], \
+            "Z is on a Monday you now never come: it is no longer said to happen at once"
+        register.fileio.write_json_atomic(autoregister.GOAL_FILE, saved)
+
+        problem, page, _ = _choose_use_run(four, [x1, y1], (3, 12), [{"action": "choose", "code": "1000001", "section": "2"}])
+        option = shown()
+        assert not problem and option["waits"] is True and option["at_once"] == [], "a swap to a full seat changes nothing yet"
+        assert page.log == [], page.log
+    finally:
+        register.LOOK_FILE = kept
+        restore(keep)
+
+
+def test_a_run_you_turned_off_must_end_before_another_can_start():
+    """Turn off writes the stop file; the run sees it only when it wakes (up to 30 seconds). Switching on again before
+    then would let that old run carry on with the OLD choice (and switch the new one off when it ends), so it is
+    refused while the stop is still pending and a run holds the portal; once the run is gone it works."""
+    import os
+    from uninotifier import portal
+    from uninotifier.bot import portal_flow
+    from uninotifier.web import register
+    keep = sandbox()
+    kept = (portal.credentials, os.environ.get("AUTO_REGISTER"))
+    portal.credentials = lambda: ("invented", "invented")
+    os.environ["AUTO_REGISTER"] = "true"
+    goal = {"wants": [{"code": "1000001", "name": "x", "must": True}], "hours": [3, 18]}
+    try:
+        autoregister.STOP_FILE.write_text("stop", encoding="utf-8")
+        with portal_flow._portal_lock:                                   # the old run still holds the portal
+            _, problem = register._switch_on(dict(goal))
+            assert "stopping" in problem and not autoregister._read(autoregister.GOAL_FILE).get("armed"), problem
+            assert autoregister.STOP_FILE.exists(), "the old run still has to see its stop"
+        _, problem = register._switch_on(dict(goal))                     # the run ended: the portal is free
+        assert not problem and autoregister._read(autoregister.GOAL_FILE).get("armed")
+    finally:
+        portal.credentials = kept[0]
+        if kept[1] is None:
+            os.environ.pop("AUTO_REGISTER", None)
+        else:
+            os.environ["AUTO_REGISTER"] = kept[1]
+        restore(keep)
+
+
+def test_switched_on_while_registration_is_open_it_never_says_it_waits_for_registration():
+    """Between Yes and the helper's first round there is no run state yet: the page says it is working when the watch
+    saw registration open, and waiting only while it is shut."""
+    import os
+    from uninotifier import registration_watch
+    from uninotifier.web import register
+    keep = sandbox()
+    kept = (registration_watch.STATE_FILE, os.environ.get("AUTO_REGISTER"))
+    registration_watch.STATE_FILE = autoregister.GOAL_FILE.parent / "watch.json"
+    os.environ["AUTO_REGISTER"] = "true"
+    try:
+        raw = {"armed": True}
+        registration_watch.observe(True)
+        assert register._status(raw, {}) == "working"
+        registration_watch.observe(False)
+        assert register._status(raw, {}) == "waiting"
+        assert register._status(raw, {"status": "closed"}) == "waiting" and register._status(raw, {"status": "asks"}) == "asks"
+    finally:
+        registration_watch.STATE_FILE = kept[0]
+        if kept[1] is None:
+            os.environ.pop("AUTO_REGISTER", None)
+        else:
+            os.environ["AUTO_REGISTER"] = kept[1]
+        restore(keep)
+
+
+def test_every_rule_sentence_of_the_planner_is_said_in_arabic_on_the_arabic_app():
+    """The planner words a broken rule in English (the chat's language); on the Arabic app Register says each one in
+    Arabic, never an English sentence mixed into the page. Every sentence the planner can make is checked here, so a
+    change of its wording cannot quietly bring English back."""
+    import json
+    import shutil
+    import subprocess
+    sec = lambda n, cell: rs.parse_section(["", n, cell, "room", "د. سامي", "نظري", "مفتوحة", "9"])   # noqa: E731
+    early, late, mon = sec("1", "[ 08:00_09:30 ] ح (و)"), sec("2", "[ 14:00_16:30 ] ح (و)"), sec("3", "[ 11:00_12:30 ] ن (و)")
+    picks = [rp.Pick("1000001", "مادة مخترعة", 3.0, (early,), "must"), rp.Pick("1000002", "مادة ثانية", 3.0, (late,), "must"),
+             rp.Pick("1000003", "مادة ثالثة", 3.0, (mon,), "must")]
+    said = set()
+    for gap in (60, 0):
+        prefs = rp.Prefs(earliest=540, latest=900, avoid_days=("Sun",), max_days=1, max_gap=gap, avoid_teachers=("سامي",))
+        said |= set(rp._measure(picks, rp.Goal(prefs=prefs))[4])
+    assert len(said) == 9, said                # a wait, no breaks, a start, an end, a day, the days, a teacher per course
+    for prefs in (rp.Prefs(never_days=("Sun",)), rp.Prefs(avoid_days=("Sun",), firm=("avoid_days",)),
+                  rp.Prefs(earliest=540, firm=("earliest",)), rp.Prefs(latest=900, firm=("latest",)),
+                  rp.Prefs(free=(("Sun", 840, 900),))):
+        said.add(rp.firm_reason(prefs, late if prefs.latest or prefs.free else early))
+    assert "" not in said and len(said) == 14, said
+    import re
+    from support import app_js
+    script = app_js()
+    parts = [re.search(r"function t\(key, vars\) \{.*?\n\}\n", script, re.S).group(0),
+             re.search(r"const REG_DAYS = .*?\};\n", script, re.S).group(0),
+             re.search(r"const REG_RULE_WORDS = .*?\nfunction regRuleWords\(text\) \{.*?\n\}\n", script, re.S).group(0)]
+    strings = (support_static("js/10-strings.js"))
+    node = shutil.which("node")
+    assert node
+    program = (strings + "\nlet voice = '';\nconst prefs = { lang: 'ar' };\n" + "\n".join(parts)
+               + f"\nconsole.log(JSON.stringify({json.dumps(sorted(said), ensure_ascii=False)}.map(regRuleWords)));")
+    done = subprocess.run([node, "-"], input=program, capture_output=True, text=True, encoding="utf-8", timeout=180)
+    assert done.returncode == 0, done.stderr
+    for english, arabic in zip(sorted(said), json.loads(done.stdout)):
+        assert not re.search(r"[A-Za-z]", arabic), (english, arabic)
+    assert "regRuleWords(note.firm)" in script and "regRuleWords(x)" in script and "gives_up.map(regRuleWords)" in script
+    import inspect                                     # the yes card's own two sentences (autoregister.bends) keep their shape
+    bends = inspect.getsource(autoregister.bends)
+    assert 'is taken instead of a course you chose"' in bends and 'is not in it ({m.reason})"' in bends
+    assert "is taken instead of a course you chose$/" in script and r"is not in it \((.*)\)$/" in script
+
+
+def support_static(name: str) -> str:
+    from uninotifier.web import server
+    return (server.STATIC_DIR / name).read_text(encoding="utf-8")

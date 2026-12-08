@@ -347,10 +347,11 @@ function sheetPicture(s) {
 }
 
 function sheetFeedPicture(s) {
-  /* The picture an update was sent with, as the bot saw it (press and hold to save it on a phone). */
+  /* The picture an update was sent with, as the bot saw it (press and hold to save it on a phone); with `path`, another
+     picture of the app (Register's look at the portal's page). */
   if (!s.started) {
     s.started = true;
-    fileAsDataUrl("/api/picture/" + encodeURIComponent(s.id)).then((url) => { s.url = url; s.failed = !url; })
+    fileAsDataUrl(s.path || "/api/picture/" + encodeURIComponent(s.id)).then((url) => { s.url = url; s.failed = !url; })
       .catch(() => { s.failed = true; }).finally(() => { if (app.sheet === s) renderSheet(); });
   }
   return { label: t("showPicture"), el: h("div", { class: "sheet-body" },

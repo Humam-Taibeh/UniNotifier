@@ -2,6 +2,38 @@
 // and teachers, and a live count of the weeks that fit. The other questions are in 90-register.js.
 "use strict";
 
+/* The planner's sentences about a rule (regplanner._measure and firm_reason), each as its own pattern: on the Arabic
+   app they are said in Arabic, never mixed into the page in English. A sentence no pattern knows stays as it is. */
+const REG_RULE_WORDS = [
+  [/^(\w{3}) has a (\d+:\d{2}) break, and you asked for no breaks$/, "regVNoBreak", ["d", "x"]],
+  [/^(\w{3}) has a (\d+:\d{2}) wait, more than (\d+:\d{2})$/, "regVWait", ["d", "x", "y"]],
+  [/^(\w{3}) starts (\d+:\d{2}), before (\d+:\d{2})$/, "regVStart", ["d", "x", "y"]],
+  [/^(\w{3}) ends (\d+:\d{2}), after (\d+:\d{2})$/, "regVEnd", ["d", "x", "y"]],
+  [/^on campus on (\w{3})$/, "regVDay", ["d"]],
+  [/^(\d+) days on campus, more than (\d+)$/, "regVDays", ["x", "y"]],
+  [/^(.+) section (\S+) is taught by (.+)$/, "regVTeacher", ["c", "s", "p"]],
+  [/^it is on (\w{3}), a day you never come$/, "regFNever", ["d"]],
+  [/^it is on (\w{3}), a day you made a must to skip$/, "regFSkip", ["d"]],
+  [/^it starts (\d+:\d{2}), before (\d+:\d{2}), a must of yours$/, "regFStart", ["x", "y"]],
+  [/^it ends (\d+:\d{2}), after (\d+:\d{2}), a must of yours$/, "regFEnd", ["x", "y"]],
+  [/^it takes (\w{3}) (\d+:\d{2})-(\d+:\d{2}), a time you keep free$/, "regFFree", ["d", "x", "y"]],
+  [/^(.+) is taken instead of a course you chose$/, "regVInstead", ["c"]],            // autoregister.bends (the yes card)
+  [/^(.+) is not in it \((.*)\)$/, "regVMissing", ["c", "r"]],
+];
+
+function regRuleWords(text) {
+  if (prefs.lang !== "ar" || !text) return text || "";
+  const days = REG_DAYS.ar;
+  for (const [pattern, key, names] of REG_RULE_WORDS) {
+    const m = String(text).match(pattern);
+    if (!m) continue;
+    const values = {};
+    names.forEach((n, i) => { const v = m[i + 1]; values[n] = n === "d" ? days[v] || v : /^\d+:\d{2}$/.test(v) ? `⁦${v}⁩` : v; });
+    return t(key, values);
+  }
+  return text;
+}
+
 function regFirmToggle(p, keys, label, info) {
   /* A wish made firm: never broken by a new section (a section you hold stays until you change it). */
   const on = keys.every((k) => (p.firm || []).includes(k));
@@ -17,10 +49,11 @@ function regFreeTimes(p) {
   const f = reg.freeNew;
   const select = (value, options, set, label) => {
     const el = h("select", { class: "field reg-mini-select", "aria-label": label }, options.map(([v, text]) => h("option", { value: v, text, selected: v === value || null })));
-    el.addEventListener("change", () => set(el.value));
+    el.addEventListener("change", () => { set(el.value); render(); });       // Add follows at once: off while "to" is not after "from"
     return el;
   };
   const full = (p.free || []).length >= 6;
+  const can = f.from < f.to && !(p.free || []).some((x) => x.day === f.day && x.from === f.from && x.to === f.to);   // a time once
   return h("div", { class: "reg-free" },
     (p.free || []).map((x, i) => h("div", { class: "reg-free-item" },
       h("span", { dir: "auto", text: `${days[x.day] || x.day} \u2066${x.from}–${x.to}\u2069` }),
@@ -29,8 +62,8 @@ function regFreeTimes(p) {
       select(f.day, REG_ORDER.map((d) => [d, days[d]]), (v) => { f.day = v; }, t("regFreeDay")),
       select(f.from, REG_TIMES.map((x) => [x, x]), (v) => { f.from = v; }, t("regFreeFrom")),
       select(f.to, REG_TIMES.map((x) => [x, x]), (v) => { f.to = v; }, t("regFreeTo")),
-      h("button", { type: "button", class: "mini-btn", disabled: !(f.from < f.to) || null, onClick: () => {
-        if (!(f.from < f.to)) return;
+      h("button", { type: "button", class: "mini-btn", disabled: !can || null, onClick: () => {
+        if (!can) return;
         p.free = [...(p.free || []), { day: f.day, from: f.from, to: f.to }]; render(); }, text: t("regAdd1") })));
 }
 
