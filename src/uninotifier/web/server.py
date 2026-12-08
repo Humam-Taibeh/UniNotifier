@@ -555,6 +555,8 @@ def read_static(name: str) -> bytes:
 
 class Server(ThreadingHTTPServer):
     daemon_threads = True
+    request_queue_size = 128      # the base class waits for only 5: the tunnel opens a dozen connections at once (the app's
+                                  # files), and on Windows the ones beyond the queue are refused, which the tunnel shows as 502
     _slots = threading.BoundedSemaphore(MAX_CONNECTIONS)
 
     def process_request_thread(self, request, client_address):

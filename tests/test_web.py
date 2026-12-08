@@ -125,6 +125,13 @@ class _Server:
         self.httpd.server_close()
 
 
+def test_the_server_queues_a_burst_of_connections():
+    """The tunnel opens a dozen connections at once for the app's files; the base class's queue of 5 refused the rest
+    on Windows (a 502 for the last scripts, and a page stuck on its spinner)."""
+    from uninotifier.web import server
+    assert server.Server.request_queue_size >= 64
+
+
 def test_the_server_serves_only_paired_devices():
     """Pages are a fixed list (no path reaches the disk); data needs a paired device; a foreign Host is refused
     (DNS rebinding); a POST must carry exactly the app's own origin; opening the link (GET or HEAD, as a link
