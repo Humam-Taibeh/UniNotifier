@@ -4,6 +4,11 @@ What is new, in plain words, for the people who use UniNotifier. The bot shows t
 does not have yet when it tells its owner that a new version is ready (newest first; one entry is
 `## YYYY-MM-DD — Title`, then the text). The full list of changes is in [CHANGELOG.md](CHANGELOG.md).
 
+## 2026-12-08 — Register, checked button by button
+- **Your choices add up**: every section you choose on Courses goes into one new week, with a bar to review or undo it.
+- **Honest about timing**: when part of a change waits for a full seat, each change says *Now* or *When the seat opens*.
+- **Fewer dead ends**: the portal's picture opens inside the app, a wrong free time cannot be added, and the rule notes are in Arabic on the Arabic app.
+
 ## 2026-12-08 — Every tap works on the iPhone
 - **The app answers every tap on an iPhone** again: moving away from Courses, Week or Marks no longer makes it start over.
 - **Delete asks in the app's own style**, naming the reminder, with Delete and Cancel.

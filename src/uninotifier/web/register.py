@@ -78,7 +78,9 @@ def _status(raw: dict, run: dict) -> str:
     wrong: it stopped and will not try again) | errors (it stopped after errors) | ended (the watching time is over)"""
     if autoregister.armed(raw):
         status = run.get("status")
-        return "waiting" if status in ("closed", "unavailable", None) else "asks" if status == "asks" else "working"
+        if status is None:              # switched on, before the helper's first round: open or shut, as the watch saw it
+            return "working" if registration_watch.summary().get("open") else "waiting"
+        return "waiting" if status in ("closed", "unavailable") else "asks" if status == "asks" else "working"
     return RUN_ENDS.get(run.get("status"), "off")
 
 
@@ -114,8 +116,9 @@ def screen() -> dict:
     look = autoregister._read(LOOK_FILE)
     return {"goal": _goal_view(raw) if raw else None, "status": _status(raw, run), "armed": autoregister.armed(raw),
             "run": {"status": run.get("status"), "at": run.get("at"), "waiting": run.get("waiting")},
-            "look": {k: look.get(k) for k in ("at", "state", "text", "options", "help", "missing", "deep", "courses", "catalog",
-                                              "held", "limits", "rows")} if look else None,
+            "look": {k: _timing(look) if k == "options" else look.get(k)
+                     for k in ("at", "state", "text", "options", "help", "missing", "deep", "courses", "catalog",
+                               "held", "limits", "rows")} if look else None,
             "looking": _state["looking"], "busy": portal_flow._portal_lock.locked(),
             "login": portal.credentials() is not None, "courses": candidates(), "watch": registration_watch.summary(),
             "passed_hours": _passed_hours(), "names_en": _names_en(look) if look else {},
@@ -123,6 +126,25 @@ def screen() -> dict:
             "notes": _notes(look, raw) if look and look.get("catalog") else {}, "history": _history(),
             # the week can be edited only from a recent look while the helper is off (what choose and drop accept)
             "editable": not _fresh_look()[1]}
+
+
+def _timing(look: dict) -> list:
+    """The look's options, each one of yours that waits for a seat with `at_once` worked out as the page asks: with the
+    rules saved now (they may have changed since the option was made) and the seats of the look."""
+    options = list(look.get("options") or [])
+    pins = look.get("pins") or []
+    if not any(o.get("custom") and o.get("waits") for o in options if isinstance(o, dict)):
+        return options
+    try:
+        rows = [_row_from_dict(r) for r in look.get("rows") or [] if isinstance(r, dict)]
+        held, locked = autoregister._split_held(rows, regsim.catalog_from_dict(look.get("catalog")),
+                                                autoregister._read(autoregister.ALIASES_FILE))
+    except (ValueError, TypeError, KeyError) as e:
+        log.info("Register page: the week you hold could not be read for the timing (%s)", type(e).__name__)
+        return options
+    return [{**o, "at_once": _at_once(look, held, locked, o, pins[i])}
+            if isinstance(o, dict) and o.get("custom") and o.get("waits") and i < len(pins) else o
+            for i, o in enumerate(options)]
 
 
 def _history() -> list:
@@ -465,13 +487,20 @@ def set_enabled(on: bool) -> str:
 
 
 def _switch_on(goal: dict) -> tuple:
+    from uninotifier.bot import portal_flow
     if portal.credentials() is None:
         return None, "The portal user name and password are not set up."
+    # a run you turned off sees its stop only when it wakes (up to POLL_GAP): armed again before then, it would carry
+    # on with the old choice and switch this one off when it ends. The run holds the portal and removes the stop file
+    # as it ends, so both together mean it is still there.
+    if autoregister.STOP_FILE.exists() and portal_flow._portal_lock.locked():
+        return None, "The last run is still stopping. Try again in half a minute."
     problem = _enable_setting()
     if problem:
         return None, problem
     autoregister.STOP_FILE.unlink(missing_ok=True)
     autoregister.APPROVAL_FILE.unlink(missing_ok=True)
+    autoregister.STATE_FILE.unlink(missing_ok=True)       # the last run's end (and its question) is not about this one
     _store(goal, armed=True)
     log.info("Register page: auto-register was switched on")
     autoregister.remember("started", f"until {goal.get('until') or 'the default time'}")
@@ -511,12 +540,22 @@ def _use(request: dict) -> tuple:
     option = look["options"][number]
     if option.get("short") is not None:
         return None, f"The portal asks for at least {float(option['short']):g} hours: add a course first."
-    saved = autoregister._read(autoregister.GOAL_FILE)
     watch = request.get("hours", autoregister.DEFAULT_HOURS)
     if watch not in WATCH_HOURS:
         return None, "That length of time is not known."
+    goal = {**_run_goal(look, option, pins), "until": datetime.fromtimestamp(time.time() + watch * 3600).isoformat(timespec="seconds")}
+    try:
+        rp.goal_from_dict(goal)
+    except (ValueError, TypeError, KeyError) as e:
+        return None, f"That does not work: {e}"
+    return _switch_on(goal)
+
+
+def _run_goal(look: dict, option: dict, pins: dict) -> dict:
+    """The goal the helper runs with once you say yes to an option: exactly its sections, nothing else."""
+    saved = autoregister._read(autoregister.GOAL_FILE)
     now = ((option.get("stats") or {}).get("now") or {}).get("hours", option["hours"])
-    goal = {"wants": [{"code": code, "name": name, "must": True} for (code, name) in
+    return {"wants": [{"code": code, "name": name, "must": True} for (code, name) in
                       ((c, next((x["name"] for x in look.get("catalog") or [] if x["code"] == c), c)) for c in pins)],
             # between the hours you hold and the new ones: while a full section waits, the week you hold stays possible,
             # so nothing is dropped before the seat is really there
@@ -525,13 +564,26 @@ def _use(request: dict) -> tuple:
             "pins": pins, "pick_for_me": False,
             # a course you dropped with nothing new at its time leaves at once; one a new section replaces stays until
             # that section is yours
-            "exclude": [str(c) for c in option.get("drops_now") or []],
-            "until": datetime.fromtimestamp(time.time() + watch * 3600).isoformat(timespec="seconds")}
+            "exclude": [str(c) for c in option.get("drops_now") or []]}
+
+
+def _at_once(look: dict, held: list, locked: list, option: dict, pins: dict) -> list | None:
+    """Which changes of an option that waits for a seat the helper makes in its first round, as soon as you say yes (a
+    plain drop, an open seat), as indexes into its changes: the same chooser and goal the run uses, on what the look
+    saw. None when it cannot be worked out (the page then says nothing about it)."""
     try:
-        rp.goal_from_dict(goal)
-    except (ValueError, TypeError, KeyError) as e:
-        return None, f"That does not work: {e}"
-    return _switch_on(goal)
+        goal = rp.goal_from_dict(_run_goal(look, option, pins))
+        most = (list(look.get("limits") or []) + [None, None])[1]
+        if most is not None:                                  # as the run reads the page's limits (autoregister.gather)
+            goal = replace(goal, hours_max=min(goal.hours_max, float(most)))
+            goal = replace(goal, hours_min=min(goal.hours_min, goal.hours_max))
+        plan = rp.solve(goal, regsim.catalog_from_dict(look.get("catalog")), held, locked=locked)
+    except Exception as e:                                    # a help on the page: never the reason it fails
+        failsafe.bug("bot:register-timing", "Register could not work out what happens at once", e,
+                     "The option is shown without its Now marks and says only that part of it may wait; nothing changed.")
+        return None
+    first = _option(held, plan.best)["changes"] if plan.best is not None else []
+    return [i for i, change in enumerate(option["changes"]) if change in first]
 
 
 def _fresh_look() -> tuple:

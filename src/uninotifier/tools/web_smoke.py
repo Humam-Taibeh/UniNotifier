@@ -1055,6 +1055,16 @@ def _walk_register(page, where: str, problems: list, shots: Path | None, name: s
     page.wait_for_timeout(200)
     if page.locator(".reg-free-item").count() != 1:
         problems.append(f"{where}: a time kept free is not listed")
+    if not page.locator(".reg-free-add .mini-btn").is_disabled():      # the same time again: Add is off
+        problems.append(f"{where}: the same free time can be added twice")
+    page.locator(".reg-free-add select").nth(1).select_option("14:00")  # from after to: Add is off at once, never a dead tap
+    page.wait_for_timeout(150)
+    if not page.locator(".reg-free-add .mini-btn").is_disabled():
+        problems.append(f"{where}: Add stays on for a free time that ends before it starts")
+    page.locator(".reg-free-add select").nth(2).select_option("15:00")
+    page.wait_for_timeout(150)
+    if page.locator(".reg-free-add .mini-btn").is_disabled():
+        problems.append(f"{where}: Add stays off for a free time that is right")
     no_breaks = page.locator("[role=radio]", has_text=re.compile("^(No breaks|بدون استراحات)$"))   # zero is a choice, not "nothing"
     if no_breaks.count() != 1:
         problems.append(f"{where}: the longest wait has no No breaks choice")
@@ -1096,6 +1106,15 @@ def _walk_register(page, where: str, problems: list, shots: Path | None, name: s
         problems.append(f"{where}: the registration picture makes Register {wide}px wider than the screen")
     if page.locator(".reg-watch img").count():
         problems.append(f"{where}: the registration picture is shown on the page (it opens from a button)")
+    if page.locator(".reg-watch a[target]").count():                   # a home-screen app's link out has no sign-in
+        problems.append(f"{where}: the registration picture opens outside the app")
+    elif page.locator(".reg-picture").count():
+        page.locator(".reg-picture").click()
+        page.wait_for_timeout(700)
+        if not page.locator("#sheet img.timetable-img").count():
+            problems.append(f"{where}: the registration picture did not open in the app's sheet")
+        page.keyboard.press("Escape")
+        page.wait_for_timeout(250)
     for tab_index in (1, 0):
         page.locator(".reg-tabs [role=radio]").nth(tab_index).click(timeout=4000)
         page.wait_for_timeout(250)
@@ -1111,6 +1130,8 @@ def _walk_register(page, where: str, problems: list, shots: Path | None, name: s
             page.screenshot(path=str(shots / f"{name}-register-courses.png"), full_page=True)
         page.locator(".reg-sec .mini-btn").last.click()               # a full section: watched, shown as an option in Schedule
         page.wait_for_timeout(700)
+        if not page.locator(".reg-draft").count() or not page.locator(".toast").count():   # never a tap that seems to do nothing
+            problems.append(f"{where}: a choice on Courses shows no new week and says nothing")
         page.locator(".reg-tabs [role=radio]").nth(1).click()
         page.wait_for_timeout(300)
         if not page.locator(".reg-option.custom .reg-waits").count():
@@ -1148,6 +1169,42 @@ def _walk_register(page, where: str, problems: list, shots: Path | None, name: s
             problems.append(f"{where}: Register still shows a Check the portal button")
         page.evaluate("fetch('/api/register', {method: 'POST', credentials: 'same-origin', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({action: 'stop'})})")
     registration_watch.observe(False)
+    _walk_register_armed_shut(page, where, problems)
+
+
+def _walk_register_armed_shut(page, where: str, problems: list) -> None:
+    """Switched on while registration is shut: Schedule says it starts the moment it opens and offers only Turn off,
+    never a Start button that would answer "it is on already"."""
+    from uninotifier import autoregister, fileio
+    goal = autoregister._read(autoregister.GOAL_FILE)
+    if not goal:
+        problems.append(f"{where}: no saved choices to switch on")
+        return
+    was = os.environ.get("AUTO_REGISTER")
+    os.environ["AUTO_REGISTER"] = "true"
+    fileio.write_json_atomic(autoregister.GOAL_FILE, {**goal, "armed": True})
+    try:
+        page.evaluate("location.hash = '#today'")
+        page.wait_for_timeout(200)
+        page.evaluate("location.hash = '#register'")
+        page.wait_for_timeout(600)
+        page.locator(".reg-tabs [role=radio]").nth(1).click()
+        page.wait_for_timeout(300)
+        start = page.locator("#main .btn.primary", has_text=re.compile("^(Start watching|ابدأ المراقبة)$"))
+        if start.count() or not page.locator(".reg-armed .danger-btn").count():
+            problems.append(f"{where}: switched on and shut, Schedule still offers Start instead of Turn off")
+        else:
+            page.locator(".reg-armed .danger-btn").click()
+            page.wait_for_timeout(500)
+            if autoregister._read(autoregister.GOAL_FILE).get("armed"):
+                problems.append(f"{where}: Turn off on Schedule did not switch it off")
+    finally:
+        fileio.write_json_atomic(autoregister.GOAL_FILE, {**goal, "armed": False})
+        autoregister.STOP_FILE.unlink(missing_ok=True)
+        if was is None:
+            os.environ.pop("AUTO_REGISTER", None)
+        else:
+            os.environ["AUTO_REGISTER"] = was
 
 
 def _walk_guest(page, where: str, problems: list, shots: Path | None, name: str) -> None:

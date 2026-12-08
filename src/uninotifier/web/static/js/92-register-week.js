@@ -64,6 +64,24 @@ function regWeekEditor(d) {
       h("button", { type: "button", class: "btn primary", onClick: () => { const el = document.querySelector(".reg-option.custom"); if (el) el.scrollIntoView({ behavior: "smooth", block: "start" }); }, text: t("regReview") })) : null);
 }
 
+function regDraftBar(d) {
+  /* On Courses: the new week your choices are building (each choice adds to it), how many changes, Undo all, and
+     Review, which opens it in Schedule where it is registered. Nothing while there is no choice. */
+  const o = regDraftOption(d);
+  if (!o || !d.editable) return null;                // switched on (or an old look): the week cannot be changed from here
+  const n = (o.changes || []).length;
+  const review = () => {
+    reg.tab = "schedule"; render();
+    setTimeout(() => { const el = document.querySelector(".reg-option.custom"); if (el) el.scrollIntoView({ behavior: "smooth", block: "start" }); }, 80);
+  };
+  return card({ class: "card padded reg-draft", role: "status" },
+    h("div", { class: "reg-head" }, h("strong", { class: "grow", text: t("regDraftTitle") }),
+      h("span", { class: "reg-seat open", text: n === 1 ? t("regOneChange") : t("regNChanges", { n }) })),
+    h("div", { class: "reg-nav" },
+      h("button", { type: "button", class: "btn", disabled: regBusy() || null, onClick: async () => { regTake(await regAct({ action: "clear" }, "clear")); render(); }, text: t("regUndoAll") }),
+      h("button", { type: "button", class: "btn primary", onClick: review, text: t("regReview") })));
+}
+
 function sheetRegCell(s) {
   /* A class: its other sections (each saying what it clashes with or breaks) and Drop it. A free time: every section of
      a course you may take that meets exactly then. */
@@ -71,7 +89,7 @@ function sheetRegCell(s) {
   const busy = regBusy() || null;
   const when = `${days[s.day] || s.day} \u2066${regMin(s.block[0])}–${regMin(s.block[1])}\u2069`;
   const pickBtn = (c, sec, label) => {
-    const note = regNote(d, c.code, sec), warn = note ? [...(note.firm ? [t("regFirmNote", { x: note.firm })] : []), ...note.clash.map((x) => t("regClashNote", { x: regName(x.code, x.name) })), ...note.breaks.map((x) => t("regBreaks", { x }))] : [];
+    const note = regNote(d, c.code, sec), warn = note ? [...(note.firm ? [t("regFirmNote", { x: regRuleWords(note.firm) })] : []), ...note.clash.map((x) => t("regClashNote", { x: regName(x.code, x.name) })), ...note.breaks.map((x) => t("regBreaks", { x: regRuleWords(x) }))] : [];
     const [tag, tone] = regSeatTag(sec, null);
     return h("button", { type: "button", class: "btn reg-move", disabled: busy || (note && note.firm) || null,
       onClick: () => regChooseSection({ action: "choose", code: c.code, section: sec.number, activity: sec.activity, resolve: [], keep: true }) },

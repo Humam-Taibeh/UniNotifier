@@ -121,6 +121,8 @@
 .reg-legend .swatch.wk-gone { background: var(--danger-soft); border: 1px dashed var(--danger); }
 .reg-changes { margin: 0; padding-inline-start: 20px; display: flex; flex-direction: column; gap: 8px; font-size: 14px; }
 .reg-changes li strong { display: block; }
+.reg-changes li .reg-seat { display: inline-block; margin: 2px 0 4px; }      /* Now / When the seat opens, above its times */
+.reg-changes li .reg-seat + .muted { display: block; }
 .reg-ok { margin: 0; color: var(--accent); font-weight: 600; }
 .reg-rules.broken { color: var(--amber-ink); margin: 0; }
 .week-table.compare td { min-width: 56px; padding: 6px 4px; }

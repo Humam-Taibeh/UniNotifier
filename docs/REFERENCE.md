@@ -621,7 +621,20 @@ university's system (`regdriver.py` is the only place that does), so it is off u
   breaks a firm rule carries `firm` (the rule, in words) in `notes`, its button is off and `choose` refuses it. The
   week and the sections can be tapped only when `editable` (a recent look, the helper off: what `choose` accepts). A
   step under the portal's least hours is kept with `short` and `use` refuses it. A draft identical to what you hold is
-  no option at all.
+  no option at all. A section chosen on Courses is a step of the same draft (the page always sends `keep`): the
+  choices add up, a toast says where they went and a *Your new week* bar (changes, Undo all, Review) sits on Courses.
+- **What happens at once**: an option that waits for a seat is not all-or-nothing. As the page asks (`screen`,
+  `_timing`), the chooser runs with the goal `use` would switch on (`_run_goal`, the rules saved now, the portal's most
+  hours applied as the run does) on the look, giving `at_once`, the changes the helper's first round makes (a plain
+  drop, an open seat); the page marks each change *Now* or *When the seat opens* and its sheet says so (seats as the
+  last look saw them). When it cannot be worked out (`None`, reported through failsafe) the page says only that part
+  of it waits. Right after switching on, before the first round, the status follows the watch (open: working, shut:
+  waiting); switched on while shut, Schedule offers only *Turn off*. Switching on again is refused while a run you
+  turned off has not seen its stop yet (the stop file is there and a run holds the portal): it would carry on with
+  the old choice and switch the new one off as it ends.
+- **Rule sentences in Arabic**: the planner words a broken rule in English (`_measure`, `firm_reason`); the Arabic app
+  says each through `REG_RULE_WORDS` in `93-register-rules.js`, a test checks every sentence the planner can make. The
+  registration picture opens in the app's sheet (a home-screen app shares no sign-in with the browser).
 - **States on Register**: a look only reads, so changes staged on the portal and not confirmed (you may be registering
   by hand) are left alone: the look is `unconfirmed`, the page lists them and offers no option on top of them (a run
   you switched on still throws them away and starts from what is confirmed). A run that ended is shown by how it
