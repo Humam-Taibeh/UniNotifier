@@ -125,6 +125,11 @@ class PortalError(Exception):
     png: bytes | None = None
 
 
+class PortalBusy(PortalError):
+    """An unattended read (a watch) stepped back: someone else signed in to the account, most likely you on your phone.
+    The portal keeps one session per account, so signing in again would sign you out. Nothing to tell: try later."""
+
+
 @dataclass
 class Result:
     section: str
@@ -241,6 +246,14 @@ def _signed_in(page) -> bool:
     """The sign-in form is gone (a page mid-navigation counts as not yet)."""
     try:
         return page.locator('#lognForm input[type="password"]').count() == 0
+    except Exception:
+        return False
+
+
+def _sign_in_form(page) -> bool:
+    """The sign-in form is on the page: the session ended (an empty page, or one that cannot be read, is not that)."""
+    try:
+        return page.locator('#lognForm input[type="password"]').count() > 0
     except Exception:
         return False
 
@@ -464,6 +477,33 @@ def drop_session() -> None:
     SESSION_FILE.unlink(missing_ok=True)
 
 
+# One account, one session: a sign-in elsewhere (you, on your phone or a computer) ends the bot's session, and the bot
+# signing in again ends yours. The watches read every minute, so on registration day they would sign you out again and
+# again. When an unattended read finds its session ended by another sign-in, it steps back for STEP_BACK_SECONDS: until
+# then no unattended read signs in (one may still use a session that is alive). A read you asked for always signs in.
+STEP_BACK_FILE = paths.DATA / "portal_step_back.json"
+STEP_BACK_SECONDS = 30 * 60
+
+
+def stepping_back(now: float | None = None) -> bool:
+    try:
+        until = float(json.loads(STEP_BACK_FILE.read_text(encoding="utf-8")).get("until") or 0)
+    except (OSError, ValueError, TypeError, AttributeError):
+        return False
+    return (time.time() if now is None else now) < until
+
+
+def step_back(why: str) -> PortalBusy:
+    until = time.time() + STEP_BACK_SECONDS
+    try:
+        fileio.write_json_atomic(STEP_BACK_FILE, {"until": until})
+    except OSError as e:
+        log.warning("Portal: could not keep the step back (%s)", e)
+    log.info("Portal: %s — someone else is signed in (most likely you): the watches do not sign in until %s",
+             why, time.strftime("%H:%M", time.localtime(until)))
+    return PortalBusy("Someone else is signed in to the portal: the watches wait so they do not sign you out.")
+
+
 def resume(page) -> bool:
     """The saved session's cookies are in the browser: open the student home page. True when it is
     still signed in; an ended session gets the sign-in form back."""
@@ -481,13 +521,15 @@ def fetch(section: str, ask_code) -> Result:
 
 
 def fetch_many(sections: list[str], ask_code, creds: tuple[str, str] | None = None,
-               keep_debug: bool = True, extra=None) -> dict[str, Result]:
+               keep_debug: bool = True, extra=None, unattended: bool = False) -> dict[str, Result]:
     """Sign in once and read several sections. Raises PortalError for anything
     the user can act on (missing credentials, refused sign-in, no code).
     creds: someone else's (username, password) instead of .env's — the guest look-up;
     keep_debug=False leaves portal_debug/ (the owner's pages) untouched.
     extra: a function (page, context, results) -> dict, run after the sections on the same signed-in page; what it
-    returns is kept as results["extra"].data. It never makes the whole reading fail: a failure is kept as {"error": ...}."""
+    returns is kept as results["extra"].data. It never makes the whole reading fail: a failure is kept as {"error": ...}.
+    unattended: a watch, not a press of yours: it raises PortalBusy instead of signing in over someone else's sign-in
+    (see STEP_BACK_SECONDS)."""
     from playwright.sync_api import sync_playwright
 
     own = creds is None                     # the owner's request: their session may be reused and is kept
@@ -495,6 +537,9 @@ def fetch_many(sections: list[str], ask_code, creds: tuple[str, str] | None = No
     dump = _keep_debug if keep_debug else (lambda *args: None)
     if not creds:
         raise PortalError(f"Add {ENV_USERNAME} and {ENV_PASSWORD} to your .env file first.")
+    unattended = unattended and own
+    if unattended and stepping_back() and saved_session() is None:
+        raise PortalBusy("The watches are waiting: someone else signed in to the portal a short while ago.")
     results: dict[str, Result] = {}
     with sync_playwright() as pw:
         browser = pw.chromium.launch(headless=True)
@@ -503,10 +548,7 @@ def fetch_many(sections: list[str], ask_code, creds: tuple[str, str] | None = No
             state = saved_session() if own else None
             context = browser.new_context(viewport=VIEWPORT, device_scale_factor=SCALE, storage_state=state)
             page = context.new_page()
-            resumed = bool(state) and resume(page)
-            if state and not resumed:
-                log.info("Portal: the saved session has ended — signing in")
-            if not resumed:
+            def sign_in() -> None:
                 try:
                     login(page, *creds, ask_code)
                 except PortalError as e:
@@ -517,15 +559,52 @@ def fetch_many(sections: list[str], ask_code, creds: tuple[str, str] | None = No
                     raise
                 except Exception as e:          # the form never appeared, the page didn't load, ...
                     raise maintenance.unavailable(page, SITE_NAME, e) from e
+
+            resumed = bool(state) and resume(page)
+            if unattended and not resumed:
+                if state and _sign_in_form(page):
+                    # a session used within the last minutes answers with the sign-in form: another sign-in ended it
+                    # (the portal's own idle end is 20 minutes, a kept session is tried only within 15). Signing in now
+                    # would sign that one out. (Not reachable, or a maintenance page: signed in as before, below.)
+                    raise step_back("the kept session was ended")
+                if stepping_back():
+                    raise PortalBusy("The watches are waiting: someone else signed in to the portal a short while ago.")
+            if state and not resumed:
+                log.info("Portal: the saved session has ended — signing in")
+            if not resumed:
+                sign_in()
             signed_in = True
             _settle(page)
             log.info("Portal: %s (%s), reading %s", "session reused" if resumed else "signed in",
                      page.url.split("?")[0], ", ".join(sections))
             dump(page, f"{sections[0]}-landing", None)
+            renewed = False
+
+            def ended(where: str) -> bool:
+                """The portal ended the session: it answers every address with its sign-in form, at that same address,
+                which must never be read as the page. Sign in again, once a read; a session that ends twice fails it."""
+                nonlocal renewed
+                if not _sign_in_form(page):
+                    return False
+                if unattended:
+                    raise step_back(f"the session ended on the way to {where}")
+                if renewed:
+                    raise maintenance.unavailable(page, SITE_NAME, f"the portal ended the session again ({where})",
+                                                  signed_in=True)
+                renewed = True
+                log.warning("Portal: the session ended on the way to %s — signing in again", where)
+                sign_in()
+                _settle(page)
+                return True
+
             for section in sections:
                 spec = SECTIONS[section]
                 found = _goto_section(page, spec)
                 _settle(page)
+                if ended(section):
+                    found = _goto_section(page, spec)
+                    _settle(page)
+                    ended(section)
                 result = Result(section=section, found=found)
                 result.tables = clean_tables(_read(page, _TABLES_JS, [])) if found else []
                 text = _read(page, "document.body.innerText", "")
@@ -538,6 +617,9 @@ def fetch_many(sections: list[str], ask_code, creds: tuple[str, str] | None = No
                 dump(page, section, result.png)
                 if section == "transcript" and result.data.get("semesters"):
                     result.data["plan"] = read_plan(page)       # after the screenshot: it leaves the page
+                    if result.data["plan"] is None and ended("the study plan"):
+                        result.data["plan"] = read_plan(page)
+                        ended("the study plan")
                     dump(page, "plan", None)
                 results[section] = result
             if extra is not None:

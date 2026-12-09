@@ -466,3 +466,293 @@ def test_a_saved_portal_answer_is_refreshed_in_place_or_left_alone():
         (portal.fetch_many, flow._edit_caption, flow._edit_media, flow.send_portal_result, flow.settle, flow.chat.api,
          flow.notifier.send_message, flow.CACHE_DIR, failsafe.bug, flow.gpa.record_portal_grades,
          flow.gpa.sync_retakes) = keep
+
+
+def test_a_session_that_ends_mid_read_is_never_read_as_the_page():
+    """The portal can end a session between two pages, and then answers every address with its sign-in form, at that
+    same address. That form is never read as the section: it once read as "registration open", no grades, no
+    timetable and no balance. The read signs in again once and opens the section again; a session that ends a second
+    time fails the read instead of answering from the form. The study plan, read after the transcript, is the same."""
+    import playwright.sync_api as _playwright_api
+    from uninotifier import maintenance, portal
+
+    class Locator:
+        def __init__(self, page, selector):
+            self.page, self.selector = page, selector
+
+        def count(self):
+            return 0 if self.page.signed or "lognForm" not in self.selector else 1
+
+    class Page:
+        def __init__(self):
+            self.signed, self.url = False, ""
+
+        def goto(self, url, **kwargs):
+            self.url = url
+
+        def locator(self, selector):
+            return Locator(self, selector)
+
+        def content(self):
+            return "<form id='lognForm'></form>" if not self.signed else "<html>plan</html>"
+
+        def wait_for_load_state(self, *a, **k):
+            pass
+
+        def wait_for_selector(self, *a, **k):
+            pass
+
+        def evaluate(self, *a, **k):
+            return 1
+
+        def wait_for_timeout(self, *a):
+            pass
+
+    page = Page()
+
+    class Browser:
+        def new_context(self, **kwargs):
+            return type("Context", (), {"new_page": lambda s: page, "storage_state": lambda s: {}})()
+
+        def close(self):
+            pass
+
+    class Playwright:
+        chromium = type("C", (), {"launch": staticmethod(lambda headless=True: Browser())})()
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+    sign_ins, opened, ends, broken = [], [], set(), []
+
+    def login(pg, user, password, ask):
+        sign_ins.append(user)
+        if broken and len(sign_ins) > 1:
+            raise broken[0]                    # the second sign-in fails: as the first one would be told
+        pg.signed = True
+
+    def goto_section(pg, spec):
+        opened.append(spec["title"])
+        if len(opened) in ends:
+            pg.signed = False                  # the session ended: the form comes back at the section's own address
+        return True
+
+    def read(pg, script, default):
+        if script == "document.body.innerText":
+            return "اسم المستخدم كلمة المرور دخول" if not pg.signed else "التسجيل غير مسموح في هذا الوقت"
+        return default
+
+    keep = (_playwright_api.sync_playwright, portal.login, portal._goto_section, portal._read, portal._screenshot,
+            maintenance.capture, portal.degreeplan.parse)
+    _playwright_api.sync_playwright = lambda: Playwright()
+    portal.login, portal._goto_section, portal._read = login, goto_section, read
+    portal._screenshot = lambda pg: b"png"
+    maintenance.capture = lambda pg: (None, None)
+    plans = []
+    portal.degreeplan.parse = lambda html: plans.append(html) or ({"plan": True} if "lognForm" not in html else None)
+    try:
+        ends.update({1})                       # ended on the way to the first section
+        got = portal.fetch_many(["registration", "balance"], None, creds=("student", "pw"), keep_debug=False)
+        assert sign_ins == ["student", "student"], "an ended session signs in again, once"
+        assert opened == ["Registration", "Registration", "Balance"], "and the section is opened again"
+        assert got["registration"].found and got["registration"].data["open"] is False, "read from the real page"
+
+        for error, told in ((RuntimeError("Timeout 45000ms exceeded"), maintenance.PortalUnavailable),
+                            (portal.PortalError("The portal refused the sign-in."), portal.PortalError)):
+            sign_ins.clear(), opened.clear(), ends.clear()
+            ends.update({1})
+            broken[:] = [error]
+            page.signed = False
+            try:
+                portal.fetch_many(["registration"], None, creds=("student", "pw"), keep_debug=False)
+                raise AssertionError("the failed second sign-in must reach the caller")
+            except told as e:
+                assert not isinstance(e, AssertionError) and (told is not portal.PortalError or e.png == b"png")
+        broken.clear()
+
+        for twice in ({1, 2}, {1, 3}):         # a second end, on the same section or a later one
+            sign_ins.clear(), opened.clear(), ends.clear()
+            ends.update(twice)
+            page.signed = False
+            try:
+                portal.fetch_many(["registration", "balance"], None, creds=("student", "pw"), keep_debug=False)
+                raise AssertionError("a session that keeps ending must fail the read, not answer from the form")
+            except maintenance.PortalUnavailable:
+                pass
+            assert len(sign_ins) == 2
+
+        # the study plan, read after the transcript: an ended session there signs in again and reads the plan
+        sign_ins.clear(), opened.clear(), ends.clear()
+        page.signed = False
+        keep_interpret = portal._interpret
+        portal._interpret = lambda pg, result, text: result.data.update(semesters=[{"courses": [1]}])
+        keep_plan_goto = Page.goto
+
+        def goto(pg, url, **kwargs):
+            pg.url = url
+            if url.endswith(portal.PLAN_PATH) and len(plans) == 0:
+                pg.signed = False              # ended on the way to the plan
+        Page.goto = goto
+        try:
+            got = portal.fetch_many(["transcript"], None, creds=("student", "pw"), keep_debug=False)
+        finally:
+            portal._interpret, Page.goto = keep_interpret, keep_plan_goto
+        assert got["transcript"].data["plan"] == {"plan": True} and sign_ins == ["student", "student"]
+    finally:
+        (_playwright_api.sync_playwright, portal.login, portal._goto_section, portal._read, portal._screenshot,
+         maintenance.capture, portal.degreeplan.parse) = keep
+
+
+def test_a_watch_never_signs_you_out_of_the_portal():
+    """One account, one session: your own sign-in (on your phone) ends the bot's session, and the bot signing in again
+    ends yours. The watches read every minute, so on registration day they signed you out again and again. A watch that
+    finds its session ended by another sign-in steps back: no watch signs in for STEP_BACK_SECONDS (one may still use a
+    session that is alive), and a read you ask for always signs in. A guest's sign-in is not the owner's session."""
+    import json
+    import tempfile
+    import time
+    from pathlib import Path
+    import playwright.sync_api as _playwright_api
+    from uninotifier import maintenance, portal
+
+    class Locator:
+        def __init__(self, page, selector):
+            self.page, self.selector = page, selector
+
+        def count(self):
+            if self.page.blank:                       # a page that did not load: no form, nothing
+                return 0
+            return 0 if self.page.signed or "lognForm" not in self.selector else 1
+
+    class Page:
+        def __init__(self, signed):
+            self.signed, self.url, self.blank = signed, "", False
+
+        def goto(self, url, **kwargs):
+            if server["unreachable"]:
+                self.blank = True
+                raise RuntimeError("Timeout 30000ms exceeded")
+            self.url = url
+
+        def locator(self, selector):
+            return Locator(self, selector)
+
+        def wait_for_load_state(self, *a, **k):
+            pass
+
+        def wait_for_selector(self, *a, **k):
+            pass
+
+        def evaluate(self, *a, **k):
+            return 1
+
+        def wait_for_timeout(self, *a):
+            pass
+
+    server = {"alive": True, "contexts": 0, "end_on_read": False, "unreachable": False}
+
+    class Context:
+        def __init__(self, state):
+            server["contexts"] += 1
+            self.page = Page(signed=bool(state) and server["alive"])
+
+        def new_page(self):
+            return self.page
+
+        def storage_state(self):
+            return {"cookies": [], "origins": []}
+
+    class Browser:
+        def new_context(self, storage_state=None, **kwargs):
+            return Context(storage_state)
+
+        def close(self):
+            pass
+
+    class Playwright:
+        chromium = type("C", (), {"launch": staticmethod(lambda headless=True: Browser())})()
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+    sign_ins = []
+
+    def login(page, user, password, ask):
+        sign_ins.append(user)
+        page.signed, page.blank = True, False
+        server["alive"] = True                    # the bot's sign-in ends yours
+
+    def goto_section(page, spec):
+        if server["end_on_read"]:
+            page.signed = False
+        return True
+
+    keep = (_playwright_api.sync_playwright, portal.login, portal._goto_section, portal._read, portal._screenshot,
+            portal.credentials, portal.SESSION_FILE, portal.STEP_BACK_FILE, maintenance.capture)
+    with tempfile.TemporaryDirectory() as tmp:
+        _playwright_api.sync_playwright = lambda: Playwright()
+        portal.login, portal._goto_section = login, goto_section
+        portal._read = lambda page, script, default: default
+        portal._screenshot = lambda page: b"png"
+        portal.credentials = lambda: ("owner", "pw")
+        portal.SESSION_FILE, portal.STEP_BACK_FILE = Path(tmp) / "session.json", Path(tmp) / "step_back.json"
+        maintenance.capture = lambda page: (None, None)
+
+        def watch():
+            return portal.fetch_many(["registration"], None, keep_debug=False, unattended=True)
+
+        def busy():
+            try:
+                watch()
+            except portal.PortalBusy:
+                return True
+            return False
+
+        try:
+            watch()                                       # nobody else: the watch signs in and keeps its session
+            assert sign_ins == ["owner"] and portal.SESSION_FILE.exists() and not portal.stepping_back()
+            watch()
+            assert sign_ins == ["owner"], "a session that is alive is used, no sign-in"
+
+            server["unreachable"] = True                  # the kept session cannot be opened (the network, maintenance):
+            watch()                                       # nobody signed in over it, so no step back: signed in as before
+            server["unreachable"] = False
+            assert sign_ins == ["owner", "owner"] and not portal.stepping_back(), "a network blip is not your sign-in"
+            sign_ins.pop()
+
+            server["alive"] = False                       # you signed in on your phone: the bot's session ended
+            assert busy() and sign_ins == ["owner"], "the watch does not sign in over you"
+            assert portal.stepping_back() and not portal.SESSION_FILE.exists()
+            contexts = server["contexts"]
+            assert busy() and server["contexts"] == contexts, "while it steps back, no browser is even opened"
+
+            portal.fetch_many(["registration"], None, keep_debug=False)        # a read you asked for signs in
+            assert sign_ins == ["owner", "owner"]
+            watch()
+            assert sign_ins == ["owner", "owner"], "while stepping back, a watch may use a session that is alive"
+
+            server["end_on_read"] = True                  # ended while the watch reads: it steps back, no sign-in
+            assert busy() and sign_ins == ["owner", "owner"]
+            server["end_on_read"] = False
+
+            step = json.loads(portal.STEP_BACK_FILE.read_text(encoding="utf-8"))
+            assert step["until"] - time.time() > portal.STEP_BACK_SECONDS - 60
+            portal.STEP_BACK_FILE.write_text(json.dumps({"until": time.time() - 1}), encoding="utf-8")
+            portal.SESSION_FILE.unlink(missing_ok=True)
+            watch()                                       # the step back is over: the watch signs in again
+            assert sign_ins == ["owner", "owner", "owner"] and not portal.stepping_back()
+
+            portal.STEP_BACK_FILE.write_text("not json", encoding="utf-8")
+            assert not portal.stepping_back(), "a broken file never stops the watches for good"
+            portal.STEP_BACK_FILE.write_text(json.dumps({"until": time.time() + 600}), encoding="utf-8")
+            portal.fetch_many(["registration"], None, creds=("guest", "gpw"), keep_debug=False, unattended=True)
+            assert sign_ins[-1] == "guest", "a guest's sign-in is not the owner's session"
+        finally:
+            (_playwright_api.sync_playwright, portal.login, portal._goto_section, portal._read, portal._screenshot,
+             portal.credentials, portal.SESSION_FILE, portal.STEP_BACK_FILE, maintenance.capture) = keep

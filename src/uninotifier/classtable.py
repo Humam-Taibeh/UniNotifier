@@ -126,15 +126,16 @@ def _no_code(attempt: int, rejected: bool) -> None:
     return None                       # nobody can type a code for a background look
 
 
-def read() -> tuple[list[dict], list[dict]]:
+def read(unattended: bool = False) -> tuple[list[dict], list[dict]]:
     """(the slots, the rows not understood) on the portal's home page now. Raises
-    portal.PortalError (something to read) or maintenance.PortalUnavailable (try later)."""
+    portal.PortalError (something to read) or maintenance.PortalUnavailable (try later).
+    unattended: the bot's own look, not your /check — it never signs you out (portal.PortalBusy)."""
     from uninotifier import portal
-    rows = portal.fetch_many(["home"], _no_code)["home"].data.get("timetable") or []
+    rows = portal.fetch_many(["home"], _no_code, unattended=unattended)["home"].data.get("timetable") or []
     return slots_from_rows(rows), unreadable(rows)
 
 
-def refresh(now: float | None = None) -> bool:
+def refresh(now: float | None = None, unattended: bool = False) -> bool:
     """Read the portal and keep the table. True when a table was saved."""
     from uninotifier import maintenance, portal
     now = time.time() if now is None else now
@@ -144,7 +145,10 @@ def refresh(now: float | None = None) -> bool:
     # bot's loop, which reports it) must not make the next tick sign in again 10 minutes later
     fileio.write_json_atomic(CACHE_FILE, cache)
     try:
-        slots, unclear = read()
+        slots, unclear = read(unattended)
+    except portal.PortalBusy as e:                  # you are signed in yourself: tried again once the watches may
+        log.info("Timetable: %s", e)
+        cache["tried"] = now - RETRY_AFTER + portal.STEP_BACK_SECONDS
     except maintenance.PortalUnavailable as e:
         log.info("Timetable: the portal is not available (%s) — trying again later", e)
     except portal.PortalError as e:
@@ -230,7 +234,7 @@ def update(token: str, chat_id: str, lock=None, now: float | None = None, force:
         return False                  # a command of yours is using the portal: the next look
     try:
         before = load()
-        if not refresh(now):
+        if not refresh(now, unattended=not force):
             return False
         after = load()
         if (after["slots"], after.get("unreadable")) != (before.get("slots"), before.get("unreadable")):

@@ -16,8 +16,8 @@ def watch_once() -> bool:
     """One unattended look at the registration page. True when you were told it is open."""
     from uninotifier import maintenance, portal, registration_watch
     try:
-        result = portal.fetch_many(["registration"], lambda attempt, rejected: None)["registration"]
-    except (maintenance.PortalUnavailable, portal.PortalError) as e:
+        result = portal.fetch_many(["registration"], lambda attempt, rejected: None, unattended=True)["registration"]
+    except (maintenance.PortalUnavailable, portal.PortalError) as e:      # PortalBusy too: you are signed in yourself
         log.info("Registration watch: the portal was not read (%s)", notifier.redact(str(e)))
         registration_watch.skipped()
         return False

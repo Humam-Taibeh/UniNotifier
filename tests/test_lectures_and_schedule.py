@@ -376,8 +376,11 @@ def test_portal_timetable():
     calls, reports, told = [], [], []
     answers = {"home": [{"home": portal.Result(section="home", found=True, data={"timetable": rows})}]}
 
-    def fake_fetch(sections, ask_code, creds=None, keep_debug=True):
+    unattended_reads = []
+
+    def fake_fetch(sections, ask_code, creds=None, keep_debug=True, unattended=False):
         calls.append((sections, ask_code(0, False)))
+        unattended_reads.append(unattended)
         answer = answers["home"][0]
         if isinstance(answer, Exception):
             raise answer
@@ -411,6 +414,7 @@ def test_portal_timetable():
 
             # no table yet: read at once, with nobody to type a verification code — and told what it found
             assert classtable.update("t", "c", lock, now) and calls == [(["home"], None)] and not lock.locked()
+            assert unattended_reads == [True], "the bot's own look never signs you out of the portal"
             assert classtable.known(now) and len(classtable.load()["slots"]) == 7
             assert classtable.mode_at(at(4, 19, 5), now) == "Online" and classtable.mode_at(at(2, 19, 0), now) == "Activity"
             assert classtable.mode_at(at(1, 12, 30), now) == "Blended" and classtable.mode_at(at(3, 12, 30), now) == "Activity"
@@ -429,6 +433,7 @@ def test_portal_timetable():
             # once is enough: not weeks later; /check reads it again — and says nothing when nothing changed
             assert not classtable.update("t", "c", now=now + 70 * 86400) and len(calls) == 1
             assert classtable.update("t", "c", force=True, now=now + 100) and len(calls) == 2 and len(told) == 1
+            assert unattended_reads[-1] is False, "your /check signs in as you asked"
 
             # a timetable that changed is told (the Wednesday lecture became an activity)
             moved = [(*PORTAL_ROWS[2][:5], "[ 19:00_20:30 ] ن (ن) ر (ن)") if row[0] == "0900333" else row for row in PORTAL_ROWS]

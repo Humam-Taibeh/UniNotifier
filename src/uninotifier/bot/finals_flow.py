@@ -68,7 +68,12 @@ def run_finals_check(manual: bool, message_id: int | None = None) -> None:
         ask = portal_flow.ask_portal_code if manual else auto_ask_code
         unavailable = None
         try:
-            messages, state = finals.check(lambda sections: portal.fetch_many(sections, ask), state)
+            messages, state = finals.check(lambda sections: portal.fetch_many(sections, ask, unattended=not manual), state)
+        except portal.PortalBusy as e:                      # its own check stepped back for your sign-in: nothing to tell
+            log.info("Finals Watch: %s", e)
+            state["last_check"] = time.time()
+            finals.save_reading(state, started)
+            return
         except maintenance.PortalUnavailable as e:
             problem, unavailable = e.detail, e
         except portal.PortalError as e:
