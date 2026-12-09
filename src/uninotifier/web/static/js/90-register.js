@@ -71,7 +71,7 @@ function sheetRegConfirm(s) {
      watch, and Yes or Cancel. */
   const o = s.option;
   const go = async () => {
-    const a = await regAct({ action: "use", option: s.index, hours: reg.watch }, "use");
+    const a = await regAct({ action: "use", option: s.index, hours: reg.watch, ...(o.key ? { key: o.key } : {}) }, "use");   // the one shown, or refused
     if (a) { closeSheet(); regTake(a); notify(o.waits ? t("regWatching") : t("regOn")); }
     render(); renderSheet();
   };
@@ -443,7 +443,8 @@ function regAutoLook(d) {
   /* Registration open and the courses not read lately: read them once, by itself, as the page opens (never a button). */
   const w = d.watch || {};
   const old = !d.look || !d.look.at || Date.now() / 1000 - d.look.at > 180;
-  if (!w.open || !d.login || d.looking || d.busy || reg.busy || !old || (reg.autoAt && Date.now() - reg.autoAt < 120000)) return;
+  // never under a sheet you are reading: a step you are about to take is not taken from you while you decide
+  if (!w.open || !d.login || d.looking || d.busy || reg.busy || app.sheet || !old || (reg.autoAt && Date.now() - reg.autoAt < 120000)) return;
   reg.autoAt = Date.now();
   setTimeout(async () => { regTake(await regAct({ action: "look", deep: true }, "look")); renderSoft(); }, 300);
 }

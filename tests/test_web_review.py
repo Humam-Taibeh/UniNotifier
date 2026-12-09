@@ -178,7 +178,10 @@ def test_nothing_starts_on_the_portal_without_a_confirm_sheet_and_a_clash_offers
     assert 'kind: "regconfirm"' in option and 'action: "use"' not in option
     confirm = js[js.index("function sheetRegConfirm("):js.index("function sheetInfo(")]
     assert 'action: "use"' in confirm and 'hours: reg.watch' in confirm and 't("cancel")' in confirm and 'regSeatHow' in confirm
-    clash = js[js.index("function sheetRegClash("):js.index("function sheetRegConfirm(")]
+    assert "key: o.key" in confirm, "the sheet names the option it shows: a new look since then cannot change what is registered"
+    auto = js[js.index("function regAutoLook("):js.index("function regShut(")]
+    assert "app.sheet ||" in auto, "the page's own look never starts under a sheet you are reading"
+    clash =js[js.index("function sheetRegClash("):js.index("function sheetRegConfirm(")]
     assert 'do: "move"' in clash and 'do: "drop"' in clash and 't("cancel")' in clash
     assert 'kind === "regclash"' in js and 'kind === "regconfirm"' in js
 

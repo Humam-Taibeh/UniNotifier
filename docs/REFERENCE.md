@@ -564,8 +564,8 @@ university's system (`regdriver.py` is the only place that does), so it is off u
   other courses, other days, other sections of the same courses, each keeping as many must courses as the best and
   reaching your hours when it does), what each one drops and adds and what it gives up. When you hold courses, the
   weeks are found twice (`_weeks`): with your choices as saved, then with what you hold free to move to other sections
-  or make way for another course you chose (`_wider`: improve mode, never fewer hours than you hold, at most the
-  portal's), so a fill-mode choice with nothing left to add still shows every other week the sections allow, not only
+  or make way for another course you chose (`_wider`: improve mode, never fewer hours than you hold unless you chose
+  fewer, then the hours you chose; at most the portal's), so a fill-mode choice with nothing left to add still shows every other week the sections allow, not only
   *Same as now*. Beside them come up to two weeks that need a section full or closed now (`_waiting`, `solve(closed=True)`,
   not a section you hold; only one better than the best offered now or with a course none of them has, so a course that
   is only closed can be added): `waits` is set and `drops_now` is empty, so saying yes keeps all your week until the
@@ -576,8 +576,20 @@ university's system (`regdriver.py` is the only place that does), so it is off u
   closed, so working out the weeks never holds the watches back. A week short of your
   hours carries `asked` and says so; when nothing fits, or even the best is short, `help` names the single rule you
   could let go of (`key`, `x`, worded by the page in its language) for a week that works (that reaches your hours, when
-  short), never "take fewer hours" when short. `over` says you hold more hours than you chose: in fill mode nothing you
-  hold is dropped for you. Choices cannot contradict each other: a day chosen as wanted leaves the skipped and
+  short), never "take fewer hours" when short. `over` says you hold more hours than you chose: the options below come
+  down to them, each naming the course it drops (waiting weeks never do: `_wider(down=False)`). The options are made
+  by `_choices` from a snapshot: the look's own, or after *Save* one made again from the last look (`_from_look`,
+  `_replan`: nothing is asked of the portal), so saved choices show in Schedule at once. The live count (`_count`)
+  counts the same weeks (`_weeks` on `_from_look`). Every open option carries `drops_now` (`_drops_now`: a course it
+  drops that nothing new meets at the time of and that would still fit under the run's most hours, `max(now, new)`
+  within the portal's; for a week you built, under the portal's most), which becomes the run's `exclude`, so the run
+  drops exactly what the option shows instead of keeping a course the hours allow, and a one-for-one swap is still
+  made in one step. A section you hold on a day you never come counts against a week (`regplanner._measure`), so a
+  week that moves it ranks first. Each option has `key` (`_key` of its pins): the confirm sheet sends
+  it and `use` refuses a yes whose option a newer look has moved. The week you are building survives a new look
+  (`_carry` in `_look_thread`: made again by `_custom` from the old look's `draft` on the new seats; let go when one of
+  its sections is no longer listed or what you hold changed since; kept aside as `carry` through a look with no
+  options), and the page's own look (`regAutoLook`) never starts while a sheet is open. Choices cannot contradict each other: a day chosen as wanted leaves the skipped and
   never-come days and the other way round (`regOneSide`), and a first start at or after the last end is said on the
   page (`regTimesClash`) and refused on saving. The live count (`_count`) leaves out the week you hold as it is:
   `kept` when nothing else is found ("nothing changes"). When sections cannot be chosen, Courses says why
