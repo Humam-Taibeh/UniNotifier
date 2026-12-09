@@ -372,9 +372,10 @@ def _score(picks: list, goal: Goal, wants_weight: dict, measured: tuple, hours: 
 
 
 def _search(items: list, fixed: list, goal: Goal, wants_weight: dict, keep: int, ignore_closed: bool,
-            holding: dict | None = None) -> tuple:
+            holding: dict | None = None, budget: int = NODE_LIMIT) -> tuple:
     """Depth-first over the items (best first): skip it, or take one of its combinations. Returns (schedules, nodes).
-    `holding`: course code -> the (activity, number) sections you hold, which stay possible when full."""
+    `holding`: course code -> the (activity, number) sections you hold, which stay possible when full. It stops after
+    `budget` nodes."""
     holding = holding or {}
     options = [(item, _combos(item[0], ignore_closed, frozenset(holding.get(item[0].code, ())), goal.pins.get(item[0].code),
                               goal.prefs)) for item in items]
@@ -387,7 +388,7 @@ def _search(items: list, fixed: list, goal: Goal, wants_weight: dict, keep: int,
     def visit(index: int, chosen: list, slots: list, hours: float) -> None:
         nonlocal nodes
         nodes += 1
-        if nodes > NODE_LIMIT:
+        if nodes > budget:
             return
         if index == len(options):
             picks = fixed + chosen
@@ -436,11 +437,14 @@ def _match(offer: Offer, want: Want) -> bool:
     return any(same_course(offer.code, offer.name, c, n) for c, n in faces if c or n)
 
 
-def solve(goal: Goal, offers: list, held: list | None = None, keep: int = 5, locked: list | None = None) -> Plan:
+def solve(goal: Goal, offers: list, held: list | None = None, keep: int = 5, locked: list | None = None,
+          closed: bool = False, budget: int = NODE_LIMIT) -> Plan:
     """The best schedules for the goal from what is offered. `held` are the sections you already hold, as Picks of a
     course of the list: in fill mode they stay and the rest is added around them; in improve mode they may be swapped
     for something better. `locked` are held sections of courses we cannot tie to the list: they never change, they
-    only take their hours and their times."""
+    only take their hours and their times. With `closed` the schedules may use a section that is full or closed now
+    (weeks to wait for); without it, only sections that can be taken now. A `budget` under NODE_LIMIT is a quick look:
+    the best found within it, never `truncated`."""
     held, locked = list(held or []), list(locked or [])
     taken_codes = {p.code for p in held} | {c for p in locked for c in (p.code, p.also) if c}     # a locked course is held too
     fixed = locked + (held if goal.mode == "fill" else [])
@@ -473,8 +477,10 @@ def solve(goal: Goal, offers: list, held: list | None = None, keep: int = 5, loc
                 items.append((offer, "held"))
                 weight.setdefault(p.code, 1)
     held_weight = {p.code: weight.get(p.code, 1) for p in held}
-    schedules, nodes = _search(items, fixed, goal, {**held_weight, **weight}, keep, False, holding)
-    ideal_list, more = _search(items, fixed, goal, {**held_weight, **weight}, 1, True, holding)
+    schedules, nodes = _search(items, fixed, goal, {**held_weight, **weight}, keep, closed, holding, budget)
+    # with closed sections already in, the ideal is the best found
+    ideal_list, more = (schedules[:1], 0) if closed else _search(items, fixed, goal, {**held_weight, **weight}, 1, True,
+                                                                 holding, budget)
     best = schedules[0] if schedules else None
     chosen = {p.code for p in best.picks} if best else set()
     return Plan(schedules, _missing(goal, offers, chosen=chosen, taken=taken_codes),

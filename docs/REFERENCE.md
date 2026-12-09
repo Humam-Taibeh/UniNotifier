@@ -562,7 +562,18 @@ university's system (`regdriver.py` is the only place that does), so it is off u
   refused for the hours. *Check the portal now* only reads (a look keeps 20 weeks, `PLAN_KEEP`; a run keeps the
   planner's 5): it shows up to five schedules as a week table (`_varied`: the planner's best first, always; then
   other courses, other days, other sections of the same courses, each keeping as many must courses as the best and
-  reaching your hours when it does), what each one drops and adds and what it gives up. A week short of your
+  reaching your hours when it does), what each one drops and adds and what it gives up. When you hold courses, the
+  weeks are found twice (`_weeks`): with your choices as saved, then with what you hold free to move to other sections
+  or make way for another course you chose (`_wider`: improve mode, never fewer hours than you hold, at most the
+  portal's), so a fill-mode choice with nothing left to add still shows every other week the sections allow, not only
+  *Same as now*. Beside them come up to two weeks that need a section full or closed now (`_waiting`, `solve(closed=True)`,
+  not a section you hold; only one better than the best offered now or with a course none of them has, so a course that
+  is only closed can be added): `waits` is set and `drops_now` is empty, so saying yes keeps all your week until the
+  seat opens (a course the week drops leaves in that same step), as *Watch* on Courses does. A waiting week is never
+  counted as one that fits. Weeks found with different goals are compared by course, not by each goal's score: your
+  musts by their codes (`_musts`), and how good a week is by `_rank` (musts, hours, rules kept, days, waits). Each
+  search of other weeks stops at `OTHER_BUDGET` nodes, and the look lets go of the portal lock as soon as the page is
+  closed, so working out the weeks never holds the watches back. A week short of your
   hours carries `asked` and says so; when nothing fits, or even the best is short, `help` names the single rule you
   could let go of (`key`, `x`, worded by the page in its language) for a week that works (that reaches your hours, when
   short), never "take fewer hours" when short. `over` says you hold more hours than you chose: in fill mode nothing you
