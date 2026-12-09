@@ -4,6 +4,10 @@ What is new, in plain words, for the people who use UniNotifier. The bot shows t
 does not have yet when it tells its owner that a new version is ready (newest first; one entry is
 `## YYYY-MM-DD — Title`, then the text). The full list of changes is in [CHANGELOG.md](CHANGELOG.md).
 
+## 2026-12-09 — Register shows every week you could have
+- **More than one option**: when you are already registered, Register also shows your courses in their other sections, not only "Same as now".
+- **Options that wait for a closed section**: pick one and the app keeps checking; the moment the section opens it changes your week. Until then your week stays as it is. A closed course can be added the same way.
+
 ## 2026-12-09 — Checked against the real portal
 - **The bot waits instead of signing you out of the portal**: when you sign in yourself, the watches wait 30 minutes instead of taking the session back from you every minute.
 - **A portal that drops the session mid-read no longer gives wrong answers** like "registration open" or "no grades".

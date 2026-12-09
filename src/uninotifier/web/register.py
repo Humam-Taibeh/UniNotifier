@@ -26,6 +26,8 @@ MAX_WANTS = 12
 PICK_FOR_ME = 8                     # courses the app weighs when it chooses for you (more would take too long to compare)
 LOOK_FRESH = 15 * 60                # seconds: a look older than this is not something to register from
 OPTIONS = 5                         # weeks offered after a look, each as different from the others as the list allows
+WAITING = 2                         # weeks offered beside them that wait for a full or closed section to open
+OTHER_BUDGET = 60_000               # nodes for each search of other weeks: a bonus that never keeps a look waiting long
 PREF_KEYS = ("earliest", "latest", "max_days", "avoid_days", "prefer_days", "style", "compact", "never_days", "free", "max_gap",
              "avoid_teachers", "firm")
 MAX_FREE, MAX_TEACHERS = 6, 10
@@ -224,7 +226,7 @@ def _timing(look: dict) -> list:
     rules saved now (they may have changed since the option was made) and the seats of the look."""
     options = list(look.get("options") or [])
     pins = look.get("pins") or []
-    if not any(o.get("custom") and o.get("waits") for o in options if isinstance(o, dict)):
+    if not any(o.get("waits") for o in options if isinstance(o, dict)):
         return options
     try:
         rows = [_row_from_dict(r) for r in look.get("rows") or [] if isinstance(r, dict)]
@@ -234,7 +236,7 @@ def _timing(look: dict) -> list:
         log.info("Register page: the week you hold could not be read for the timing (%s)", type(e).__name__)
         return options
     return [{**o, "at_once": _at_once(look, held, locked, o, pins[i])}
-            if isinstance(o, dict) and o.get("custom") and o.get("waits") and i < len(pins) else o
+            if isinstance(o, dict) and o.get("waits") and i < len(pins) else o
             for i, o in enumerate(options)]
 
 
@@ -434,19 +436,23 @@ def _option(held_picks: list, schedule: rp.Schedule) -> dict:
             "stats": {"now": _stats(now), "new": _stats(schedule.picks)}}
 
 
-def _varied(schedules: list, n: int, least: float) -> list:
+def _varied(schedules: list, n: int, least: float, musts: frozenset | None = None) -> list:
     """Up to n of the planner's schedules (best first) that each differ from the ones before as much as the list allows:
     other courses first, then other days, then only other sections, so the first options you read are the most
     different ones. The planner's best is always first (what the run would do, a course you made a must in it); the
     others keep as many of your must courses as it does, and reach your hours when it does (when even the best is
     short, as many hours as the best: never a smaller copy of it). A week that is only one already offered less a
-    course comes last, if at all."""
+    course comes last, if at all. With `musts` (the codes of your must courses) they are counted by course: weeks found
+    with other goals (_weeks) are scored by them, and a course you hold is a must in one and fixed in another."""
     good = [s for s in schedules if any(p.kind != "locked" for p in s.picks)]
     if not good:
         return []
     best = good[0]
     floor = min(least, best.hours)
-    pool = [best] + [s for s in good[1:] if s.score[0] == best.score[0] and s.hours >= floor]
+
+    def must(s) -> int:
+        return s.score[0] if musts is None else sum(1 for p in s.picks if p.code in musts)
+    pool = [best] + [s for s in good[1:] if must(s) == must(best) and s.hours >= floor]
     codes = [frozenset(p.code for p in s.picks) for s in pool]
     chosen: list = []
 
@@ -458,6 +464,89 @@ def _varied(schedules: list, n: int, least: float) -> list:
             if len(chosen) < n and i not in chosen and all(differs(i, j) for j in chosen):
                 chosen.append(i)
     return [pool[i] for i in chosen]
+
+
+def _wider(snapshot: autoregister.Snapshot) -> rp.Goal | None:
+    """The goal the other weeks of a look are found with, beside the goal's own: what you hold may move to other
+    sections or make way for another course you chose (each option says so, and only the one you pick is done), never
+    for fewer hours than you hold. None when you hold nothing: the goal's own weeks are every way there is."""
+    goal = snapshot.goal
+    if not snapshot.held:
+        return None
+    mine = sum(p.hours for p in snapshot.held) + sum(p.hours for p in snapshot.locked)
+    low, high = max(goal.hours_min, mine), max(goal.hours_max, mine)
+    most = (list(snapshot.limits) + [None, None])[1]
+    if most is not None:
+        high = min(high, float(most))
+        low = min(low, high)
+    return replace(goal, mode="improve", hours_min=low, hours_max=high, substitutes=False)
+
+
+def _weeks(snapshot: autoregister.Snapshot, closed: bool = False) -> list:
+    """The weeks a look may offer, the goal's own first (its best is what a run would do), then the other weeks the
+    sections allow (_wider). With `closed`, weeks that may use a section that is full or closed now."""
+    goal = _wider(snapshot)
+    weeks = [] if closed else list(snapshot.plan.schedules)
+    for g in ([goal] if goal is not None else []) + ([snapshot.goal] if closed and goal is None else []):
+        try:
+            found = rp.solve(g, snapshot.offers, snapshot.held, keep=autoregister.PLAN_KEEP, locked=snapshot.locked,
+                             closed=closed, budget=OTHER_BUDGET).schedules
+        except Exception as e:                              # other weeks are a bonus: never the reason a look fails
+            failsafe.bug("bot:register-weeks", "Register could not work out the other weeks", e,
+                         "The look shows the weeks of your choices only; nothing changed.")
+            continue
+        seen = {s.signature() for s in weeks}
+        weeks += [s for s in found if s.signature() not in seen and (g is snapshot.goal or s.hours >= g.hours_min)]
+    return weeks
+
+
+def _musts(snapshot: autoregister.Snapshot) -> frozenset:
+    """The codes of the courses of the look that you made a must."""
+    return frozenset(o.code for o in snapshot.offers if any(w.must and rp._match(o, w) for w in snapshot.goal.wants))
+
+
+def _rank(s: rp.Schedule, musts: frozenset, least: float) -> tuple:
+    """How good a week is, the same whatever goal found it: your musts, your hours, the rules it keeps, fewer days,
+    shorter waits."""
+    return (sum(1 for p in s.picks if p.code in musts), s.hours >= least, s.hours, -len(s.violations), -len(s.days), -s.gap_minutes)
+
+
+def _waiting(snapshot: autoregister.Snapshot, shown: list, least: float) -> list:
+    """Up to WAITING weeks that need a section full or closed now, not one you hold: say yes and the app keeps
+    checking and takes it the moment it opens, your week staying as it is until then (nothing is dropped before: the
+    option's `drops_now` is empty). Only a week better than the best one offered now, or with a course none of them
+    has (a course that is only closed can be added this way)."""
+    yours = {(p.code, s.activity, s.number) for p in snapshot.held for s in p.sections}
+    seen = {s.signature() for s in shown}
+    musts = _musts(snapshot)
+    top = max((_rank(s, musts, least) for s in shown), default=None)
+    courses = {p.code for s in shown for p in s.picks}
+
+    def waits(s) -> bool:
+        return any(not sec.usable() and (p.code, sec.activity, sec.number) not in yours
+                   for p in s.picks if p.kind != "locked" for sec in p.sections)
+    weeks = [s for s in _weeks(snapshot, closed=True) if s.signature() not in seen and waits(s)
+             and (top is None or _rank(s, musts, least) > top or {p.code for p in s.picks} - courses)]
+    return _varied(weeks, WAITING, least, musts)
+
+
+def _drops_now(held: list, picks: list, most) -> list:
+    """The codes of the courses you hold that an option drops as soon as you say yes: only one nothing waits on (it is
+    not at the time of anything new) and that the hours leave room for beside everything new. Any other stays until
+    what replaces it is yours (the run drops it then, in the same step)."""
+    hours = sum(p.hours for p in picks)
+    yours = {(p.code, s.activity, s.number) for p in held for s in p.sections}
+    added = [p for p in picks if p.kind != "locked" and any((p.code, s.activity, s.number) not in yours for s in p.sections)]
+    kept = {p.code for p in picks}
+    room = float(most) - hours if most is not None else float("inf")
+    out = []
+    for p in held:                  # an open seat seen in the look can fill before the run: the room rule holds always
+        if p.code in kept or any(_clash(p, a) for a in added):
+            continue
+        if p.hours <= room:
+            out.append(p.code)
+            room -= p.hours
+    return out
 
 
 def _suggestions(snapshot: autoregister.Snapshot, goal: rp.Goal, short: bool = False) -> list:
@@ -509,9 +598,16 @@ def _suggestions(snapshot: autoregister.Snapshot, goal: rp.Goal, short: bool = F
 def _look_thread(goal: rp.Goal, lock, deep: bool = False) -> None:
     from uninotifier import regdriver
     result: dict = {"at": time.time()}
+    held = [True]
+
+    def let_go() -> None:           # the portal is free once its page is closed: the weeks are worked out without it
+        if held[0]:
+            held[0] = False
+            lock.release()
     try:
         with regdriver.Session(armed=False) as driver:
             outcome = autoregister.cycle(driver, goal, None, deep=deep)
+        let_go()
         snapshot = outcome.snapshot
         result.update(state=outcome.kind, text=_words(outcome.text))
         if snapshot is not None:
@@ -520,14 +616,17 @@ def _look_thread(goal: rp.Goal, lock, deep: bool = False) -> None:
             # confirmed or thrown away there (the courses and sections are still shown)
             waiting = outcome.kind == "unconfirmed"
             least = snapshot.goal.hours_min
-            options = [] if waiting else [(s, {**_option(snapshot.held, s), **({"asked": least} if s.hours < least else {})})
-                                          for s in _varied(plan.schedules, OPTIONS, least)]
-            short = bool(options) and options[0][0].hours < least       # even the best week has fewer hours than asked
+            weeks = [] if waiting else _varied(_weeks(snapshot), OPTIONS, least, _musts(snapshot))
+            options = [(s, {**_option(snapshot.held, s), **({"asked": least} if s.hours < least else {})}) for s in weeks]
+            # a week to wait for keeps all you hold until its seat is yours: a course it drops leaves in that same step
+            options += [(s, {**_option(snapshot.held, s), "waits": True, "drops_now": [],
+                             **({"asked": least} if s.hours < least else {})}) for s in ([] if waiting else _waiting(snapshot, weeks, least))]
+            short = bool(weeks) and weeks[0].hours < least      # even the best week you can take now has fewer hours than asked
             mine = sum(p.hours for p in snapshot.held) + sum(p.hours for p in snapshot.locked)
             result.update(
                 options=[o for _, o in options],
                 pins=[_pins(s.picks) for s, _ in options],
-                help=[] if waiting or (options and not short) else _suggestions(snapshot, snapshot.goal, short),
+                help=[] if waiting or (weeks and not short) else _suggestions(snapshot, snapshot.goal, short),
                 asked=[least, snapshot.goal.hours_max],
                 # in fill mode nothing you hold is dropped for you: more than you asked for stays more
                 over=mine if snapshot.goal.mode == "fill" and mine > snapshot.goal.hours_max else None,
@@ -547,7 +646,7 @@ def _look_thread(goal: rp.Goal, lock, deep: bool = False) -> None:
             fileio.write_json_atomic(LOOK_FILE, result)
         finally:
             _state["looking"] = False
-            lock.release()
+            let_go()
 
 
 def _row_to_dict(row: rs.Registered) -> dict:
@@ -824,22 +923,9 @@ def _finish(look: dict, held: list, locked: list, picks: list, label: str, choic
     schedule = rp.Schedule(tuple(picks), hours, (), violations, days, first, last, gap)
     yours = {(p.code, s.activity, s.number) for p in held for s in p.sections}
     new = [s for p in picks if p.kind != "locked" for s in p.sections if (p.code, s.activity, s.number) not in yours]
-    added = [p for p in picks if p.kind != "locked" and any((p.code, s.activity, s.number) not in yours for s in p.sections)]
-    kept = {p.code for p in picks}
-    # a course you hold that leaves is dropped as soon as you say yes only when nothing waits on it: it is not at the
-    # time of anything new, and either nothing in the option waits for a seat or the hours leave room for it beside
-    # everything new. Otherwise it stays until what replaces it is yours (the run drops it then, in the same step).
     waits = not all(s.usable() for s in new)
-    room = float(most) - hours if most is not None else float("inf")
-    drops_now = []
-    for p in held:                  # an open seat seen in the look can fill before the run: the room rule holds always
-        if p.code in kept or any(_clash(p, a) for a in added):
-            continue
-        if p.hours <= room:
-            drops_now.append(p.code)
-            room -= p.hours
     option = {**_option(held, schedule), "custom": True, "waits": waits, "label": label,
-              "choice": choice, "drops_now": drops_now, "short": short}
+              "choice": choice, "drops_now": _drops_now(held, picks, most), "short": short}
     if option["same"]:
         return _clear(look)
     options, all_pins = list(look.get("options") or []), list(look.get("pins") or [])

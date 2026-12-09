@@ -82,7 +82,8 @@ function regHoursNote(d, n) {
 function regLookNotes(look) {
   /* Above the options: nothing fits, or even the best week is short of the hours you asked for; you hold more than you
      chose (nothing you hold is dropped for you); and the one rule to let go of for a week that does work. */
-  const opts = look.options || [], help = look.help || [], none = !opts.length && look.state !== "unconfirmed";
+  const opts = (look.options || []).filter((o) => !o.waits || o.custom), help = look.help || [];   // a week to wait for is not one that fits
+  const none = !opts.length && look.state !== "unconfirmed";
   const asked = look.asked || [], best = opts.find((o) => !o.custom), short = best && best.asked;    // a week of yours comes first
   const value = (v) => (/^\d+:\d{2}$/.test(String(v)) ? `⁦${v}⁩` : v);
   const kids = [none ? h("strong", { text: t("regNothing") }) : null,

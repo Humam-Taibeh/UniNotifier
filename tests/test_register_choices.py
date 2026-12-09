@@ -151,6 +151,102 @@ def test_a_look_offers_weeks_that_differ_and_says_when_none_reaches_your_hours()
         restore(keep)
 
 
+def test_holding_a_week_still_offers_other_real_weeks_and_ones_that_wait_for_a_closed_section():
+    """A week you hold, set to "only add what is missing" with fewer hours than you hold (an old choice): the look used
+    to offer only "Same as now". Now it also offers the other weeks the sections really allow (your courses in other
+    sections, never fewer hours than you hold), and a week that needs a full or closed section, marked as waiting: say
+    yes and the app keeps checking and changes your week the moment it opens, keeping yours until then. A section that
+    is closed and a course you do not hold can be watched the same way, so a course that is only closed can be added."""
+    import os
+    from uninotifier import portal, setup
+    from uninotifier.web import register
+    keep = sandbox()
+    kept = (register.LOOK_FILE, regdriver.Session, portal.credentials, setup.write_env, os.environ.get("AUTO_REGISTER"))
+    register.LOOK_FILE = autoregister.GOAL_FILE.parent / "look.json"
+    portal.credentials = lambda: ("user", "secret")
+    setup.write_env = lambda values: None
+    offers = [offer("1000001", "Course A", sec("1", "[ 08:00_09:30 ] ح (و) ث (و)"), sec("2", "[ 08:00_09:30 ] ن (و) ر (و)")),
+              offer("1000002", "Course B", sec("1", "[ 09:30_11:00 ] ح (و) ث (و)"), sec("2", "[ 09:30_11:00 ] ن (و) ر (و)")),
+              offer("1000003", "Course C", sec("1", "[ 11:00_12:30 ] ح (و) ث (و)"),
+                    sec("2", "[ 11:00_12:30 ] ن (و) ر (و)", seats=0)),
+              offer("1000004", "Course D", sec("1", "[ 12:30_14:00 ] ح (و) ث (و)", seats=0, status="مغلقة"))]
+    wants = [{"code": o.code, "name": o.name} for o in offers]
+    held = [rs.Registered(o.code, o.name, 3.0, "1", "نظري", True, o.activities["نظري"][0].slots, "room") for o in offers[:3]]
+    try:
+        page = regsim.SimPortal(offers, hours=(12, 18))
+        page.rows = page.hold = list(held)
+        look = _look({"wants": wants, "hours": [6, 6], "mode": "fill"}, page)
+        options = look["options"]
+        assert options[0]["same"] is True, "first what the goal itself does: nothing to add, the week stays"
+        open_weeks = [o for o in options if not o.get("waits")]
+        assert len(open_weeks) == 4, "every week the open sections allow (A and B each in two) is offered, not one"
+        assert len({json.dumps(o["new"], sort_keys=True) for o in open_weeks}) == 4, "each one another week"
+        assert all(o["hours"] >= 9 for o in options), "never fewer hours than you hold (6 is an old choice)"
+        assert not any(c["kind"] == "drop" for o in open_weeks for c in o["changes"]), "a course you hold only moves"
+        assert all(look["pins"][i].get("1000003") != ["نظري|2"] for i, o in enumerate(options) if not o.get("waits")), \
+            "a full section is never in a week offered as one to register now"
+        assert all(o["new"] != options[0]["new"] for o in options[1:]), "your week as it is comes once"
+
+        look = _look({"wants": wants, "hours": [9, 12], "mode": "fill"}, page)
+        options = look["options"]
+        waiting = [o for o in options if o.get("waits")]
+        assert waiting and len(waiting) <= register.WAITING, "a week that waits for a closed or full section is offered"
+        assert sum(1 for o in options if not o.get("waits")) == 4
+        add_d = next(o for o in waiting if "Course D" in o["courses"])
+        assert [c["kind"] for c in add_d["changes"]] == ["add"] and add_d["drops_now"] == [] and add_d["hours"] == 12, \
+            "a closed course added on its own: nothing you hold leaves for it"
+        index = options.index(add_d)
+        shown = register.screen()["look"]["options"][index]
+        assert shown["at_once"] == [], "nothing of it happens now: it waits for the section to open"
+        answer, problem = register.act({"action": "use", "option": index, "hours": 24})
+        assert not problem, problem
+        goal = autoregister._read(autoregister.GOAL_FILE)
+        assert goal["mode"] == "improve" and goal["pins"]["1000004"] == ["نظري|1"] and goal["hours"] == [9.0, 12.0], goal
+        assert goal["exclude"] == [] and all(goal["pins"][o.code] == ["نظري|1"] for o in offers[:3]), \
+            "the week you hold is kept until the seat is yours"
+        register.act({"action": "stop"})
+        autoregister.STOP_FILE.unlink(missing_ok=True)
+
+        page = regsim.SimPortal(offers, hours=(3, 18))          # nothing held, and the one course you want is closed
+        look = _look({"wants": [wants[3]], "hours": [3, 3]}, page)
+        assert [o.get("waits") for o in look["options"]] == [True] and look["options"][0]["courses"] == ["Course D"], \
+            "nothing can be taken now: the week that waits for it is still offered"
+        assert look["missing"] == [{"want": "Course D", "reason": "every section is closed or full"}]
+
+        # your courses made musts: the other weeks of them are still offered (in fill mode what you hold is fixed,
+        # in the other weeks it is chosen again: the musts are counted by course, never by how each goal scored them)
+        page = regsim.SimPortal(offers, hours=(12, 18))
+        page.rows = page.hold = list(held)
+        musts = [{**w, "must": True} for w in wants[:3]]
+        look = _look({"wants": musts, "hours": [9, 9], "mode": "fill"}, page)
+        assert sum(1 for o in look["options"] if not o.get("waits")) == 4, [o["changes"] for o in look["options"]]
+
+        # a waiting week that swaps a course you hold for a closed one: you keep yours until the closed one opens
+        swap_wants = [wants[0], {**wants[3], "must": True}]
+        look = _look({"wants": swap_wants, "hours": [9, 9], "mode": "fill"}, page)
+        swap = next(o for o in look["options"] if o.get("waits") and "Course D" in o["courses"])
+        assert any(c["kind"] == "drop" for c in swap["changes"]) and swap["drops_now"] == [], \
+            "nothing you hold leaves before the closed section is yours"
+        assert register.screen()["look"]["options"][look["options"].index(swap)]["at_once"] == [], "nothing happens now"
+
+        # the portal is free while the weeks are worked out (the watches wait for it on registration day)
+        seen, weeks = [], register._weeks
+        register._weeks = lambda snapshot, closed=False: seen.append(lock.locked()) or weeks(snapshot, closed)
+        lock = threading.Lock()
+        lock.acquire()
+        register._state["looking"] = True
+        register._look_thread(rp.goal_from_dict({"wants": wants, "hours": [9, 12]}), lock)
+        register._weeks = weeks
+        assert seen and not any(seen) and not lock.locked() and register._state["looking"] is False, seen
+    finally:
+        register.LOOK_FILE, regdriver.Session, portal.credentials, setup.write_env, auto = kept
+        if auto is None:
+            os.environ.pop("AUTO_REGISTER", None)
+        else:
+            os.environ["AUTO_REGISTER"] = auto
+        restore(keep)
+
+
 def test_the_page_says_the_hours_rule_and_what_a_look_found_in_arabic():
     """The rule under the hours, the warning past it, the best week short of your hours, more held than chosen, and the
     rule to let go of: all in Arabic on the Arabic app, a time kept left to right; nothing to say draws nothing."""
@@ -172,12 +268,13 @@ def test_the_page_says_the_hours_rule_and_what_a_look_found_in_arabic():
              " regLookNotes({ state: 'would', options: [{ hours: 9, asked: 12 }], asked: [12, 12], over: 15,"
              "   help: [{ key: 'latest', x: '12:30', hours: 12, text: 'If you let a lecture end after 12:30' }] }),"
              " regLookNotes({ state: 'would', options: [{ custom: true, hours: 12 }, { hours: 9, asked: 12 }], asked: [12, 12] }),"
-             " regLookNotes({ state: 'unconfirmed', options: [] }), regLookNotes({ state: 'would', options: [{ hours: 12 }] })]")
+             " regLookNotes({ state: 'unconfirmed', options: [] }), regLookNotes({ state: 'would', options: [{ hours: 12 }] }),"
+             " regLookNotes({ state: 'would', options: [{ hours: 12, waits: true }], missing: [{ want: 'Course D', reason: 'closed' }] })]")
     program = (support_static("js/10-strings.js") + "\nlet voice = '';\nconst prefs = { lang: 'ar' };\n" + stubs + "\n".join(parts)
                + f"\nconsole.log(JSON.stringify({calls}));")
     done = subprocess.run([node, "-"], input=program, capture_output=True, text=True, encoding="utf-8", timeout=180)
     assert done.returncode == 0, done.stderr
-    rule, bend, summer_bend, over, start_summer, start, last_summer, notes, custom, waiting, fine = json.loads(done.stdout)
+    rule, bend, summer_bend, over, start_summer, start, last_summer, notes, custom, waiting, fine, only_waits = json.loads(done.stdout)
     assert last_summer[1] == "15 ساعة أكثر من 12: حتى آخر صيفي بياخد لحد 12. البوابة بتحسم لما يفتح التسجيل.", "a summer's words, not 18's"
     assert rule == ["الفصل الأول 2027/2028 · الفصل من 12 لـ 18 ساعة. الـ 21 بس بفصل التخرج أو لمعدّل ممتاز."], "the guessed term is named"
     assert bend[1] == "21 ساعة أكثر من 18: بس بفصل التخرج أو لمعدّل ممتاز. البوابة بتحسم لما يفتح التسجيل."
@@ -189,6 +286,8 @@ def test_the_page_says_the_hours_rule_and_what_a_look_found_in_arabic():
                      "اشيا ممكن تغيّرها:", "خلّي محاضرة تخلص بعد ⁦12:30⁩: أسبوع فيه 12 ساعة."]
     assert custom == ["ولا أسبوع بيوصل لـ 12 ساعة اللي طلبتها: أكثر إشي بيزبط 9 ساعات."], "a week of yours first keeps the headline"
     assert waiting is None and fine is None, "nothing to say: no card"
+    assert only_waits == ["ما في اشي مناسب هلأ.", "Course D: closed"], \
+        "a week that waits for a closed section is not one that fits now: why each course is out is still said"
 
 
 def test_choices_that_contradict_each_other_cannot_be_made():
