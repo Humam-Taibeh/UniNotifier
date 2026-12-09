@@ -417,8 +417,11 @@ def run_scan(saved: dict, notify_new: bool, mfa_handler=None) -> dict:
             content.update(found)
         # A course that reads far shorter than before is treated as unreadable this run
         # (watchdog.py): the page layout may have changed, and its known items must not vanish.
-        gone, anomalies = watchdog.check_courses(courses, content, saved["content"])
-        protect, accepted = watchdog.review(saved["layout"], gone, anomalies, courses, time.time())
+        # Only a course that was read is judged: one whose page did not load (the network) is not a changed page,
+        # it already keeps its items below, and must not raise "Moodle looks different" or count toward accepting.
+        read = {cid: course for cid, course in courses.items() if cid not in failed_courses}
+        gone, anomalies = watchdog.check_courses(read, content, saved["content"])
+        protect, accepted = watchdog.review(saved["layout"], gone, anomalies, courses, time.time(), skipped=failed_courses)
         for cid in protect:
             log.warning("Course %s read far shorter than before — keeping its known items", courses[cid]["name"])
             failed_courses.append(cid)

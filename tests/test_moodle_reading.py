@@ -784,9 +784,12 @@ def test_layout_watchdog():
 
         def fake_scan(saved, notify_new, mfa_handler=None):
             # the same steps run_scan takes, on a fixed reading
-            content, failed = dict(reading["content"]), []
-            gone, anomalies = watchdog.check_courses(reading["courses"], content, saved["content"])
-            protect, accepted = watchdog.review(saved["layout"], gone, anomalies, reading["courses"], clock["now"])
+            failed = list(reading.get("failed", []))         # pages that did not load (the network)
+            content = {i: it for i, it in reading["content"].items() if watchdog.course_id(i) not in failed}
+            read = {cid: c for cid, c in reading["courses"].items() if cid not in failed}
+            gone, anomalies = watchdog.check_courses(read, content, saved["content"])
+            protect, accepted = watchdog.review(saved["layout"], gone, anomalies, reading["courses"], clock["now"],
+                                                skipped=failed)
             for cid in protect:
                 failed.append(cid)
                 content = {i: it for i, it in content.items() if watchdog.course_id(i) != cid}
@@ -823,6 +826,15 @@ def test_layout_watchdog():
             clock["now"] += watchdog.REPEAT_SECONDS
             run()
             assert alerts_said() == n + 1, "repeated after 6 hours"
+
+            first = json.loads(monitor.DATA_FILE.read_text(encoding="utf-8"))["layout"]["short_since"]["8802"]
+            reading["failed"] = ["8802"]                        # its page did not load: not read, so not a recovery
+            clock["now"] += 900
+            run()
+            kept = json.loads(monitor.DATA_FILE.read_text(encoding="utf-8"))
+            assert kept["layout"]["short_since"]["8802"] == first, "its 3-day clock is neither reset nor moved on"
+            assert watchdog.RECOVERED_TEXT not in said and alerts_said() == n + 1 and len(kept["content"]) == 46
+            reading["failed"] = []
 
             reading["content"] = items(46)                     # the page reads normally again
             clock["now"] += 900
@@ -1393,6 +1405,9 @@ def test_one_check_reads_a_whole_course_from_moodle():
                 third = scan.run_scan(saved, notify_new=True)
                 assert browser_reads == ["8801"] and set(third["content"]) == known
                 assert third["artifacts"] == {} and third["edits"] == {}, "a course that could not be read announces nothing"
+                # a page that did not load (the network) is not a page that changed: no "Moodle looks different", and
+                # no day counted toward accepting its items as removed
+                assert third["anomalies"] == [] and saved["layout"].get("short_since", {}) == {}, third["anomalies"]
 
                 lecture_only = {"8801-504": dict(saved["content"]["8801-504"])}
                 scan.moodle.scan_course_in_browser = lambda page, course_id, course: dict(lecture_only)
