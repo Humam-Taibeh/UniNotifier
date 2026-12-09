@@ -549,11 +549,17 @@ university's system (`regdriver.py` is the only place that does), so it is off u
   on campus on that day only; `(ن)` is from home. A wanted course that cannot be had is replaced by another the
   portal allows; the chooser also computes the schedule it would make if every section were open (`ideal`) so the run
   keeps waiting for it.
-- **In the app** (Me, then *Register for me*; `web/register.py`, `regsim.py`): six short steps, one question each (an (i) beside a step or a choice opens a short note; a saved choice shows *Your choices* with *Change my choices*, which turns watching off first): which
-  courses (tick the ones your study plan lets you take now, or let the app choose among them) and how many hours; the
-  days you like; the days you would rather skip and the most days on campus; the earliest first lecture and the time
-  you want to leave; what to do when nothing fits exactly (ask you first, the default, or take the closest and tell
-  you); then check and start. The hours follow the term (`hours_rule`, from the study plan's `registration.advise`):
+- **In the app** (Me, then *Register for me*; `web/register.py`, `regsim.py`): the Choices tab is one list, as Settings is
+  (`regChoicesPage`, `regPrefSpecs` in `93-register-rules.js`): groups (Courses and hours, Days, Times, Teachers, What
+  must hold, If nothing fits exactly), each row saying what the choice is set to and opening a sheet to change it
+  (`sheetRegPref`: its note, its editor, the live count, Done); the hours, the switches and the last question change
+  in place. A change in a sheet is the draft at once (`regRedraw` draws the page and the sheet); Save is off until the
+  draft differs from what is saved (`regGoalKey`), and saving opens Schedule scrolled to the options made for the new
+  choices. The choices: which courses (tick the ones your study plan lets you take now, or let the app choose among
+  them) and how many hours; the days you like, would rather skip or never come, the most days on campus and how to
+  arrange the week; the earliest first lecture and the time you want to leave (chips every half hour), times kept
+  free and the longest wait; teachers to avoid; which of these are a must; what to do when nothing fits exactly (ask
+  you first, the default, or take the closest and tell you). The hours follow the term (`hours_rule`, from the study plan's `registration.advise`):
   12 to 18 in a regular term and 21 in the graduation term; up to 9 in a summer term and 12 only in the last one. The
   term is the study plan's guess (the one after the last transcript term; a student may register for another) and the
   rules cannot see a CGPA, so the page names the term and the rule under the hours and warns past it, while `save`
@@ -635,10 +641,12 @@ university's system (`regdriver.py` is the only place that does), so it is off u
   one (and holds at least one course), at `until` (8 hours when absent), after 5 errors in a row, when you disarm it
   or when `data/register_stop` exists. While it runs it holds the portal lock, so the bot's other portal looks wait.
 - **What must hold** (`93-register-rules.js`; `prefs`: `never_days`, `free` [{day, from, to}], `max_gap` minutes, 0 = no breaks,
-  `avoid_teachers`, `firm` of earliest, latest, max_days, avoid_days, max_gap): a firm rule removes a section before
-  the search (`regplanner.allowed_by`; a section you hold is exempt, a lab you do not go to keeps them all, a time kept
-  free counts online classes) or a whole week at its end (`_breaks_firm`: the most days, the longest wait); the
-  longest wait and teachers are otherwise wishes, named in `violations`. Saving keeps only these keys (at most 6 free
+  `avoid_teachers`, `firm` of earliest, latest, max_days, avoid_days, max_gap, avoid_teachers): a firm rule removes a
+  section before the search (`regplanner.allowed_by`; a section you hold is exempt, a lab you do not go to keeps them
+  all but the teacher, a time kept free counts online classes; a teacher made a must leaves out every new section,
+  lab included, whose teacher has exactly that name, so a longer name that begins the same stays) or a
+  whole week at its end (`_breaks_firm`: the most days, the longest wait); the longest wait and teachers are otherwise
+  wishes, named in `violations` (a week with more hours may still break one: it says so). Saving keeps only these keys (at most 6 free
   times, 10 teachers). `count` solves the choices on the page against the last look only (up to 20 weeks) and says
   how many fit exactly and how many come close; nothing is saved or asked of the portal.
 - **A new read never empties the page**: while the portal is read again (`looking`), the last look stays on the

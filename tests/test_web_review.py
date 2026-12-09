@@ -202,6 +202,49 @@ def test_a_course_held_under_an_older_name_is_paired_from_a_sheet_and_a_locked_o
     assert 't("regLockedHold")' in courses[:400] and "mine || locked ||" in courses[:800]
 
 
+def test_choices_are_a_list_whose_sheets_change_the_draft_and_saving_shows_the_options():
+    """My choices is one list (a row per choice saying its value, a sheet to change it, the page behind following);
+    Save is off until something changed, and saving opens Schedule at the options made for the new choices."""
+    js = app_js()
+    page = js[js.index("function regChoicesPage("):]
+    page = page[:page.index("\nfunction ", 1)]
+    assert 'reg.tab = "schedule"' in page and 'reg.tab = "courses"' not in page, "saving shows the options, not the course list"
+    assert 'kind: "regpref"' in page and "regGoalKey(g) !== regGoalKey(d.goal)" in page
+    assert 's.kind === "regpref" ? sheetRegPref(s)' in js
+    redraw = js[js.index("function regRedraw("):js.index("const REG_PREFS_EMPTY")]
+    assert "render();" in redraw and "renderSheet();" in redraw, "a change in a sheet redraws the sheet and the page"
+    for editor in ("function regChips(", "function regTimeChips(", "function regFreeTimes(", "function regTeachers(", "function regCoursesEdit("):
+        body = js[js.index(editor):]
+        body = body[:body.index("\nfunction ", 1)]
+        assert "regRedraw()" in body and "render()" not in body, editor
+    assert '"avoid_teachers"], t("regFirmTeachers")' in page, "avoiding a teacher can be made a must"
+    close = js[js.index("function closeSheet("):]
+    close = close[:close.index("\nfunction ", 1)]
+    assert "app.sheet.back" in close and "back: app.sheet" in js, "a note opened inside a sheet goes back to that sheet"
+
+
+def test_a_choice_tapped_off_and_on_again_leaves_save_off():
+    """Save is off until something changed: a day, a switch or a course tapped off and on again (now last in its list,
+    the course under its English name) is the same goal, while a real change is not. The app's own regGoalKey, in node."""
+    import json
+    import shutil
+    import subprocess
+    js = app_js()
+    source = js[js.index("const REG_PREFS_EMPTY"):]
+    source = source[:source.index("\nfunction ", source.index("function regGoalKey("))]
+    node = shutil.which("node")
+    assert node, "node is needed to run the app's own functions in the offline suite"
+    saved = {"hours": [12, 18], "pick_for_me": False, "wants": [{"code": "1000001", "name": "مادة أ", "must": False},
+             {"code": "1000002", "name": "مادة ب", "must": True}], "prefs": {"avoid_days": ["Mon", "Wed"], "firm": ["earliest", "avoid_days"]}}
+    retapped = {**saved, "wants": [saved["wants"][1], {"code": "1000001", "name": "Course A", "must": False}],
+                "prefs": {"avoid_days": ["Wed", "Mon"], "firm": ["avoid_days", "earliest"]}}
+    changed = {**saved, "prefs": {"avoid_days": ["Mon"], "firm": ["earliest", "avoid_days"]}}
+    program = source + "\nconst k = (g) => regGoalKey(g);\nconst [a, b, c] = " + json.dumps([saved, retapped, changed]) \
+        + ";\nconsole.log(JSON.stringify([k(a) === k(b), k(a) === k(c)]));\n"
+    out = subprocess.run([node, "-e", program], capture_output=True, text=True, encoding="utf-8", timeout=30)
+    assert json.loads(out.stdout) == [True, False], out.stderr
+
+
 def test_a_word_used_twice_in_a_sentence_is_filled_in_both_places():
     """"What should happen to {y}?" after "the same time as {y}": every place a name appears is filled, never a bare
     {y} on the screen. The app's own t() runs here, in node."""

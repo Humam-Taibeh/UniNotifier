@@ -4,6 +4,11 @@ What is new, in plain words, for the people who use UniNotifier. The bot shows t
 does not have yet when it tells its owner that a new version is ready (newest first; one entry is
 `## YYYY-MM-DD — Title`, then the text). The full list of changes is in [CHANGELOG.md](CHANGELOG.md).
 
+## 2026-12-09 — Your choices, tidy and at once
+- **Save shows the new options**: saving your choices now opens Schedule at the options made for them.
+- **A cleaner choices page**: every choice is one row that says what it is set to. Tap it to change it in a sheet, and see straight away how many weeks fit.
+- **A teacher you never want**: turn on *Avoiding my teachers is a must* and the app never picks a new section with them.
+
 ## 2026-12-09 — A course you hold is never "still to take"
 - **Courses under an old name**: the portal's schedule still calls some courses by the old study plan. Register now shows them as yours, and says when one can only be changed on the portal.
 - **Tell the app which course it is**: when the app cannot tie an old name to your plan, the Degree plan's Next term shows *Which plan course?*. Pick it once and the course stops showing as still to take, in the Degree plan and in Register. You can take it back.

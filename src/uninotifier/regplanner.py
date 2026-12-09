@@ -37,7 +37,7 @@ from dataclasses import dataclass, field
 from uninotifier import regsections as rs
 
 NODE_LIMIT = 400_000
-FIRM_KEYS = ("earliest", "latest", "max_days", "avoid_days", "max_gap")
+FIRM_KEYS = ("earliest", "latest", "max_days", "avoid_days", "max_gap", "avoid_teachers")
 SUBSTITUTES_TRIED = 8
 _MARKS = re.compile(r"[ً-ْـ]")
 _NON_WORD = re.compile(r"[^\w\s]")
@@ -93,7 +93,7 @@ class Prefs:
     free: tuple = ()                # FIRM: ((day, start, end), ...) times kept free of any class, online too (not a lab)
     max_gap: int | None = None      # a wish: the longest wait between two classes of a day, in minutes
     avoid_teachers: tuple = ()      # a wish: sections these teachers give are taken only when nothing else fits
-    firm: tuple = ()                # wishes made firm: any of earliest, latest, max_days, avoid_days, max_gap
+    firm: tuple = ()                # wishes made firm: any of earliest, latest, max_days, avoid_days, max_gap, avoid_teachers
 
 
 @dataclass
@@ -263,10 +263,14 @@ def has_lecture(offer: Offer) -> bool:
 def firm_reason(prefs: Prefs, section: rs.Section, skip_lab: bool = True) -> str:
     """The firm rule of yours a section breaks, in words, or "": a day you never come, a time you keep free, and the
     wishes you made firm (earliest, latest, a day you would rather skip). A lab you do not go to (`skip_lab`: its
-    course has a lecture) keeps them all; a time kept free is kept free of online classes too."""
+    course has a lecture) keeps them all but one: a teacher you made a must to avoid, who still teaches and grades it.
+    That teacher is matched by the whole name (the app offers names as the portal gives them), so a longer name that
+    begins the same is another teacher and stays."""
+    firm = prefs.firm
+    if "avoid_teachers" in firm and norm(section.teacher) and norm(section.teacher) in {norm(x) for x in prefs.avoid_teachers}:
+        return f"it is taught by {section.teacher}, a teacher you made a must to avoid"
     if skip_lab and rs.is_lab(section.activity):
         return ""
-    firm = prefs.firm
     for slot in section.slots:
         come = slot.attends()
         never = [d for d in come if d in prefs.never_days]

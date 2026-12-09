@@ -14,6 +14,9 @@ function openSheet(sheet) {
 }
 
 function closeSheet() {
+  // a note opened from inside a sheet goes back to that sheet, as it was
+  const back = app.sheet && app.sheet.back;
+  if (back) { openSheet(back); return; }
   app.sheet = null;
   renderSheet();
   if (app.stale) { app.stale = false; render(); }
@@ -27,7 +30,7 @@ function renderSheet() {
   if (!app.sheet) { leaveSheet(holder); return; }
   const s = app.sheet;
   const body = s.kind === "marks" ? sheetMarks(s) : s.kind === "picture" ? sheetPicture(s)
-    : s.kind === "code" ? sheetCode(s) : s.kind === "signin" ? sheetSignin(s) : s.kind === "device" ? sheetDevice(s) : s.kind === "info" ? sheetInfo(s) : s.kind === "regclash" ? sheetRegClash(s) : s.kind === "feedpic" ? sheetFeedPicture(s) : s.kind === "regconfirm" ? sheetRegConfirm(s) : s.kind === "regcell" ? sheetRegCell(s) : s.kind === "planpair" ? sheetPlanPair(s) : s.kind === "limit" ? sheetLimit(s) : s.kind === "ask" ? sheetAsk(s) : sheetReminder(s);
+    : s.kind === "code" ? sheetCode(s) : s.kind === "signin" ? sheetSignin(s) : s.kind === "device" ? sheetDevice(s) : s.kind === "info" ? sheetInfo(s) : s.kind === "regclash" ? sheetRegClash(s) : s.kind === "feedpic" ? sheetFeedPicture(s) : s.kind === "regconfirm" ? sheetRegConfirm(s) : s.kind === "regcell" ? sheetRegCell(s) : s.kind === "planpair" ? sheetPlanPair(s) : s.kind === "regpref" ? sheetRegPref(s) : s.kind === "limit" ? sheetLimit(s) : s.kind === "ask" ? sheetAsk(s) : sheetReminder(s);
   const box = holder.querySelector(".sheet:not(.leaving)");
   if (box && sheetShown === s) {
     // the same sheet changed (a time picked, a quiz added): its content changes in place; it does not slide up again
