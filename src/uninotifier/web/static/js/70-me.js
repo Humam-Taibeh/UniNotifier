@@ -326,6 +326,32 @@ function termName(term) {
   return kind ? `${kind} ${year}`.trim() : term;
 }
 
+async function planPair(code, plan) {
+  /* Say which course of your study plan a course you hold under an older name is (plan null: take it back). */
+  try {
+    const res = await post("/api/register", { action: "pair", code, plan });
+    if (!res.ok) { if (res.status !== 401) notify(res.body.error || t("actionFailed")); return; }
+    closeSheet();
+    await loadTab("degree");
+    notify(t("saved"));
+  } catch (e) { notify(t("offline")); }
+  render();
+}
+
+function sheetPlanPair(s) {
+  /* Which plan course a registered course is: every plan course still to take with the same hours, and Cancel. */
+  const c = s.course, title = t("planPairTitle", { x: s.name || c.name });
+  const nm = oneLang(c.choices, (x) => x.name_en, (x) => x.name_ar || x.name);
+  return { label: title, el: h("div", { class: "sheet-body" },
+    h("h2", { dir: "auto", text: title }),
+    h("p", { class: "info-text", dir: "auto", text: t("planPairHint") }),
+    c.choices.length ? c.choices.map((x) => h("button", { type: "button", class: "btn reg-move", onClick: () => planPair(c.portal_code, x.code) },
+      h("strong", { dir: "auto", text: nm(x) }),
+      h("span", { class: "muted small", dir: "ltr", text: `${x.code} · ${hours(x.hours)}` })))
+      : h("p", { class: "muted small", text: t("planPairNone") }),
+    h("button", { type: "button", class: "btn", onClick: closeSheet, text: t("cancel") })) };
+}
+
 function planParts(d, p, hoursKey) {
   /* The Degree plan's content, for yours and a friend's: progress, when they may graduate, next term's plan, what is
      still to take, this term's courses, placement exams. hoursKey: where the chosen number of hours is kept. */
@@ -362,8 +388,17 @@ function planParts(d, p, hoursKey) {
     parts.push(h("details", { class: "more", open: "open", "data-key": "nextTerm" }, h("summary", {}, t("nextTermTitle"), icon("down", 16)),
       h("p", { class: "foot", text: t("nextTermNote") }),
       // a course your registration calls by another name has that name in brackets
-      card({ class: "card list" }, ahead.map((c) => h("div", { class: "row slim" }, h("span", { class: "bullet next", "aria-hidden": "true" }),
-        rowText(c.also ? `${nm(c)} (${c.also})` : nm(c), prefs.lang === "ar" ? c.group_ar : c.group), h("span", { class: "end num", text: hours(c.hours) })))),
+      // an older name nothing ties to your plan: you say which plan course it is (yours only), or take a pair back
+      card({ class: "card list" }, ahead.map((c) => {
+        const ask = !c.paired && Array.isArray(c.choices);
+        const tie = hoursKey !== "planHours" ? null
+          : c.paired ? h("button", { type: "button", class: "mini-btn", onClick: () => planPair(c.portal_code, null), text: t("planUnpair") })
+          : ask ? h("button", { type: "button", class: "mini-btn", onClick: () => openSheet({ kind: "planpair", course: c, name: nm(c) }), text: t("planPairAsk") }) : null;
+        const sub = [prefs.lang === "ar" ? c.group_ar : c.group, c.paired ? t("planPaired") : "", ask ? t("planNotTied") : ""].filter(Boolean).join(" · ");
+        const text = rowText(c.also ? `${nm(c)} (${c.also})` : nm(c), sub);
+        if (tie) text.append(h("span", { class: "row-actions plan-tie" }, tie));
+        return h("div", { class: "row slim" }, h("span", { class: "bullet next", "aria-hidden": "true" }), text, h("span", { class: "end num", text: hours(c.hours) }));
+      })),
       h("p", { class: "foot", text: [t("leftAfterNext", { n: countOf(after, "hour") }),
         ...((d.completes_next || []).length ? [`${t("completesNext")}: ${d.completes_next.map((c) => (prefs.lang === "ar" ? c.title_ar : c.title)).join(" · ")}`] : [])].join(" · ") })));
   }

@@ -186,6 +186,22 @@ def test_nothing_starts_on_the_portal_without_a_confirm_sheet_and_a_clash_offers
     assert 'kind === "regclash"' in js and 'kind === "regconfirm"' in js
 
 
+def test_a_course_held_under_an_older_name_is_paired_from_a_sheet_and_a_locked_one_offers_nothing_to_press():
+    """A registered course the Degree plan cannot tie to the plan opens a sheet of the plan courses it may be (with
+    Cancel); the pair is sent from that sheet alone and can be taken back. On Register, a course you hold that the
+    app cannot change says so and has no button."""
+    js = app_js()
+    sheet = js[js.index("function sheetPlanPair("):js.index("function planParts(")]
+    assert "planPair(c.portal_code, x.code)" in sheet and 't("cancel")' in sheet and 't("planPairNone")' in sheet
+    send = js[js.index("async function planPair("):js.index("function sheetPlanPair(")]
+    assert 'action: "pair"' in send and 'loadTab("degree")' in send
+    parts = js[js.index("function planParts("):]
+    assert 'kind: "planpair"' in parts and "planPair(c.portal_code, null)" in parts and 'kind === "planpair"' in js
+    assert "const ask = !c.paired && Array.isArray(c.choices)" in parts, "a paired course offers taking it back, never the question"
+    courses = js[js.index("const locked = rows.some("):]
+    assert 't("regLockedHold")' in courses[:400] and "mine || locked ||" in courses[:800]
+
+
 def test_a_word_used_twice_in_a_sentence_is_filled_in_both_places():
     """"What should happen to {y}?" after "the same time as {y}": every place a name appears is filled, never a bare
     {y} on the screen. The app's own t() runs here, in node."""

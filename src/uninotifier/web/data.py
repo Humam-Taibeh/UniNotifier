@@ -394,7 +394,9 @@ def degree_of(plan: dict, semesters: list, names: Names, registered: dict | None
                  and str(c.get("code") or "") in registered and str(c.get("code") or "") not in placed]
         if ahead:
             next_term += [{**_course(c, names), "group": title, "group_ar": category["name"],
-                           "also": _other_name(registered[str(c.get("code"))], c)} for c in ahead]
+                           "also": _other_name(registered[str(c.get("code"))], c),
+                           **({"paired": True, "portal_code": registered[str(c.get("code"))].get("portal_code")}
+                              if registered[str(c.get("code"))].get("paired") else {})} for c in ahead]
             placed.update(str(c.get("code")) for c in ahead)
             counts = min(sum(float(c.get("hours") or 0) for c in ahead), left)   # an elective beyond the group's need adds nothing
             next_hours += counts
@@ -417,11 +419,29 @@ def degree_of(plan: dict, semesters: list, names: Names, registered: dict | None
     counted = progress["remaining"] - progress["after"]      # this term's hours that count (an extra elective does not)
     taken = {str(c.get("code") or "") for cat in plan["categories"] for c in cat["courses"]
              if c["status"] in degreeplan.DONE or c["status"] == "in_progress"}
+    still = [c for cat in plan["categories"] for c in cat["courses"] if c["status"] not in degreeplan.DONE
+             and c["status"] != "in_progress" and str(c.get("code") or "") not in placed and str(c.get("code") or "") not in registered]
+    # where the department of an older code went, from the courses you hold that are tied to the plan (0900… -> 1000…)
+    in_plan = {str(c.get("code") or "") for cat in plan["categories"] for c in cat["courses"]}
+    went: dict = {}
+    for code, row in registered.items():
+        old = str(row.get("portal_code") or "")
+        if old and old != code:
+            went.setdefault(old[:4], set()).add(code[:4])
     for code, row in registered.items():                      # registered, but in none of the groups still open
         if code not in placed and code not in taken:
             arabic = str(row.get("name") or code)
+            # an older name the app cannot tie to the plan: you may say which course of it this is (same hours), the
+            # courses of the department its code moved to first (an order, never a guess)
+            near = went.get(str(row.get("portal_code") or code)[:4], set())
+            choices = None if row.get("paired") or code in in_plan else sorted(
+                ({**_course(c, names)} for c in still if float(c.get("hours") or 0) == float(row.get("hours") or -1)),
+                key=lambda c: str(c.get("code") or "")[:4] not in near)
             next_term.append({"name": arabic, "name_ar": arabic, "name_en": names.en.get(code), "code": code,
-                              "hours": row.get("hours"), "status": "registered", "group": "", "group_ar": ""})
+                              "hours": row.get("hours"), "status": "registered", "group": "", "group_ar": "",
+                              "portal_code": row.get("portal_code") or code,
+                              **({"paired": True} if row.get("paired") else {}),
+                              **({"choices": choices} if choices is not None else {})})
     return {"available": True,
             "progress": {**{k: progress[k] for k in ("degree", "passed", "remaining", "term", "after", "failed")},
                          "term_counted": counted, "next": next_hours},

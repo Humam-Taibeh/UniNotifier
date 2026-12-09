@@ -702,7 +702,17 @@ university's system (`regdriver.py` is the only place that does), so it is off u
   name still names a course of the list (`_course_of`), that course is never added beside it. The app's page gets what
   you hold under the list's codes (`register.listed`: `rows` and `held` with `portal_code`/`portal_name` where they
   differ, `also_named` {list code: the schedule's other name}) and shows that name in brackets (`regName`); the look
-  file keeps the portal's own words. `held_back` (the study plan's training/project and military-science rules, which
+  file keeps the portal's own words. A locked course is listed under the list's code too (`locked: true`, from
+  `Pick.also`), so it counts as yours on Courses and says it can only be changed on the portal (`regLockedHold`, no
+  button; `_choose` refuses it). A held course no section, face or name ties to anything can be paired by you with a
+  course of your study plan (`pair`, `register._pair`: one you hold, a plan course still to take with the same hours
+  that you do not hold already, never one tied to another course; `plan` null takes it back, even once the course is
+  gone from the look). A pair is kept in its own file (`data/register_pairs.json`, `autoregister.PAIRS_FILE`), never
+  with the faces sections are tied by: `_split_held` keeps the course locked and only names it (`Pick.also` via
+  `paired_with`), so the planner counts it as held and never adds the plan course beside it, and no option or run
+  ever moves or drops it, even when the plan course is on the list at other times. It is listed under the plan's code
+  (`paired`), is no longer "missing" in the notes, and the options are worked out again (`_replan`, which does nothing
+  before choices are saved or while a look runs: the next look shows it then). `held_back` (the study plan's training/project and military-science rules, which
   the portal's list does not apply) takes away Choose and Watch, and `_choose` refuses them too.
 - **Look first**: `python -m uninotifier.tools.register plan` opens the page without changing anything and prints
   the best options. `arm`, `disarm` and `stop` do what they say.
@@ -1148,7 +1158,11 @@ a first visit is drawn whole. `web_smoke` checks all of this with motion on. Eac
   codes via `register.listed`, else matched to the plan by name in `_in_plan`; nothing new asked of the portal) show
   between this term and what is still to take, which no longer lists them, each in its group with the schedule's
   other name in brackets (`also`); a group they
-  finish says so, and the hours left after next term are given. A course taken now or passed is never next term, so a
+  finish says so. One the plan does not have carries `choices` (plan courses still to take with its hours, none
+  placed or registered, and only for a course that is not one of the plan's; first those of the department its
+  code's department moved to, as the other courses you hold
+  under older codes show: an order, never a guess), says *Not tied to your study plan*, and its *Which plan course?* sheet pairs it (`pair`, see Register's Names); a paired one
+  says so and can be taken back, and the hours left after next term are given. A course taken now or passed is never next term, so a
   look from this term's add and drop adds nothing. A list you open or close stays so when the screen is drawn anew
   and when you come back (`keepLists`, by screen and list); opening pours it in, closing folds it away.
 - **Reminders**: today's and later ones (✏️ change the words or the time — `reminders.update`, as Slack's Edit: a

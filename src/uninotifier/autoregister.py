@@ -41,6 +41,10 @@ log = logging.getLogger("uninotifier")
 GOAL_FILE = paths.DATA / "register_goal.json"
 STATE_FILE = paths.DATA / "register_state.json"
 ALIASES_FILE = paths.DATA / "register_aliases.json"
+# a course you hold under an older name that nothing ties to the list, paired by you with a course of your study plan:
+# {plan code: {"code": the schedule's code, "name": its name}}. Kept apart from the faces above on purpose: a pair only
+# says which course it is (held, never added beside it), never which section, so the helper never changes it
+PAIRS_FILE = paths.DATA / "register_pairs.json"
 STOP_FILE = paths.DATA / "register_stop"
 HISTORY_FILE = paths.DATA / "register_history.json"       # what the helper did, newest last (HISTORY_KEEP entries)
 HISTORY_KEEP = 40
@@ -193,6 +197,12 @@ def _course_of(row: rs.Registered, offers: list, aliases: dict) -> str:
                  or rp.same_course(row.code, row.name, o.code, o.name)), "")
 
 
+def paired_with(code: str, pairs: dict | None = None) -> str:
+    """The course of your study plan you said a schedule row's code stands for (PAIRS_FILE), "" when none."""
+    pairs = _read(PAIRS_FILE) if pairs is None else pairs
+    return next((k for k, v in pairs.items() if isinstance(v, dict) and v.get("code") == code), "")
+
+
 def _learn_ties(rows: list, offers: list, aliases: dict) -> None:
     """A row under a code no course of the list has, that only ONE section of the list can be (the same number, times,
     room and hours: a room on both sides, so two room-less twins at the same times never decide it), is that course's
@@ -221,14 +231,17 @@ def _split_held(rows: list, offers: list, aliases: dict) -> tuple:
     broken = {row.code for row, offer, section in ties if offer is None or not row.slots or not section.slots}
     held: dict = {}
     locked: dict = {}
+    pairs = _read(PAIRS_FILE) if broken else {}
     for row, offer, section in ties:
         if row.code not in broken:
             held.setdefault(offer.code, [offer, row.hours or offer.hours, []])[2].append(section)
         else:
             entry = locked.setdefault(row.code, [row, row.hours, [], ""])
             entry[2].append(_as_section(row))
-            # the course of the list it is, even when no section ties it: never added a second time beside it
-            entry[3] = entry[3] or (offer.code if offer is not None else _course_of(row, offers, aliases))
+            # the course of the list it is, even when no section ties it: never added a second time beside it (or the
+            # course of your plan you paired it with: a name only, it stays locked)
+            entry[3] = entry[3] or (offer.code if offer is not None else _course_of(row, offers, aliases)) \
+                or paired_with(row.code, pairs)
     return ([rp.Pick(o.code, o.name, hours, tuple(sections), "held") for o, hours, sections in held.values()],
             [rp.Pick(r.code, r.name, hours, tuple(sections), "locked", also) for r, hours, sections, also in locked.values()])
 
