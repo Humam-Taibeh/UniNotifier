@@ -318,7 +318,7 @@ function num(value) {
 function modeText(mode, place) {
   if (/online/i.test(mode || "")) return t("online");
   if (/activity/i.test(mode || "")) return t("activity");
-  return place || t("onCampus");
+  return place ? String(place).replace(/^Room\s+/, t("roomWord") + " ") : t("onCampus");     // "Room 9147" is "قاعة 9147" in Arabic
 }
 
 function modeClass(mode) {

@@ -716,3 +716,39 @@ def test_a_tap_through_every_screen_found_these_and_each_holds():
     assert gpa.plan(courses, 80, "semester")["semester"] is not None, "a target still to reach keeps its pace"
     for key in ("pickSooner", "quizFill", "markPair", "typeTarget", "eachVaries"):
         assert js.count(f"{key}:") >= 2 and f'"{key}"' in js, key
+
+
+def test_the_real_record_and_moodle_read_through_the_app_found_these_and_each_holds():
+    """Read against the portal and Moodle themselves: Attendance said "a course is close" over a course already past
+    its limit; Me said "57 / 133 hours done · 58 left" where 58 is what is left after this term (133 - 57 is 76)."""
+    import json
+    import shutil
+    import subprocess
+    js = app_js()
+    node = shutil.which("node")
+    assert node
+    part = js[js.index("function attendanceHead("):].split("\n}\n", 1)[0] + "\n}\n"
+    ok, last, limit, over = ({"count": c, "state": s} for c, s in ((1, "ok"), (4, "last"), (5, "limit"), (7, "deprived")))
+    calls = [[ok], [ok, ok], [ok, last], [ok, limit, over], [over, over], [over, over, over, limit]]
+    done = subprocess.run([node, "-"], input=part + f"console.log(JSON.stringify({json.dumps(calls)}.map(attendanceHead)));",
+                          capture_output=True, text=True, encoding="utf-8", timeout=180)
+    assert done.returncode == 0, done.stderr
+    assert json.loads(done.stdout) == [
+        ["attendanceSum1", {"n": 1}], ["attendanceSum", {"n": 2}], ["attendanceClose", {"n": 5}],
+        ["attendanceOver1", {"n": 13, "k": 1}], ["attendanceOver2", {"n": 14, "k": 2}],
+        ["attendanceOver", {"n": 26, "k": 3}]]
+    for key in ("attendanceOver1", "attendanceOver2", "attendanceOver", "hoursDoneAfter"):
+        assert js.count(f"{key}:") == 2, key
+    assert 't(deg.term > 0 ? "hoursDoneAfter" : "hoursDone"' in js and 't(deg.term > 0 ? "hoursLeftAfter" : "hoursLeft"' in js
+    assert "planSub" not in js, "the line that said 'next term' for what is left after this one"
+
+    # the Arabic app said "Room 9147": the timetable's own short form is put in the app's language
+    part = js[js.index("function modeText("):].split("\n}\n", 1)[0] + "\n}\n"
+    words = "const t = (k) => ({ roomWord: 'قاعة', onCampus: 'بالجامعة', online: 'أونلاين', activity: 'نشاط' })[k];"
+    calls = ("[modeText('In-Person', 'Room 9147'), modeText('Blended', 'Room م9135'), modeText('Online', 'Room 1'),"
+             " modeText('In-Person', ''), modeText('In-Person', 349)]")
+    done = subprocess.run([node, "-"], input=words + part + f"console.log(JSON.stringify({calls}));",
+                          capture_output=True, text=True, encoding="utf-8", timeout=180)
+    assert done.returncode == 0, done.stderr
+    assert json.loads(done.stdout) == ["قاعة 9147", "قاعة م9135", "أونلاين", "بالجامعة", "349"]
+    assert js.count("roomWord:") == 2
