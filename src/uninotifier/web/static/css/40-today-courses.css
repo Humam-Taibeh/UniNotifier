@@ -126,6 +126,7 @@
 .feed-more { align-self: flex-start; min-height: 30px; padding: 0; font-size: 13px; font-weight: 600; color: var(--accent); }
 .feed-more[hidden] { display: none; }
 .feed .row-actions { margin-top: 4px; }
+.plan-tie { margin-top: 6px; }
 .feed-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; margin: 0 0 -6px; min-height: 8px; }
 .feed-actions .text-btn { min-height: 34px; font-size: 13px; }
 .feed-actions .feed-remind { margin-inline-start: auto; width: 34px; height: 34px; margin-inline-end: -6px; }

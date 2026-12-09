@@ -377,6 +377,96 @@ def test_saving_your_choices_redraws_the_options_at_once_and_keeps_the_week_you_
         restore(keep)
 
 
+def test_a_course_held_under_an_older_name_is_yours_and_can_be_paired_with_its_plan_course():
+    """The portal's schedule names some courses by the old study plan. One whose section is not on the list was shown
+    on Register as a course you could take (it is yours), and one whose old name is not the plan's was "still to take"
+    in the Degree plan and "missing" in Register. Now the first is yours (shown under the list's code, nothing to press:
+    change it on the portal), and the second can be paired by you, once, with a plan course of the same hours."""
+    from types import SimpleNamespace
+    from uninotifier.web import data, register
+    keep = sandbox()
+    kept = (register.LOOK_FILE, regdriver.Session, data._transcript_plan)
+    register.LOOK_FILE = autoregister.GOAL_FILE.parent / "look.json"
+    course = lambda code, name, status="open", hours=3.0: {"code": code, "name": name, "hours": hours, "status": status, "prereqs": []}  # noqa: E731
+    plan = {"categories": [{"name": "متطلبات تخصص (اجبارية)", "required": 12.0, "passed": 0.0, "remaining": 12.0, "courses": [
+        course("1000001", "Course A"), course("1000011", "Course K"), course("2000015", "Course Z"), course("1000012", "Course P"),
+        course("1000013", "Course Q", hours=1.0), course("1000014", "Course Done", "passed")]}]}
+    data._transcript_plan = lambda: (plan, time.time())
+    offers = [offer("1000001", "Course A", sec("1", "[ 08:00_09:30 ] ح (و) ث (و)")),
+              offer("1000011", "Course K", sec("2", "[ 09:30_11:00 ] ن (و) ر (و)"))]
+    held = [rs.Registered("1000001", "Course A", 3.0, "1", "نظري", True, offers[0].activities["نظري"][0].slots, "room"),
+            rs.Registered("0900011", "Course K", 3.0, "1", "نظري", True, rs.parse_slots("[ 11:00_12:30 ] ح (و) ث (و)"), "r"),
+            rs.Registered("0900012", "Old Optimisation", 3.0, "1", "نظري", True, rs.parse_slots("[ 14:00_15:30 ] ح (و) ث (و)"), "r")]
+    wants = [{"code": c, "name": n} for c, n in (("1000001", "Course A"), ("1000011", "Course K"), ("1000012", "Course P"))]
+    try:
+        page = regsim.SimPortal(offers, hours=(3, 18))
+        page.rows = page.hold = list(held)
+        look = _look({"wants": wants, "hours": [9, 9], "mode": "fill"}, page)
+        shown = register.screen()["look"]
+        k = next((r for r in shown["rows"] if r.get("portal_code") == "0900011"), None)
+        assert k and k["code"] == "1000011" and k["locked"] is True, shown["rows"]
+        assert {"code": "1000011", "section": "1", "activity": "نظري"} in shown["held"], "Course K is yours on Register"
+        answer, problem = register.act({"action": "choose", "code": "1000011", "section": "2", "activity": "نظري", "keep": True})
+        assert "could not read all of it" in problem, problem
+        assert any(m["want"] == "Course P" for m in look["missing"]), "before: Course P is missing"
+
+        names = SimpleNamespace(en={}, ar={}, ar_by_en={})
+        degree = data.degree_of(plan, [], names, data._registered_next())
+        old = next(c for c in degree["next_term"] if c.get("portal_code") == "0900012")
+        assert old["status"] == "registered" and [c["code"] for c in old["choices"]] == ["1000012", "2000015"], \
+            "only plan courses still to take with the same hours (not a passed one, not a 1-hour one, not Course K), " \
+            "the department 0900… moved to (Course K: 0900011 -> 1000011) first"
+        assert any(c["code"] == "1000012" for g in degree["groups"] for c in g["courses"])
+
+        for bad, why in ((("0900012", "1000013"), "other hours"), (("0900012", "1000014"), "still to take"),
+                         (("0999999", "1000012"), "not a course you hold"), (("1000001", "1000012"), "already knows"),
+                         (("0900012", "1000011"), "hold that course already"), (("0900011", "1000012"), "already knows")):
+            assert why in register.act({"action": "pair", "code": bad[0], "plan": bad[1]})[1], why
+        assert not autoregister.PAIRS_FILE.exists() and not autoregister._read(autoregister.ALIASES_FILE).get("1000012")
+        assert register.act({"action": "pair", "code": "0900012", "plan": "1000012"})[1] == "", "no choices saved yet: still paired"
+        assert register.act({"action": "pair", "code": "0900012", "plan": None})[1] == ""
+        assert not register.act({"action": "save", "goal": {"wants": wants, "hours": [9, 9], "mode": "fill"}})[1]
+        answer, problem = register.act({"action": "pair", "code": "0900012", "plan": "1000012"})
+        assert not problem, problem
+        degree = data.degree_of(plan, [], names, data._registered_next())
+        paired = next(c for c in degree["next_term"] if c["code"] == "1000012")
+        assert paired["paired"] is True and paired["also"] == "Old Optimisation" and paired["portal_code"] == "0900012"
+        assert not any(c["code"] == "1000012" for g in degree["groups"] for c in g["courses"]), "no longer still to take"
+        assert not any(m["want"] == "Course P" for m in autoregister._read(register.LOOK_FILE)["missing"]), \
+            "Register no longer says it is missing"
+        assert "1000012" not in autoregister._read(autoregister.ALIASES_FILE), "a pair is never a face sections are tied by"
+        assert register.act({"action": "pair", "code": "0900012", "plan": None})[1] == ""
+        degree = data.degree_of(plan, [], names, data._registered_next())
+        assert any(c["code"] == "1000012" for g in degree["groups"] for c in g["courses"]), "taken back: still to take again"
+        assert any(m["want"] == "Course P" for m in autoregister._read(register.LOOK_FILE)["missing"]), "and missing again"
+        assert register.act({"action": "pair", "code": "0900012", "plan": "1000012"})[1] == ""
+
+        # Course P is on the list too, at other times: the course you hold stays exactly as it is (locked, paired), no
+        # option moves or drops it, and nothing adds Course P beside it
+        offers.append(offer("1000012", "Course P", sec("1", "[ 09:30_11:00 ] ح (و) ث (و)"), sec("2", "[ 12:30_14:00 ] ن (و) ر (و)")))
+        page = regsim.SimPortal(offers, hours=(3, 18))
+        page.rows = page.hold = list(held)
+        look = _look({"wants": wants, "hours": [9, 12], "mode": "improve"}, page)
+        snapshot = register._from_look(look, autoregister.load_goal()[0])
+        assert [(p.code, p.also) for p in snapshot.locked] == [("0900011", "1000011"), ("0900012", "1000012")], snapshot.locked
+        assert "1000012" not in {p.code for p in snapshot.held}
+        touched = [c for o in look["options"] for c in o["changes"] if c["code"] in ("1000012", "0900012")]
+        assert look["options"] and not touched, touched
+        p_row = next(r for r in register.screen()["look"]["rows"] if r.get("portal_code") == "0900012")
+        assert p_row["code"] == "1000012" and p_row["locked"] is True and p_row["paired"] is True, p_row
+        degree = data.degree_of(plan, [], names, data._registered_next())
+        assert next(c for c in degree["next_term"] if c["code"] == "1000012").get("paired") is True, "and can be taken back"
+        assert all("choices" not in c for c in degree["next_term"] if c["code"] in {"1000001", "1000011", "1000012"}), \
+            "a plan course is never asked about"
+
+        # a pair of a course no longer in the look can still be taken back
+        autoregister.PAIRS_FILE.write_text(json.dumps({"1000012": {"code": "0888888", "name": "Gone"}}), encoding="utf-8")
+        assert register.act({"action": "pair", "code": "0888888", "plan": None})[1] == "" and autoregister._read(autoregister.PAIRS_FILE) == {}
+    finally:
+        register.LOOK_FILE, regdriver.Session, data._transcript_plan = kept
+        restore(keep)
+
+
 def _each_run_makes_its_option(look, held):
     """Every option to register now, run as the helper would (the goal of a yes, the portal's most hours): the week
     the run ends with is exactly the one the option shows. When each drop happens is checked by the drops_now asserts."""

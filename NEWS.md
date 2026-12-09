@@ -4,6 +4,10 @@ What is new, in plain words, for the people who use UniNotifier. The bot shows t
 does not have yet when it tells its owner that a new version is ready (newest first; one entry is
 `## YYYY-MM-DD — Title`, then the text). The full list of changes is in [CHANGELOG.md](CHANGELOG.md).
 
+## 2026-12-09 — A course you hold is never "still to take"
+- **Courses under an old name**: the portal's schedule still calls some courses by the old study plan. Register now shows them as yours, and says when one can only be changed on the portal.
+- **Tell the app which course it is**: when the app cannot tie an old name to your plan, the Degree plan's Next term shows *Which plan course?*. Pick it once and the course stops showing as still to take, in the Degree plan and in Register. You can take it back.
+
 ## 2026-12-09 — Register's buttons do what they say
 - **Swap stays**: the week you build on Courses no longer disappears when the app checks the portal again by itself.
 - **Fewer hours works**: choose 12 hours while you hold 18 and Register shows 12-hour weeks, each saying which course it drops.

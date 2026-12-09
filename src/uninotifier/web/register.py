@@ -622,12 +622,17 @@ def _choices(snapshot: autoregister.Snapshot, waiting: bool = False) -> dict:
     options = [(s, {**o, "key": _key(_pins(s.picks))}) for s, o in options]
     short = bool(weeks) and weeks[0].hours < least      # even the best week you can take now has fewer hours than asked
     mine = sum(p.hours for p in snapshot.held) + sum(p.hours for p in snapshot.locked)
+    # a course you hold under an older name (tied by name, or paired by you) is never "missing": you have it
+    rows = {r.code for r in snapshot.rows}
+    yours = {k for k, v in autoregister._read(autoregister.ALIASES_FILE).items() if isinstance(v, dict) and v.get("code") in rows}
+    yours |= {p.also for p in snapshot.locked if p.also}
+    have = {w.name or w.code for w in snapshot.goal.wants if w.code in yours}
     return {"options": [o for _, o in options], "pins": [_pins(s.picks) for s, _ in options],
             "help": [] if waiting or (weeks and not short) else _suggestions(snapshot, snapshot.goal, short),
             "asked": [least, snapshot.goal.hours_max],
             # in fill mode the options that come down to your hours drop a course only if you say yes to one
             "over": mine if snapshot.goal.mode == "fill" and mine > snapshot.goal.hours_max else None,
-            "missing": [{"want": m.want, "reason": _words(m.reason)} for m in snapshot.plan.missing]}
+            "missing": [{"want": m.want, "reason": _words(m.reason)} for m in snapshot.plan.missing if m.want not in have]}
 
 
 def _from_look(look: dict, goal: rp.Goal) -> autoregister.Snapshot:
@@ -652,7 +657,11 @@ def _replan() -> None:
     if problem or _state["looking"]:
         return
     try:
-        snapshot = _from_look(look, autoregister.load_goal()[0])
+        goal = autoregister.load_goal()[0]
+    except autoregister.GoalError:                      # no choices saved yet: the look's options stand
+        return
+    try:
+        snapshot = _from_look(look, goal)
         before = dict(look)
         look.update(_choices(snapshot))
         look.pop("draft", None)
@@ -764,9 +773,14 @@ def listed(look: dict) -> tuple:
     study plan's): the schedule the portal shows names some courses by an older code and title, so a course you hold
     would otherwise look like one you do not. Tied as the helper ties them (autoregister._tie: the code, the name, else
     the same section at the same times). A row nothing ties stays as the portal wrote it; one that changed keeps
-    portal_code and portal_name. also: {list code: the schedule's other name} where the two names differ. Reads the
-    look only and never fails: the rows as they were when the look cannot be read."""
+    portal_code and portal_name. also: {list code: the schedule's other name} where the two names differ. A course the
+    app cannot change from here (`locked`: its section is not on the list) is still shown under the list's code when
+    it is that course (by name or a face learned), so it is never offered as one you could take; and one you paired
+    with a course of your study plan yourself (pair, autoregister.PAIRS_FILE) is shown under the plan's code
+    (`paired`). Reads the look only
+    and never fails: the rows as they were when the look cannot be read."""
     raw = [r for r in look.get("rows") or [] if isinstance(r, dict)]
+    locked_as: dict = {}
     try:
         offers = regsim.catalog_from_dict(look.get("catalog"))
         aliases = autoregister._read(autoregister.ALIASES_FILE)
@@ -777,6 +791,12 @@ def listed(look: dict) -> tuple:
         held_picks, locked_picks = autoregister._split_held(parsed, offers, aliases)
         whole, kept = {p.code for p in held_picks}, {p.code for p in locked_picks}
         ties = [o if o is not None and o.code in whole and r.code not in kept else None for r, o in zip(parsed, ties)]
+        names = {o.code: o.name for o in offers}
+        pairs = autoregister._read(autoregister.PAIRS_FILE)
+        for p in locked_picks:              # all of the course's rows together, under one code: never split in two
+            if p.also:
+                paired = isinstance(pairs.get(p.also), dict) and pairs[p.also].get("code") == p.code
+                locked_as[p.code] = (p.also, names.get(p.also, p.name), paired)
     except (ValueError, TypeError, KeyError, AttributeError) as e:
         log.info("Register page: the courses you hold could not be tied to the course list (%s)", type(e).__name__)
         ties = [None] * len(raw)
@@ -784,7 +804,13 @@ def listed(look: dict) -> tuple:
     for row, offer in zip(raw, ties):
         shown = dict(row)
         other = str(row.get("name") or "")
-        if offer is not None and offer.code != row.get("code"):
+        if offer is None and row.get("code") in locked_as:
+            code, name, paired = locked_as[row.get("code")]
+            shown.update(code=code, name=name, portal_code=row.get("code"), portal_name=other, locked=True,
+                         **({"paired": True} if paired else {}))
+            if other and rp.norm(name) != rp.norm(other):
+                also[code] = other
+        elif offer is not None and offer.code != row.get("code"):
             shown.update(code=offer.code, name=offer.name, portal_code=row.get("code"), portal_name=other)
             if other and rp.norm(offer.name) != rp.norm(other):        # brackets only for a course under another code
                 also[offer.code] = other
@@ -1303,6 +1329,56 @@ def _practice(request: dict) -> tuple:
         return None, str(e)
 
 
+def _pair(request: dict) -> tuple:
+    """A course you hold that the portal's schedule names by an older code and title that nothing ties to your study
+    plan (no section of it on the course list, another name): you say which course of the plan it is, and it counts as
+    that one (Degree plan, Register, the helper never adding it a second time beside it). Kept in its own file
+    (autoregister.PAIRS_FILE), never with the faces the helper ties sections by: the course stays as you hold it, never
+    moved or dropped because of a pair. `plan` None takes your pair back (also once the course is gone from the look).
+    Only a course you hold that nothing ties yet, only a plan course still to take with the same hours that you do not
+    hold already, and never one paired with another course."""
+    look = autoregister._read(LOOK_FILE)
+    code, plan_code = request.get("code"), request.get("plan")
+    if not isinstance(code, str) or not (plan_code is None or isinstance(plan_code, str)):
+        return None, "That course is not known."
+    pairs = autoregister._read(autoregister.PAIRS_FILE)
+    mine = [k for k, v in pairs.items() if isinstance(v, dict) and v.get("code") == code]
+    if plan_code is None:
+        for k in mine:
+            pairs.pop(k)
+        fileio.write_json_atomic(autoregister.PAIRS_FILE, pairs)
+        log.info("Register page: a pair of course names you made was taken back")
+        _replan()                                   # the course is "missing" again in a recent look's notes
+        return screen(), ""
+    row = next((r for r in look.get("rows") or [] if isinstance(r, dict) and r.get("code") == code), None)
+    if row is None:
+        return None, "That is not a course you hold."
+    from uninotifier.web import data
+    plan = data._transcript_plan()[0] or {}
+    course = next((c for cat in plan.get("categories") or [] for c in cat.get("courses") or []
+                   if isinstance(c, dict) and str(c.get("code")) == plan_code), None)
+    if course is None or course.get("status") in ("passed", "exempt", "in_progress"):
+        return None, "That is not a course of your plan still to take."
+    if float(course.get("hours") or 0) != float(row.get("hours") or -1):
+        return None, "That course has other hours: it cannot be the same course."
+    other = pairs.get(plan_code)
+    if isinstance(other, dict) and other.get("code") not in (None, code):
+        return None, "That course of your plan is already tied to another course you hold."
+    aliases = autoregister._read(autoregister.ALIASES_FILE)
+    offers, held_row = regsim.catalog_from_dict(look.get("catalog")), _row_from_dict(row)
+    if autoregister._tie(held_row, offers, aliases)[0] is not None or autoregister._course_of(held_row, offers, aliases):
+        return None, "The app already knows which course that is."
+    if any(r.get("code") == plan_code and r.get("portal_code", r.get("code")) != code for r in listed(look)[0]):
+        return None, "You hold that course already."
+    for k in mine:
+        pairs.pop(k)
+    pairs[plan_code] = {"code": code, "name": str(row.get("name") or "")}
+    fileio.write_json_atomic(autoregister.PAIRS_FILE, pairs)
+    log.info("Register page: a course you hold was paired with a course of your study plan")
+    _replan()                                       # a recent look's options and notes know it at once
+    return screen(), ""
+
+
 def act(request: dict) -> tuple:
     """(answer, problem)"""
     action = request.get("action")
@@ -1333,6 +1409,8 @@ def act(request: dict) -> tuple:
         return _approve()
     if action == "practice":
         return _practice(request)
+    if action == "pair":
+        return _pair(request)
     return None, "Unknown action."
 
 

@@ -60,8 +60,11 @@ function regSectionRow(d, c, sec, held, holding) {
     note.clash.forEach((x) => warn.push(t("regClashNote", { x: regName(x.code, x.name) })));
     note.breaks.forEach((x) => warn.push(t("regBreaks", { x: regRuleWords(x) })));
   }
-  // a course you hold is "registered already" on the portal's list: its other sections still move or are watched
-  const action = mine || (c.allowed === false && !holding) ? null : sec.open ? (holding ? t("regSwapTo", { s: sec.number }) : t("regChoose"))
+  // a course you hold is "registered already" on the portal's list: its other sections still move or are watched,
+  // unless the section you hold is not on the list (locked): the app cannot move it, the portal can
+  const locked = rows.some((r) => r.code === c.code && r.locked);
+  if (locked && !mine) warn.push(t("regLockedHold"));
+  const action = mine || locked || (c.allowed === false && !holding) ? null : sec.open ? (holding ? t("regSwapTo", { s: sec.number }) : t("regChoose"))
     : sec.seats === 0 ? t("regWatchIt") : t("regWatchForOpen");
   return h("div", { class: "reg-sec" + (mine ? " mine" : "") },
     h("div", { class: "reg-sec-top" },

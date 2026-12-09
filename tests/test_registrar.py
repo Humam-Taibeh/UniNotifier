@@ -249,10 +249,10 @@ def sandbox():
     """Throw-away files for the helper's goal, state, aliases and stop file."""
     folder = Path(tempfile.mkdtemp())
     keep = (autoregister.GOAL_FILE, autoregister.STATE_FILE, autoregister.ALIASES_FILE, autoregister.STOP_FILE,
-            autoregister.APPROVAL_FILE)
+            autoregister.APPROVAL_FILE, autoregister.PAIRS_FILE)
     autoregister.GOAL_FILE, autoregister.STATE_FILE = folder / "goal.json", folder / "state.json"
     autoregister.ALIASES_FILE, autoregister.STOP_FILE = folder / "aliases.json", folder / "stop"
-    autoregister.APPROVAL_FILE = folder / "approved.json"
+    autoregister.APPROVAL_FILE, autoregister.PAIRS_FILE = folder / "approved.json", folder / "pairs.json"
     _HISTORY.append(autoregister.HISTORY_FILE)
     autoregister.HISTORY_FILE = folder / "history.json"
     return keep
@@ -265,7 +265,7 @@ def restore(keep):
     if _HISTORY:
         autoregister.HISTORY_FILE = _HISTORY.pop()
     (autoregister.GOAL_FILE, autoregister.STATE_FILE, autoregister.ALIASES_FILE, autoregister.STOP_FILE,
-     autoregister.APPROVAL_FILE) = keep
+     autoregister.APPROVAL_FILE, autoregister.PAIRS_FILE) = keep
 
 
 def test_the_helper_registers_the_plan_confirms_it_and_checks_the_result():
@@ -616,7 +616,7 @@ def test_every_rehearsal_plays_out_and_touches_no_real_file():
     keep = sandbox()
     try:
         files = (autoregister.GOAL_FILE, autoregister.STATE_FILE, autoregister.ALIASES_FILE, autoregister.STOP_FILE,
-                 autoregister.APPROVAL_FILE)
+                 autoregister.APPROVAL_FILE, autoregister.PAIRS_FILE)
         seen = {}
         for scenario, _, _ in regsim.SCENARIOS:
             result = regsim.rehearse(REHEARSAL_GOAL, scenario)
@@ -624,7 +624,7 @@ def test_every_rehearsal_plays_out_and_touches_no_real_file():
             assert result["id"] == scenario and result["messages"] and result["ended"] and isinstance(result["did"], list)
             assert all("rehearsal-password" not in m for m in result["messages"]), "the password is never in a message"
             assert (autoregister.GOAL_FILE, autoregister.STATE_FILE, autoregister.ALIASES_FILE, autoregister.STOP_FILE,
-                    autoregister.APPROVAL_FILE) == files, \
+                    autoregister.APPROVAL_FILE, autoregister.PAIRS_FILE) == files, \
                 "the real file names are put back"
             assert not any(f.exists() for f in files), "a rehearsal writes nothing where the helper keeps its real files"
             assert not autoregister.HISTORY_FILE.exists(), "nor in the history of what it did"
