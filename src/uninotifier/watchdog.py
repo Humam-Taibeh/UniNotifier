@@ -92,12 +92,14 @@ def accepted_text(names: list[str]) -> str:
             " has read the same way for 3 days, so its removed items are taken as really removed.")
 
 
-def review(state: dict, gone: list[str], findings: list[str], courses: dict, now: float) -> tuple[list[str], list[str]]:
+def review(state: dict, gone: list[str], findings: list[str], courses: dict, now: float,
+           skipped: list[str] | tuple = ()) -> tuple[list[str], list[str]]:
     """Track how long each course has been read short (state is saved["layout"]).
-    Returns (course ids still to protect, names accepted as the new normal now)."""
+    Returns (course ids still to protect, names accepted as the new normal now). `skipped`: courses whose page did not
+    load this run: not read, so their clock is neither reset nor moved on."""
     since = state.setdefault("short_since", {})
     for cid in list(since):
-        if cid not in gone:
+        if cid not in gone and cid not in skipped:
             del since[cid]                                  # reads normally again
     protect, accepted = [], []
     for cid in gone:

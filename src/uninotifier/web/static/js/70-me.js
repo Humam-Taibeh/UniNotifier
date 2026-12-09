@@ -19,12 +19,12 @@ function viewMe(d) {
     h("div", { class: "stat" }, h("b", { class: "num", text: fmtNumber(g.cumulative, 2) }),     // two lines, like its neighbour
       h("span", { class: "cap" }, t("gpaNow"), gpaKnown ? " · " : "", ofFour(g.cumulative))),
     h("div", { class: "stat" }, h("b", { class: "num", dir: "ltr" }, deg ? String(deg.passed) : "—", deg ? h("small", { text: ` / ${deg.degree}` }) : null),
-      h("span", { text: deg ? t("hoursDone", { n: left }) : t("notYet") }))), 1);
+      h("span", { text: deg ? t(deg.term > 0 ? "hoursDoneAfter" : "hoursDone", { n: left }) : t("notYet") }))), 1);
   const list = (items) => card({ class: "card list" }, items.map(([name, sub]) =>
     row({ href: "#" + name }, h("span", { class: "tile" }, icon(name, 18)), rowText(t(name), sub), chevron())));
   return h("div", { class: "page narrow" }, head, who, stats,
     enter(h("section", { class: "stack" }, h("h2", { class: "group-title", text: t("meAcademic") }),
-      list([["plan", left !== null ? t("planSub", { n: left }) : t("notYet")], ["record", t("recordSub")]])), 2),
+      list([["plan", left !== null ? t(deg.term > 0 ? "hoursLeftAfter" : "hoursLeft", { n: left }) : t("notYet")], ["record", t("recordSub")]])), 2),
     enter(h("section", { class: "stack" }, h("h2", { class: "group-title", text: t("meTools") }),
       list([["register", t("registerSub")], ["guest", t("guestSub")]])), 3),
     enter(list([["settings", t("settingsSub")]]), 4));
@@ -412,10 +412,17 @@ function viewReminders(d) {
   return h("div", { class: "page narrow" }, parts);
 }
 
+function attendanceHead(list) {
+  /* The line under Attendance: [string key, values]. A course over its limit is said as that, never as "close". */
+  const total = list.reduce((sum, a) => sum + a.count, 0);
+  const over = list.filter((a) => a.state === "deprived").length;
+  if (over) return [over === 1 ? "attendanceOver1" : over === 2 ? "attendanceOver2" : "attendanceOver", { n: total, k: over }];
+  if (list.some((a) => a.state !== "ok")) return ["attendanceClose", { n: total }];
+  return [total === 1 ? "attendanceSum1" : "attendanceSum", { n: total }];
+}
+
 function viewAttendance(w) {
-  const total = w.attendance.reduce((sum, a) => sum + a.count, 0);
-  const close = w.attendance.some((a) => a.state !== "ok");
-  const parts = [pageHead(t("attendance"), close ? t("attendanceClose", { n: total }) : total === 1 ? t("attendanceSum1") : t("attendanceSum", { n: total })), coursesSwitch()];
+  const parts = [pageHead(t("attendance"), t(...attendanceHead(w.attendance))), coursesSwitch()];
   let i = 1;
   if (w.question) parts.push(enter(attendCard(w.question, w.now), i++));
   parts.push(enter(h("section", { class: "stack" }, sectionTitle(t("everyCourse"), infoButton("everyCourse")),

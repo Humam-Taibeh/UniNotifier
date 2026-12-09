@@ -755,7 +755,7 @@ def test_the_last_automatic_messages_reach_the_phone_too():
             assert balance_flow.check_once() and last()["title"] == "Your balance changed"
 
             states = iter([{"slots": []}, {"slots": [{"day": "sun"}]}])
-            classtable.wanted, classtable.due, classtable.refresh = (lambda: True), (lambda now: True), (lambda now: True)
+            classtable.wanted, classtable.due, classtable.refresh = (lambda: True), (lambda now: True), (lambda now, unattended: True)
             classtable.load, classtable.checks_in = (lambda: next(states)), (lambda: False)
             classtable.summary = lambda slots, first, unclear=None, check_in=True: "🗓️ *Your timetable changed*\n\nSunday"
             classtable.send_picture = lambda token, chat_id: False

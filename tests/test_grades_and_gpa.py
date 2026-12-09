@@ -493,3 +493,74 @@ def test_retake_replacement_in_plan():
                 "no longer listed on the portal: cleared"
         finally:
             gpa.STATE_FILE = keep
+
+
+def test_a_term_registered_ahead_is_never_taken_for_this_term():
+    """Read on the real portal 2026-12-09: once next term is registered, the record lists it on top (six courses, no
+    marks) above the term in progress. Everything takes the newest block for this term, so Register planned the summer
+    (its 9-hour rule) for the term being registered, this term's retakes were next term's, and Finals Watch would have
+    read next term in January. Such a block is kept apart (data["ahead"]) until its term starts."""
+    from datetime import date
+    from uninotifier import gradebook, registration
+    from uninotifier.portal_pages import split_ahead, term_start
+
+    def course(code, mark=None):
+        return {"code": code, "name": code, "hours": 3.0, "mark": mark, "repeated": False,
+                "passed": None if mark is None else mark >= 50}
+    nxt = {"term": "Second semester 2026/2027", "average": None, "cumulative": 69.9,
+           "courses": [course("0900201"), course("0900202")]}                  # a retake of last year's fail
+    now = {"term": "First semester 2026/2027", "average": None, "cumulative": 69.9,
+           "courses": [course("0900101"), course("0900150")]}                  # a retake too
+    old = {"term": "Second semester 2025/2026", "average": 61.0, "cumulative": 69.9,
+           "courses": [course("0900150", 35.0), course("0900201", 40.0), course("0900110", 87.0)]}
+    record = [nxt, now, old]
+
+    assert registration.next_term(registration.latest_term(record))[0] == "Summer semester 2026/2027", "the bug"
+    kept, ahead = split_ahead(record, date(2026, 12, 9))
+    assert kept == [now, old] and ahead == [nxt]
+    assert registration.next_term(registration.latest_term(kept)) == ("Second semester 2026/2027", registration.REGULAR)
+    report = gradebook.season_report(kept, {})
+    assert report["term"] == "First semester 2026/2027"
+    assert {c["code"]: c["replaces"] for c in report["courses"] if c["replaces"] is not None} == {"0900150": 35.0}
+
+    finals = [nxt, {**now, "courses": [course("0900101", 77.0), course("0900150")]}, old]
+    assert split_ahead(finals, date(2027, 1, 25))[1] == [nxt], "finals: some marks out, next term still ahead"
+    done = [nxt, {**now, "courses": [course("0900101", 77.0), course("0900150", 81.0)]}, old]
+    assert split_ahead(done, date(2027, 2, 10))[1] == [nxt], "every mark out: still this term's until the next starts"
+    assert split_ahead(done, date(2027, 2, 15)) == (done, []), "the next term has started: it is this term"
+    begun = [{**nxt, "courses": [course("0900201", 66.0), course("0900202")]}, now, old]
+    assert split_ahead(begun, date(2026, 12, 9))[1] == [], "a block with a mark is never ahead"
+    assert split_ahead([nxt], date(2026, 12, 9)) == ([nxt], []), "a first term registered before it starts stays"
+    assert split_ahead([{**nxt, "term": "Semester"}, now], date(2026, 12, 9))[1] == [], "a name that is no term"
+    assert [term_start(t) for t in ("First semester 2026/2027", "Second semester 2026/2027",
+                                    "Summer semester 2026/2027")] == [date(2026, 9, 15), date(2027, 2, 15), date(2027, 7, 1)]
+
+    # a kept answer is split again when it is used: a copy kept before this has next term on top, and a term kept
+    # apart in December has started by March
+    from uninotifier.portal_pages import record_of
+    assert record_of({"semesters": record}, date(2026, 12, 9)) == [now, old], "an older copy"
+    assert record_of({"semesters": [now, old], "ahead": [nxt]}, date(2027, 3, 1)) == record, "the kept-apart term began"
+    assert record_of({"semesters": [now, "broken", old]}, date(2026, 12, 9)) == [now, old]
+
+    import json
+    from uninotifier import portal
+    from uninotifier.bot import portal_flow
+    far = {**nxt, "term": "Second semester 2099/2100"}               # ahead whatever the day the test runs
+    keep = portal_flow.CACHE_DIR
+    with tempfile.TemporaryDirectory() as tmp:
+        portal_flow.CACHE_DIR = Path(tmp)
+        try:
+            meta, png = portal_flow._cache_files("transcript")
+            png.write_bytes(b"PNG")
+            meta.write_text(json.dumps({"at": 1.0, "result": json.loads(portal_flow._content(portal.Result(
+                "transcript", True, data={"semesters": [far, now, old]})))}), encoding="utf-8")
+            result, _ = portal_flow.load_cached("transcript")
+            assert result.data["semesters"] == [now, old] and result.data["ahead"] == [far]
+            from uninotifier.web import data
+            keep_file, data.TRANSCRIPT_FILE = data.TRANSCRIPT_FILE, meta
+            try:
+                assert data._cached("transcript")[0]["data"]["semesters"] == [now, old], "the app's own read too"
+            finally:
+                data.TRANSCRIPT_FILE = keep_file
+        finally:
+            portal_flow.CACHE_DIR = keep

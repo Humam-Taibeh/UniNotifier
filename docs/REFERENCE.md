@@ -726,6 +726,20 @@ session survives 20 idle minutes but not 40, and the portal has never asked for 
 cookies end with the browser, so it has no "trusted device" to keep. An ended session simply
 signs in again. A guest look-up never uses or replaces your session.
 
+A term registered before it starts is listed on top of the transcript (no marks yet). It is kept apart from the record
+(`portal_pages.split_ahead`, `data["ahead"]`) until its term starts (`TERM_STARTS`: First 15 September, Second
+15 February, Summer 1 July), so the term in progress stays the newest block everything reads: Register plans the term
+after it, the retakes are its own, Finals Watch reads its marks.
+
+One account, one session: your own sign-in (on your phone) ends the bot's session, and the bot signing in ends yours.
+So a **watch** (registration, balance, the timetable, Finals Watch's own checks: `fetch_many(..., unattended=True)`)
+whose kept session answers with the sign-in form (another sign-in ended it) raises `PortalBusy` and **steps back** for
+30 minutes (`data/portal_step_back.json`): meanwhile no watch signs in, though one may still use a session that is
+alive; after it, a watch signs in again. A session that cannot be opened (the network, a maintenance page) is not a
+sign-in of yours: the watch goes on as before. A read you ask for (a button, a command) signs in as always. A session that ends part way through a read leaves the portal
+answering every address with its sign-in form at that same address: that form is never read as the page. A read you
+asked for signs in again once and opens the page again (a second end fails the read); a watch steps back.
+
 ### Finals Watch (`/finals`)
 
 While **finals mode** is on, the bot signs in every 15 minutes (`finals.py`) and tells you
@@ -862,7 +876,9 @@ unreadable for that run — its known items are kept, so nothing goes missing an
 announced twice later — and you get **🧩 Moodle looks different** (repeated at most every
 6 hours), then **✅ Moodle reads normally again**. A shortfall that lasts 3 days is taken
 as real (the instructor removed the items) and said so. An empty course list fails the run
-and leaves the state untouched.
+and leaves the state untouched. Only a course that was read is judged: one whose page did not load at all (a timeout,
+a reset connection) is not a changed page; it keeps its items, raises no alert, keeps its 3-day clock as it was, and
+holds back "reads normally again" until it is read.
 
 ### Alerts are recorded as they are sent
 

@@ -95,7 +95,7 @@ def report_layout(saved: dict, anomalies: list[str], accepted: list[str], now: f
     if anomalies:
         if now - layout.get("alerted_at", 0) >= watchdog.REPEAT_SECONDS and send_telegram(watchdog.alert_text(anomalies)):
             layout["alerted_at"] = now
-    elif layout.get("alerted_at"):
+    elif layout.get("alerted_at") and not layout.get("short_since"):    # a short course not read this run: not yet
         if send_telegram(watchdog.RECOVERED_TEXT):
             layout.pop("alerted_at", None)
     state.save_data(saved)

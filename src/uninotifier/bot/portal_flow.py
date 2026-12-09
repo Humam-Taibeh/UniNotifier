@@ -312,9 +312,17 @@ def load_cached(section: str) -> tuple[portal.Result, float] | None:
     meta, png = _cache_files(section)
     try:
         saved = json.loads(meta.read_text(encoding="utf-8"))
-        return portal.Result(**saved["result"], png=png.read_bytes()), float(saved["at"])
+        result = portal.Result(**saved["result"], png=png.read_bytes())
     except (OSError, ValueError, KeyError, TypeError):
         return None
+    if section == "transcript" and isinstance(result.data, dict) and result.data.get("semesters"):
+        from uninotifier.portal_pages import split_ahead
+        whole = [s for s in list(result.data.get("ahead") or []) + list(result.data["semesters"]) if isinstance(s, dict)]
+        result.data["semesters"], ahead = split_ahead(whole)          # as of today, not as of the read
+        result.data.pop("ahead", None)
+        if ahead:
+            result.data["ahead"] = ahead
+    return result, float(saved["at"])
 
 
 def _message_id(reply: dict) -> int | None:

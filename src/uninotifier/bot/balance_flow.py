@@ -18,8 +18,8 @@ TICK = 15                                   # seconds between looks at whether a
 def check_once() -> bool:
     """One unattended look at the balance. True when it was changed and you were told."""
     try:
-        result = portal.fetch_many(["balance"], lambda attempt, rejected: None)["balance"]     # no code can be asked for
-    except (maintenance.PortalUnavailable, portal.PortalError) as e:
+        result = portal.fetch_many(["balance"], lambda attempt, rejected: None, unattended=True)["balance"]   # no code
+    except (maintenance.PortalUnavailable, portal.PortalError) as e:      # PortalBusy too: you are signed in yourself
         log.info("Balance watch: the portal was not read (%s)", notifier.redact(str(e)))
         balance_watch.skipped()
         return False

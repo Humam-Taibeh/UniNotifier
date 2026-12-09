@@ -4,6 +4,13 @@ What is new, in plain words, for the people who use UniNotifier. The bot shows t
 does not have yet when it tells its owner that a new version is ready (newest first; one entry is
 `## YYYY-MM-DD — Title`, then the text). The full list of changes is in [CHANGELOG.md](CHANGELOG.md).
 
+## 2026-12-09 — Checked against the real portal
+- **The bot waits instead of signing you out of the portal**: when you sign in yourself, the watches wait 30 minutes instead of taking the session back from you every minute.
+- **A portal that drops the session mid-read no longer gives wrong answers** like "registration open" or "no grades".
+- **Next term, once you register it, stays next term**: Register, your retakes and Finals Watch keep to the term you are in.
+- **No false "Moodle looks different"** when Moodle is only slow.
+- **Clearer words**: Attendance says when a course is over the limit, Me says the hours left are after this term, and rooms are in Arabic.
+
 ## 2026-12-09 — Small fixes, button by button
 - **Need starts from the mark Grades shows**, and the GPA target says when the courses need different marks.
 - **Snooze moves a reminder an hour past its own time**, never earlier than you asked.

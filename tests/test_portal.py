@@ -1783,7 +1783,7 @@ def test_the_balance_watch_tells_you_only_when_the_balance_changed():
         notifier.send_message = lambda token, chat_id, text, rows=None, **k: sent.append(("text", text, rows)) or True
 
         def reads(total, png=b"PNG"):
-            portal.fetch_many = lambda sections, ask: {"balance": portal.Result("balance", True, png, [], {"balance": total}, [], [])}
+            portal.fetch_many = lambda sections, ask, unattended: {"balance": portal.Result("balance", True, png, [], {"balance": total}, [], [])}
 
         assert balance_watch.due(now=1e9) and balance_watch.load() == {}
         reads(1700.0)
@@ -1810,7 +1810,7 @@ def test_the_balance_watch_tells_you_only_when_the_balance_changed():
         reads(1800.0)
         assert balance_flow.check_once() is False and sent == [] and balance_watch.load()["total"] == 1800.0
         # the portal could not be read: nothing is said, the next look waits
-        def down(sections, ask):
+        def down(sections, ask, unattended):
             raise maintenance.PortalUnavailable("portal", "down")
         portal.fetch_many = down
         before = balance_watch.load()["checked"]
@@ -1837,7 +1837,7 @@ def test_an_unattended_balance_look_also_refreshes_the_copy_the_app_shows():
         notifier.send_message = lambda *a, **k: True
 
         def reads(total):
-            portal.fetch_many = lambda sections, ask: {"balance": portal.Result("balance", True, b"PNG", [], {"balance": total}, [], [])}
+            portal.fetch_many = lambda sections, ask, unattended: {"balance": portal.Result("balance", True, b"PNG", [], {"balance": total}, [], [])}
 
         reads(1227.5)
         balance_flow.check_once()
@@ -1845,7 +1845,7 @@ def test_an_unattended_balance_look_also_refreshes_the_copy_the_app_shows():
         reads(0.0)                                                                       # paid: the app must say 0 at once
         assert balance_flow.check_once() is True
         assert portal_flow.load_cached("balance")[0].figures["balance"] == 0.0
-        portal.fetch_many = lambda sections, ask: {"balance": portal.Result("balance", False, None, [], {}, [], [])}
+        portal.fetch_many = lambda sections, ask, unattended: {"balance": portal.Result("balance", False, None, [], {}, [], [])}
         balance_flow.check_once()                                                        # an unreadable look keeps the last copy
         assert portal_flow.load_cached("balance")[0].figures["balance"] == 0.0
     finally:
@@ -1881,10 +1881,10 @@ def test_the_registration_page_is_read_said_and_watched():
         portal_flow.send_registration_answer(opened, alert=True)
         assert sent[-1][1].startswith("🚨 *Registration is open!*")
         sent.clear()
-        portal.fetch_many = lambda sections, ask: {"registration": closed}
+        portal.fetch_many = lambda sections, ask, unattended: {"registration": closed}
         assert registration_watch_flow.watch_once() is False and sent == [] and registration_watch.load()["open"] is False   # closed: silent
         assert registration_watch.due(now=registration_watch.load()["checked"] + 61) and not registration_watch.due(now=registration_watch.load()["checked"] + 30)
-        portal.fetch_many = lambda sections, ask: {"registration": opened}
+        portal.fetch_many = lambda sections, ask, unattended: {"registration": opened}
         assert registration_watch_flow.watch_once() is True and len(sent) == 1 and "Registration is open" in sent[0][1]     # opened: told
         assert registration_watch_flow.watch_once() is False and len(sent) == 1                                          # ... once
         # the Register button is on the plan screen, and its press is routed
