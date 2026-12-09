@@ -4,6 +4,13 @@ What is new, in plain words, for the people who use UniNotifier. The bot shows t
 does not have yet when it tells its owner that a new version is ready (newest first; one entry is
 `## YYYY-MM-DD — Title`, then the text). The full list of changes is in [CHANGELOG.md](CHANGELOG.md).
 
+## 2026-12-09 — Register's buttons do what they say
+- **Swap stays**: the week you build on Courses no longer disappears when the app checks the portal again by itself.
+- **Fewer hours works**: choose 12 hours while you hold 18 and Register shows 12-hour weeks, each saying which course it drops.
+- **Save updates the options at once**: change the hours or close a day in your choices, save, and Schedule shows the new options without checking the portal again.
+- **"Nothing changes" only when it is true**: the count under your choices counts the same weeks Schedule shows.
+- **Yes does exactly that option**: an option that drops a course now really drops it, and a check in between can never swap the option under your Yes.
+
 ## 2026-12-09 — Register shows every week you could have
 - **More than one option**: when you are already registered, Register also shows your courses in their other sections, not only "Same as now".
 - **Options that wait for a closed section**: pick one and the app keeps checking; the moment the section opens it changes your week. Until then your week stays as it is. A closed course can be added the same way.

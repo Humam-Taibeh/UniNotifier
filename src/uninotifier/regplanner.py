@@ -332,7 +332,9 @@ def _measure(picks: list, goal: Goal) -> tuple:
             violations.append(f"{day} starts {rs.clock(spans[0][0])}, before {rs.clock(prefs.earliest)}")
         if prefs.latest is not None and max(e for _, e in spans) > prefs.latest:
             violations.append(f"{day} ends {rs.clock(max(e for _, e in spans))}, after {rs.clock(prefs.latest)}")
-        if day in prefs.avoid_days:
+        # a day you never come: no new section is on it (firm_reason), but one you hold may be; it counts against a week,
+        # so a week that moves it to another day ranks above one that keeps it there
+        if day in prefs.avoid_days or day in prefs.never_days:
             violations.append(f"on campus on {day}")
     if prefs.max_days is not None and len(by_day) > prefs.max_days:
         violations.append(f"{len(by_day)} days on campus, more than {prefs.max_days}")

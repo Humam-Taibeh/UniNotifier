@@ -100,8 +100,8 @@ def _look(goal_dict, page):
 def test_a_look_offers_weeks_that_differ_and_says_when_none_reaches_your_hours():
     """Up to five options, the best first, each with other courses (or other days) than the ones before; none short of
     your hours while one reaches them. When even the best is short (a must you set leaves too little), the options say
-    so, and the one rule to let go of for a week that reaches your hours is offered (never "take fewer hours"). Holding
-    more than you chose is said: nothing you hold is dropped for you."""
+    so, and the one rule to let go of for a week that reaches your hours is offered (never "take fewer hours"). Choices
+    that change nothing you hold are counted as such."""
     from uninotifier.web import register
     keep = sandbox()
     kept = (register.LOOK_FILE, regdriver.Session)
@@ -141,9 +141,19 @@ def test_a_look_offers_weeks_that_differ_and_says_when_none_reaches_your_hours()
                 for o in _five() for s in o.activities["نظري"][:1]]
         page = regsim.SimPortal(_five(), hours=(12, 18))
         page.rows = page.hold = list(held)
-        look = _look({"wants": wants, "hours": [12, 12]}, page)
-        assert look["over"] == 15 and look["asked"] == [12, 12], "you hold 15 hours, more than the 12 you chose"
-        counted, problem = register._count({"goal": {"wants": wants, "hours": [12, 12]}})
+        look = _look({"wants": wants, "hours": [15, 18]}, page)
+        assert look["over"] is None and look["asked"] == [15, 18]
+        counted, problem = register._count({"goal": {"wants": wants, "hours": [15, 18]}})
+        moved = sum(1 for o in look["options"] if not o["same"] and not o.get("waits"))
+        assert not problem and counted["kept"] is False and counted["fits"] >= moved > 0, (counted, moved)
+        # "nothing changes" used to show whenever nothing could be added, while Schedule offered your courses in
+        # other sections: the count finds the weeks the look offers
+
+        one = [offer(o.code, o.name, o.activities["نظري"][0]) for o in _five()]      # no other section anywhere
+        page = regsim.SimPortal(one, hours=(12, 18))
+        page.rows = page.hold = list(held)
+        _look({"wants": wants, "hours": [15, 18]}, page)
+        counted, problem = register._count({"goal": {"wants": wants, "hours": [15, 18]}})
         assert not problem and counted["kept"] is True and counted["fits"] == 0 and counted["best"] == "", \
             "the week you hold, unchanged, is not counted as a week these choices found: the count says it stays"
     finally:
@@ -152,9 +162,9 @@ def test_a_look_offers_weeks_that_differ_and_says_when_none_reaches_your_hours()
 
 
 def test_holding_a_week_still_offers_other_real_weeks_and_ones_that_wait_for_a_closed_section():
-    """A week you hold, set to "only add what is missing" with fewer hours than you hold (an old choice): the look used
-    to offer only "Same as now". Now it also offers the other weeks the sections really allow (your courses in other
-    sections, never fewer hours than you hold), and a week that needs a full or closed section, marked as waiting: say
+    """A week you hold, set to "only add what is missing": the look used to offer only "Same as now". Now it also
+    offers the other weeks the sections really allow (your courses in other sections, never fewer hours than you hold
+    while you chose as many), and a week that needs a full or closed section, marked as waiting: say
     yes and the app keeps checking and changes your week the moment it opens, keeping yours until then. A section that
     is closed and a course you do not hold can be watched the same way, so a course that is only closed can be added."""
     import os
@@ -175,13 +185,13 @@ def test_holding_a_week_still_offers_other_real_weeks_and_ones_that_wait_for_a_c
     try:
         page = regsim.SimPortal(offers, hours=(12, 18))
         page.rows = page.hold = list(held)
-        look = _look({"wants": wants, "hours": [6, 6], "mode": "fill"}, page)
+        look = _look({"wants": wants, "hours": [9, 9], "mode": "fill"}, page)
         options = look["options"]
         assert options[0]["same"] is True, "first what the goal itself does: nothing to add, the week stays"
         open_weeks = [o for o in options if not o.get("waits")]
         assert len(open_weeks) == 4, "every week the open sections allow (A and B each in two) is offered, not one"
         assert len({json.dumps(o["new"], sort_keys=True) for o in open_weeks}) == 4, "each one another week"
-        assert all(o["hours"] >= 9 for o in options), "never fewer hours than you hold (6 is an old choice)"
+        assert all(o["hours"] >= 9 for o in options), "never fewer hours than you hold while you chose as many"
         assert not any(c["kind"] == "drop" for o in open_weeks for c in o["changes"]), "a course you hold only moves"
         assert all(look["pins"][i].get("1000003") != ["نظري|2"] for i, o in enumerate(options) if not o.get("waits")), \
             "a full section is never in a week offered as one to register now"
@@ -247,6 +257,213 @@ def test_holding_a_week_still_offers_other_real_weeks_and_ones_that_wait_for_a_c
         restore(keep)
 
 
+def _armable():
+    """Patch what saying yes needs (a portal login, the settings file) and return what to put back."""
+    import os
+    from uninotifier import portal, setup
+    kept = (portal.credentials, setup.write_env, os.environ.get("AUTO_REGISTER"))
+    portal.credentials = lambda: ("user", "secret")
+    setup.write_env = lambda values: None
+    return kept
+
+
+def _unarm(kept):
+    import os
+    from uninotifier import portal, setup
+    portal.credentials, setup.write_env, auto = kept
+    if auto is None:
+        os.environ.pop("AUTO_REGISTER", None)
+    else:
+        os.environ["AUTO_REGISTER"] = auto
+
+
+def test_fewer_hours_than_you_hold_offers_weeks_that_drop_a_course_and_yes_does_exactly_that():
+    """You hold 15 hours and choose 12: the look offered only your week as it is ("nothing fits"), and an option that
+    dropped a course was registered as no change at all (the run kept the 15 hours, which its hours allowed). Now the
+    look offers 12-hour weeks, each saying which course it drops; the live count finds them; and yes to one drops
+    exactly that course, as the option showed, nothing more and nothing less."""
+    from uninotifier.web import register
+    keep = sandbox()
+    kept = (register.LOOK_FILE, regdriver.Session)
+    armed = _armable()
+    register.LOOK_FILE = autoregister.GOAL_FILE.parent / "look.json"
+    wants = [{"code": o.code, "name": o.name} for o in _five()]
+    held = [rs.Registered(o.code, o.name, 3.0, s.number, s.activity, True, s.slots, "room")
+            for o in _five() for s in o.activities["نظري"][:1]]
+    try:
+        page = regsim.SimPortal(_five(), hours=(12, 18))
+        page.rows = page.hold = list(held)
+        look = _look({"wants": wants, "hours": [12, 12], "mode": "fill"}, page)
+        assert look["over"] == 15, "you hold 15 hours, more than the 12 you chose: the page says so"
+        down = [(i, o) for i, o in enumerate(look["options"]) if o["hours"] == 12]
+        assert len(down) >= 3, [o["hours"] for o in look["options"]]
+        for _, o in down:
+            dropped = [c["code"] for c in o["changes"] if c["kind"] == "drop"]
+            assert len(dropped) == 1 and o["drops_now"] == dropped, (o["changes"], o["drops_now"])
+        counted, problem = register._count({"goal": {"wants": wants, "hours": [12, 12], "mode": "fill"}})
+        assert not problem and counted["fits"] >= 3 and counted["kept"] is False, counted
+
+        index, option = down[0]
+        answer, problem = register.act({"action": "use", "option": index, "hours": 24, "key": "another option"})
+        assert problem.startswith("The options changed") and not autoregister.armed(), \
+            "a yes to an option a new look moved is refused, never applied to the one now at its place"
+        answer, problem = register.act({"action": "use", "option": index, "hours": 24, "key": option["key"]})
+        assert not problem, problem
+        goal = autoregister._read(autoregister.GOAL_FILE)
+        assert goal["exclude"] == option["drops_now"], goal
+        offers = regsim.catalog_from_dict(look["catalog"])
+        mine, locked = autoregister._split_held(held, offers, {})
+        run = rp.solve(rp.goal_from_dict(goal), offers, mine, locked=locked).best
+        assert run.hours == 12 and register._option(mine, run)["changes"] == option["changes"], \
+            "the run makes the week the option showed"
+        register.act({"action": "stop"})
+        autoregister.STOP_FILE.unlink(missing_ok=True)
+        _each_run_makes_its_option(look, held)
+
+        # the portal's most is what you hold, and a new course F is wanted: a 12-hour week that adds F drops two of
+        # yours, and both leave (the run used to keep one of them, which still fitted beside F)
+        more = _five() + [offer("1000006", "Course F", sec("1", "[ 17:00_18:30 ] ن (و) ر (و)"))]
+        page = regsim.SimPortal(more, hours=(12, 15))
+        page.rows = page.hold = list(held)
+        look = _look({"wants": [{"code": "1000006", "name": "Course F", "must": True}] + wants, "hours": [12, 12]}, page)
+        adds_f = [o for o in look["options"] if any(c["kind"] == "add" for c in o["changes"])]
+        assert adds_f and all(len(o["drops_now"]) == 2 for o in adds_f if o["hours"] == 12), [o["drops_now"] for o in adds_f]
+        _each_run_makes_its_option(look, held)
+
+        # as many hours as you hold, one course for another: nothing leaves before the new one is yours (the run
+        # swaps them in one step; if F's seat is taken first, you keep E)
+        page = regsim.SimPortal(more, hours=(12, 18))
+        page.rows = page.hold = list(held)
+        look = _look({"wants": [{"code": "1000006", "name": "Course F", "must": True}] + wants, "hours": [15, 15]}, page)
+        swaps = [o for o in look["options"] if any(c["kind"] == "add" for c in o["changes"])]
+        assert swaps and all(o["hours"] == 15 and o["drops_now"] == [] for o in swaps), [(o["hours"], o["drops_now"]) for o in swaps]
+        _each_run_makes_its_option(look, held)
+    finally:
+        register.LOOK_FILE, regdriver.Session = kept
+        _unarm(armed)
+        restore(keep)
+
+
+def test_saving_your_choices_redraws_the_options_at_once_and_keeps_the_week_you_build():
+    """Choices saved (fewer hours, a day you never come) changed nothing in Schedule until the portal was read again:
+    now the options are worked out again from the last look as you save, with the week you were building kept."""
+    from uninotifier.web import register
+    keep = sandbox()
+    kept = (register.LOOK_FILE, regdriver.Session)
+    register.LOOK_FILE = autoregister.GOAL_FILE.parent / "look.json"
+    wants = [{"code": o.code, "name": o.name} for o in _five()]
+    held = [rs.Registered(o.code, o.name, 3.0, "1", "نظري", True, o.activities["نظري"][0].slots, "room") for o in _five()[:3]]
+    try:
+        page = regsim.SimPortal(_five(), hours=(3, 18))
+        page.rows = page.hold = list(held)
+        look = _look({"wants": wants, "hours": [9, 9], "mode": "fill"}, page)
+        register._state["looking"] = False
+        assert all(o["hours"] == 9 for o in look["options"])
+        assert not register.act({"action": "choose", "code": "1000001", "section": "2", "activity": "نظري", "keep": True})[1]
+        answer, problem = register.act({"action": "save", "goal": {"wants": wants, "hours": [6, 6], "mode": "fill"}})
+        assert not problem, problem
+        options = answer["look"]["options"]
+        assert options[0].get("custom") and [c["kind"] for c in options[0]["changes"]] == ["swap"], "your week stays first"
+        assert any(o["hours"] == 6 for o in options) and answer["look"]["asked"] == [6, 6], "the 6-hour weeks show at once"
+
+        # Sunday and Tuesday closed: no week offered meets on them any more (yours, as it is, aside)
+        answer, problem = register.act({"action": "save", "goal": {"wants": wants, "hours": [9, 9], "mode": "fill",
+                                                                     "prefs": {"never_days": ["Sun", "Tue"]}}})
+        assert not problem, problem
+        found = [o for o in answer["look"]["options"] if not o["same"] and not o.get("custom")]
+        assert found and all(e["day"] not in ("Sun", "Tue") for o in found for e in o["new"]), [o["new"] for o in found]
+    finally:
+        register.LOOK_FILE, regdriver.Session = kept
+        restore(keep)
+
+
+def _each_run_makes_its_option(look, held):
+    """Every option to register now, run as the helper would (the goal of a yes, the portal's most hours): the week
+    the run ends with is exactly the one the option shows. When each drop happens is checked by the drops_now asserts."""
+    from dataclasses import replace
+    from uninotifier.web import register
+    offers = regsim.catalog_from_dict(look["catalog"])
+    mine, locked = autoregister._split_held(held, offers, {})
+    most = look["limits"][1]
+    for option, pins in zip(look["options"], look["pins"]):
+        if option["same"] or option.get("waits"):
+            continue
+        goal = rp.goal_from_dict(register._run_goal(look, option, pins))
+        goal = replace(goal, hours_max=min(goal.hours_max, most), hours_min=min(goal.hours_min, goal.hours_max, most))
+        run = rp.solve(goal, offers, mine, locked=locked).best
+        assert run is not None and register._option(mine, run)["changes"] == option["changes"], \
+            (option["changes"], run and register._option(mine, run)["changes"])
+
+
+def test_the_week_you_build_stays_through_a_new_look_and_goes_only_when_its_section_does():
+    """A section chosen on Courses (Swap to S2) makes your week; the page reads the portal again by itself every few
+    minutes, and that look used to throw your week away. Now it is made again on the new look, at the top; only a
+    section that is no longer listed lets it go (never a week changed behind your back)."""
+    from uninotifier.web import register
+    keep = sandbox()
+    kept = (register.LOOK_FILE, regdriver.Session)
+    register.LOOK_FILE = autoregister.GOAL_FILE.parent / "look.json"
+    offers = [offer("1000001", "Course A", sec("1", "[ 08:00_09:30 ] ح (و) ث (و)"), sec("2", "[ 08:00_09:30 ] ن (و) ر (و)")),
+              offer("1000002", "Course B", sec("1", "[ 09:30_11:00 ] ح (و) ث (و)"))]
+    wants = [{"code": o.code, "name": o.name} for o in offers]
+    held = [rs.Registered(o.code, o.name, 3.0, "1", "نظري", True, o.activities["نظري"][0].slots, "room") for o in offers]
+    try:
+        page = regsim.SimPortal(offers, hours=(3, 18))
+        page.rows = page.hold = list(held)
+        _look({"wants": wants, "hours": [6, 6]}, page)
+        answer, problem = register.act({"action": "choose", "code": "1000001", "section": "2", "activity": "نظري", "keep": True})
+        assert not problem, problem
+        mine = answer["look"]["options"][0]
+        assert mine["custom"] and [c["kind"] for c in mine["changes"]] == ["swap"]
+
+        look = _look({"wants": wants, "hours": [6, 6]}, page)
+        first = look["options"][0]
+        assert first.get("custom") and first["changes"] == mine["changes"] and first["key"] == mine["key"], \
+            "your week is still there after the look"
+        assert look["draft"] and sum(1 for o in look["options"] if o.get("custom")) == 1 and look["state"] == "would"
+
+        page.closed_looks = 1
+        look = _look({"wants": wants, "hours": [6, 6]}, page)
+        assert look["state"] == "closed" and look["carry"]["draft"], "a look that shows nothing keeps your week aside"
+        look = _look({"wants": wants, "hours": [6, 6]}, page)
+        assert look["options"][0].get("custom") and look["options"][0]["changes"] == mine["changes"] and "carry" not in look, \
+            "and the next look shows it again"
+
+        page.rows = page.hold = list(reversed(held))    # the portal lists your courses in another order: still yours
+        look = _look({"wants": wants, "hours": [6, 6]}, page)
+        assert look["options"][0].get("custom"), "the same courses in another order are what you hold"
+        register._state["looking"] = True
+        assert register.act({"action": "clear"})[1].startswith("I am reading"), "no change while a look may save over it"
+        register._state["looking"] = False
+        stale = autoregister._read(register.LOOK_FILE)
+        stale["at"] = time.time() - register.CARRY_KEPT - 60
+        register.LOOK_FILE.write_text(json.dumps(stale, ensure_ascii=False), encoding="utf-8")
+        look = _look({"wants": wants, "hours": [6, 6]}, page)
+        assert not any(o.get("custom") for o in look["options"]), "a week built long ago does not come back"
+        _look({"wants": wants, "hours": [6, 6]}, page)
+        assert not register.act({"action": "choose", "code": "1000001", "section": "2", "activity": "نظري", "keep": True})[1]
+
+        page.rows = page.hold = list(held[:1])          # you dropped Course B on the portal yourself meanwhile
+        look = _look({"wants": wants, "hours": [3, 6]}, page)
+        assert "draft" not in look and not any(o.get("custom") for o in look["options"]), \
+            "what you hold changed under your week: it goes, never bringing Course B back nor dropping something new"
+
+        page.rows = page.hold = list(held)
+        _look({"wants": wants, "hours": [6, 6]}, page)
+        assert not register.act({"action": "choose", "code": "1000001", "section": "2", "activity": "نظري", "keep": True})[1]
+        page = regsim.SimPortal([offer("1000001", "Course A", sec("1", "[ 08:00_09:30 ] ح (و) ث (و)")), offers[1]], hours=(3, 18))
+        page.rows = page.hold = list(held)
+        look = _look({"wants": wants, "hours": [6, 6]}, page)
+        assert "draft" not in look and not any(o.get("custom") for o in look["options"]), \
+            "section 2 is no longer listed: your week goes, never made of something else"
+        register.LOOK_FILE.write_text(json.dumps({"options": 7, "draft": [1]}), encoding="utf-8")
+        look = _look({"wants": wants, "hours": [6, 6]}, page)
+        assert look["state"] in ("would", "same"), "a look file of another shape never fails the look"
+    finally:
+        register.LOOK_FILE, regdriver.Session = kept
+        restore(keep)
+
+
 def test_the_page_says_the_hours_rule_and_what_a_look_found_in_arabic():
     """The rule under the hours, the warning past it, the best week short of your hours, more held than chosen, and the
     rule to let go of: all in Arabic on the Arabic app, a time kept left to right; nothing to say draws nothing."""
@@ -282,7 +499,7 @@ def test_the_page_says_the_hours_rule_and_what_a_look_found_in_arabic():
     assert over[1] == "أكثر من المسموح هالفصل: اختار 18 ساعة أو أقل، وإلا ما رح ينحفظ."
     assert start_summer == [9, 9] and start == [12, 18], "a first choice starts inside the term's rule"
     assert notes == ["ولا أسبوع بيوصل لـ 12 ساعة اللي طلبتها: أكثر إشي بيزبط 9 ساعات.",
-                     "إنت مسجّل 15 ساعة، أكثر من 12 ساعة اللي اخترتها. ما رح أشيل إشي مسجّله لحالي: شيل مادة من المواد، أو اختار ساعات أكثر.",
+                     "إنت مسجّل 15 ساعة، أكثر من 12 ساعة اللي اخترتها. الخيارات اللي تحت بتشيل مواد عشان توصل لساعاتك، وما بتطلع ولا مادة إلا لما توافق على خيار.",
                      "اشيا ممكن تغيّرها:", "خلّي محاضرة تخلص بعد ⁦12:30⁩: أسبوع فيه 12 ساعة."]
     assert custom == ["ولا أسبوع بيوصل لـ 12 ساعة اللي طلبتها: أكثر إشي بيزبط 9 ساعات."], "a week of yours first keeps the headline"
     assert waiting is None and fine is None, "nothing to say: no card"
