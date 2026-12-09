@@ -50,7 +50,7 @@ from uninotifier import paths
 # The page readers (pure: HTML and tables in, data and message lines out) are in portal_pages.
 from uninotifier.portal_pages import (
     STATUS_RE, balance_lines, clean_tables, english_term, find_figures, parse_balance, parse_results,
-    parse_transcript, passed_hours, results_lines, timetable_rows, transcript_lines)
+    parse_transcript, passed_hours, results_lines, split_ahead, timetable_rows, transcript_lines)
 
 log = logging.getLogger("uninotifier")
 
@@ -391,7 +391,10 @@ def _interpret(page, result: Result, text: str) -> None:
     doesn't read as expected is left to the generic table dump."""
     try:
         if result.section == "transcript":
-            semesters = parse_transcript(_read(page, _TRANSCRIPT_JS, []))
+            # a term registered before it starts is listed on top: kept apart, or it would be taken for this term
+            semesters, ahead = split_ahead(parse_transcript(_read(page, _TRANSCRIPT_JS, [])))
+            if ahead:
+                result.data["ahead"] = ahead
             if any(s["courses"] for s in semesters):
                 result.figures = {"passed_hours": passed_hours(semesters)}
                 latest = next((s["cumulative"] for s in semesters if s["cumulative"] is not None), None)

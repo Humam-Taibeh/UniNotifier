@@ -16,6 +16,7 @@ import time
 from datetime import date, datetime, timedelta
 
 from uninotifier import attendance, autoschedule, degreeplan, feed, fileio, finals, gpa, paths, registration, registration_watch, reminders, schedule, tasks
+from uninotifier.portal_pages import record_of
 
 STATE_FILE = paths.DATA / "saved_items.json"      # what the scheduled check last read from Moodle
 TRANSCRIPT_FILE = paths.DATA / "portal_cache" / "transcript.json"   # the last transcript read (portal_flow keeps it)
@@ -113,7 +114,7 @@ def registration_plan() -> dict:
     try:
         saved = fileio.read_json_cached(TRANSCRIPT_FILE)
         found = saved["result"]["data"]
-        plan, semesters = found.get("plan"), found.get("semesters") or []
+        plan, semesters = found.get("plan"), record_of(found)            # next term, if registered, is not this term
     except (OSError, ValueError, KeyError, TypeError, AttributeError):
         return {"available": False}
     return registration_of(plan, semesters, None)
@@ -269,7 +270,7 @@ def degree() -> dict:
         return {"available": False}
     from uninotifier import portal
     try:
-        semesters = fileio.read_json_cached(TRANSCRIPT_FILE)["result"]["data"].get("semesters") or []
+        semesters = record_of(fileio.read_json_cached(TRANSCRIPT_FILE)["result"]["data"])
     except (OSError, ValueError, KeyError, TypeError, AttributeError):
         semesters = []
     return {**degree_of(plan, semesters, Names(plan, _saved_state()), _registered_next()), "read_at": read_at,
@@ -815,8 +816,11 @@ def grades_screen() -> dict:
 def _cached(section: str) -> tuple[dict, float] | None:
     try:
         saved = fileio.read_json_cached(TRANSCRIPT_FILE.parent / f"{section}.json")
-        return saved["result"], float(saved["at"])
-    except (OSError, ValueError, KeyError, TypeError):
+        result = saved["result"]
+        if section == "transcript" and isinstance(result.get("data"), dict):     # a new dict: the cached one stays
+            result = {**result, "data": {**result["data"], "semesters": record_of(result["data"])}}
+        return result, float(saved["at"])
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
         return None
 
 

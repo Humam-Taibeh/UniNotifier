@@ -319,6 +319,8 @@ def test_each_portal_section_is_read_into_figures_and_lines():
     def row(code, name, mark, passed, repeated=False):
         return ["1", code, name, "مسجلة", "3", str(mark), passed, "✓" if repeated else ""]
     fieldsets = [
+        {"legend": "الفصل الثاني 2099/2100 20992", "heads": heads, "text": "المعدل التراكمي 71.3",   # registered ahead
+         "rows": [row("0125230", "برمجة 2", "", "")]},
         {"legend": "الفصل الأول 2026/2027 20261", "heads": heads, "text": "المعدل التراكمي 71.3",
          "rows": [row("0101221", "جبر خطي (1)", "", "")]},
         {"legend": "الفصل الأول 2024/2025 20241", "heads": heads, "text": "المعدل الفصلي 58 المعدل التراكمي 71.3",
@@ -332,6 +334,7 @@ def test_each_portal_section_is_read_into_figures_and_lines():
         assert transcript.figures["passed_hours"] == 3 and transcript.figures["cgpa"] == 71.3
         assert transcript.data["retakes"] == {"0101221": 35.0} and transcript.data["status"] == "منتظم"
         assert transcript.lines and transcript.data["semesters"][0]["term"] == "First semester 2026/2027"
+        assert [s["term"] for s in transcript.data["ahead"]] == ["Second semester 2099/2100"], "kept apart, not this term"
 
         tables = [[["", "الفصل الدراسي", "الحالة", "عدد الساعات", "الرصيد"], ["", "الفصل الأول 2026/2027", "منتظم", "18", "د.أ1250"]]]
         balance = portal.Result("balance", True, tables=tables)

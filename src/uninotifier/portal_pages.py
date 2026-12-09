@@ -11,6 +11,7 @@ column title.
 """
 
 import re
+from datetime import date
 
 from uninotifier import transcript
 from uninotifier.notifier import escape_md
@@ -154,6 +155,45 @@ def parse_transcript(raw: list[dict]) -> list[dict]:
                           "cumulative": float(cumulative.group(1)) if cumulative else None,
                           "courses": courses})
     return semesters
+
+
+# A term registered for before it starts is listed on top of the record (seen 2026-12-09: Second semester 2026/2027,
+# six courses without marks, above the First semester in progress). Everything that reads the record takes its newest
+# block for the term in progress, so such a term is kept apart until it starts. When each term starts, by month and
+# day: late, so the term before keeps its place until its results are out (First's late in January, Second's in June,
+# the summer's in August).
+TERM_STARTS = {"First semester": (9, 15), "Second semester": (2, 15), "Summer semester": (7, 1)}
+
+
+def term_start(term: str) -> date | None:
+    """'Second semester 2026/2027' -> 2027-02-15 (TERM_STARTS); None for a name that is not a term."""
+    years = re.search(r"(\d{4})/(\d{4})", term or "")
+    kind = next((k for k in TERM_STARTS if k in (term or "")), None)
+    if not years or not kind:
+        return None
+    month, day = TERM_STARTS[kind]
+    return date(int(years.group(1) if kind == "First semester" else years.group(2)), month, day)
+
+
+def split_ahead(semesters: list[dict], today: date | None = None) -> tuple[list[dict], list[dict]]:
+    """(the record, the terms registered ahead), both newest first. A block is ahead while its term has not started
+    and none of its courses has a mark; the record always keeps at least one block."""
+    today = today or date.today()
+    record, ahead = list(semesters), []
+    while len(record) > 1 and isinstance(record[0], dict) and record[0].get("courses") \
+            and all(isinstance(c, dict) and c.get("mark") is None and c.get("passed") is None for c in record[0]["courses"]):
+        start = term_start(str(record[0].get("term") or ""))
+        if start is None or today >= start:
+            break
+        ahead.append(record.pop(0))
+    return record, ahead
+
+
+def record_of(data: dict, today: date | None = None) -> list[dict]:
+    """The record in a kept transcript answer (its result.data), split again today: a copy kept before split_ahead has
+    next term on top, and a term kept apart then may have started since."""
+    whole = [s for s in (data.get("ahead") or []) + (data.get("semesters") or []) if isinstance(s, dict)]
+    return split_ahead(whole, today)[0]
 
 
 def passed_hours(semesters: list[dict]) -> float:
