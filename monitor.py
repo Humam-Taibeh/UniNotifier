@@ -1,7 +1,7 @@
 """
 UniNotifier — the scheduled check.
 
-Windows Task Scheduler (task "UniNotifier") runs this file every 15 minutes, and the bot runs it for /check. The code lives in src/uninotifier/monitor; this file only
+Windows Task Scheduler (task "UniNotifier") runs this file every minute, and the bot runs it for /check. The code lives in src/uninotifier/monitor; this file only
 puts src/ on the import path and starts it, so the scheduled task never needs
 to change.
 """

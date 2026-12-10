@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-  Stops and removes UniNotifier's scheduled tasks (the 15-minute check and the bot).
+  Stops and removes UniNotifier's scheduled tasks (the check every minute and the bot).
 
 .DESCRIPTION
   Your settings (.env), state (data\) and downloaded course files are NOT touched:

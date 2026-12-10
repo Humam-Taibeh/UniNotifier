@@ -164,7 +164,8 @@ function weekTable(lines) {
     const online = c.endsWith("(online)");
     return h("td", { dir: "auto" }, online ? c.slice(0, -8).trim() : c, online ? h("span", { class: "wk-online", text: t("onlineTag") }) : null);
   };
-  return h("div", { class: "week-wrap" }, h("table", { class: "week-table" },
+  // up to three days fit the card (the names wrap); a longer week scrolls, its edge shaded while more is beside it
+  return h("div", { class: "week-wrap" }, h("table", { class: "week-table" + (body[0].length <= 4 ? " fit" : "") },
     h("thead", {}, h("tr", {}, body[0].map((c, i) => h("th", { text: i === 0 ? "" : days[c] || c })))),
     h("tbody", {}, body.slice(1).map((r) => h("tr", {}, r.map((c, i) => i === 0 ? h("th", { class: "time", dir: "ltr", text: c }) : cell(c)))))));
 }

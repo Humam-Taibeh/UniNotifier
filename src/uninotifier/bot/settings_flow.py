@@ -7,7 +7,7 @@
 (Midterm Watch is switched on its own screen, 📝 Midterm Watch — not here.)
 
 A switch is written to .env through setup.write_env (the file read back to prove it, kept to your Windows
-account) and set in this process at once: the bot's own threads see it immediately, the 15-minute check at
+account) and set in this process at once: the bot's own threads see it immediately, the scheduled check at
 its next run. A value in .env wins over an "auto_check_in" a schedule.json of your own may hold.
 🆕 Check for Updates is here too (the same screen as /update).
 """

@@ -788,7 +788,7 @@ address without encryption (`http://`, `git://`) is refused before anything is f
 `requirements.txt` changed, the requirements are installed again (and Playwright's Chromium is
 refreshed). The new files must compile; otherwise the copy goes back to the version it had, and
 says so. Then the bot ends itself and its scheduled task starts it again a few seconds later on the
-new code; the 15-minute check reads the new code by itself. `.env`, `schedule.json` and `data\` are
+new code; the next check (a minute later) reads the new code by itself. `.env`, `schedule.json` and `data\` are
 not part of the repository and are never touched.
 
 A copy downloaded as a ZIP has no git history and is not checked: `/update` says how to update it.
@@ -977,9 +977,9 @@ long run that keeps delivering is never mistaken for a dead one.
 hear about what the bot itself can't tell you: the PC off or asleep, the
 scheduled task stopped, a hung run, or the session failing for hours.
 
-1. Create a check there. Suggested settings: **Period 15 minutes** (the
-   schedule) and **Grace time 45 minutes**, so an alert comes after about
-   an hour without a successful check. Add Telegram / e-mail as its integration.
+1. Create a check there. Suggested settings: **Period 15 minutes** (a check runs
+   every minute; the longer period lets a slow run pass) and **Grace time 45 minutes**, so an
+   alert comes after about an hour without a successful check. Add Telegram / e-mail as its integration.
 2. Put its ping URL in `.env` as `HEALTHCHECK_URL=https://hc-ping.com/<uuid>`
    (leave it unset to disable). Treat the URL as a secret; it is never logged.
 
@@ -1091,7 +1091,7 @@ Nothing is sent as attachments while a box is taken: Slack folds a tall attachme
 this PC to Slack, so nothing listens to the internet — and `notifier.call_api` / `notifier.upload` hand
 the bot's Telegram calls to it: `sendMessage` / `editMessage*` / `deleteMessage` become cards posted,
 updated in place and deleted, each given a Telegram-like number (kept with its Slack timestamp in
-`data/slack_messages.json`, shared under a lock with the 15-minute check). A press arrives as Telegram's
+`data/slack_messages.json`, shared under a lock with the scheduled check). A press arrives as Telegram's
 `callback_query` carrying the button's callback data; a typed message as a message (`menu`, `tasks`,
 `check` … read as the commands — Slack keeps a leading "/" for itself). Only `SLACK_USER` is the owner;
 anyone else in the workspace is a stranger to `access.py`. The app's **Home** page is the bot's screen
@@ -1165,7 +1165,10 @@ a first visit is drawn whole. `web_smoke` checks all of this with motion on. Eac
   alerts, `danger` in the entry) is red with its Picture only; a lecture about to start (`lecture`) has Join and
   Attendance record; notices, messages, Moodle items and marks have Picture, Open and Remind me; a reminder from a
   message or a notice is its title and the start of its first line (`feedReminderNote`, `GIST` 70 characters, cut at
-  a word), never the whole text. Pictures: `notifier._request` hands the picture a call sends (a photo,
+  a word), never the whole text. A week written in an update as a text table is drawn as one (`weekTable`, which also
+  draws Register's week grids): three days or fewer fit the card (`.fit`, the names wrap); a longer week scrolls in `.week-wrap`, whose edge is shaded
+  while more of it is beside it. A title is the message's first line without its icon or a closing colon
+  (`feed.split`). Pictures: `notifier._request` hands the picture a call sends (a photo,
   a file, an album's first) to the feed when it keeps the words for the app (`_for_app`, `held`); a picture sent alone
   joins the entry kept in the last `ATTACH_WINDOW` seconds. Kept in `data/feed_pictures/<entry id>.png|jpg`, only
   when the bytes are a PNG or JPEG under `PICTURE_MAX`, pruned with their entries, served at
@@ -1310,7 +1313,9 @@ a first visit is drawn whole. `web_smoke` checks all of this with motion on. Eac
   into a clear lens under your finger (`lensDown`, the bar's pointer captured); dragging carries it, stretched by
   your speed, and the tab beneath it grows (`lensFollow`); letting go opens that tab (the link's own click is
   dropped) or, on the tab you are on, scrolls back to its top. The links stay ordinary links for the keyboard and
-  screen readers, cannot be dragged away, and with motion reduced the lens simply moves.
+  screen readers, cannot be dragged away, and with motion reduced the lens simply moves. Less motion (Settings'
+  `data-motion="reduce"` or the phone's own setting) stops every animation and transition, drawn parts before and
+  after an element included.
 
 A change goes through the bot's own code (`settings_flow.switch`, `exams_watch.set_enabled`, `checks.start_check`,
 `attendance`, `gpa`, `reminders` — `web/actions.py`), only from a paired device and only as a JSON POST from the
@@ -1650,7 +1655,7 @@ for the signed-in user (logon type *Interactive*, *Limited*):
 
 | Task | Trigger | Settings |
 |---|---|---|
-| `UniNotifier` → `monitor.py` | once, repeating every 15 minutes indefinitely | start when available (a missed run starts right after the PC wakes), only with a network, `IgnoreNew` (one run at a time; `monitor.lock` too), 15-minute time limit, allowed on battery and not stopped when unplugged |
+| `UniNotifier` → `monitor.py` | once, repeating every minute indefinitely (`-IntervalMinutes`, default 1) | start when available (a missed run starts right after the PC wakes), only with a network, `IgnoreNew` (one run at a time; `monitor.lock` too), 15-minute time limit, allowed on battery and not stopped when unplugged |
 | `UniNotifier_BotListener` → `bot.py` | at sign-in (and started at once) | no time limit, `IgnoreNew`, restarted every minute up to 10 times on failure, not stopped when idle, allowed on battery |
 
 Running it again replaces both tasks and restarts the bot on the current code. `selfheal.py` restarts
@@ -1706,7 +1711,7 @@ courses — above a four-row menu:
 | 1 | 📚 My Courses & Schedule (📋 Course List & Details · 📅 Weekly Timetable) · ⏳ Upcoming Tasks & Reminders |
 | 2 | 📊 GPA & Grade Hub (🎯 Grade Needed — ⚙️ Course Adjustments inside it · 🏁 Finals Watch — 🔄 Check Grades Now and the background switch) · 📜 Academic Record & Balance (📜 Transcript · 💰 Balance · 🗓️ Registration Plan · 👤 Guest Look-up) |
 
-There is no manual-check button: the 15-minute schedule and the status line cover it
+There is no manual-check button: the check every minute and the status line cover it
 (`/check` still works when typed — the Microsoft-verification alert relies on it).
 📅 Weekly Timetable sends just the PDF and the PNG preview — your own from `assets\`, or the drawn ones.
 

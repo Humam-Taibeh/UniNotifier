@@ -14,7 +14,7 @@ Slack's words, and turns what happens in Slack into the updates Telegram would h
         a file sent or replaced (upload), answerCallbackQuery — a card with real buttons (slack.py),
         rewritten in place by chat.update, removed by chat.delete. Every message gets a number, as on
         Telegram, kept with its Slack timestamp in data/slack_messages.json (the bot and the
-        15-minute check both send, so the file is shared, under a lock).
+        scheduled check both send, so the file is shared, under a lock).
   in    a button pressed -> a callback_query carrying the button's callback data; a message you type
         -> a message ("menu", "tasks", "check" ... work as the Telegram commands: Slack itself takes a
         leading "/"). Both arrive over Socket Mode — a connection the bot opens to Slack, so nothing
