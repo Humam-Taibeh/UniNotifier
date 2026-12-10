@@ -109,6 +109,11 @@ class Goal:
                                                     # you picked); a plain number, saved by an older version, allows any part
     ask_first: bool = True                          # a schedule that bends your rules is only registered after you say yes
     pick_for_me: bool = False                       # the wanted list is every course you may take: take what fits best
+    stay: tuple = ()                                # codes of courses you hold that may only stay as they are or leave
+                                                    # (the run of an option that drops them): never moved
+    follow: bool = False                            # the run of a yes: the pinned sections as soon as all of them can be
+                                                    # taken; until then the courses you hold that it keeps come first
+                                                    # (_followed)
 
 
 def goal_from_dict(data: dict) -> Goal:
@@ -169,9 +174,12 @@ def goal_from_dict(data: dict) -> Goal:
     pins = data.get("pins") or {}
     if not isinstance(pins, dict) or any(not isinstance(v, list) for v in pins.values()):
         raise ValueError("pins must map a course to a list of sections")
+    stay = data.get("stay") or []
+    if not isinstance(stay, list):
+        raise ValueError("stay must be a list of course codes")
     return Goal(wants, [str(x) for x in data.get("exclude") or []], low, high, prefs, bool(data.get("substitutes", False)), mode,
                 {str(k): tuple(str(n) for n in v) for k, v in pins.items()}, data.get("ask_first", True) is not False,
-                bool(data.get("pick_for_me", False)))
+                bool(data.get("pick_for_me", False)), tuple(str(x) for x in stay), data.get("follow") is True)
 
 
 # ---------------------------------------------------------------- what the portal offers
@@ -288,36 +296,62 @@ def firm_reason(prefs: Prefs, section: rs.Section, skip_lab: bool = True) -> str
     return ""
 
 
+def _pinned(section: rs.Section, pin: tuple | None) -> bool:
+    """Whether a section is one of the chosen (`pin`: "activity|number", or a plain number saved by an older version)."""
+    return pin is not None and (section.number in pin or f"{section.activity}|{section.number}" in pin)
+
+
 def _combos(offer: Offer, ignore_closed: bool, keep: frozenset = frozenset(), pin: tuple | None = None,
-            prefs: Prefs | None = None) -> list:
+            prefs: Prefs | None = None, stay: bool = False) -> list:
     """Every way to take the course: one usable section for each of its activities, not clashing with itself. A section
     you already hold (`keep`: (activity, number)) stays possible even when it has no seat left or breaks a firm rule:
     you have it, and it only changes when you choose so. A pin (the sections you chose) also leaves the sections you
     hold possible, as a whole: while the chosen ones cannot be taken (full, or against a firm rule) you keep yours, and
     a course is never half the old sections and half the new. A course with no sections (not given this term) has no way:
-    taken without one, it would count its hours with no time and no section to register."""
-    if not offer.activities:
+    taken without one, it would count its hours with no time and no section to register. With `stay` (a course you
+    hold that the option you said yes to drops) only the sections you hold: it stays as it is or leaves."""
+    if not offer.activities or (stay and not keep):
         return []
-
-    def pinned(s):
-        return pin is not None and (s.number in pin or f"{s.activity}|{s.number}" in pin)
-
+    if stay:
+        pin = tuple(f"{activity}|{number}" for activity, number in keep)
     groups = []
     for activity, sections in sorted(offer.activities.items()):
         usable = [s for s in sections if s.slots and (ignore_closed or s.usable() or (s.activity, s.number) in keep)
-                  and (pin is None or pinned(s) or (s.activity, s.number) in keep)
+                  and (pin is None or _pinned(s, pin) or (s.activity, s.number) in keep)
                   and (prefs is None or (s.activity, s.number) in keep or allowed_by(prefs, s, has_lecture(offer)))]
         if not usable:
             return []
         groups.append(usable)
     found = []
     for combo in itertools.product(*groups):
-        if pin is not None and not (all(pinned(s) for s in combo) or all((s.activity, s.number) in keep for s in combo)):
+        if pin is not None and not (all(_pinned(s, pin) for s in combo) or all((s.activity, s.number) in keep for s in combo)):
             continue
         slots = [s for sec in combo for s in sec.slots]
         if not any(rs.overlaps(a, b) for a, b in itertools.combinations(slots, 2)):
             found.append(combo)
     return found
+
+
+def _followed(options: list, goal: Goal, holding: dict) -> list:
+    """With `follow` (the run of a yes to an option), once every chosen course can be taken in its chosen sections (one
+    you hold is yours), the sections you hold are no longer kept beside them: else a week that keeps yours, with more
+    hours, would win over the one you said yes to. While one chosen seat cannot be had (it waits for a seat, or filled
+    since the look), every course keeps what you hold as a whole and only the courses you hold are musts: a new course,
+    or a course moved alone, never pushes out a section you hold that the week keeps before the whole week can be had
+    (a course the option drops, in `stay`, is no must: it may give way to a new course at its time)."""
+    if not goal.follow:
+        return options
+
+    def chosen(item):
+        return item[0].code in goal.pins and item[0].code not in goal.stay
+
+    def whole(combo, code):
+        return all(_pinned(s, goal.pins[code]) for s in combo)
+    if all(any(whole(combo, item[0].code) for combo in combos) for item, combos in options if chosen(item)):
+        return [(item, [combo for combo in combos if whole(combo, item[0].code)] if chosen(item) else combos)
+                for item, combos in options]
+    return [((item[0], "want") if chosen(item) and item[1] == "must" and item[0].code not in holding else item, combos)
+            for item, combos in options]
 
 
 def _measure(picks: list, goal: Goal) -> tuple:
@@ -388,8 +422,8 @@ def _search(items: list, fixed: list, goal: Goal, wants_weight: dict, keep: int,
     `budget` nodes."""
     holding = holding or {}
     options = [(item, _combos(item[0], ignore_closed, frozenset(holding.get(item[0].code, ())), goal.pins.get(item[0].code),
-                              goal.prefs)) for item in items]
-    options = [(item, combos) for item, combos in options if combos]
+                              goal.prefs, item[0].code in goal.stay)) for item in items]
+    options = [(item, combos) for item, combos in _followed(options, goal, holding) if combos]
     placed = [s for p in fixed for s in p.slots()]
     base = sum(p.hours for p in fixed)
     found: dict = {}

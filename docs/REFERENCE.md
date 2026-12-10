@@ -687,7 +687,21 @@ university's system (`regdriver.py` is the only place that does), so it is off u
   longest wait you made a must is refused with the reason (the run would only end doing nothing), and the part picked
   with a new two-part course keeps your musts too. A pin leaves the sections you hold possible as a whole
   (`regplanner._combos`), and the sections you chose win as soon as they can be taken (`_score`), so a course you move
-  to a full section, or to one a firm rule refuses, keeps the section you hold instead of being dropped. A section that
+  to a full section, or to one a firm rule refuses, keeps the section you hold instead of being dropped. The run of a
+  yes (`_run_goal`) also carries `stay`, the courses you hold that the option drops: each stays only in the sections
+  you hold or leaves, never moved to another of its sections (which kept it, and its hours, where the option showed
+  it dropped), and a stay is no choice of yours in the score. Every course of the option is a must of
+  the run, which also carries `follow` (`regplanner._followed`): once every course of it can be taken in its chosen
+  sections (one you hold counts as yours), the ones you hold are no longer kept beside them, so a week that keeps
+  yours with more hours never wins over the one you said yes to. While one chosen seat cannot be had (the option
+  waits for it, or it filled since the look), every course keeps what you hold as a whole and only the courses you
+  hold are musts: a new course, or a course moved alone, never takes the time of a section you hold that the week
+  keeps before the whole week can be had (a course the option drops may give way at once to a new one at its time,
+  as the plan's "now" changes show), and once it can, every course of it is a must again. A look made later reads
+  your choices without `stay` and `follow` (`register._wishes`): they stay in the goal file after the run stops, but
+  only the run is told to keep a course as it is.
+  A random check of thousands of invented pages (each option said yes to, and each waiting one played until its seat
+  opens) found these; each case is now a test. A section that
   breaks a firm rule carries `firm` (the rule, in words) in `notes`, its button is off and `choose` refuses it. The
   week and the sections can be tapped only when `editable` (a recent look, the helper off: what `choose` accepts). A
   step under the portal's least hours is kept with `short` and `use` refuses it. A draft identical to what you hold is

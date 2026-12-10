@@ -752,7 +752,7 @@ def _replan_now() -> None:
     if autoregister.armed() or not look or look.get("state") not in ("would", "same") or not look.get("catalog"):
         return
     try:
-        goal = autoregister.load_goal()[0]
+        goal = _wishes()
     except autoregister.GoalError:                      # no choices saved yet: the look's options stand
         return
     try:
@@ -777,7 +777,7 @@ def _saved_since(result: dict) -> None:
     if not _state.pop("replan", False) or result.get("state") not in ("would", "same"):
         return
     try:
-        _rechoose(result, autoregister.load_goal()[0])
+        _rechoose(result, _wishes())
     except autoregister.GoalError:
         return
     except Exception as e:                              # the look stands with the options of the choices it began with
@@ -958,7 +958,7 @@ def _look(request: dict) -> tuple:
         if problem:
             return None, problem
     try:
-        goal, _ = autoregister.load_goal()
+        goal = _wishes()
     except autoregister.GoalError as e:
         picked, problem = _clean_goal({"pick_for_me": True})        # nothing saved yet: look at every course you may take (nothing is saved)
         if problem:
@@ -1091,6 +1091,17 @@ def _run_goal(look: dict, option: dict, pins: dict) -> dict:
     """The goal the helper runs with once you say yes to an option: exactly its sections, nothing else."""
     saved = autoregister._read(autoregister.GOAL_FILE)
     now = ((option.get("stats") or {}).get("now") or {}).get("hours", option["hours"])
+    # a course you hold that the option leaves out stays only as it is until it leaves (`stay`): never moved to another
+    # of its sections, which would keep it (and its hours) where the option shows it dropped
+    try:
+        rows = [_row_from_dict(r) for r in look.get("rows") or [] if isinstance(r, dict)]
+        held, _locked = autoregister._split_held(rows, regsim.catalog_from_dict(look.get("catalog")),
+                                                 autoregister._read(autoregister.ALIASES_FILE))
+    except (KeyError, TypeError, ValueError) as e:          # a look of another shape: the run decides alone
+        log.info("Register page: what you hold could not be read from the look (%s)", type(e).__name__)
+        held = []
+    # every course of the option is a must, so the run takes the option and not your week as it is; while one of its
+    # seats cannot be had yet, only the courses you hold are (`follow`, regplanner._followed)
     return {"wants": [{"code": code, "name": name, "must": True} for (code, name) in
                       ((c, next((x["name"] for x in look.get("catalog") or [] if x["code"] == c), c)) for c in pins)],
             # between the hours you hold and the new ones: while a full section waits, the week you hold stays possible,
@@ -1098,7 +1109,9 @@ def _run_goal(look: dict, option: dict, pins: dict) -> dict:
             "hours": [min(now, option["hours"]) or option["hours"], max(now, option["hours"])], "mode": "improve",
             "substitutes": False,
             "ask_first": False, "prefs": saved.get("prefs") if isinstance(saved.get("prefs"), dict) else {},
-            "pins": pins, "pick_for_me": False,
+            "pins": pins, "stay": sorted(p.code for p in held if p.code not in pins), "pick_for_me": False,
+            # the week as it is once all of its seats can be had; until then what you hold stays possible as a whole
+            "follow": True,
             # a course you dropped with nothing new at its time leaves at once; one a new section replaces stays until
             # that section is yours
             "exclude": [str(c) for c in option.get("drops_now") or []]}
@@ -1221,9 +1234,16 @@ def _key(pins: dict) -> str:
 def _saved_goal() -> rp.Goal:
     """Your saved choices (their rules), or none."""
     try:
-        return autoregister.load_goal()[0]
+        return _wishes()
     except autoregister.GoalError:
         return rp.Goal()
+
+
+def _wishes() -> rp.Goal:
+    """Your saved choices, for a look: the goal on file without what only the run of a yes carries (`stay`, `follow`),
+    which stays there after the run stops. A look shows the weeks for your wishes, not what an ended run was told to
+    keep. Raises GoalError like autoregister.load_goal."""
+    return replace(autoregister.load_goal()[0], stay=(), follow=False)
 
 
 def _clear(look: dict) -> tuple:
