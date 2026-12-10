@@ -85,8 +85,12 @@ def signals(results: list[dict], course_list: list[str]) -> tuple[set[str], str 
                     found.add(f"{course_id}:{instance.get('id')}:{update.get('name')}:{update.get('timeupdated')}")
     calendar = None
     if len(results) > len(course_list) and not results[len(course_list)].get("error"):
-        events = (results[len(course_list)].get("data") or {}).get("events") or []
-        calendar = json.dumps(sorted((e.get("id"), e.get("timesort"), e.get("name")) for e in events))
+        data = results[len(course_list)].get("data")
+        events = (data.get("events") or []) if isinstance(data, dict) else None
+        if isinstance(events, list):            # an answer of another shape (text, a page) gives no fingerprint
+            # sorted by their text: an id or time missing beside a number cannot be compared and would stop the look
+            calendar = json.dumps(sorted(((e.get("id"), e.get("timesort"), e.get("name")) for e in events
+                                          if isinstance(e, dict)), key=repr))
     return found, calendar, refused
 
 

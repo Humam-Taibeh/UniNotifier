@@ -916,6 +916,13 @@ def test_the_moodle_probe():
     assert probe.signals(["<html>", "502"], courses) == (set(), None, True)
     # an answer whose data is text, not an object (seen 2026-11-05: AttributeError): nothing found, no crash
     assert probe.signals([{"data": "oops"}] + quiet[1:] + [calendar], courses)[0] == set()
+    # the same for the calendar's answer, and for an event that is not an object: no fingerprint from it, no crash
+    assert probe.signals(quiet + [{"data": "oops"}], courses) == (set(), None, False)
+    assert probe.signals(quiet + [{"data": {"events": ["oops", {"id": 2, "timesort": 5, "name": "Q"}]}}], courses)[1] == \
+        '[[2, 5, "Q"]]'
+    # an event without an id or time beside one with them is still read (None and a number cannot be compared)
+    odd = probe.signals(quiet + [{"data": {"events": [{"id": 3, "timesort": 9, "name": "R"}, {"name": "S"}]}}], courses)
+    assert odd[2] is False and odd[1] is not None and '"S"' in odd[1] and '"R"' in odd[1]
 
     class FakeHttp:
         def __init__(self, key="k"):
