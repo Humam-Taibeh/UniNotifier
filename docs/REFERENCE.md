@@ -566,9 +566,13 @@ university's system (`regdriver.py` is the only place that does), so it is off u
   refuses only past `hard`: the portal's own most from a look under 14 days old (it knows an excellent CGPA or a
   warning), else 21. + stops at `hard`; a first choice starts inside the rule. The live count and a rehearsal are not
   refused for the hours. *Check the portal now* only reads (a look keeps 20 weeks, `PLAN_KEEP`; a run keeps the
-  planner's 5): it shows up to five schedules as a week table (`_varied`: the planner's best first, always; then
+  planner's 5): it shows five schedules as a week table (`OPTIONS`; `_varied`: the planner's best first, always; then
   other courses, other days, other sections of the same courses, each keeping as many must courses as the best and
-  reaching your hours when it does), what each one drops and adds and what it gives up. When you hold courses, the
+  reaching your hours when it does), what each one drops and adds and what it gives up; every other week that fits
+  exactly (your hours, no wish broken) follows behind one button, the most different first, up to `FIT_KEEP` weeks
+  beside the waiting ones (`_listed`; those options carry `more`, keep their number and their yes, and come after the
+  waiting weeks; the week you hold as it is never goes behind the button). A cell
+  of the week shows a course name in at most three lines (whole in the list of changes). When you hold courses, the
   weeks are found twice (`_weeks`): with your choices as saved, then with what you hold free to move to other sections
   or make way for another course you chose (`_wider`: improve mode, never fewer hours than you hold unless you chose
   fewer, then the hours you chose; at most the portal's), so a fill-mode choice with nothing left to add still shows every other week the sections allow, not only
@@ -585,8 +589,15 @@ university's system (`regdriver.py` is the only place that does), so it is off u
   short), never "take fewer hours" when short. `over` says you hold more hours than you chose: the options below come
   down to them, each naming the course it drops (waiting weeks never do: `_wider(down=False)`). The options are made
   by `_choices` from a snapshot: the look's own, or after *Save* one made again from the last look (`_from_look`,
-  `_replan`: nothing is asked of the portal), so saved choices show in Schedule at once. The live count (`_count`)
-  counts the same weeks (`_weeks` on `_from_look`). Every open option carries `drops_now` (`_drops_now`: a course it
+  `_replan`: nothing is asked of the portal; from any look that shows options, however old, since a yes still asks
+  for a recent one), so saved choices show in Schedule at once. Saved while the portal is read (the page reads it by
+  itself every few minutes while registration is open), the look under way, which began with the choices before,
+  works its options out with the saved ones as it ends (`_state["replan"]`, `_saved_since`; one saved as it is
+  written, by `_look_ends` under `_replan_lock` before "looking" ends, so the page waits for it and nothing writes the
+  look in between). The live count (`_count`) counts the weeks Schedule lists once the choices are saved (`_listed`
+  on `_from_look`, as `_replan` makes them): "N weeks fit" shows N there, or "N or more" when more fit than it lists.
+  (A fresh look with substitutes allowed is made by the run's own `gather`, which may offer another course in place
+  of a full one; the count never does.) Every open option carries `drops_now` (`_drops_now`: a course it
   drops that nothing new meets at the time of and that would still fit under the run's most hours, `max(now, new)`
   within the portal's; for a week you built, under the portal's most), which becomes the run's `exclude`, so the run
   drops exactly what the option shows instead of keeping a course the hours allow, and a one-for-one swap is still
@@ -720,7 +731,7 @@ university's system (`regdriver.py` is the only place that does), so it is off u
   `paired_with`), so the planner counts it as held and never adds the plan course beside it, and no option or run
   ever moves or drops it, even when the plan course is on the list at other times. It is listed under the plan's code
   (`paired`), is no longer "missing" in the notes, and the options are worked out again (`_replan`, which does nothing
-  before choices are saved or while a look runs: the next look shows it then). `held_back` (the study plan's training/project and military-science rules, which
+  before choices are saved; while a look runs, that look works them out as it ends). `held_back` (the study plan's training/project and military-science rules, which
   the portal's list does not apply) takes away Choose and Watch, and `_choose` refuses them too.
 - **Look first**: `python -m uninotifier.tools.register plan` opens the page without changing anything and prints
   the best options. `arm`, `disarm` and `stop` do what they say.
@@ -1116,7 +1127,9 @@ a first visit is drawn whole. `web_smoke` checks all of this with motion on. Eac
   was lost in the midterm and every quiz; a coursework equal to the midterm is pointed out; an "i" explains it) with the best it can still reach (`gpa.ceiling`) and
   Change marks, its open tasks (each with Remind me), and the latest updates that name it.
 - **Updates**: what the bot told you lately (the feed below), grouped New / Today / Earlier, filtered by Messages,
-  Moodle, Marks or Other. New holds what is unread: an update is read when you tap it (`markOneRead`, the ids kept on
+  Moodle, Marks or Other. Each update has the picture of what it is (`feedLook`): a Moodle item by the kind of page its
+  address names (assignment, quiz, link, video, announcement, folder, page, file), a notice of the bot by its subject
+  (balance, attendance, registration, a problem). New holds what is unread: an update is read when you tap it (`markOneRead`, the ids kept on
   the device as `readUpdates`) or with Mark all read (`seenUpdates`, shown only while something is unread); opening
   Updates never marks anything. Buttons by kind: a problem of the bot (`alert`, from `failsafe` and the check's error
   alerts, `danger` in the entry) is red with its Picture only; a lecture about to start (`lecture`) has Join and

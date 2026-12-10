@@ -311,7 +311,8 @@ function regFitLine(d, g) {
   }
   const f = reg.fit;
   if (!f || f.fits === null || f.fits === undefined) return h("p", { class: "muted small reg-fit", text: f && f.error ? f.error : t("regFitCounting") });
-  const text = f.kept ? t("regFitKept") : f.fits >= f.most ? t("regFitMany", { n: f.most }) : f.fits === 1 ? t("regFitOne") : f.fits ? t("regFitN", { n: f.fits })
+  const text = f.kept ? t("regFitKept") : f.fits >= f.most ? t("regFitMany", { n: f.most, x: countOf(f.most, "week") }) : f.fits === 1 ? t("regFitOne")
+    : f.fits ? t("regFitN", { n: f.fits, x: countOf(f.fits, "week") })
     : f.close ? t("regFitClose", { n: f.close }) : t("regFitNone");
   return h("p", { class: "reg-fit" + (f.fits ? " ok" : " warn"), dir: "auto", text });
 }

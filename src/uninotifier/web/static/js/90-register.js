@@ -263,18 +263,20 @@ function regCompareGrid(o, view) {
   const at = (list, d, b) => list.filter((e) => e.day === d && e.start === b[0] && e.end === b[1]);
   const online = (e) => (e.held === "online" ? h("span", { class: "wk-online", text: t("onlineTag") })
     : e.lab ? h("span", { class: "wk-online", text: t("regLabWord") }) : null);
+  // a long course name in at most three lines (the list under the week has it whole), so no cell towers over the rest
+  const name = (e, tag) => h(tag || "span", { class: "wk-name", title: regName(e.code, e.name), text: regName(e.code, e.name) });
   const cell = (d, b) => {
     const shown = at(view === "now" ? o.now : o.new, d, b);
     const gone = view === "diff" ? at(o.now, d, b).filter((e) => !newIds.has(regEntryId(e))) : [];
     if (!shown.length && !gone.length) return h("td", { class: "none", text: "·" });
-    if (!shown.length) return h("td", { class: "wk-gone", dir: "auto" }, h("s", { text: regName(gone[0].code, gone[0].name) }), h("span", { class: "wk-note", text: t("regLeaves") }));
+    if (!shown.length) return h("td", { class: "wk-gone", dir: "auto" }, name(gone[0], "s"), h("span", { class: "wk-note", text: t("regLeaves") }));
     const e = shown[0];
     const changed = view === "now" ? !newIds.has(regEntryId(e)) : !nowIds.has(regEntryId(e));
-    if (!changed) return h("td", { dir: "auto" }, regName(e.code, e.name), online(e));
+    if (!changed) return h("td", { dir: "auto" }, name(e), online(e));
     const was = gone[0];
     const note = view === "now" ? t("regLeaves") : !was ? t("regNew")
       : t("regWas", { x: was.code === e.code ? t("regSection", { s: was.section }) : regName(was.code, was.name) });
-    return h("td", { class: view === "now" ? "wk-gone" : "wk-new", dir: "auto" }, regName(e.code, e.name), online(e), h("span", { class: "wk-note", dir: "auto", text: note }));
+    return h("td", { class: view === "now" ? "wk-gone" : "wk-new", dir: "auto" }, name(e), online(e), h("span", { class: "wk-note", dir: "auto", text: note }));
   };
   return h("div", { class: "week-wrap" }, h("table", { class: "week-table compare" },
     h("thead", {}, h("tr", {}, h("th", {}), cols.map((d) => h("th", { text: days[d] || d })))),
@@ -415,7 +417,15 @@ function regScheduleTab(d) {
   const g = regDraft(d), look = d.look, kids = [];
   if (regReady(d)) {
     kids.push(regWeekEditor(d), regLookNotes(look));         // short of your hours, more than you chose, what to let go of
-    (look.options || []).forEach((o, i) => kids.push(regOptionCard(o, i)));
+    // the first options, then every other week that fits behind one button (each keeps its number and its yes)
+    const all = (look.options || []).map((o, i) => [o, i]), more = all.filter(([o]) => o.more && !o.custom);
+    all.filter(([o]) => !o.more || o.custom).forEach(([o, i]) => kids.push(regOptionCard(o, i)));
+    if (more.length) {
+      kids.push(h("button", { type: "button", class: "btn soft reg-more", "aria-expanded": String(!!reg.more),
+        onClick: () => { reg.more = !reg.more; render(); },
+        text: reg.more ? t("regLessWeeks") : more.length === 1 ? t("regMoreOne") : t("regMoreWeeks", { n: more.length, x: countOf(more.length, "week") }) }));
+      if (reg.more) more.forEach(([o, i]) => kids.push(regOptionCard(o, i)));
+    }
   }
   if (regShut(d) && d.armed) {                       // already on: nothing to start again, only the way to stop it
     // shut by the watch: it starts when registration opens; a look that failed while it is open: it is simply on
