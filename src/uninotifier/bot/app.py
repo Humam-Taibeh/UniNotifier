@@ -29,6 +29,7 @@ from uninotifier import probe
 from uninotifier import cambridge          # temporary (this semester): remove with its thread below
 from uninotifier import reminders
 from uninotifier import schedule
+from uninotifier import selfheal
 from uninotifier import slack
 from uninotifier import slackbot
 from uninotifier import tasks
@@ -481,6 +482,7 @@ def main() -> None:
         threading.Thread(target=register_commands, name="register", daemon=True).start()
     chat.start_answer_workers()
     heartbeat.beat("poll")
+    selfheal.resume()                             # started again: a pause for a stop on purpose is over
     threading.Thread(target=lecture_loop, name="lectures", daemon=True).start()
     threading.Thread(target=finals_flow.finals_loop, name="finals", daemon=True).start()
     exams_flow.start()                                     # tells you when a midterm mark appears on the exams site

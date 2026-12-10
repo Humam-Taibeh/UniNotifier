@@ -1307,6 +1307,71 @@ def test_the_exams_watch_tells_a_new_or_changed_mark_once_and_stays_quiet_otherw
     assert "Already out (1)" in intro and "Waiting for (1)" in intro and "Big Data" in intro
 
 
+def test_a_midterm_mark_taken_off_the_exams_site_is_told_once_and_no_longer_used():
+    """A mark the exams site showed and now shows as '-' (or no longer lists in a course's grade table) went in
+    silence: the calculator lost it unsaid. Now it is one message, 'Midterm Mark Removed' with what it was; the mark
+    is no longer the one in use; nothing more is said while it stays off, and a mark that comes back is posted again.
+    A page that is no grade table at all (it did not load right: read again next time), a grade the site cannot give
+    for a moment ("Error"), an exam renamed and the first look take nothing away. The watch says how often it really
+    looks: every minute."""
+    from uninotifier import exams, exams_watch
+    over = exams.parse_overview(_EXAMS_OVERVIEW)
+
+    def look(grades, state):
+        courses = [dict(c, grade=g, report=exams.parse_course(_exams_report(grade=g))) for c, g in zip(over, grades)]
+        return exams_watch.compare(state, courses)
+
+    news, state = look(["-", "24.00"], {"courses": {}})
+    assert news == []
+    news, state = look(["18.00", "24.00"], state)
+    assert [n["course"] for n in news] == ["Big Data"] and state["courses"]["Big Data"]["mark"]["got"] == 18
+    news, state = look(["-", "24.00"], state)
+    assert [(n["course"], n["exam"], n["removed"], n["was"], n["mark"]) for n in news] == \
+        [("Big Data", "Midterm exam", True, "18.00", "18 / 30")]
+    text = exams_watch.message(news[0])
+    assert text.startswith("🗑️ *Midterm Mark Removed*") and "*Course:* Big Data" in text and "*It was:* 18 / 30" in text
+    assert "Posted" not in text and "*Mark:*" not in text and "may be being corrected" in text
+    assert "mark" not in state["courses"]["Big Data"] and exams_watch.effective(state, "Big Data") is None
+    yours = exams_watch.message({**news[0], "yours": "20 / 30"})
+    assert "You entered 20 / 30 yourself" in yours, "a mark you typed stays in use and the message says so"
+    news, state = look(["-", "24.00"], state)
+    assert news == [], "told once"
+    news, state = look(["18.00", "24.00"], state)
+    assert [(n["course"], n["was"]) for n in news] == [("Big Data", None)]
+    assert exams_watch.message(news[0]).startswith("🎉 *Midterm Mark Posted*"), "back again: posted again"
+
+    big = over[0]
+    gone = dict(big, grade="-", report={"items": [], "total": {"grade": "-", "max": 30.0, "percent": ""}})
+    news, after = exams_watch.compare(state, [gone])
+    assert [(n["course"], n["removed"], n["mark"]) for n in news] == [("Big Data", True, "18 / 30")], \
+        "its row gone from a grade table that is still there: taken off too"
+    # a page that is no grade table (a maintenance or sign-in page answered without an error) takes nothing away and
+    # is read again at the next look: the old overview is kept, so the overview's '-' still differs from it
+    broken = dict(big, grade="-", report={"items": [], "total": None})
+    news, after = exams_watch.compare(state, [broken])
+    assert news == [] and after["courses"]["Big Data"] == state["courses"]["Big Data"]
+    assert after["courses"]["Big Data"]["overview"] == "18.00" and exams_watch.effective(after, "Big Data")["got"] == 18
+    news, after = exams_watch.compare(after, [gone])
+    assert [n["removed"] for n in news] == [True], "the next look that reads the page tells it"
+    # a grade the site cannot give for a moment ("Error" while it recalculates) is no removal, and no new post after
+    news, after = look(["Error", "24.00"], state)
+    assert news == [] and exams_watch.effective(after, "Big Data")["got"] == 18, "the mark it had stays"
+    news, after = look(["18.00", "24.00"], after)
+    assert news == [], "the same mark once the site can give it again: nothing to say"
+    # two exams: the midterm's row is gone, a quiz keeps its mark: told; a renamed exam with its mark: not
+    def two(*rows):
+        return dict(big, grade="23.00", report={"items": [{"name": n, "grade": g, "max": m, "percent": "", "url": ""}
+                                                          for n, g, m in rows], "total": None})
+    news, after = exams_watch.compare(state, [two(("Midterm exam", "18.00", 30.0), ("Quiz 1", "5.00", 10.0))])
+    news, after = exams_watch.compare(after, [two(("Quiz 1", "5.00", 10.0))])
+    assert [(n["exam"], n["removed"]) for n in news] == [("Midterm exam", True)]
+    news, after = exams_watch.compare(state, [two(("Midterm", "18.00", 30.0))])
+    assert not any(n.get("removed") for n in news), "the same exam under a new name is not taken off"
+    first = {"courses": {"Big Data": {"overview": "18.00", "items": {"Midterm exam": "18.00"}}}}
+    assert exams_watch.compare(first, [gone])[0] == [], "the first look only remembers"
+    assert "every minute" in exams_watch.intro([]) and "2 minutes" not in exams_watch.intro([])
+
+
 def test_the_exams_flow_tells_you_and_remembers_only_what_went_out():
     """bot/exams_flow.check_once: the first look sends one 'watch is on' message; a new mark sends its message with the
     exams-site button; a message that does not go out leaves the mark unremembered so the next look tells it; a site

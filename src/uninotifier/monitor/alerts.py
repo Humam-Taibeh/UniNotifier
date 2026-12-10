@@ -109,7 +109,8 @@ def check_bot(saved: dict, now: float | None = None, uptime: float | None = None
     it is back, say so — and that it was restarted automatically, if it was. No pulse
     on disk = the bot never ran here. Right after Windows starts the bot has had no
     time to beat yet, so the first heartbeat.STALE_SECONDS of uptime are skipped.
-    A check the bot itself started (/check) never restarts it. Never raises."""
+    A check the bot itself started (/check) never restarts it, and while self-heal is
+    paused (selfheal.pause: a stop on purpose) the bot is left alone. Never raises."""
     try:
         beat = heartbeat.read()
         if not beat:
@@ -120,6 +121,9 @@ def check_bot(saved: dict, now: float | None = None, uptime: float | None = None
         stale = heartbeat.stale_parts(beat, now)
         if stale:
             if uptime < heartbeat.STALE_SECONDS:
+                return
+            if selfheal.paused(now):             # stopped on purpose: left alone, nothing said, no trace for a "back"
+                log.info("The bot's heartbeat is stale (%s) — left alone: self-heal is paused", ", ".join(stale))
                 return
             watch.setdefault("bot_down_since", now)
             if not config.MANUAL_RUN and watch.get("bot_heals", 0) < selfheal.MAX_ATTEMPTS:

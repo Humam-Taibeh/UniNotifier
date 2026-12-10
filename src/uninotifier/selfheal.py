@@ -13,8 +13,14 @@ that is running — it stops the NEXT start (after Windows restarts, or a restar
 every attempt dies on the same line, silently (pythonw has no window). It finds that file
 while the bot is still up, so a person is told the moment it happens, not at the next
 reboot. Never raises.
+
+A pause is for a bot stopped on purpose (maintenance): while it lasts the checks leave the bot
+alone and say nothing. `python -m uninotifier.selfheal pause [minutes]` starts one (PAUSE_MINUTES
+unless asked otherwise, never past PAUSE_LONGEST); it ends by itself, with `resume`, or when the bot
+starts again. State: data/selfheal_pause.json — {"until": when}.
 """
 
+import json
 import logging
 import os
 import subprocess
@@ -22,13 +28,75 @@ import sys
 import time
 from pathlib import Path
 
-from uninotifier import gitsync, paths
+from uninotifier import fileio, gitsync, paths
 
 log = logging.getLogger("uninotifier")
 
 TASK_NAME = "UniNotifier_BotListener"
 MAX_ATTEMPTS = 3
 RETRY_AFTER = 10 * 60
+PAUSE_FILE = paths.DATA / "selfheal_pause.json"
+PAUSE_MINUTES = 30
+PAUSE_LONGEST = 2 * 3600          # seconds: a pause forgotten never leaves a stuck bot alone for long
+
+
+def pause(minutes: float = PAUSE_MINUTES, now: float | None = None) -> float:
+    """Leave the bot alone for `minutes` (one minute at least, PAUSE_LONGEST at most). Returns when it ends."""
+    now = time.time() if now is None else now
+    until = now + min(max(float(minutes) * 60, 60), PAUSE_LONGEST)
+    fileio.write_json_atomic(PAUSE_FILE, {"until": until})
+    log.info("Self-heal paused until %s", time.strftime("%H:%M", time.localtime(until)))
+    return until
+
+
+def resume() -> bool:
+    """End a pause. True when there was one. Never raises: the bot calls it as it starts."""
+    try:
+        PAUSE_FILE.unlink()
+    except FileNotFoundError:
+        return False
+    except OSError as e:                  # held open for a moment (a check reading it, antivirus): it ends by itself
+        log.warning("Could not end the self-heal pause (%s); it ends by itself", type(e).__name__)
+        return False
+    log.info("Self-heal resumed")
+    return True
+
+
+CLOCK_SLACK = 60                  # seconds: a clock set back a little right after a pause starts does not void it
+
+
+def paused(now: float | None = None) -> float | None:
+    """When the pause ends, while there is one. A time further away than PAUSE_LONGEST (a wrong clock, a hand-made
+    file) or one that cannot be read is no pause: self-heal is never switched off for good."""
+    now = time.time() if now is None else now
+    try:
+        until = json.loads(PAUSE_FILE.read_text(encoding="utf-8")).get("until")
+    except (OSError, ValueError, AttributeError):
+        return None
+    if isinstance(until, bool) or not isinstance(until, (int, float)):
+        return None
+    return float(until) if now < until <= now + PAUSE_LONGEST + CLOCK_SLACK else None
+
+
+def main(argv: list[str], say=print, now: float | None = None) -> int:
+    """pause [minutes] | resume."""
+    if argv[:1] == ["resume"] and len(argv) == 1:
+        say("Self-heal resumed: a bot that stops is restarted again." if resume() else "Self-heal was not paused.")
+        return 0
+    if argv[:1] == ["pause"] and len(argv) <= 2:
+        try:
+            minutes = float(argv[1]) if len(argv) == 2 else PAUSE_MINUTES
+        except ValueError:
+            minutes = None
+        if minutes is not None and minutes >= 1:                # NaN, nought and less are refused
+            until = pause(minutes, now=now)
+            left = round((until - (time.time() if now is None else now)) / 60)
+            say(f"Self-heal paused for {left} minute{'' if left == 1 else 's'} (until "
+                f"{time.strftime('%H:%M', time.localtime(until))}): a bot stopped on purpose is left alone. It ends by "
+                "itself, when the bot starts again, or with: resume")
+            return 0
+    say("Use: python -m uninotifier.selfheal pause [minutes]   or   python -m uninotifier.selfheal resume")
+    return 2
 
 
 def code_problem(root: Path | None = None) -> str | None:
@@ -105,3 +173,7 @@ def restart_bot(pid) -> bool:
     except Exception:
         log.exception("Restarting the bot failed")
         return False
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

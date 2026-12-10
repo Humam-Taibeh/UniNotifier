@@ -14,6 +14,8 @@ GPA, attendance. Python 3.11+, Windows. Read `docs/PROJECT_MAP.md` to find the c
 - After changing the web app's pages (`src/uninotifier/web/static/`), run the browser check too (the offline suite
   cannot start a browser): `.venv\Scripts\python.exe -m uninotifier.tools.web_smoke`.
 - After changing bot code, restart the bot: `Stop-ScheduledTask` then `Start-ScheduledTask UniNotifier_BotListener`.
+  To keep it stopped for longer (maintenance), pause self-heal first, or the checks restart it and tell the owner:
+  `.venv\Scripts\python.exe -m uninotifier.selfheal pause [minutes]` (ends by itself, or when the bot starts).
 
 ## Layout
 `src/uninotifier/` (the package: `src/uninotifier/monitor/` is the scheduled check, `src/uninotifier/bot/` the chat

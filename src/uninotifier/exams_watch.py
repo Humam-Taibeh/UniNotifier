@@ -175,9 +175,38 @@ def apply_to_gpa(state: dict | None = None) -> list[str]:
     return changed
 
 
+def _unclear(grade: str) -> bool:
+    """A grade the site cannot give for a moment ("Error" while it recalculates, a word): neither a mark nor '-'."""
+    return exams.number(grade) is None and (grade or "").strip() not in (exams.NO_GRADE, "")
+
+
+def _removed(course: dict, before: dict, rows: list[dict], items: dict) -> list[dict]:
+    """The marks of a course read again that the site no longer shows: a row that had a number and now shows '-', or a
+    row gone from the grade table, unless a row of a new name has a number (the exam renamed)."""
+    old_items = before.get("items") or {}
+    renamed = any(exams.number(grade) is not None and name not in old_items for name, grade in items.items())
+    old_mark = before.get("mark") or {}
+    found = []
+    for name, was in old_items.items():
+        if exams.number(was) is None:
+            continue
+        if name in items:
+            if exams.number(items[name]) is not None:
+                continue
+        elif renamed:
+            continue
+        row = next((r for r in rows if r["name"] == name), {})
+        top = row.get("max") or (old_mark.get("out_of") if old_mark.get("exam") == name else None)
+        found.append({"course": course["course"], "exam": name, "was": was, "now": items.get(name, exams.NO_GRADE),
+                      "mark": _mark(was, top), "removed": True,
+                      "url": row.get("url") or course["url"], "course_url": course["url"]})
+    return found
+
+
 def compare(state: dict, courses: list[dict]) -> tuple[list[dict], dict]:
     """(the news, the new state). News: {"course", "exam", "was" | None, "now", "mark", "url"} — one per exam whose
-    mark is new or changed (a course with no exam rows: its course total). The first look is no news."""
+    mark is new or changed (a course with no exam rows: its course total), and one with "removed" for a mark the site
+    no longer shows (_removed). The first look is no news."""
     first = not state.get("started")
     news, kept = [], {}
     for course in courses:
@@ -187,10 +216,19 @@ def compare(state: dict, courses: list[dict]) -> tuple[list[dict], dict]:
         if report is None:                                   # not read again: unchanged since the last look
             kept[course["course"]] = before or {"overview": course["grade"], "items": {}}
             continue
+        if not report["items"] and report["total"] is None and any(exams.number(g) is not None for g in old_items.values()):
+            # no grade table at all (a maintenance or sign-in page answered without an error): nothing is taken away,
+            # and the old overview kept has the page read again at the next look
+            kept[course["course"]] = before
+            continue
         items = {}
         rows = report["items"] or ([{"name": course["course"], "grade": course["grade"], "max": (report["total"] or {}).get("max"),
                                      "percent": (report["total"] or {}).get("percent", ""), "url": course["url"]}]
                                    if course["grade"] != exams.NO_GRADE else [])
+        # a grade the site cannot give for a moment keeps the mark it had: no "removed", then no "posted" again
+        rows = [dict(row, grade=old_items[row["name"]])
+                if _unclear(row["grade"]) and exams.number(old_items.get(row["name"]) or "") is not None else row
+                for row in rows]
         for row in rows:
             items[row["name"]] = row["grade"]
             if exams.number(row["grade"]) is None:
@@ -203,6 +241,8 @@ def compare(state: dict, courses: list[dict]) -> tuple[list[dict], dict]:
                          "mark": _mark(row["grade"], row["max"], row["percent"]),
                          "got": exams.number(row["grade"]), "out_of": row["max"],
                          "url": row["url"] or course["url"], "course_url": course["url"]})
+        if not first:
+            news += _removed(course, before, rows, items)
         first_mark = next((r for r in rows if exams.number(r["grade"]) is not None and r.get("max")), None)
         kept[course["course"]] = {"overview": course["grade"], "items": items,
                                   **({"mark": {"got": exams.number(first_mark["grade"]), "out_of": first_mark["max"],
@@ -212,6 +252,14 @@ def compare(state: dict, courses: list[dict]) -> tuple[list[dict], dict]:
 
 
 def message(item: dict) -> str:
+    if item.get("removed"):
+        lines = ["🗑️ *Midterm Mark Removed*", "", media.course_line(item["course"]),
+                 f"📝 *Exam:* {escape_md(item['exam'])}",
+                 f"↩️ *It was:* {escape_md(item['mark'])}", "",
+                 "_The exams site no longer shows it: it may be being corrected. I'll tell you when a mark is there again._"]
+        if item.get("yours"):
+            lines.append(f"✍️ _You entered {item['yours']} yourself — that one stays in use until you remove it._")
+        return "\n".join(lines)
     changed = item["was"] is not None
     lines = ["✏️ *Midterm Mark Changed*" if changed else "🎉 *Midterm Mark Posted*", "",
              media.course_line(item["course"]),
@@ -234,7 +282,7 @@ def intro(courses: list[dict]) -> str:
     graded = [c for c in courses if exams.number(c["grade"]) is not None]
     waiting = [c for c in courses if exams.number(c["grade"]) is None]
     lines = ["👀 *Midterm Marks Watch is on*", "",
-             "I look at the exams site every 2 minutes and tell you the moment a mark appears."]
+             "I look at the exams site every minute and tell you the moment a mark appears."]
     if graded:
         lines += ["", f"✅ *Already out ({len(graded)}):*"] + [f"• {escape_md(c['course'])} — {escape_md(_mark(c['grade'], ((c.get('report') or {}).get('total') or {}).get('max')))}" for c in graded]
     if waiting:

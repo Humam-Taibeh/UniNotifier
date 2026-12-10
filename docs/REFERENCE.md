@@ -919,6 +919,15 @@ and Finals Watch every 15 minutes while you have it on. Never while another port
 that would need a verification code is skipped. The menu fallback that finds a moved page never clicks a
 link whose words say it does something (`portal.ACTION_WORDS`: confirm, cancel, delete, add, drop, pay …).
 
+Midterm Watch tells a mark that appears, one that changes (was → now), and one the site takes off again
+(`exams_watch._removed`: a row that had a number now shows `-`, or its row is gone from the grade table, unless a
+row of a new name has a number, which is the exam renamed): *Midterm Mark Removed*, with what it was, once. The
+calculator then no longer uses that mark (one you typed yourself stays), and a mark that comes back is posted
+again. A grade the site cannot give for a moment ("Error" while it recalculates, a word) keeps the mark it had;
+a page that is no grade table at all (a maintenance or sign-in page answered without an error) takes nothing away
+and is read again at the next look. With the watch off the site is read only by Check Now, so a mark taken off is
+noticed at that look.
+
 Put the login in `.env` (never in chat; it is re-read on every request, so no
 restart is needed):
 
@@ -1430,6 +1439,13 @@ would do by hand: it ends the stuck process (only if its command line is this pr
 `bot.py`) and starts the `UniNotifier_BotListener` task — up to 3 times, 10+ minutes apart.
 You hear *"I restarted it and it is working again"* when it worked, and *"isn't responding"*
 only when it did not. A check the bot started itself (`/check`) never restarts the bot.
+A bot stopped on purpose (maintenance) is left alone while self-heal is paused:
+`.venv\Scripts\python.exe -m uninotifier.selfheal pause [minutes]` (30 unless asked otherwise, two hours
+at most) writes `data/selfheal_pause.json`; the checks then neither restart the bot nor tell you, and
+leave no trace for a "back" message. The pause ends by itself, with `... selfheal resume`, or when the bot
+starts again; a time in the file further away than two hours, or one that cannot be read, is no pause.
+A healthchecks.io check of the bot (`BOT_HEALTHCHECK_URL`), if you set one, is outside the PC and still alerts
+on its own schedule (5 minutes plus 15 of grace, as suggested) during a pause.
 
 **A broken file is told at once** (`selfheal.code_problem`). An edit that breaks a project
 file — a stray space before the first line of `bot.py`, say — does not stop the bot that is
