@@ -1165,7 +1165,10 @@ a first visit is drawn whole. `web_smoke` checks all of this with motion on. Eac
   alerts, `danger` in the entry) is red with its Picture only; a lecture about to start (`lecture`) has Join and
   Attendance record; notices, messages, Moodle items and marks have Picture, Open and Remind me; a reminder from a
   message or a notice is its title and the start of its first line (`feedReminderNote`, `GIST` 70 characters, cut at
-  a word), never the whole text. Pictures: `notifier._request` hands the picture a call sends (a photo,
+  a word), never the whole text. A week written in an update as a text table is drawn as one (`weekTable`, which also
+  draws Register's week grids): three days or fewer fit the card (`.fit`, the names wrap); a longer week scrolls in `.week-wrap`, whose edge is shaded
+  while more of it is beside it. A title is the message's first line without its icon or a closing colon
+  (`feed.split`). Pictures: `notifier._request` hands the picture a call sends (a photo,
   a file, an album's first) to the feed when it keeps the words for the app (`_for_app`, `held`); a picture sent alone
   joins the entry kept in the last `ATTACH_WINDOW` seconds. Kept in `data/feed_pictures/<entry id>.png|jpg`, only
   when the bytes are a PNG or JPEG under `PICTURE_MAX`, pruned with their entries, served at
@@ -1310,7 +1313,9 @@ a first visit is drawn whole. `web_smoke` checks all of this with motion on. Eac
   into a clear lens under your finger (`lensDown`, the bar's pointer captured); dragging carries it, stretched by
   your speed, and the tab beneath it grows (`lensFollow`); letting go opens that tab (the link's own click is
   dropped) or, on the tab you are on, scrolls back to its top. The links stay ordinary links for the keyboard and
-  screen readers, cannot be dragged away, and with motion reduced the lens simply moves.
+  screen readers, cannot be dragged away, and with motion reduced the lens simply moves. Less motion (Settings'
+  `data-motion="reduce"` or the phone's own setting) stops every animation and transition, drawn parts before and
+  after an element included.
 
 A change goes through the bot's own code (`settings_flow.switch`, `exams_watch.set_enabled`, `checks.start_check`,
 `attendance`, `gpa`, `reminders` — `web/actions.py`), only from a paired device and only as a JSON POST from the

@@ -69,7 +69,8 @@ def split(markdown: str) -> tuple[str, str]:
     from uninotifier import notifier
     lines = [line.strip() for line in notifier.plain_text(markdown or "").splitlines()]
     lines = [line for line in lines if line]
-    title = LEADING_SYMBOLS.sub("", lines[0]) if lines else ""      # the app shows its own icon
+    # the app shows its own icon; a line that leads into what follows ("...the best one possible:") is a title alone
+    title = LEADING_SYMBOLS.sub("", lines[0]).rstrip(" :") if lines else ""
     return title, "\n".join(lines[1:])
 
 

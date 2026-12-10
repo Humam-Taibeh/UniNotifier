@@ -891,3 +891,50 @@ def test_the_real_record_and_moodle_read_through_the_app_found_these_and_each_ho
     assert done.returncode == 0, done.stderr
     assert json.loads(done.stdout) == ["قاعة 9147", "قاعة م9135", "أونلاين", "بالجامعة", "349"]
     assert js.count("roomWord:") == 2
+
+
+def test_less_motion_stops_every_animation_also_on_drawn_parts():
+    """Less motion (Settings, or the phone's own setting) stops every animation and transition. The rule named
+    `::before` but not `::after`, so the light on the tab bar's lens still faded in; both are covered now."""
+    css = (Path(__file__).resolve().parents[1] / "src" / "uninotifier" / "web" / "static" / "css"
+           / "60-sheets-motion.css").read_text(encoding="utf-8")
+    assert ('[data-motion="reduce"] *, [data-motion="reduce"] *::before, [data-motion="reduce"] *::after '
+            '{ animation: none !important; transition: none !important; }') in css
+    assert ("@media (prefers-reduced-motion: reduce) { *, *::before, *::after "
+            "{ animation: none !important; transition: none !important; } }") in css
+
+
+def test_a_week_in_an_update_fits_its_card_or_shows_there_is_more_and_its_title_ends_cleanly():
+    """A two-day week in an update ("Your schedule is already the best one possible:") was wider than its card on a
+    phone: every day kept 92 px, so the last name was cut at the edge with nothing saying the table scrolls. Three days
+    or fewer now fit (the names wrap); a longer week scrolls with a shade on the edge that has more. And the title no
+    longer ends in the colon that led into the table."""
+    from uninotifier import feed
+    js = app_js()
+    week = js[js.index("function weekTable("):]
+    week = week[:week.index("\nfunction ", 1)]
+    assert '"week-table" + (body[0].length <= 4 ? " fit" : "")' in week
+    css = (Path(__file__).resolve().parents[1] / "src" / "uninotifier" / "web" / "static" / "css"
+           / "70-register.css").read_text(encoding="utf-8")
+    assert ".week-table.fit { width: 100%; }" in css and ".week-table.fit td { min-width: 0; max-width: none; }" in css
+    wrap = css[css.index(".week-wrap {"):]
+    wrap = wrap[:wrap.index("}")]
+    assert "no-repeat local" in wrap and "no-repeat scroll" in wrap and "overflow-x: auto" in wrap
+    assert feed.split("🗓️ *Your schedule is already the best one possible:*\n| Time | Sun |\n| 9:30 | A |") == \
+        ("Your schedule is already the best one possible", "| Time | Sun |\n| 9:30 | A |")
+    assert feed.split("Ratio 3:2")[0] == "Ratio 3:2", "a colon inside the line stays"
+
+
+def test_the_register_tabs_stick_below_the_phones_clock_not_under_it():
+    """The Register tabs stick on top while the page scrolls. They stuck 8 px from the very top, which in a phone's own
+    app window is under the clock and battery; they now stick 8 px below that edge, and a card scrolled to stops
+    below them there too. The strip that hides what scrolls by stays 8 px right above them: as tall as the clock's
+    edge it covered the page's title before the tabs stuck (the clock's edge has the page's own blurred strip)."""
+    css = (Path(__file__).resolve().parents[1] / "src" / "uninotifier" / "web" / "static" / "css"
+           / "70-register.css").read_text(encoding="utf-8")
+    tabs = css[css.index(".reg-tabs {"):]
+    assert tabs[:tabs.index("}")].count("top: calc(env(safe-area-inset-top) + 8px)") == 1
+    strip = css[css.index(".reg-tabs::before {"):]
+    strip = strip[:strip.index("}")]
+    assert "bottom: 100%; height: 8px;" in strip and "safe-area" not in strip
+    assert ".reg-notes, .reg-option { scroll-margin-top: calc(env(safe-area-inset-top) + 72px); }" in css

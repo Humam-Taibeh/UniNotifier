@@ -4,6 +4,11 @@ What is new, in plain words, for the people who use UniNotifier. The bot shows t
 does not have yet when it tells its owner that a new version is ready (newest first; one entry is
 `## YYYY-MM-DD — Title`, then the text). The full list of changes is in [CHANGELOG.md](CHANGELOG.md).
 
+## 2026-12-10 — The whole app checked
+- **Weeks in Updates fit**: a timetable inside an update now fits the card on a phone, and a longer one shows a soft shade on the side that has more to scroll.
+- **Less motion means none**: with less motion on, nothing in the app moves any more, the tab bar's light included.
+- **Register's tabs below the clock**: on a phone, the Courses, Schedule and Choices tabs that stay on top while you scroll no longer slide under the clock and battery.
+
 ## 2026-12-10 — Register checked against the portal
 - **Only weeks you can register**: a course with no sections this term no longer slips into the weeks Register offers, so the count of weeks that fit is right.
 - **Military Science shows up**: its sections, given live on Teams, are now read with their times and can be offered when they open.
