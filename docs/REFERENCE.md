@@ -576,7 +576,18 @@ university's system (`regdriver.py` is the only place that does), so it is off u
   weeks are found twice (`_weeks`): with your choices as saved, then with what you hold free to move to other sections
   or make way for another course you chose (`_wider`: improve mode, never fewer hours than you hold unless you chose
   fewer, then the hours you chose; at most the portal's), so a fill-mode choice with nothing left to add still shows every other week the sections allow, not only
-  *Same as now*. Beside them come up to two weeks that need a section full or closed now (`_waiting`, `solve(closed=True)`,
+  *Same as now*. When the hours you chose start below the ones you hold (6 to 12 while holding 12), a week that only
+  drops what you hold comes only if it breaks fewer of your wishes than every week with more hours that keeps your
+  musts, the one you hold as it is included, and keeps every must you hold itself (`_fewer`, in either mode; the
+  planner's best stays first; a trade for a lighter course of your list, in improve mode, stays as found). It
+  searches level by level (the most hours under a cap, then under those), so a level with many weeks never hides the
+  one below, and it stops at the first level that keeps every wish: a course you hold is offered to drop only as the
+  way to the days or times you asked for, never for nothing and never more of them than that needs. Such a week is
+  your courses less some, which `_varied` keeps for last unless, as here, it breaks fewer wishes: it is among the
+  first options. A course the portal lists with no sections (not given this term, often a course with more than one
+  activity) is never in a week: it has no time and nothing to register (`regplanner._combos`), and the notes say it
+  has no sections yet, also once the options are made again from the look (`_from_look` adds it back from the look's
+  course list, since the catalog keeps only courses with sections). Beside them come up to two weeks that need a section full or closed now (`_waiting`, `solve(closed=True)`,
   not a section you hold; only one better than the best offered now or with a course none of them has, so a course that
   is only closed can be added): `waits` is set and `drops_now` is empty, so saying yes keeps all your week until the
   seat opens (a course the week drops leaves in that same step), as *Watch* on Courses does. A waiting week is never
@@ -676,7 +687,21 @@ university's system (`regdriver.py` is the only place that does), so it is off u
   longest wait you made a must is refused with the reason (the run would only end doing nothing), and the part picked
   with a new two-part course keeps your musts too. A pin leaves the sections you hold possible as a whole
   (`regplanner._combos`), and the sections you chose win as soon as they can be taken (`_score`), so a course you move
-  to a full section, or to one a firm rule refuses, keeps the section you hold instead of being dropped. A section that
+  to a full section, or to one a firm rule refuses, keeps the section you hold instead of being dropped. The run of a
+  yes (`_run_goal`) also carries `stay`, the courses you hold that the option drops: each stays only in the sections
+  you hold or leaves, never moved to another of its sections (which kept it, and its hours, where the option showed
+  it dropped), and a stay is no choice of yours in the score. Every course of the option is a must of
+  the run, which also carries `follow` (`regplanner._followed`): once every course of it can be taken in its chosen
+  sections (one you hold counts as yours), the ones you hold are no longer kept beside them, so a week that keeps
+  yours with more hours never wins over the one you said yes to. While one chosen seat cannot be had (the option
+  waits for it, or it filled since the look), every course keeps what you hold as a whole and only the courses you
+  hold are musts: a new course, or a course moved alone, never takes the time of a section you hold that the week
+  keeps before the whole week can be had (a course the option drops may give way at once to a new one at its time,
+  as the plan's "now" changes show), and once it can, every course of it is a must again. A look made later reads
+  your choices without `stay` and `follow` (`register._wishes`): they stay in the goal file after the run stops, but
+  only the run is told to keep a course as it is.
+  A random check of thousands of invented pages (each option said yes to, and each waiting one played until its seat
+  opens) found these; each case is now a test. A section that
   breaks a firm rule carries `firm` (the rule, in words) in `notes`, its button is off and `choose` refuses it. The
   week and the sections can be tapped only when `editable` (a recent look, the helper off: what `choose` accepts). A
   step under the portal's least hours is kept with `short` and `use` refuses it. A draft identical to what you hold is
@@ -700,6 +725,11 @@ university's system (`regdriver.py` is the only place that does), so it is off u
   ended: `failed` (confirming went wrong; it does not try again), `errors` (five failures in a row), `ended` (the
   watching time is over), `done`. A portal that did not answer says so and that nothing was changed; a term with
   nothing held yet points to Schedule. Courses says when the seats were read.
+- **How a day is held, in a section's time**: the codes of the table above (`regsections.parse_slots`). A day held
+  **ك** (a live lecture on Teams, as Military Science is) is read as online: at its time, so it clashes, and never a
+  day you come. An Arabic letter the app does not know yet is read as in person (the day may be one you come), so the
+  section keeps its time; before, such a section had no time and was never in a week. A day's letter starts a word:
+  the end of one (`مختبر (أ)`) is no day.
 - **A course with a lab**: both parts are registered (the portal asks for them) and both are checked for clashes,
   but a lab part (`regsections.is_lab`: عملي, مختبر; a part named lecture and lab at once, نظري/عملي, is a lecture)
   of a course that also has a lecture never counts as a day you come or against your earliest and latest times, a day

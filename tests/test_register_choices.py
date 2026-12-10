@@ -161,6 +161,352 @@ def test_a_look_offers_weeks_that_differ_and_says_when_none_reaches_your_hours()
         restore(keep)
 
 
+def test_a_range_below_what_you_hold_drops_a_course_only_when_that_is_the_way_to_your_wishes():
+    """You hold 12 hours on four days and choose 6 to 12 hours: fewer hours are fine with you. With "two days at most",
+    no week of 12 hours keeps it (C meets on Sunday and Tuesday, B and D on Monday and Wednesday), so the weeks that
+    drop a course for it fit your choices and are offered first, and counted; never a week that drops more than that
+    needs, nor a must you hold. When only two courses fit two days, each level of hours is searched, however many weeks
+    the level above has. With no wish broken at your hours, no week offers to drop a course you hold for nothing, in
+    either mode."""
+    from uninotifier.web import register
+    keep = sandbox()
+    kept = (register.LOOK_FILE, regdriver.Session)
+    register.LOOK_FILE = autoregister.GOAL_FILE.parent / "look.json"
+    offers = [offer("1000001", "Course A", sec("1", "[ 08:00_09:30 ] ح (و) ث (و)"), sec("2", "[ 11:00_12:30 ] ن (و) ر (و)")),
+              offer("1000002", "Course B", sec("1", "[ 08:00_09:30 ] ن (و) ر (و)")),
+              offer("1000003", "Course C", sec("1", "[ 09:30_11:00 ] ح (و) ث (و)")),
+              offer("1000004", "Course D", sec("1", "[ 09:30_11:00 ] ن (و) ر (و)"))]
+    wants = [{"code": o.code, "name": o.name} for o in offers]
+
+    def holding(offers):
+        return [rs.Registered(o.code, o.name, 3.0, "1", "نظري", True, o.activities["نظري"][0].slots, "room") for o in offers]
+
+    def fitting(look):
+        return [o for o in look["options"] if not o.get("waits") and o["stats"]["new"]["days"] <= 2]
+    try:
+        page = regsim.SimPortal(offers, hours=(3, 18))
+        page.rows = page.hold = holding(offers)
+        choices = {"wants": wants, "hours": [6, 12], "mode": "fill", "prefs": {"max_days": 2}}
+        look = _look(choices, page)
+        assert look["over"] is None and look["asked"] == [6, 12]
+        fits = fitting(look)
+        assert fits and all(o["hours"] == 9 for o in fits), [(o["hours"], o["courses"]) for o in look["options"]]
+        assert not fits[0].get("more") and look["options"].index(fits[0]) < register.OPTIONS, \
+            "the week that keeps your wish is among the first options, not behind Show more"
+        nine = fits[0]
+        assert [c["kind"] for c in nine["changes"] if c["kind"] == "drop"] == ["drop"] and nine["drops_now"] == ["1000003"], \
+            "the week says what it drops, and the drop is made as you say yes"
+        counted, problem = register._count({"goal": choices})
+        assert not problem and counted["fits"] == len(fits), (counted, len(fits))
+
+        must_b = {**choices, "wants": [{**w, "must": w["code"] == "1000002"} for w in wants]}
+        look = _look(must_b, page)
+        assert all("Course B" in o["courses"] for o in look["options"]), "a must you hold is never dropped"
+
+        for mode in ("fill", "improve"):
+            look = _look({**choices, "mode": mode, "prefs": {}}, page)
+            assert all(o["hours"] >= 12 for o in look["options"]), (mode, "nothing to gain: no course you hold is dropped")
+            assert not any(c["kind"] == "drop" for o in look["options"] for c in o["changes"]), mode
+
+        # two sections of each, A and C on Sunday and Tuesday only, B and D on Monday and Wednesday only: no week of 9
+        # hours is on two days (and there are more of them than a search keeps), the weeks of 6 hours are
+        two = [offer("1000001", "Course A", sec("1", "[ 08:00_09:30 ] ح (و) ث (و)"), sec("2", "[ 12:30_14:00 ] ح (و) ث (و)")),
+               offer("1000002", "Course B", sec("1", "[ 08:00_09:30 ] ن (و) ر (و)"), sec("2", "[ 12:30_14:00 ] ن (و) ر (و)")),
+               offer("1000003", "Course C", sec("1", "[ 09:30_11:00 ] ح (و) ث (و)"), sec("2", "[ 14:00_15:30 ] ح (و) ث (و)")),
+               offer("1000004", "Course D", sec("1", "[ 09:30_11:00 ] ن (و) ر (و)"), sec("2", "[ 14:00_15:30 ] ن (و) ر (و)"))]
+        page = regsim.SimPortal(two, hours=(3, 18))
+        page.rows = page.hold = holding(two)
+        look = _look(choices, page)
+        fits = fitting(look)
+        assert fits and all(o["hours"] == 6 for o in fits), [(o["hours"], o["stats"]["new"]["days"]) for o in look["options"]]
+        assert not fits[0].get("more")
+    finally:
+        register.LOOK_FILE, regdriver.Session = kept
+        restore(keep)
+
+
+def test_fewer_hours_keep_a_trade_for_a_course_you_want_and_a_week_without_your_must_never_ends_the_search():
+    """Only a week that just drops what you hold needs a wish to show for it: in improve mode, a swap of D for E, a
+    lighter course of your list, stays an option. And a week that keeps your wishes by dropping your must is no reason
+    to stop looking: the week of 6 hours that keeps the must and your two days is still found."""
+    from uninotifier.web import register
+    keep = sandbox()
+    kept = (register.LOOK_FILE, regdriver.Session, register.candidates)
+    register.LOOK_FILE = autoregister.GOAL_FILE.parent / "look.json"
+    # the courses your plan lets you take, beside the ones you hold (the count accepts only these)
+    register.candidates = lambda: [{"code": "1000006", "name": "Course F", "name_ar": "Course F", "hours": 3, "kind": "compulsory"}]
+
+    def holding(offers):
+        return [rs.Registered(o.code, o.name, o.hours, "1", "نظري", True, o.activities["نظري"][0].slots, "room") for o in offers]
+    try:
+        four = [offer("1000001", "Course A", sec("1", "[ 08:00_09:30 ] ح (و) ث (و)")),
+                offer("1000002", "Course B", sec("1", "[ 08:00_09:30 ] ن (و) ر (و)")),
+                offer("1000003", "Course C", sec("1", "[ 09:30_11:00 ] ح (و) ث (و)")),
+                offer("1000004", "Course D", sec("1", "[ 09:30_11:00 ] ن (و) ر (و)"))]
+        lighter = offer("1000005", "Course E", sec("1", "[ 09:30_11:00 ] ن (و) ر (و)"), hours=2.0)
+        page = regsim.SimPortal(four + [lighter], hours=(3, 18))
+        page.rows = page.hold = holding(four)
+        wants = [{"code": o.code, "name": o.name} for o in [lighter] + four]
+        look = _look({"wants": wants, "hours": [6, 12], "mode": "improve"}, page)
+        assert any("Course E" in o["courses"] and o["hours"] == 11 for o in look["options"]), \
+            [(o["hours"], o["courses"]) for o in look["options"]]
+
+        days = [offer("1000001", "Course A", sec("1", "[ 08:00_09:30 ] ح (و) ث (و)")),
+                offer("1000002", "Course B", sec("1", "[ 08:00_09:30 ] ن (و) ر (و)")),
+                offer("1000003", "Course C", sec("1", "[ 09:30_11:00 ] ح (و) ث (و)")),
+                offer("1000004", "Course E", sec("1", "[ 11:00_12:30 ] ح (و) ث (و)")),
+                offer("1000006", "Course F", sec("1", "[ 09:30_11:00 ] ن (و) ر (و)"))]
+        page = regsim.SimPortal(days, hours=(3, 18))
+        page.rows = page.hold = holding(days[:4])
+        choices = {"wants": [{"code": o.code, "name": o.name, "must": o.name == "Course B"} for o in days],
+                   "hours": [6, 12], "mode": "fill", "prefs": {"max_days": 2}}
+        look = _look(choices, page)
+        fits = [o for o in look["options"] if not o.get("waits") and o["stats"]["new"]["days"] <= 2]
+        assert [sorted(o["courses"]) for o in fits] == [["Course B", "Course F"]], \
+            [(o["hours"], o["courses"]) for o in look["options"]]
+        assert all("Course B" in o["courses"] for o in look["options"])
+        counted, problem = register._count({"goal": choices})
+        assert not problem and counted["fits"] == 1, (counted, problem)
+    finally:
+        register.LOOK_FILE, regdriver.Session, register.candidates = kept
+        restore(keep)
+
+
+def test_a_course_an_option_drops_is_never_moved_to_another_section_instead():
+    """You hold A and D (both sections full) and choose 3 hours: one option keeps D, moved to its open section at A's
+    time, and drops A. Said yes to, the run kept A by moving it to its other open section: 6 hours, not the option's 3.
+    A course you hold that the option leaves out now stays only as it is, until it leaves (the run pins it)."""
+    from uninotifier.web import register
+    from test_registrar import FakePage
+    keep = sandbox()
+    kept = (register.LOOK_FILE, regdriver.Session, register._switch_on)
+    register.LOOK_FILE = autoregister.GOAL_FILE.parent / "look.json"
+    offers = [offer("1000001", "Course A", sec("1", "[ 14:00_15:30 ] ن (و) ر (و)", seats=0), sec("2", "[ 14:00_15:30 ] ح (و) ث (و)")),
+              offer("1000004", "Course D", sec("1", "[ 11:00_12:30 ] ن (و) ر (و)", seats=0), sec("2", "[ 14:00_15:30 ] ن (و) ر (و)"))]
+    held = [rs.Registered(o.code, o.name, 3.0, "1", "نظري", True, o.activities["نظري"][0].slots, "room") for o in offers]
+    try:
+        page = regsim.SimPortal(offers, hours=(3, 18))
+        page.rows = page.hold = list(held)
+        look = _look({"wants": [{"code": o.code, "name": o.name} for o in offers], "hours": [3, 3], "mode": "fill"}, page)
+        index = look["pins"].index({"1000004": ["نظري|2"]})
+        assert any(c["kind"] == "drop" for c in look["options"][index]["changes"])
+        started = []
+        register._switch_on = lambda g: (started.append(g) or ({"ok": True}, ""))
+        _, problem = register.act({"action": "use", "option": index, "hours": 8})
+        assert not problem, problem
+        assert started[-1]["stay"] == ["1000001"] and "1000001" not in started[-1]["pins"], \
+            "the course the option drops may only stay as it is, and is no choice of yours"
+        portal = FakePage(offers, before=tuple(held), hours=(3, 18))
+        autoregister.cycle(portal, rp.goal_from_dict(started[-1]), "pw")
+        assert {(r.code, r.section) for r in portal.rows} == {("1000004", "2")}, portal.log
+    finally:
+        register.LOOK_FILE, regdriver.Session, register._switch_on = kept
+        restore(keep)
+
+
+def test_an_option_that_waits_never_loses_a_course_it_keeps_and_a_held_lab_is_yours():
+    """You hold A and C and want two days at most: the week of A in S1 and C in S1 waits for C's full S1. A's S1 is open,
+    but it meets at the time of the C you hold: nothing changes until C's seat opens (taking A's at once would drop C
+    before its new seat is there), then both move. A new course whose lab meets with the lab you hold, while yours
+    waits for a seat in the other lab, waits with it: taken at once, it dropped the course you hold. And a course
+    whose lab you hold (full) moves its lecture as the option shows: the lab you hold counts as yours, so the run never
+    keeps the old week instead."""
+    from dataclasses import replace
+    from uninotifier.web import register
+    from test_registrar import FakePage
+    keep = sandbox()
+    kept = (register.LOOK_FILE, regdriver.Session, register._switch_on)
+    register.LOOK_FILE = autoregister.GOAL_FILE.parent / "look.json"
+    started = []
+    register._switch_on = lambda g: (started.append(g) or ({"ok": True}, ""))
+
+    def yes(offers, held, choices, pins):
+        page = regsim.SimPortal(offers, hours=(3, 18))
+        page.rows = page.hold = list(held)
+        look = _look(choices, page)
+        index = next(i for i, p in enumerate(look["pins"]) if {k: sorted(v) for k, v in p.items()} == pins)
+        _, problem = register.act({"action": "use", "option": index, "hours": 8})
+        assert not problem, problem
+        return look["options"][index], started[-1]
+
+    def cells(rows):
+        return {(r.code, f"{r.activity}|{r.section}") for r in rows}
+    try:
+        offers = [offer("1000001", "Course A", sec("1", "[ 12:30_14:00 ] ح (و) ث (و)"), sec("2", "[ 08:00_09:30 ] ن (و) ر (و)")),
+                  offer("1000003", "Course C", sec("1", "[ 14:00_15:30 ] ح (و) ث (و)", seats=0), sec("2", "[ 12:30_14:00 ] ح (و) ث (و)"))]
+        held = [rs.Registered(o.code, o.name, 3.0, "2", "نظري", True, o.activities["نظري"][1].slots, "room") for o in offers]
+        option, goal = yes(offers, held, {"wants": [{"code": o.code, "name": o.name} for o in offers], "hours": [6, 6],
+                                          "mode": "fill", "prefs": {"max_days": 2}},
+                           {"1000001": ["نظري|1"], "1000003": ["نظري|1"]})
+        assert option["waits"] and goal["follow"] is True and all(w["must"] for w in goal["wants"])
+        portal = FakePage(offers, before=tuple(held), hours=(3, 18))
+        autoregister.cycle(portal, rp.goal_from_dict(goal), "pw")
+        assert cells(portal.rows) == cells(held), ("nothing moves while C's seat is shut", portal.log)
+        opened = [offers[0], replace(offers[1], activities={"نظري": (sec("1", "[ 14:00_15:30 ] ح (و) ث (و)"),
+                                                                     offers[1].activities["نظري"][1])})]
+        portal = FakePage(opened, before=tuple(portal.rows), hours=(3, 18))
+        autoregister.cycle(portal, rp.goal_from_dict(goal), "pw")
+        assert cells(portal.rows) == {("1000001", "نظري|1"), ("1000003", "نظري|1")}, portal.log
+
+        # a new course whose lab meets with the lab you hold, while yours waits for a seat in the other lab: the course
+        # you hold comes first, the new one waits with it (it is no must of the run until then)
+        new = rp.Offer("1000005", "Course E", 3.0, True, "", {
+            "نظري": (sec("1", "[ 14:00_15:30 ] ح (و) ث (و)"),), "عملي": (sec("1", "[ 10:00_12:00 ] خ (و)", activity="عملي"),)})
+        mine = rp.Offer("1000006", "Course F", 3.0, True, "", {
+            "نظري": (sec("1", "[ 14:00_15:30 ] ن (و) ر (و)"),),
+            "عملي": (sec("1", "[ 10:00_12:00 ] خ (و)", activity="عملي", seats=0), sec("2", "[ 08:00_10:00 ] خ (و)", activity="عملي", seats=0))})
+        held = [rs.Registered("1000006", "Course F", 3.0, "1", s.activity, True, s.slots, "room")
+                for s in (mine.activities["نظري"][0], mine.activities["عملي"][0])]
+        option, goal = yes([new, mine], held, {"wants": [{"code": "1000005", "name": "Course E"},
+                                                          {"code": "1000006", "name": "Course F"}], "hours": [6, 6], "mode": "improve"},
+                           {"1000005": ["عملي|1", "نظري|1"], "1000006": ["عملي|2", "نظري|1"]})
+        assert option["waits"] and goal["follow"] is True and all(w["must"] for w in goal["wants"])
+        portal = FakePage([new, mine], before=tuple(held), hours=(3, 18))
+        autoregister.cycle(portal, rp.goal_from_dict(goal), "pw")
+        assert cells(portal.rows) == cells(held), ("the course you hold is never dropped for the new one", portal.log)
+        opened = [new, replace(mine, activities={**mine.activities, "عملي": (mine.activities["عملي"][0],
+                                                                            sec("2", "[ 08:00_10:00 ] خ (و)", activity="عملي"))})]
+        portal = FakePage(opened, before=tuple(portal.rows), hours=(3, 18))
+        autoregister.cycle(portal, rp.goal_from_dict(goal), "pw")
+        assert cells(portal.rows) == {("1000005", "عملي|1"), ("1000005", "نظري|1"), ("1000006", "عملي|2"),
+                                      ("1000006", "نظري|1")}, portal.log
+
+        lab = rp.Offer("1000004", "Course D", 3.0, True, "", {
+            "نظري": (sec("1", "[ 11:00_12:30 ] ن (و) ر (و)", seats=0), sec("2", "[ 14:00_15:30 ] ن (و) ر (و)")),
+            "عملي": (sec("1", "[ 08:00_10:00 ] خ (و)", activity="عملي", seats=0),)})
+        other = offer("1000002", "Course B", sec("1", "[ 14:00_15:30 ] ن (و) ر (و)"))
+        held = [rs.Registered("1000002", "Course B", 3.0, "1", "نظري", True, other.activities["نظري"][0].slots, "room")] + \
+               [rs.Registered("1000004", "Course D", 3.0, "1", s.activity, True, s.slots, "room")
+                for s in (lab.activities["نظري"][0], lab.activities["عملي"][0])]
+        option, goal = yes([other, lab], held, {"wants": [{"code": "1000004", "name": "Course D"},
+                                                          {"code": "1000002", "name": "Course B"}], "hours": [3, 3], "mode": "fill"},
+                           {"1000004": ["عملي|1", "نظري|2"]})
+        assert not option.get("waits") and goal["follow"] is True and goal["stay"] == ["1000002"]
+        portal = FakePage([other, lab], before=tuple(held), hours=(3, 18))
+        autoregister.cycle(portal, rp.goal_from_dict(goal), "pw")
+        assert cells(portal.rows) == {("1000004", "عملي|1"), ("1000004", "نظري|2")}, portal.log
+    finally:
+        register.LOOK_FILE, regdriver.Session, register._switch_on = kept
+        restore(keep)
+
+
+def test_a_yes_keeps_what_you_hold_while_a_seat_of_the_option_is_not_there():
+    """You hold K, L and X. An option moves K to its open S2, at the time of the L you hold, and L to its S2. When L's S2
+    is full (an option that waits, even one that comes down by dropping X), or fills between the look and the run (an
+    option open at the look), K never moves alone: that dropped the L you hold before its new seat was there. Nothing
+    of K and L changes until L's S2 opens, then both move. The same for a new course: you hold B in S2, and an option
+    adds A at that time and moves B to its S1. If B's S1 fills before the run, A (no course of yours yet) waits with B
+    instead of taking B's time."""
+    from dataclasses import replace
+    from uninotifier.web import register
+    from test_registrar import FakePage
+    keep = sandbox()
+    k = offer("1000011", "Course K", sec("1", "[ 08:00_09:30 ] ح (و) ث (و)"), sec("2", "[ 11:00_12:30 ] ح (و) ث (و)"))
+    full = offer("1000012", "Course L", sec("1", "[ 11:00_12:30 ] ح (و) ث (و)", seats=0),
+                 sec("2", "[ 14:00_15:30 ] ح (و) ث (و)", seats=0))
+    x = offer("1000013", "Course X", sec("1", "[ 08:00_09:30 ] ن (و) ر (و)"))
+    opened = replace(full, activities={"نظري": (full.activities["نظري"][0], sec("2", "[ 14:00_15:30 ] ح (و) ث (و)"))})
+
+    def held_in(offers, numbers):
+        return [rs.Registered(o.code, o.name, 3.0, n, "نظري", True,
+                              next(s for s in o.activities["نظري"] if s.number == n).slots, "room") for o, n in zip(offers, numbers)]
+
+    def look_of(offers, held):
+        catalog = regsim.catalog_to_dict(offers)
+        return {"catalog": catalog, "rows": [{"code": r.code, "name": r.name, "hours": r.hours, "section": r.section,
+                                              "activity": r.activity, "time": next(s["time"] for c in catalog if c["code"] == r.code
+                                                                                   for s in c["sections"] if s["number"] == r.section)}
+                                             for r in held]}
+
+    def cells(rows):
+        return {(r.code, r.section) for r in rows}
+    held = held_in((k, full, x), ("1", "1", "1"))
+    look = look_of([k, opened, x], held)
+    pins = {k.code: ["نظري|2"], full.code: ["نظري|2"]}
+    try:
+        for option in ({"waits": True, "hours": 6.0, "stats": {"now": {"hours": 9.0}}, "drops_now": [x.code]},
+                       {"hours": 6.0, "stats": {"now": {"hours": 9.0}}, "drops_now": [x.code]}):
+            goal = register._run_goal(look, option, pins)
+            assert goal["follow"] is True and goal["stay"] == [x.code], goal
+            portal = FakePage([k, full, x], before=tuple(held), hours=(3, 18))
+            autoregister.cycle(portal, rp.goal_from_dict(goal), "pw")
+            assert cells(portal.rows) == {(k.code, "1"), (full.code, "1")}, ("X leaves, K and L stay as they are", option,
+                                                                              portal.log)
+            portal = FakePage([k, opened, x], before=tuple(portal.rows), hours=(3, 18))
+            autoregister.cycle(portal, rp.goal_from_dict(goal), "pw")
+            assert cells(portal.rows) == {(k.code, "2"), (full.code, "2")}, (option, portal.log)
+
+        a = offer("1000014", "Course A", sec("1", "[ 11:00_12:30 ] ن (و) ر (و)"))
+        b = offer("1000015", "Course B", sec("1", "[ 08:00_09:30 ] ن (و) ر (و)"), sec("2", "[ 11:00_12:30 ] ن (و) ر (و)"))
+        filled = replace(b, activities={"نظري": (sec("1", "[ 08:00_09:30 ] ن (و) ر (و)", seats=0), b.activities["نظري"][1])})
+        held = held_in((b,), ("2",))
+        goal = register._run_goal(look_of([a, b], held), {"hours": 6.0, "stats": {"now": {"hours": 3.0}}, "drops_now": []},
+                                  {a.code: ["نظري|1"], b.code: ["نظري|1"]})
+        portal = FakePage([a, filled], before=tuple(held), hours=(3, 18))
+        autoregister.cycle(portal, rp.goal_from_dict(goal), "pw")
+        assert cells(portal.rows) == {(b.code, "2")}, ("B stays, A waits with it", portal.log)
+        portal = FakePage([a, b], before=tuple(portal.rows), hours=(3, 18))
+        autoregister.cycle(portal, rp.goal_from_dict(goal), "pw")
+        assert cells(portal.rows) == {(a.code, "1"), (b.code, "1")}, portal.log
+    finally:
+        restore(keep)
+
+
+def test_what_only_the_run_of_a_yes_carries_never_narrows_a_later_look():
+    """You hold X and K and say yes to the week that adds A and B (B full: it waits) and drops X; then the run stops.
+    The run keeps X only as it is (`stay`), but that is for the run alone: the options worked out again from the look
+    still offer the week that moves X to its S2 beside A and K, open now."""
+    from uninotifier.web import register
+    keep = sandbox()
+    kept = (register.LOOK_FILE, regdriver.Session, register._switch_on)
+    register.LOOK_FILE = autoregister.GOAL_FILE.parent / "look.json"
+    started = []
+    register._switch_on = lambda g: (started.append(g) or ({"ok": True}, ""))
+    x = offer("1000021", "Course X", sec("1", "[ 11:00_12:30 ] ح (و) ث (و)"), sec("2", "[ 08:00_09:30 ] خ (و)"))
+    a = offer("1000022", "Course A", sec("1", "[ 11:00_12:30 ] ح (و) ث (و)"))
+    b = offer("1000023", "Course B", sec("1", "[ 08:00_09:30 ] ن (و) ر (و)", seats=0))
+    k = offer("1000024", "Course K", sec("1", "[ 14:00_15:30 ] ن (و) ر (و)"), sec("2", "[ 12:30_14:00 ] خ (و)"))
+    held = [rs.Registered(o.code, o.name, 3.0, "1", "نظري", True, o.activities["نظري"][0].slots, "room") for o in (x, k)]
+    page = regsim.SimPortal([x, a, b, k], hours=(3, 18))
+    page.rows = page.hold = list(held)
+    moved = {x.code: ["نظري|2"], a.code: ["نظري|1"], k.code: ["نظري|1"]}
+    try:
+        look = _look({"wants": [{"code": o.code, "name": o.name} for o in (a, b, k)], "hours": [9, 9], "mode": "improve"}, page)
+        index = next(i for i, o in enumerate(look["options"]) if o.get("waits") and b.code in look["pins"][i]
+                     and x.code not in look["pins"][i])
+        assert not register.act({"action": "use", "option": index, "hours": 8})[1]
+        assert rp.goal_from_dict(started[-1]).stay == (x.code,) and rp.goal_from_dict(started[-1]).follow
+        register.fileio.write_json_atomic(autoregister.GOAL_FILE, {**started[-1], "armed": False})     # the run stopped
+        assert autoregister.load_goal()[0].stay == (x.code,), "the run itself still reads it"
+        register._replan_now()
+        again = autoregister._read(register.LOOK_FILE)
+        assert any({c: sorted(v) for c, v in p.items()} == moved and not o.get("waits")
+                   for o, p in zip(again["options"], again["pins"])), again["pins"]
+    finally:
+        register.LOOK_FILE, regdriver.Session, register._switch_on = kept
+        restore(keep)
+
+
+def test_a_course_with_no_sections_says_so_after_a_save_too():
+    """A course you want that the portal lists with no sections (not given this term) is in no week, and the notes say
+    it has no sections yet: after a look, and the same once the options are worked out again from that look."""
+    from uninotifier.web import register
+    keep = sandbox()
+    kept = (register.LOOK_FILE, regdriver.Session)
+    register.LOOK_FILE = autoregister.GOAL_FILE.parent / "look.json"
+    offers = _five()[:4] + [offer("1000009", "Course Z")]
+    choices = {"wants": [{"code": o.code, "name": o.name} for o in offers], "hours": [15, 15]}
+    try:
+        look = _look(choices, regsim.SimPortal(offers, hours=(12, 18)))
+        assert look["options"] and all("Course Z" not in o["courses"] and o["hours"] <= 12 for o in look["options"])
+        assert {"want": "Course Z", "reason": "it has no sections yet"} in look["missing"], look["missing"]
+        again = register._choices(register._from_look(look, rp.goal_from_dict(choices)))
+        assert again["missing"] == look["missing"] and len(again["options"]) == len(look["options"])
+    finally:
+        register.LOOK_FILE, regdriver.Session = kept
+        restore(keep)
+
+
 def test_holding_a_week_still_offers_other_real_weeks_and_ones_that_wait_for_a_closed_section():
     """A week you hold, set to "only add what is missing": the look used to offer only "Same as now". Now it also
     offers the other weeks the sections really allow (your courses in other sections, never fewer hours than you hold
