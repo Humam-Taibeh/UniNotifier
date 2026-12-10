@@ -31,7 +31,7 @@ def send_telegram(text: str, url: str | None = None, kind: str = "other") -> boo
 
 def alert_error(saved: dict, kind: str, text: str, png: bytes | None = None) -> None:
     """Error alerts are throttled per kind so a persistent problem (e.g. an
-    expired session) doesn't message every 15 minutes. `png`: a screenshot of
+    expired session) doesn't message at every run. `png`: a screenshot of
     the page, sent as a file with the alert as its caption."""
     now = time.time()
     if now - saved["alerts"].get(kind, 0) < config.ERROR_ALERT_COOLDOWN:

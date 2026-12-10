@@ -32,8 +32,8 @@ record.
 
 ## Your account, your responsibility
 
-- UniNotifier signs in with **your own** account, the way you would in a browser, at a gentle pace: a full
-  check every 15 minutes, a small look every 2 minutes, and a few portal reads a day (the README lists them).
+- UniNotifier signs in with **your own** account, the way you would in a browser, at a steady pace: a
+  check every minute, a small look every 2 minutes, and the portal reads the README lists with how often each runs.
   It only reads, apart from the two opt-in actions above.
 - Use it only with your own account. `/guest` looks up a friend's record with *their* login, only while they
   are there and agree; the login is typed into a private form in Slack (in Telegram the message is deleted

@@ -2,7 +2,7 @@
 The light look at Moodle between the scheduled checks: every PROBE_SECONDS the bot asks Moodle
 what changed — ONE request with core_course_get_updates_since for every course and the
 deadline calendar (~1.4 KB, ~0.3 s, measured) — and when something did, it starts a check
-at once instead of leaving it to the next 15-minute slot.
+at once instead of leaving it to the next scheduled run.
 
   what counts   an activity added or changed (configuration), a file uploaded or replaced
                 (contentfiles, introfiles), a forum discussion (discussions, posts), a new or

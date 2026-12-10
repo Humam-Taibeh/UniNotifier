@@ -282,7 +282,7 @@ def main() -> None:
                                          shot.read_bytes() if shot.is_file() else None)
     send("portal under maintenance", notifier.send_png_file(
         TOKEN, CHAT, down.png, maintenance.SNAPSHOT.name,
-        maintenance.alert_text(down, "Checks carry on every 15 minutes — I'll tell you when it's back."))
+        maintenance.alert_text(down, "Checks carry on every few minutes — I'll tell you when it's back."))
         if down.png else msg(maintenance.alert_text(down), url=None))
     send("portal unreachable", msg(
         "📡 *Cannot reach the portal*\n\nThe university site or the internet connection "

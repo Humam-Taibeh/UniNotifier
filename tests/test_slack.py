@@ -205,7 +205,7 @@ def test_the_bot_lives_in_slack():
                 assert [m for m, _ in calls] == ["files.delete", "chat.delete"], calls      # the old file AND the card it was under
                 assert slackbot.entry(old) is None and slackbot.entry(other)["files"] == ["F3"]
 
-                # a Moodle message from the 15-minute check: real buttons too, and its number handed back
+                # a Moodle message from the scheduled check: real buttons too, and its number handed back
                 reply = {}
                 assert notifier.send_message("T", OWNER, "📢 *New post*", rows=[[{"text": "✅ Mark as done", "callback_data": "done:5"}]],
                                              reply=reply)

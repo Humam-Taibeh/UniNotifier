@@ -802,7 +802,7 @@ def test_a_broken_file_is_told_before_it_stops_the_bot():
         assert "`bot.py line 1: IndentationError: unexpected indent`" in sent[0] and "git restore bot.py" in sent[0], sent[0]
         assert "will *not start again*" in sent[0]
         alerts.check_code(saved)
-        assert len(sent) == 1, "once per mistake, not every 15 minutes"
+        assert len(sent) == 1, "once per mistake, not at every run"
         problems["now"] = "src/uninotifier/moodle.py line 9: SyntaxError: invalid syntax"
         alerts.check_code(saved)
         assert len(sent) == 2 and "git restore src/uninotifier/moodle.py" in sent[1], "a different mistake is told again"

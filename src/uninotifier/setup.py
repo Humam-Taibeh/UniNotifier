@@ -594,7 +594,7 @@ def main(argv: list[str], console: Console | None = None) -> int:
         console.say("       Restart the bot to use it: powershell -ExecutionPolicy Bypass -File scripts\\setup_tasks.ps1 -SkipCheck")
         console.say("       Then pair your phone: .venv\\Scripts\\python -m uninotifier.web pair")
     if "--slack" in argv:
-        console.say("       The 15-minute check uses it from its next run. For the bot's own reminders, start it")
+        console.say("       The scheduled check uses it from its next run. For the bot's own reminders, start it")
         console.say("       again: powershell -ExecutionPolicy Bypass -File scripts\\setup_tasks.ps1 -SkipCheck")
     return 0
 
