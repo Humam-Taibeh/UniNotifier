@@ -1068,28 +1068,54 @@ def _walk_register(page, where: str, problems: list, shots: Path | None, name: s
     else:
         page.locator(".reg-tabs [role=radio]").nth(2).click()         # My choices
     page.wait_for_timeout(300)
-    if page.locator(".reg-section").count() != 6:
-        problems.append(f"{where}: My choices does not show its six questions on one page")
+    # every choice is a row saying what it is set to, in six groups, as Settings is (never a long stack of questions)
+    if page.locator(".reg-list-group").count() != 6 or page.locator(".reg-pref").count() != 11:
+        problems.append(f"{where}: My choices is not one list of its groups and rows "
+                        f"({page.locator('.reg-list-group').count()} groups, {page.locator('.reg-pref').count()} rows)")
+    if not page.locator(".reg-save .btn.primary").is_disabled():      # nothing changed yet: nothing to save
+        problems.append(f"{where}: Save is on before anything changed")
     page.wait_for_timeout(1200)                                       # the live count asks a moment after the page shows
-    fit = page.locator(".reg-fit")
+    fit = page.locator(".reg-save .reg-fit")
     # weeks that fit, counted ("one week" has no digit in Arabic: the line is marked ok when any fits)
     if not fit.count() or " ok" not in (fit.get_attribute("class") or "") and not any(ch.isdigit() for ch in fit.inner_text()):
         problems.append(f"{where}: My choices does not say how many weeks fit ({fit.inner_text() if fit.count() else 'nothing'!r})")
-    page.locator(".reg-free-add .mini-btn").click()                    # keep a time free: it is listed and can be removed
+
+    def open_pref(key):
+        page.locator(f".reg-pref[data-pref={key}]").click()
+        page.wait_for_timeout(350)
+        if not page.locator("#sheet .reg-pref-sheet .info-text").count():
+            problems.append(f"{where}: the {key} row opened no sheet with its note")
+
+    def done():
+        page.locator("#sheet .reg-pref-sheet .btn.primary").click()
+        page.wait_for_timeout(300)
+
+    open_pref("prefer_days")
+    if not page.locator("#sheet .reg-days .chip.app.on").count():
+        problems.append(f"{where}: the days question does not say the app chooses when nothing is picked")
+    done()
+    open_pref("free")
+    page.locator("#sheet .reg-free-add .mini-btn").click()             # keep a time free: it is listed and can be removed
     page.wait_for_timeout(200)
-    if page.locator(".reg-free-item").count() != 1:
+    if page.locator("#sheet .reg-free-item").count() != 1:
         problems.append(f"{where}: a time kept free is not listed")
-    if not page.locator(".reg-free-add .mini-btn").is_disabled():      # the same time again: Add is off
+    if not page.locator("#sheet .reg-free-add .mini-btn").is_disabled():   # the same time again: Add is off
         problems.append(f"{where}: the same free time can be added twice")
-    page.locator(".reg-free-add select").nth(1).select_option("14:00")  # from after to: Add is off at once, never a dead tap
+    page.locator("#sheet .reg-free-add select").nth(1).select_option("14:00")  # from after to: Add is off at once, never a dead tap
     page.wait_for_timeout(150)
-    if not page.locator(".reg-free-add .mini-btn").is_disabled():
+    if not page.locator("#sheet .reg-free-add .mini-btn").is_disabled():
         problems.append(f"{where}: Add stays on for a free time that ends before it starts")
-    page.locator(".reg-free-add select").nth(2).select_option("15:00")
+    page.locator("#sheet .reg-free-add select").nth(2).select_option("15:00")
     page.wait_for_timeout(150)
-    if page.locator(".reg-free-add .mini-btn").is_disabled():
+    if page.locator("#sheet .reg-free-add .mini-btn").is_disabled():
         problems.append(f"{where}: Add stays off for a free time that is right")
-    no_breaks = page.locator("[role=radio]", has_text=re.compile("^(No breaks|بدون استراحات)$"))   # zero is a choice, not "nothing"
+    done()
+    if "12:30" not in page.locator(".reg-pref[data-pref=free] .sub").inner_text():
+        problems.append(f"{where}: the free times row does not say the time kept free")
+    if page.locator(".reg-save .btn.primary").is_disabled():          # a change: Save is on
+        problems.append(f"{where}: Save stays off after a change")
+    open_pref("max_gap")
+    no_breaks = page.locator("#sheet [role=radio]", has_text=re.compile("^(No breaks|بدون استراحات)$"))   # zero is a choice, not "nothing"
     if no_breaks.count() != 1:
         problems.append(f"{where}: the longest wait has no No breaks choice")
     else:
@@ -1097,15 +1123,24 @@ def _walk_register(page, where: str, problems: list, shots: Path | None, name: s
         page.wait_for_timeout(200)
         if no_breaks.get_attribute("aria-checked") != "true":
             problems.append(f"{where}: No breaks does not stay chosen when tapped")
-    page.locator(".reg-head .info-btn").first.click()                 # the (i) beside a title opens a short note
+    done()
+    open_pref("earliest")
+    chip = page.locator("#sheet .reg-times .chip", has_text="09:00")
+    chip.click()
+    page.wait_for_timeout(200)
+    if chip.get_attribute("aria-pressed") != "true":
+        problems.append(f"{where}: a first-lecture time does not stay chosen when tapped")
+    cut = page.evaluate("[...document.querySelectorAll('#sheet .reg-times .chip')].filter((c) => c.scrollWidth > c.clientWidth + 1).length")
+    if cut:
+        problems.append(f"{where}: {cut} time chips are cut short")
+    done()
+    page.locator(".reg-head .info-btn").first.click()                 # the (i) beside a group opens a short note
     page.wait_for_timeout(250)
     if not page.locator(".sheet .info-text").count():
         problems.append(f"{where}: the (i) of a Register for me question opened no note")
     else:
         page.locator(".sheet .btn.primary").click()
         page.wait_for_timeout(250)
-    if not page.locator(".reg-days .chip.app.on").count():
-        problems.append(f"{where}: the days question does not say the app chooses when nothing is picked")
     wide = page.evaluate("document.documentElement.scrollWidth - window.innerWidth")
     if wide > 1:
         problems.append(f"{where}: My choices is {wide}px wider than the screen")
@@ -1114,10 +1149,18 @@ def _walk_register(page, where: str, problems: list, shots: Path | None, name: s
     page.locator(".reg-save .btn.primary").click()                    # saved from anywhere on the page, no steps to walk back
     page.wait_for_timeout(700)
     from uninotifier import autoregister
-    if (autoregister._read(autoregister.GOAL_FILE).get("prefs") or {}).get("max_gap") != 0:
+    saved_prefs = autoregister._read(autoregister.GOAL_FILE).get("prefs") or {}
+    if saved_prefs.get("max_gap") != 0:
         problems.append(f"{where}: No breaks was not saved as a longest wait of zero")
+    if saved_prefs.get("earliest") != "09:00":
+        problems.append(f"{where}: the first-lecture time was not saved")
+    # saving shows the options for these choices at once (worked out from the last look), never the course list
+    if page.locator(".reg-tabs [role=radio]").nth(1).get_attribute("aria-checked") != "true" or not page.locator(".reg-option").count():
+        problems.append(f"{where}: saving did not show the options for the choices in Schedule")
+    page.locator(".reg-tabs [role=radio]").nth(0).click()
+    page.wait_for_timeout(300)
     if not page.locator(".reg-browse").count():
-        problems.append(f"{where}: saving did not open the portal's courses")
+        problems.append(f"{where}: Courses does not show the portal's courses")
     else:                                                             # a new read of the portal never empties the page
         page.evaluate("app.register = Object.assign({}, app.register, { looking: true }); render()")
         page.wait_for_timeout(150)

@@ -467,6 +467,31 @@ def test_a_course_held_under_an_older_name_is_yours_and_can_be_paired_with_its_p
         restore(keep)
 
 
+def test_a_teacher_to_avoid_can_be_a_must():
+    """Avoiding a teacher was only a wish: a week with more hours took their section anyway (saying so). Made a must,
+    no new section of theirs is ever taken, even at fewer hours; one you already hold stays until you change it."""
+    from dataclasses import replace
+    taught = lambda number, cell, who: replace(sec(number, cell), teacher=who)      # noqa: E731
+    offers = [offer("1000001", "Course A", taught("1", "[ 09:30_11:00 ] ح (و) ث (و)", "Dr. Invented Avoid")),
+              offer("1000002", "Course B", taught("1", "[ 11:00_12:30 ] ح (و) ث (و)", "Dr. Invented Other"))]
+    wants = [{"code": "1000001", "name": "Course A"}, {"code": "1000002", "name": "Course B"}]
+    wish = rp.goal_from_dict({"wants": wants, "hours": [3, 6], "prefs": {"avoid_teachers": ["dr. invented avoid"]}})
+    best = rp.solve(wish, offers).best
+    assert {p.code for p in best.picks} == {"1000001", "1000002"} and any("taught by" in v for v in best.violations), \
+        "a wish: broken for the hours, and said"
+    must = rp.goal_from_dict({"wants": wants, "hours": [3, 6], "prefs": {"avoid_teachers": ["dr. invented avoid"], "firm": ["avoid_teachers"]}})
+    plan = rp.solve(must, offers)
+    assert {p.code for p in plan.best.picks} == {"1000002"}, "a must: their section is never taken"
+    assert "a teacher you made a must to avoid" in rp.firm_reason(must.prefs, offers[0].activities["نظري"][0])
+    lab = replace(sec("2", "[ 12:30_14:00 ] ح (و)", activity="عملي"), teacher="Dr. Invented Avoid")
+    assert "a teacher you made a must to avoid" in rp.firm_reason(must.prefs, lab), "a lab you skip is still theirs"
+    longer = taught("3", "[ 12:30_14:00 ] ح (و) ث (و)", "Dr. Invented Avoid Senior")
+    assert rp.firm_reason(must.prefs, longer) == "", "a longer name that begins the same is another teacher"
+    held =[rp.Pick("1000001", "Course A", 3.0, offers[0].activities["نظري"], "held")]
+    kept = rp.solve(replace(must, mode="fill"), offers, held).best
+    assert "1000001" in {p.code for p in kept.picks}, "one you hold stays until you change it"
+
+
 def _each_run_makes_its_option(look, held):
     """Every option to register now, run as the helper would (the goal of a yes, the portal's most hours): the week
     the run ends with is exactly the one the option shows. When each drop happens is checked by the drops_now asserts."""

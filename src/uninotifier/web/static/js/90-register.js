@@ -14,7 +14,7 @@ const REG_TIMES = (() => { const out = []; for (let m = 7 * 60; m <= 19 * 60; m 
 
 function infoButton(key) {
   return h("button", { type: "button", class: "info-btn", "aria-label": t("regInfo"),
-    onClick: (e) => { e.stopPropagation(); openSheet({ kind: "info", title: t(key), text: t(key + "Info") }); }, text: "i" });
+    onClick: (e) => { e.stopPropagation(); openSheet({ kind: "info", title: t(key), text: t(key + "Info"), back: app.sheet || null }); }, text: "i" });
 }
 
 async function regChooseSection(req) {
@@ -188,17 +188,17 @@ function regChips(key, p, noneLabel) {
   const days = REG_DAYS[prefs.lang] || REG_DAYS.en;
   const none = !(p[key] || []).length;
   return h("div", { class: "chips reg-days" }, h("button", { type: "button", class: "chip app" + (none ? " on" : ""), "aria-pressed": String(none),
-    onClick: () => { p[key] = []; render(); }, text: noneLabel || t("regLetApp") }), (app.register.days || []).map((day) => h("button", { type: "button",
+    onClick: () => { p[key] = []; regRedraw(); }, text: noneLabel || t("regLetApp") }), (app.register.days || []).map((day) => h("button", { type: "button",
     class: "chip" + ((p[key] || []).includes(day) ? " on" : ""), "aria-pressed": String((p[key] || []).includes(day)),
-    onClick: () => { const set = new Set(p[key] || []); set.has(day) ? set.delete(day) : regOneSide(p, key, day, set); p[key] = [...set]; render(); },
+    onClick: () => { const set = new Set(p[key] || []); set.has(day) ? set.delete(day) : regOneSide(p, key, day, set); p[key] = [...set]; regRedraw(); },
     text: days[day] || day })));
 }
 
-function regTimeSelect(p, key, label, info) {
-  const el = h("select", { class: "field reg-select", "aria-label": label },
-    h("option", { value: "", text: t("regLetApp") }), REG_TIMES.map((x) => h("option", { value: x, text: x, selected: p[key] === x || null })));
-  el.addEventListener("change", () => { p[key] = el.value; render(); });        // drawn again: the count of weeks follows
-  return regLine(label, info, el);
+function regTimeChips(p, key) {
+  /* A time as chips (the app chooses, or one every half hour): each easy to reach, none cut short. */
+  return h("div", { class: "chips reg-times" }, [["", t("regLetApp")], ...REG_TIMES.map((x) => [x, x])].map(([v, text]) =>
+    h("button", { type: "button", class: "chip" + (v ? " num" : " app") + ((p[key] || "") === v ? " on" : ""), "aria-pressed": String((p[key] || "") === v),
+      dir: v ? "ltr" : "auto", onClick: () => { p[key] = v; regRedraw(); }, text })));
 }
 
 function regRules(g, d) {
@@ -221,67 +221,6 @@ function regRules(g, d) {
     h("div", { class: "reg-group" }, h("span", { class: "reg-tag firm", text: t("regTagRules") }), ul(rules)),
     h("div", { class: "reg-group" }, h("span", { class: "reg-name" }, h("span", { class: "reg-tag", text: t("regTagWishes") }), infoButton("regWishes")),
       wishes.length ? ul(wishes) : h("p", { class: "muted small", text: t("regNoWishes") })));
-}
-
-function regBodies(d, g) {
-  const p = g.prefs, hoursNow = g.hours[1];
-  const held = new Set(((d.look && d.look.held) || []).map((x) => x.code));      // registered on the portal now
-  return {
-    1: () => {
-      const list = (d.courses || []).map((c) => {
-        const want = g.wants.find((w) => w.code === c.code);
-        return h("div", { class: "reg-course" },
-          h("button", { type: "button", class: "reg-tick" + (want ? " on" : ""), role: "checkbox", "aria-checked": String(!!want), "aria-label": c.name,
-            onClick: () => { if (want) g.wants.splice(g.wants.indexOf(want), 1); else g.wants.push({ code: c.code, name: c.name, must: false }); render(); } },
-            want ? icon("check", 16) : null),
-          h("span", { class: "reg-name grow" }, h("strong", { dir: "auto", text: regName(c.code, inLang(c.name, c.name_ar || c.name)) }),
-            h("span", { class: "muted small", text: [hours(c.hours), held.has(c.code) ? t("regYours") : ""].filter(Boolean).join(" · ") })),
-          want ? h("button", { type: "button", class: "mini-btn" + (want.must ? " strong" : ""), "aria-pressed": String(want.must),
-            onClick: () => { want.must = !want.must; render(); }, text: "★ " + t("regMust") }) : null);
-      });
-      return [h("div", { class: "stack", role: "radiogroup" },
-          regChoice(t("regAuto"), "regAuto", g.pick_for_me, () => { g.pick_for_me = true; render(); }),
-          regChoice(t("regMine"), "regMine", !g.pick_for_me, () => { g.pick_for_me = false; render(); })),
-        !g.pick_for_me ? card({ class: "card padded reg-courses" }, list.length ? list : h("p", { class: "empty", text: t("regNoCourses") })) : null,
-        card({ class: "card padded" }, regLine(t("regHoursTitle"), "regHoursTitle",
-          regStepper(hoursNow, 3, (d.hours_rule || {}).hard || 21, (v) => { g.hours = [Math.min(12, v), v]; }, t("regHoursTitle"), hours(hoursNow))),
-          regHoursNote(d, hoursNow))];
-    },
-    2: () => [card({ class: "card padded" }, regChips("prefer_days", p))],
-    3: () => [card({ class: "card padded" }, regChips("avoid_days", p)),
-      card({ class: "card padded reg-lines" },
-        regLine(t("regMaxDays"), "regMaxDays",
-          regStepper(p.max_days || 6, 1, 6, (v) => { p.max_days = v >= 6 ? null : v; }, t("regMaxDays"), p.max_days ? String(p.max_days) : t("regLetApp"))),
-        regLine(t("regStyle"), "regStyle"),
-        segmented(t("regStyle"), [["", t("regLetApp")], ["few", t("regStyleFew")], ["light", t("regStyleLight")]], p.style || "", (v) => { p.style = v; render(); }))],
-    4: () => [card({ class: "card padded reg-lines" }, regTimeSelect(p, "earliest", t("regFirst"), "regFirst"), regTimeSelect(p, "latest", t("regLast"), "regLast"),
-      regTimesClash(p) ? h("p", { class: "reg-waits", role: "status", dir: "auto", text: t("regTimesClash") }) : null)],
-    6: () => regRulesBody(d, g),
-    5: () => [h("div", { class: "stack", role: "radiogroup" },
-      regChoice(t("regAsk"), "regAsk", g.ask_first, () => { g.ask_first = true; render(); }),
-      regChoice(t("regGo"), "regGo", !g.ask_first, () => { g.ask_first = false; render(); }))],
-  };
-}
-
-function regChoicesPage(d) {
-  /* Every question on one page, each with its own title: change any of them and save; no steps to walk back through. */
-  if (d.armed) return h("div", { class: "reg-body" }, card({ class: "card padded" }, h("p", { text: t("regLocked") }),
-    h("button", { type: "button", class: "btn danger-btn", disabled: !!reg.busy || null, text: t("regTurnOff"),
-      onClick: async () => { regTake(await regAct({ action: "stop" }, "stop")); render(); } })));
-  const g = regDraft(d), bodies = regBodies(d, g);
-  const ok = g.pick_for_me || g.wants.length;
-  return h("div", { class: "reg-body" },
-    [1, 2, 3, 4, 6, 5].map((n) => h("section", { class: "reg-section" },
-      h("div", { class: "reg-head" }, h("h2", { class: "reg-title", dir: "auto", text: t(n === 6 ? "regMustTitle" : "reg" + n + "Title") }),
-        infoButton(n === 6 ? "regMustTitle" : "reg" + n + "Title")),
-      h("div", { class: "reg-body" }, bodies[n]()))),
-    h("div", { class: "reg-save" }, regFitLine(d, g), h("button", { type: "button", class: "btn primary", disabled: !ok || !!reg.busy || null,
-      onClick: async () => {
-        const a = await regAct({ action: "save", goal: g }, "save");
-        regTake(a);
-        if (a) { reg.draft = null; reg.tab = "courses"; notify(t("saved")); }
-        render();
-      }, text: t("save") })));
 }
 
 const SEC_DAY = { "ح": 0, "ن": 1, "ث": 2, "ر": 3, "خ": 4, "س": 6 };                    // the portal's day letters, Sunday = 0
