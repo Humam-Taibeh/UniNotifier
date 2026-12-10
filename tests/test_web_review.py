@@ -223,6 +223,73 @@ def test_choices_are_a_list_whose_sheets_change_the_draft_and_saving_shows_the_o
     assert "app.sheet.back" in close and "back: app.sheet" in js, "a note opened inside a sheet goes back to that sheet"
 
 
+def test_each_update_shows_the_picture_of_what_it_is():
+    """Every Moodle item had the same file picture and every notice of the bot the same bell. Now an assignment, a
+    quiz, a link, a video, an announcement, a folder and a page each have their own (by the kind of page the address
+    names), and a notice its subject's (the balance, attendance, registration, a problem). The app's own feedLook, in
+    node; every picture it names is one the app draws."""
+    import json
+    import shutil
+    import subprocess
+    js = app_js()
+    icons = js[js.index("const ICONS = {"):]
+    icons = icons[:icons.index("\n};") + 3] + "\n"
+    source = js[js.index("const FEED_ICON"):js.index("function feedTile(")]
+    node = shutil.which("node")
+    assert node, "node is needed to run the app's own functions in the offline suite"
+    m = "https://moodle.example.invalid/mod/"
+    cases = [({"kind": "moodle", "title": "New Assignment: Lab 2", "url": m + "assign/view.php?id=1"}, "task"),
+             ({"kind": "moodle", "title": "New Quiz / Exam: Quiz 1", "url": m + "quiz/view.php?id=2"}, "quiz"),
+             ({"kind": "moodle", "title": "New Link: Slides", "url": m + "url/view.php?id=3"}, "link"),
+             ({"kind": "moodle", "title": "New Video: Lecture 4", "url": m + "url/view.php?id=4"}, "video"),
+             ({"kind": "moodle", "title": "New Announcement: Exam room", "url": m + "forum/discuss.php?d=5"}, "chat"),
+             ({"kind": "moodle", "title": "New Folder: Labs", "url": m + "folder/view.php?id=6"}, "folder"),
+             ({"kind": "moodle", "title": "New Page: Outline", "url": m + "page/view.php?id=7"}, "record"),
+             ({"kind": "moodle", "title": "Content Updated", "url": "https://moodle.example.invalid/course/view.php"}, "file"),
+             ({"kind": "other", "title": "Tuition Balance Changed"}, "wallet"),
+             ({"kind": "other", "title": "Attendance — Sunday"}, "attendance"),
+             ({"kind": "other", "title": "Registration is open!"}, "register"),
+             ({"kind": "other", "title": "UniNotifier needs attention"}, "warning"),
+             ({"kind": "other", "title": "Something new"}, "bell"),
+             ({"kind": "message", "title": "A message from Dr. Invented"}, "chat")]
+    program = icons + source + "\nconst cases = " + json.dumps([c for c, _ in cases]) \
+        + ";\nconsole.log(JSON.stringify(cases.map((e) => { const [n, tone] = feedLook(e); return [n, n in ICONS, typeof tone]; })));\n"
+    out = subprocess.run([node, "-e", program], capture_output=True, text=True, encoding="utf-8", timeout=30)
+    got = json.loads(out.stdout or "null")
+    assert got == [[want, True, "string"] for _, want in cases], (got, out.stderr)
+    assert "feedTile(e)" in js and 'icon(FEED_ICON[e.kind] || "bell", 18)' not in js, "Updates and a course's latest both use it"
+
+
+def test_small_controls_have_room_for_a_finger_and_long_names_stay_three_lines():
+    """The (i) notes were 20 px and the small links 19 px high: hard to hit on a phone. Each has a larger area around
+    it now, drawn the same. And a long course name made a cell of the week eight lines tall: three now, whole in the
+    list of changes and on a long press."""
+    static = Path(__file__).resolve().parents[1] / "src" / "uninotifier" / "web" / "static" / "css"
+    css = (static / "70-register.css").read_text(encoding="utf-8")
+    page = (static / "30-page.css").read_text(encoding="utf-8")
+    assert ".info-btn::after { content: \"\"; position: absolute; inset: -9px;" in css
+    assert "position: relative; }" in css[css.index(".info-btn {"):css.index(".info-btn::after")]
+    assert ".small-link {" in page and "padding-block: 10px; margin-block: -10px;" in page
+    assert "-webkit-line-clamp: 3" in css[css.index(".week-table.compare .wk-name"):]
+    js = app_js()
+    grid = js[js.index("function regCompareGrid("):]
+    grid = grid[:grid.index("\nfunction ", 1)]
+    assert 'class: "wk-name", title:' in grid and "regName(e.code, e.name), online(e)" not in grid
+
+
+def test_schedule_lists_every_week_that_fits_behind_one_button():
+    """The count said 16 weeks fit and Schedule showed five: the rest (`more`) now come behind one button, each with
+    its own number and yes; your own week is never hidden behind it."""
+    js = app_js()
+    tab = js[js.index("function regScheduleTab("):]
+    tab = tab[:tab.index("\nfunction ", 1)]
+    assert "o.more && !o.custom" in tab and "!o.more || o.custom" in tab and "reg.more = !reg.more" in tab
+    assert '"aria-expanded": String(!!reg.more)' in tab and "regOptionCard(o, i)" in tab
+    strings = js[js.index("const STRINGS"):]
+    for key in ("regMoreWeeks", "regMoreOne", "regLessWeeks"):
+        assert strings.count(key + ":") == 2, key
+
+
 def test_a_choice_tapped_off_and_on_again_leaves_save_off():
     """Save is off until something changed: a day, a switch or a course tapped off and on again (now last in its list,
     the course under its English name) is the same goal, while a real change is not. The app's own regGoalKey, in node."""

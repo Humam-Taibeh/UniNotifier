@@ -4,6 +4,11 @@ What is new, in plain words, for the people who use UniNotifier. The bot shows t
 does not have yet when it tells its owner that a new version is ready (newest first; one entry is
 `## YYYY-MM-DD — Title`, then the text). The full list of changes is in [CHANGELOG.md](CHANGELOG.md).
 
+## 2026-12-10 — Every week that fits, in view
+- **All the weeks that fit**: when Choices says "9 weeks fit", Schedule shows them all. The five most different come first, and *Show more weeks* opens the rest.
+- **Saving always counts**: choices you save while the app is reading the portal now shape the options it shows when it finishes.
+- **Easier on a phone**: long course names no longer stretch the week, small buttons are easier to tap, and each update has an icon for what it is: an assignment, a quiz, a link, a video and so on.
+
 ## 2026-12-09 — Your choices, tidy and at once
 - **Save shows the new options**: saving your choices now opens Schedule at the options made for them.
 - **A cleaner choices page**: every choice is one row that says what it is set to. Tap it to change it in a sheet, and see straight away how many weeks fit.

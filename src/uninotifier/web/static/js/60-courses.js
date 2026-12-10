@@ -114,7 +114,7 @@ function viewCourse(cs, name) {
   if (c.updates.length) {
     parts.push(enter(h("section", { class: "stack" }, sectionTitle(t("latest")),
       card({ class: "card list" }, c.updates.map((e) => row({ href: safeUrl(e.url) },
-        h("span", { class: "tile " + (FEED_TONE[e.kind] || "") }, icon(FEED_ICON[e.kind] || "bell", 18)),
+        feedTile(e),
         rowText(feedTitle(e), fmtSpan(e.at - Date.now() / 1000)))))), i++));
   }
   return h("div", { class: "page narrow" }, parts);
@@ -173,6 +173,29 @@ function openMarks(key) {
 
 const FEED_ICON = { message: "chat", notification: "bell", moodle: "file", grade: "grades", reminder: "clock", lecture: "clock", alert: "lock", signin: "lock", other: "bell" };
 const FEED_TONE = { message: "info", notification: "amber", moodle: "olive", grade: "amber", reminder: "", lecture: "info", alert: "danger", signin: "amber", other: "" };
+// a Moodle item by the kind of page its address names, a notice of the bot by what it is about: each its own picture
+const MOODLE_ICON = [["/mod/assign/", "task"], ["/mod/quiz/", "quiz"], ["/mod/forum/", "chat"], ["/mod/folder/", "folder"],
+  ["/mod/page/", "record"], ["/mod/resource/", "file"], ["/mod/url/", "link"]];
+const OTHER_ICON = [[/balance/i, "wallet", ""], [/attendance|checked in|check-in/i, "attendance", "olive"],
+  [/registration/i, "register", "olive"], [/open tasks/i, "task", ""], [/schedule/i, "week", ""],
+  [/needs attention|stopped respond|looks different/i, "warning", "amber"], [/reads normally/i, "check", "olive"]];
+
+function feedLook(e) {
+  /* [icon, tone] of an update. */
+  const title = String(e.title || "");
+  if (e.kind === "moodle") {
+    if (/^new video/i.test(title)) return ["video", FEED_TONE.moodle];
+    const url = String(e.url || ""), hit = MOODLE_ICON.find(([part]) => url.includes(part));
+    return [hit ? hit[1] : "file", FEED_TONE.moodle];
+  }
+  const other = e.kind === "other" ? OTHER_ICON.find(([re]) => re.test(title)) : null;
+  return other ? [other[1], other[2]] : [FEED_ICON[e.kind] || "bell", FEED_TONE[e.kind] || ""];
+}
+
+function feedTile(e) {
+  const [name, tone] = feedLook(e);
+  return h("span", { class: "tile " + tone }, icon(name, 18));
+}
 /* What each kind of update offers. A reminder: from a university notification, a doctor's message or a Moodle item,
    never from a problem of the bot, a lecture about to start, or a reminder itself. */
 const FEED_REMIND = new Set(["message", "notification", "moodle", "grade", "other"]);
@@ -214,7 +237,7 @@ function feedCard(e, now, fresh) {
   const lecture = e.kind === "lecture", alert = e.kind === "alert";
   return h("article", { class: "card feed" + (fresh ? " fresh unread" : "") + (alert && e.danger ? " danger" : ""),
     onClick: () => markOneRead(e) },                         // a tap on an update reads it (opening Updates does not)
-    h("span", { class: "tile " + (FEED_TONE[e.kind] || "") }, icon(FEED_ICON[e.kind] || "bell", 18)),
+    feedTile(e),
     h("div", { class: "feed-body" },
       h("div", { class: "feed-top" }, h("strong", { dir: "auto", text: feedTitle(e) }), h("span", { class: "time", text: fmtSpan(e.at - now) })),
       e.text ? feedText(e) : null,

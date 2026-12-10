@@ -61,7 +61,7 @@
 .stack { display: flex; flex-direction: column; gap: 8px; }
 .section-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; padding: 0 4px; }
 .section-head h2 { font-size: 15px; font-weight: 600; }
-.small-link { font-size: 13px; font-weight: 600; color: var(--accent); }
+.small-link { font-size: 13px; font-weight: 600; color: var(--accent); padding-block: 10px; margin-block: -10px; }
 .group-title { font-size: 13px; font-weight: 600; color: var(--muted); padding: 0 4px; }
 .line { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .line .grow { display: flex; flex-direction: column; gap: 1px; }

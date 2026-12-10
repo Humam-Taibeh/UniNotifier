@@ -505,6 +505,22 @@ def _weeks(snapshot: autoregister.Snapshot, closed: bool = False) -> list:
     return weeks
 
 
+def _exact(s: rp.Schedule, goal: rp.Goal) -> bool:
+    """A week that fits your choices exactly: your hours, no wish broken."""
+    return not s.violations and goal.hours_min <= s.hours <= goal.hours_max
+
+
+def _listed(snapshot: autoregister.Snapshot) -> tuple:
+    """(the weeks Schedule lists for a look, whether more fit than it lists): the OPTIONS most different ones (_varied:
+    the planner's best first), then every other week that fits exactly, the most different first, up to FIT_KEEP in
+    all. So the count of weeks that fit (_count) is the number of them you can see."""
+    goal = snapshot.goal
+    weeks = _weeks(snapshot)
+    found = _varied(weeks, len(weeks), goal.hours_min, _musts(snapshot))
+    more = [s for s in found[OPTIONS:] if _exact(s, goal)]
+    return found[:OPTIONS] + more[:max(0, FIT_KEEP - OPTIONS)], len(more) > FIT_KEEP - OPTIONS
+
+
 def _musts(snapshot: autoregister.Snapshot) -> frozenset:
     """The codes of the courses of the look that you made a must."""
     return frozenset(o.code for o in snapshot.offers if any(w.must and rp._match(o, w) for w in snapshot.goal.wants))
@@ -610,15 +626,19 @@ def _choices(snapshot: autoregister.Snapshot, waiting: bool = False) -> dict:
     the hours asked, what you hold past them, the courses missing. `waiting`: changes you staged on the portal and did
     not confirm, nothing is offered on top of them."""
     least = snapshot.goal.hours_min
-    weeks = [] if waiting else _varied(_weeks(snapshot), OPTIONS, least, _musts(snapshot))
+    # the first OPTIONS shown, every other week that fits exactly (`more`) behind one button: "16 weeks fit" lists 16
+    weeks = [] if waiting else _listed(snapshot)[0]
     most = (list(snapshot.limits) + [None, None])[1]
     # a course an option drops leaves as you say yes (else the run would keep it: the hours you hold are allowed while
     # a seat waits), unless it makes way for something new: then it leaves in the same step
-    options = [(s, {**_option(snapshot.held, s), "drops_now": _drops_now(snapshot.held, list(s.picks), most),
-                    **({"asked": least} if s.hours < least else {})}) for s in weeks]
-    # a week to wait for keeps all you hold until its seat is yours: a course it drops leaves in that same step
-    options += [(s, {**_option(snapshot.held, s), "waits": True, "drops_now": [],
-                     **({"asked": least} if s.hours < least else {})}) for s in ([] if waiting else _waiting(snapshot, weeks, least))]
+    now = [(s, {**_option(snapshot.held, s), "drops_now": _drops_now(snapshot.held, list(s.picks), most),
+                **({"asked": least} if s.hours < least else {}), **({"more": True} if i >= OPTIONS else {})})
+           for i, s in enumerate(weeks)]
+    # a week to wait for keeps all you hold until its seat is yours: a course it drops leaves in that same step. Shown
+    # after the first options, before the ones behind the button, so the numbers read in the order of the screen
+    waits = [(s, {**_option(snapshot.held, s), "waits": True, "drops_now": [],
+                  **({"asked": least} if s.hours < least else {})}) for s in ([] if waiting else _waiting(snapshot, weeks, least))]
+    options = now[:OPTIONS] + waits + now[OPTIONS:]
     options = [(s, {**o, "key": _key(_pins(s.picks))}) for s, o in options]
     short = bool(weeks) and weeks[0].hours < least      # even the best week you can take now has fewer hours than asked
     mine = sum(p.hours for p in snapshot.held) + sum(p.hours for p in snapshot.locked)
@@ -652,25 +672,50 @@ def _from_look(look: dict, goal: rp.Goal) -> autoregister.Snapshot:
 def _replan() -> None:
     """Your choices were saved: the options of the last look are worked out again with them at once (the seats it
     read), so a day you closed or the hours you changed show in Schedule without reading the portal again. The week
-    you were building stays. Nothing when there is no recent look to work from."""
-    look, problem = _fresh_look()
-    if problem or _state["looking"]:
+    you were building stays. Nothing when no look shows options. Saved while the portal is read (the
+    page reads it by itself every few minutes while registration is open): that look, which began with the choices
+    before, works its options out with these as it ends (`replan`)."""
+    if _state["looking"]:
+        _state["replan"] = True
+        if _state["looking"]:                           # else it ended just now: worked out here
+            return
+    # any look that shows options, however old (the count of weeks reads it too): to register from one, the yes
+    # still asks for a recent look (_fresh_look), so an old one is only ever shown
+    look = autoregister._read(LOOK_FILE)
+    if autoregister.armed() or not look or look.get("state") not in ("would", "same") or not look.get("catalog"):
         return
     try:
         goal = autoregister.load_goal()[0]
     except autoregister.GoalError:                      # no choices saved yet: the look's options stand
         return
     try:
-        snapshot = _from_look(look, goal)
         before = dict(look)
-        look.update(_choices(snapshot))
+        _rechoose(look, goal)
         look.pop("draft", None)
-        look["state"] = "would" if any(not o.get("same") for o in look["options"]) else "same"
         _carry(look, before)
         fileio.write_json_atomic(LOOK_FILE, look)
     except Exception as e:                              # the saved choices count: the options stay as they were
         failsafe.bug("bot:register-replan", "Register could not work out the options again", e,
                      "Your choices are saved; Check the portal shows the options made with them.")
+
+
+def _rechoose(look: dict, goal: rp.Goal) -> None:
+    """A look's options, notes and state worked out again with other choices, from what it read."""
+    look.update(_choices(_from_look(look, goal)))
+    look["state"] = "would" if any(not o.get("same") for o in look["options"]) else "same"
+
+
+def _saved_since(result: dict) -> None:
+    """Choices saved while this look read the portal: its options are worked out with them before it is shown."""
+    if not _state.pop("replan", False) or result.get("state") not in ("would", "same"):
+        return
+    try:
+        _rechoose(result, autoregister.load_goal()[0])
+    except autoregister.GoalError:
+        return
+    except Exception as e:                              # the look stands with the options of the choices it began with
+        failsafe.bug("bot:register-replan", "Register could not work out the options again", e,
+                     "Your choices are saved; Check the portal again to see the options made with them.")
 
 
 def _look_thread(goal: rp.Goal, lock, deep: bool = False) -> None:
@@ -705,11 +750,14 @@ def _look_thread(goal: rp.Goal, lock, deep: bool = False) -> None:
         result.update(state="error", text=_words(f"The portal did not answer ({type(e).__name__}). Try again in a minute."))
     finally:
         try:
+            _saved_since(result)                            # choices saved while it read: its options follow them
             _carry(result)                                  # the week you were building, whatever this look found
             fileio.write_json_atomic(LOOK_FILE, result)
         finally:
             _state["looking"] = False
             let_go()
+    if _state.pop("replan", False):                     # saved as it was written: worked out again from it
+        _replan()
 
 
 def _rows_key(rows) -> list:
@@ -1129,9 +1177,12 @@ def _count(request: dict) -> tuple:
     snapshot = _from_look(look, rp.goal_from_dict(sent))
     goal = snapshot.goal
     now = frozenset(p.key() for p in snapshot.held + snapshot.locked)
-    found = [s for s in _weeks(snapshot) if s.signature() != now and any(p.kind != "locked" for p in s.picks)]
-    exact = [s for s in found if not s.violations and goal.hours_min <= s.hours <= goal.hours_max]
-    return {"fits": len(exact), "close": len(found) - len(exact), "most": FIT_KEEP, "at": look.get("at"),
+    # the very weeks Schedule lists once these choices are saved (_choices), so "16 weeks fit" shows 16 there
+    listed, capped = _listed(snapshot)
+    found = [s for s in listed if s.signature() != now and any(p.kind != "locked" for p in s.picks)]
+    exact = [s for s in found if _exact(s, goal)]
+    return {"fits": len(exact), "close": len(found) - len(exact), "most": len(exact) if capped and exact else FIT_KEEP,
+            "at": look.get("at"),
             "kept": bool(now) and not found, "best": rp.describe(found[0]) if found else ""}, ""
 
 

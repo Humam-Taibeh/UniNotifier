@@ -109,7 +109,7 @@ def test_a_look_offers_weeks_that_differ_and_says_when_none_reaches_your_hours()
     wants = [{"code": o.code, "name": o.name} for o in _five()]
     try:
         look = _look({"wants": wants, "hours": [12, 12]}, regsim.SimPortal(_five(), hours=(12, 18)))
-        sets = [frozenset(o["courses"]) for o in look["options"]]
+        sets = [frozenset(o["courses"]) for o in look["options"] if not o.get("more")]
         assert len(sets) == register.OPTIONS and len(set(sets)) == 3, "five weeks; three sets of courses fit 12 hours"
         assert len(set(sets[:3])) == 3, "the first options have other courses; other sections of the same come after"
         assert all(o["hours"] >= 12 and "asked" not in o for o in look["options"]) and look["help"] == [] and look["over"] is None
@@ -374,6 +374,63 @@ def test_saving_your_choices_redraws_the_options_at_once_and_keeps_the_week_you_
         assert found and all(e["day"] not in ("Sun", "Tue") for o in found for e in o["new"]), [o["new"] for o in found]
     finally:
         register.LOOK_FILE, regdriver.Session = kept
+        restore(keep)
+
+
+def test_every_week_the_count_says_fits_is_listed_and_a_save_during_a_look_counts():
+    """"16 weeks fit" while Schedule listed five: now the five most different come first and every other week that
+    fits exactly follows behind one button (`more`), so the count is the number you can see. And choices saved while
+    the page read the portal (it does so by itself every few minutes while registration is open) were lost: that look
+    began with the choices before and wrote its options with them. Now it works them out with the saved ones; a save
+    with an old look (hours ago) redraws too (a yes still asks for a recent look)."""
+    from uninotifier.web import register
+    keep = sandbox()
+    kept = (register.LOOK_FILE, regdriver.Session)
+    register.LOOK_FILE = autoregister.GOAL_FILE.parent / "look.json"
+    wants = [{"code": o.code, "name": o.name} for o in _five()]
+    try:
+        look = _look({"wants": wants, "hours": [6, 6]}, regsim.SimPortal(_five(), hours=(3, 18)))
+        options = look["options"]
+        assert len(options) > register.OPTIONS and all(not o.get("more") for o in options[:register.OPTIONS])
+        assert all(o.get("more") for o in options[register.OPTIONS:]), "the rest behind the button"
+        assert all(o["hours"] == 6 and not o["gives_up"] for o in options if o.get("more")), "only weeks that fit exactly"
+        counted, problem = register._count({"goal": {"wants": wants, "hours": [6, 6]}})
+        exact = [o for o in options if not o["same"] and not o["gives_up"] and o["hours"] == 6]
+        assert not problem and counted["fits"] == len(exact), (counted, len(exact))
+        assert len(options) <= register.FIT_KEEP and len(look["pins"]) == len(options)
+
+        # saved while the portal is read: the look ends with the options of the saved choices
+        page = regsim.SimPortal(_five(), hours=(3, 18))
+
+        class Saving:
+            def __init__(self, armed=False):
+                pass
+
+            def __enter__(self):
+                answer, problem = register.act({"action": "save", "goal": {"wants": wants, "hours": [9, 9]}})
+                assert not problem, problem
+                return page
+
+            def __exit__(self, *exc):
+                return None
+        regdriver.Session = Saving
+        lock = threading.Lock()
+        lock.acquire()
+        register._state["looking"] = True
+        register._look_thread(rp.goal_from_dict({"wants": wants, "hours": [6, 6]}), lock)
+        look = autoregister._read(register.LOOK_FILE)
+        assert look["asked"] == [9, 9] and all(o["hours"] == 9 for o in look["options"]), look["asked"]
+        assert "replan" not in register._state and register._state["looking"] is False
+
+        # a look from hours ago: saving still redraws its options (only shown; a yes asks for a new look)
+        look["at"] = time.time() - 6 * 3600
+        register.fileio.write_json_atomic(register.LOOK_FILE, look)
+        answer, problem = register.act({"action": "save", "goal": {"wants": wants, "hours": [6, 6]}})
+        assert not problem and answer["look"]["asked"] == [6, 6], answer["look"]["asked"]
+        assert register._fresh_look()[1], "an old look is never one to register from"
+    finally:
+        register.LOOK_FILE, regdriver.Session = kept
+        register._state["looking"] = False
         restore(keep)
 
 

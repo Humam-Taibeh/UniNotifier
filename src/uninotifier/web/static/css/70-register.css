@@ -36,7 +36,9 @@
 .reg-status { align-items: center; }
 .reg-msg { display: flex; flex-direction: column; gap: 4px; }
 .reg-result { display: flex; flex-direction: column; gap: 10px; }
-.info-btn { width: 20px; height: 20px; border-radius: 50%; border: 1.5px solid var(--muted); background: transparent; color: var(--muted); font: italic 700 12px/1 Georgia, serif; display: inline-flex; align-items: center; justify-content: center; flex: none; padding: 0; cursor: pointer; }
+.info-btn { width: 20px; height: 20px; border-radius: 50%; border: 1.5px solid var(--muted); background: transparent; color: var(--muted); font: italic 700 12px/1 Georgia, serif; display: inline-flex; align-items: center; justify-content: center; flex: none; padding: 0; cursor: pointer; position: relative; }
+/* a finger's worth around the small circle, drawn the same: the space a phone needs to hit it the first time */
+.info-btn::after { content: ""; position: absolute; inset: -9px; border-radius: 50%; }
 .info-btn:focus-visible { border-color: var(--accent); color: var(--accent); }
 @media (hover: hover) and (pointer: fine) { .info-btn:hover { border-color: var(--accent); color: var(--accent); } }
 .info-text { font-size: 16px; line-height: 1.6; color: var(--ink); }
@@ -98,6 +100,7 @@
 .reg-notes, .reg-option { scroll-margin-top: 72px; }         /* scrolled to after saving: below the tabs stuck on top */
 /* Choices as a list, as Settings is: a small title per group, one card of rows; each row's value under its name */
 .reg-choices { gap: 22px; }
+.reg-more { width: 100%; }
 .reg-list-group { display: flex; flex-direction: column; gap: 8px; }
 .reg-list-group > .reg-head { padding: 0 4px; }
 .reg-list-group .reg-title { font-size: 13px; font-weight: 600; letter-spacing: .02em; text-transform: uppercase; color: var(--muted); }
@@ -140,6 +143,7 @@ html[lang="ar"] .reg-list-group .reg-title { font-size: 14px; letter-spacing: 0;
 .week-table.compare td.wk-gone { background: var(--danger-soft); color: var(--danger); }
 .week-table.compare td.wk-gone s { text-decoration-thickness: 1.5px; }
 .week-table.compare td.wk-new .wk-online { color: inherit; opacity: .85; }
+.week-table.compare .wk-name { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-clamp: 3; overflow: hidden; overflow-wrap: anywhere; }
 .week-table .wk-note { display: block; margin-top: 2px; font-size: 10px; font-weight: 500; opacity: .9; }
 .reg-legend { display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: 11px; color: var(--muted); }
 .reg-legend span { display: inline-flex; align-items: center; gap: 6px; }
