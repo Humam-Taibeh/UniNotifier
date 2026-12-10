@@ -444,7 +444,7 @@ def _varied(schedules: list, n: int, least: float, musts: frozenset | None = Non
     different ones. The planner's best is always first (what the run would do, a course you made a must in it); the
     others keep at least as many of your must courses as it does, and reach your hours when it does (when even the best is
     short, as many hours as the best: never a smaller copy of it). A week that is only one already offered less a
-    course comes last, if at all. With `musts` (the codes of your must courses) they are counted by course: weeks found
+    course comes last, if at all, unless it breaks fewer of your wishes (the days you asked for: _fewer). With `musts` (the codes of your must courses) they are counted by course: weeks found
     with other goals (_weeks) are scored by them, and a course you hold is a must in one and fixed in another."""
     good = [s for s in schedules if any(p.kind != "locked" for p in s.picks)]
     if not good:
@@ -458,8 +458,8 @@ def _varied(schedules: list, n: int, least: float, musts: frozenset | None = Non
     codes = [frozenset(p.code for p in s.picks) for s in pool]
     chosen: list = []
 
-    def other(i: int) -> bool:          # not a chosen week's courses less some
-        return not any(codes[i] < codes[j] for j in chosen)
+    def other(i: int) -> bool:          # not a chosen week's courses less some, unless it breaks fewer of your wishes
+        return not any(codes[i] < codes[j] and len(pool[i].violations) >= len(pool[j].violations) for j in chosen)
     for differs in (lambda a, b: codes[a] != codes[b] and other(a), lambda a, b: pool[a].days != pool[b].days and other(a),
                     lambda a, b: True):
         for i in range(len(pool)):
@@ -503,7 +503,58 @@ def _weeks(snapshot: autoregister.Snapshot, closed: bool = False) -> list:
             continue
         seen = {s.signature() for s in weeks}
         weeks += [s for s in found if s.signature() not in seen and (g is snapshot.goal or s.hours >= g.hours_min)]
-    return weeks
+    return weeks if closed else _fewer(snapshot, weeks)
+
+
+def _fewer(snapshot: autoregister.Snapshot, weeks: list) -> list:
+    """`weeks` sifted for the hours you hold, when the hours you chose start below them (6 to 12 while you hold 12): a
+    week that only drops what you hold stays, or is found here level by level down to your least, only if it breaks
+    fewer of your wishes than every week with more hours that keeps your musts (the one you hold as it is included),
+    and keeps every must you hold itself. So a course you hold is offered to drop only as the way to the days or times
+    you asked for, never for nothing and never more of them than that needs, in either mode; a trade for a course of
+    your list (improve mode) stays as the planner found it. The planner's best stays first, whatever it is (what a run
+    would do). Each week says which courses it drops."""
+    goal = snapshot.goal
+    mine = sum(p.hours for p in snapshot.held) + sum(p.hours for p in snapshot.locked)
+    if not snapshot.held or not weeks or not goal.hours_min < mine <= goal.hours_max:
+        return weeks
+    musts = _musts(snapshot)
+    kept = {p.code for p in snapshot.held if p.code in musts}
+    have = {p.code for p in snapshot.held} | {p.code for p in snapshot.locked}
+
+    def keeps(s) -> bool:                                   # every must you hold is still in it
+        return kept <= {p.code for p in s.picks}
+
+    def drops_only(s) -> bool:                              # only what you hold, less some: nothing of your list comes
+        return s.hours < mine and {p.code for p in s.picks} <= have
+    yours = rp._measure(list(snapshot.held) + list(snapshot.locked), goal)[4]      # the week you hold, as it is
+    # a week that gives up a must you hold is no measure: the wishes it keeps are not yours to have that way
+    fewest = min([len(yours)] + [len(s.violations) for s in weeks if s.hours >= mine and keeps(s)])
+    below = [s for s in weeks[1:] if drops_only(s)]
+    out = [weeks[0]] + [s for s in weeks[1:] if not drops_only(s)]      # a trade for a course of your list stays
+    seen = {s.signature() for s in out}
+    cap = mine - 0.5
+    while fewest > 0 and cap >= goal.hours_min:
+        try:
+            found = rp.solve(replace(goal, mode="improve", hours_max=cap, substitutes=False), snapshot.offers,
+                             snapshot.held, keep=autoregister.PLAN_KEEP, locked=snapshot.locked, budget=OTHER_BUDGET).schedules
+        except Exception as e:                              # other weeks are a bonus: never the reason a look fails
+            failsafe.bug("bot:register-weeks", "Register could not work out the weeks with fewer hours", e,
+                         "The look shows the weeks at the hours you hold; nothing changed.")
+            break
+        found = [s for s in found if goal.hours_min <= s.hours <= cap]
+        if not found:
+            break
+        top = max(s.hours for s in found)                   # one level: the most hours under the cap
+        level = [s for s in below + found if s.hours == top]
+        level = [s for s in level if keeps(s)]
+        for s in level:
+            if len(s.violations) < fewest and s.signature() not in seen:
+                seen.add(s.signature())
+                out.append(s)
+        fewest = min([fewest] + [len(s.violations) for s in level])
+        cap = top - 0.5
+    return out
 
 
 def _exact(s: rp.Schedule, goal: rp.Goal) -> bool:
@@ -660,8 +711,17 @@ def _choices(snapshot: autoregister.Snapshot, waiting: bool = False) -> dict:
 
 def _from_look(look: dict, goal: rp.Goal) -> autoregister.Snapshot:
     """The look's snapshot made again with other choices, from what it read (nothing is asked of the portal): the
-    goal within the portal's hours, as autoregister.gather does."""
+    goal within the portal's hours, as autoregister.gather does. A course the look listed with no sections (the
+    catalog keeps only the ones with sections) comes back as an offer without any, as gather reads it: never in a week,
+    and the notes still say it has no sections yet (not that the portal does not offer it)."""
     offers = regsim.catalog_from_dict(look.get("catalog"))
+    codes = {o.code for o in offers}
+    for c in look.get("courses") or []:
+        code = str(c.get("code") or "") if isinstance(c, dict) else ""
+        if code and not c.get("has_sections") and code not in codes:
+            codes.add(code)
+            offers.append(rp.Offer(code, str(c.get("name", "")), float(c.get("hours") or 0), bool(c.get("allowed")),
+                                   "" if c.get("allowed") else str(c.get("reason", ""))))
     rows = [_row_from_dict(r) for r in look.get("rows") or [] if isinstance(r, dict)]
     held, locked = autoregister._split_held(rows, offers, autoregister._read(autoregister.ALIASES_FILE))
     least, most = (list(look.get("limits") or []) + [None, None])[:2]

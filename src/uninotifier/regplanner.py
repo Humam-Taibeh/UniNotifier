@@ -294,7 +294,11 @@ def _combos(offer: Offer, ignore_closed: bool, keep: frozenset = frozenset(), pi
     you already hold (`keep`: (activity, number)) stays possible even when it has no seat left or breaks a firm rule:
     you have it, and it only changes when you choose so. A pin (the sections you chose) also leaves the sections you
     hold possible, as a whole: while the chosen ones cannot be taken (full, or against a firm rule) you keep yours, and
-    a course is never half the old sections and half the new."""
+    a course is never half the old sections and half the new. A course with no sections (not given this term) has no way:
+    taken without one, it would count its hours with no time and no section to register."""
+    if not offer.activities:
+        return []
+
     def pinned(s):
         return pin is not None and (s.number in pin or f"{s.activity}|{s.number}" in pin)
 

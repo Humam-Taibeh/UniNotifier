@@ -61,6 +61,15 @@ def test_a_section_row_is_read_with_its_days_and_how_each_is_held():
     assert not sec("1", "[ 09:30_11:00 ] ح (و)", seats=0).usable()
     assert rs.parse_section(["", "لا يوجد بيانات ..."]) is None
     assert sec("1", "no time here").slots == () and not sec("1", "no time here").usable()
+    # a live lecture on Teams (ك) is read, at its time and never a day on campus; a letter the app does not know yet is
+    # read as in person (it may be a day you come), never as a section with no time
+    live = sec("4", "[ 19:00_20:30 ] ح (ك) ث (ك)")
+    assert live.usable() and live.slots[0].days == (("Sun", "ن"), ("Tue", "ن")) and live.slots[0].attends() == ()
+    assert rs.overlaps(live.slots[0], rs.parse_slots("[ 19:30_21:00 ] ح (و)")[0]), "it is at its time: it clashes"
+    odd = sec("5", "[ 08:00_09:30 ] ن (ع)")
+    assert odd.usable() and odd.slots[0].days == (("Mon", "و"),) and odd.slots[0].label() == "Mon 8:00-9:30"
+    assert sec("6", "[ 08:00_09:30 ] ح (و) ث (و) مختبر (أ)").slots[0].days == (("Sun", "و"), ("Tue", "و")), \
+        "a word that ends in a day's letter is no day"
 
 
 def test_clashes_count_every_day_and_touching_ends_are_not_clashes():
@@ -135,6 +144,19 @@ def test_a_must_course_comes_before_hours_and_a_closed_section_is_never_chosen()
     assert any("every section is closed" in m.reason for m in plan.missing)
     assert plan.ideal is not None and any(p.code == "1000001" for p in plan.ideal.picks), "what it would be if they opened"
     assert plan.ideal.signature() != plan.best.signature()
+
+
+def test_a_course_with_no_sections_this_term_is_never_taken_or_counted():
+    # the portal lists a course of your plan with no sections button (it is not given this term): no week takes it
+    # without a time, none counts its hours, and the missing list says why
+    offers = term_offers()[:3] + [offer("1000009", "مادة بلا شعب")]
+    wants = [{"code": o.code, "name": o.name} for o in offers]
+    for closed in (False, True):
+        plan = rp.solve(rp.goal_from_dict({"wants": wants, "hours": [12, 12], "substitutes": False}), offers, keep=20,
+                        closed=closed)
+        assert plan.schedules and all(p.sections and p.code != "1000009" for s in plan.schedules for p in s.picks)
+        assert max(s.hours for s in plan.schedules) == 9, "three courses with sections: nine hours, never twelve"
+    assert any(m.want == "مادة بلا شعب" and "no sections yet" in m.reason for m in plan.missing)
 
 
 def test_a_course_that_cannot_be_had_is_replaced_by_one_the_portal_allows():

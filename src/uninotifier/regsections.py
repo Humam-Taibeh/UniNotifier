@@ -6,6 +6,7 @@ The page lists courses, and for each course its sections. A section's time cell 
 
   days   ح Sunday  ن Monday  ث Tuesday  ر Wednesday  خ Thursday  س Saturday
   held   (و) in person   (ن) online   (م) blended: the one day of the week you are on campus
+         (ك) a live lecture on Teams, read as online
 
 So a blended course is on campus on its (م) day only, and a section on `ن (م) ر (ن)` means: Monday
 on campus, Wednesday from home. Whether you must be on campus is `Slot.attends`; whether two things
@@ -24,7 +25,12 @@ IN_PERSON, ONLINE, BLENDED = "و", "ن", "م"
 HELD = {IN_PERSON: "in person", ONLINE: "online", BLENDED: "blended"}
 
 _TIME = re.compile(r"\[\s*(\d{1,2}):(\d{2})\s*_\s*(\d{1,2}):(\d{2})\s*\]([^\[]*)")
-_DAY = re.compile(r"([سحنثرخ])\s*\(\s*([ونم])\s*\)")
+# a day's letter and how it is held, in brackets: و, م, ن, and ك (a live lecture on Teams, read as online: at its time,
+# never a day on campus). An Arabic letter not known yet is read as in person: the day may be one you come, and the
+# section keeps its time instead of disappearing from every week. The day's letter starts a word (never the end of
+# one, as in 'مختبر (أ)')
+_DAY = re.compile(r"(?<![ء-ي])([سحنثرخ])\s*\(\s*([ء-ي])\s*\)")
+_HELD_AS = {IN_PERSON: IN_PERSON, ONLINE: ONLINE, BLENDED: BLENDED, "ك": ONLINE}
 _DIGITS = str.maketrans("٠١٢٣٤٥٦٧٨٩", "0123456789")
 
 
@@ -64,7 +70,7 @@ def parse_slots(text: str) -> tuple:
     never picked, because nothing can be said about its clashes."""
     slots = []
     for m in _TIME.finditer((text or "").translate(_DIGITS)):
-        days = tuple((DAYS[letter], held) for letter, held in _DAY.findall(m.group(5)))
+        days = tuple((DAYS[letter], _HELD_AS.get(held, IN_PERSON)) for letter, held in _DAY.findall(m.group(5)))
         start, end = _minutes(m.group(1), m.group(2)), _minutes(m.group(3), m.group(4))
         if days and 0 <= start < end <= 24 * 60:
             slots.append(Slot(days, start, end))

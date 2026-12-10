@@ -4,6 +4,11 @@ What is new, in plain words, for the people who use UniNotifier. The bot shows t
 does not have yet when it tells its owner that a new version is ready (newest first; one entry is
 `## YYYY-MM-DD — Title`, then the text). The full list of changes is in [CHANGELOG.md](CHANGELOG.md).
 
+## 2026-12-10 — Register checked against the portal
+- **Only weeks you can register**: a course with no sections this term no longer slips into the weeks Register offers, so the count of weeks that fit is right.
+- **Military Science shows up**: its sections, given live on Teams, are now read with their times and can be offered when they open.
+- **Fewer hours when it helps**: choose a range of hours, like 12 to 18, and Register can offer a week with fewer hours, but only when that is the way to the days you asked for, and never dropping more than it needs.
+
 ## 2026-12-10 — Every week that fits, in view
 - **All the weeks that fit**: when Choices says "9 weeks fit", Schedule shows them all. The five most different come first, and *Show more weeks* opens the rest.
 - **Saving always counts**: choices you save while the app is reading the portal now shape the options it shows when it finishes.
