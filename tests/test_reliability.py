@@ -761,6 +761,75 @@ def test_bot_self_heal():
         heartbeat.FILE.unlink(missing_ok=True)
 
 
+def test_a_bot_stopped_on_purpose_is_left_alone_for_a_while_and_never_for_good():
+    """A bot stopped on purpose (maintenance) was restarted by the next checks and its owner told it had stopped
+    responding. A pause (python -m uninotifier.selfheal pause [minutes]) leaves it alone, says nothing and leaves no
+    trace for a 'back' message; it ends by itself (30 minutes unless asked otherwise, never past two hours, a far
+    or broken time in the file is no pause), with `resume`, or when the bot starts again."""
+    from uninotifier import selfheal
+    from uninotifier.monitor import alerts, state as mstate
+    sent, restarts = [], []
+    keep = (alerts.send_telegram, mstate.DATA_FILE, mstate.LOCK_FILE, alerts.selfheal.restart_bot)
+    alerts.send_telegram = lambda text, url=None, kind="other": sent.append(text) or True
+    alerts.selfheal.restart_bot = lambda pid: restarts.append(pid) or True
+    tmp = Path(tempfile.mkdtemp(prefix="uninotifier-pause-"))
+    mstate.DATA_FILE, mstate.LOCK_FILE = tmp / "saved_items.json", tmp / "monitor.lock"
+    saved = mstate.load_saved_data()
+    long_up, t0 = 99999, 10000.0
+    try:
+        heartbeat.FILE.write_text(json.dumps({"poll": t0 - 3600, "ticker": t0 - 3600, "pid": 4242}), encoding="utf-8")
+        assert selfheal.paused(t0) is None
+        assert selfheal.pause(now=t0) == t0 + 30 * 60 and selfheal.paused(t0 + 60) == t0 + 30 * 60
+        alerts.check_bot(saved, t0 + 60, long_up)
+        assert restarts == [] and sent == [] and not saved["watch"].get("bot_down_since"), "left alone, nothing said"
+        heartbeat.FILE.write_text(json.dumps({"poll": t0 + 900, "ticker": t0 + 900, "pid": 5}), encoding="utf-8")
+        alerts.check_bot(saved, t0 + 905, long_up)
+        assert sent == [], "started again during the pause: no 'back' message for a stop on purpose"
+        heartbeat.FILE.write_text(json.dumps({"poll": t0 - 3600, "ticker": t0 - 3600, "pid": 4242}), encoding="utf-8")
+        alerts.check_bot(saved, t0 + 30 * 60 + 1, long_up)
+        assert restarts == [4242], "the pause ended by itself: looked after again"
+        restarts.clear()
+        assert selfheal.pause(500, now=t0) == t0 + selfheal.PAUSE_LONGEST, "never past two hours"
+        assert selfheal.pause(0, now=t0) == t0 + 60, "at least a minute"
+        assert selfheal.resume() is True and selfheal.paused(t0) is None and selfheal.resume() is False
+        selfheal.PAUSE_FILE.write_text(json.dumps({"until": t0 + 10 * 86400}), encoding="utf-8")
+        assert selfheal.paused(t0) is None, "a time too far away is no pause (it would switch self-heal off for good)"
+        for junk in ("[]", "{", '{"until": "soon"}', '{"until": true}'):
+            selfheal.PAUSE_FILE.write_text(junk, encoding="utf-8")
+            assert selfheal.paused(t0) is None, junk
+        # the command line
+        lines = []
+        assert selfheal.main(["pause", "45"], say=lines.append, now=t0) == 0 and selfheal.paused(t0) == t0 + 45 * 60
+        assert "45 minutes" in lines[-1]
+        assert selfheal.main(["resume"], say=lines.append) == 0 and selfheal.paused(t0) is None
+        assert selfheal.main(["pause", "1"], say=lines.append, now=t0) == 0 and "for 1 minute (" in lines[-1]
+        selfheal.resume()
+        for wrong in (["pause", "soon"], ["pause", "-5"], ["pause", "0"], ["pause", "nan"], ["pause", "5", "6"], ["stop"], []):
+            assert selfheal.main(wrong, say=lines.append) == 2 and lines[-1].startswith("Use:"), wrong
+        assert selfheal.paused(t0) is None
+        # a clock set back a little right after the longest pause began does not void it
+        selfheal.pause(500, now=t0)
+        assert selfheal.paused(t0 - 30) == t0 + selfheal.PAUSE_LONGEST
+        # a pause file that cannot be removed for a moment never stops the bot from starting
+        class Held:
+            def unlink(self):
+                raise PermissionError("in use")
+        keep_file, selfheal.PAUSE_FILE = selfheal.PAUSE_FILE, Held()
+        try:
+            assert selfheal.resume() is False
+        finally:
+            selfheal.PAUSE_FILE = keep_file
+        assert selfheal.resume() is True and selfheal.paused(t0) is None
+        # the bot's own start ends a pause
+        app_src = (Path(__file__).resolve().parents[1] / "src" / "uninotifier" / "bot" / "app.py").read_text(encoding="utf-8")
+        start = app_src[app_src.index("def main() -> None:"):]
+        assert "selfheal.resume()" in start[:start.index("\ndef ")]
+    finally:
+        alerts.send_telegram, mstate.DATA_FILE, mstate.LOCK_FILE, alerts.selfheal.restart_bot = keep
+        heartbeat.FILE.unlink(missing_ok=True)
+        selfheal.PAUSE_FILE.unlink(missing_ok=True)
+
+
 def test_a_broken_file_is_told_before_it_stops_the_bot():
     """An edit that breaks a file does not stop the running bot — it stops the next start (after
     Windows restarts), silently. The scheduled check compiles the project's files and tells you

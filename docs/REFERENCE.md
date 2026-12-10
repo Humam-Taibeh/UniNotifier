@@ -1439,6 +1439,13 @@ would do by hand: it ends the stuck process (only if its command line is this pr
 `bot.py`) and starts the `UniNotifier_BotListener` task — up to 3 times, 10+ minutes apart.
 You hear *"I restarted it and it is working again"* when it worked, and *"isn't responding"*
 only when it did not. A check the bot started itself (`/check`) never restarts the bot.
+A bot stopped on purpose (maintenance) is left alone while self-heal is paused:
+`.venv\Scripts\python.exe -m uninotifier.selfheal pause [minutes]` (30 unless asked otherwise, two hours
+at most) writes `data/selfheal_pause.json`; the checks then neither restart the bot nor tell you, and
+leave no trace for a "back" message. The pause ends by itself, with `... selfheal resume`, or when the bot
+starts again; a time in the file further away than two hours, or one that cannot be read, is no pause.
+A healthchecks.io check of the bot (`BOT_HEALTHCHECK_URL`), if you set one, is outside the PC and still alerts
+on its own schedule (5 minutes plus 15 of grace, as suggested) during a pause.
 
 **A broken file is told at once** (`selfheal.code_problem`). An edit that breaks a project
 file — a stray space before the first line of `bot.py`, say — does not stop the bot that is
