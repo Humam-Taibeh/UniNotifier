@@ -1254,7 +1254,7 @@ def test_catch_alls_tell_the_owner():
     root = Path(lectures.__file__).parent
     guarded = ["monitor/run.py", "monitor/scan.py", "monitor/notify.py", "monitor/alerts.py", "monitor/state.py",
                "lectures.py", "reminders.py", "userdata.py", "gitsync.py", "bot/checks.py", "bot/finals_flow.py",
-               "bot/portal_flow.py", "bot/guest_flow.py", "probe.py", "cambridge.py"]
+               "bot/portal_flow.py", "bot/guest_flow.py", "probe.py", "cambridge.py", "moodle.py", "archive.py"]
     silent = []
     for name in guarded:
         for handler in ast.walk(ast.parse((root / name).read_text(encoding="utf-8"))):
@@ -1267,6 +1267,115 @@ def test_catch_alls_tell_the_owner():
             if logged and "failsafe." not in body and (name, logged[0]) not in told_elsewhere:
                 silent.append(f"{name}: {logged[0]}")
     assert not silent, ("catch-alls that only log — report with failsafe.bug, or list the reason", silent)
+
+
+def test_a_moodle_read_that_fails_tells_a_bug_but_not_a_dropped_connection():
+    """Moodle's reads in the unattended check caught everything and only logged it, a traceback each time: an evening
+    of dropped connections filled the log with hundreds of them, while a bug or a page that changed would have
+    switched a feature off (submission status, grades, quiz dates ...) with only those lines to show for it. Now
+    Moodle not answering (a dropped connection, a time limit, a page that is no API answer) is one warning line, and
+    anything else is logged with its traceback and told to the owner (failsafe.bug). An ended session still
+    goes up to the caller."""
+    import requests
+    from playwright.sync_api import Error as BrowserError, TimeoutError as BrowserTimeout
+    from uninotifier import archive, httpctx, moodle
+
+    assert httpctx.not_answered(requests.ConnectionError("reset")) and httpctx.not_answered(requests.ReadTimeout())
+    assert httpctx.not_answered(json.JSONDecodeError("Expecting value", "<html>", 0))
+    assert httpctx.not_answered(BrowserTimeout("slow")) and httpctx.not_answered(BrowserError("net::ERR_CONNECTION_RESET"))
+    assert not httpctx.not_answered(BrowserError("Execution context was destroyed"))
+    assert not httpctx.not_answered(KeyError("x")) and not httpctx.not_answered(ValueError("x"))
+    # a request that could not even be made (an empty or relative link) is a bug: it would fail every run, unsaid
+    for bad in (requests.exceptions.MissingSchema, requests.exceptions.InvalidURL, requests.exceptions.InvalidSchema,
+                requests.exceptions.InvalidHeader):
+        assert not httpctx.not_answered(bad("x")), bad
+
+    class Answer:                     # Moodle's answer to a failure outside the call: one object, not a list
+        def __init__(self, body):
+            self.body = body
+
+        def json(self):
+            return self.body
+
+    class Context:
+        def __init__(self, body):
+            self.request = self
+            self.body = body
+
+        def post(self, *a, **k):
+            return Answer(self.body)
+
+        def get(self, url, **k):
+            return type("R", (), {"url": url, "ok": True, "text": lambda r: self.body})()
+    _fresh_failsafe()
+    refused = moodle.ajax_call(Context({"error": "error/dmlreadexception", "errorcode": "dmlreadexception"}), "k", "m", {})
+    assert refused["error"] and refused["exception"]["errorcode"] == "dmlreadexception"
+    assert moodle.ajax_call(Context([{"error": False, "data": {"x": 1}}]), "k", "m", {}) == {"error": False, "data": {"x": 1}}
+    assert moodle.fetch_deadline_events(Context({"error": "error/dmlreadexception"}), "k") == []
+    assert moodle.fetch_html(Context(" \n "), "https://moodle.example/mod/page/view.php?id=4") is None, "a blank page is unread"
+    failsafe.wait_idle()
+    assert OUTBOX == [], ("Moodle refusing is no bug", OUTBOX)
+
+    records = []
+
+    class Keep(logging.Handler):
+        def emit(self, record):
+            records.append(record)
+    handler = Keep(level=logging.WARNING)
+    log = logging.getLogger("uninotifier")
+    log.addHandler(handler)
+    keep = (moodle.fetch_html, archive._resolve_file_response)
+    _fresh_failsafe()
+    try:
+        def failing(exc):
+            def fail(*a, **k):
+                raise exc
+            return fail
+        moodle.fetch_html = failing(requests.ConnectionError("reset by the university's server"))
+        assert moodle.fetch_submission_status(None, "https://moodle.example/mod/assign/view.php?id=1") is None
+        assert moodle.fetch_task_page(None, "https://moodle.example/mod/assign/view.php?id=1") == (None, None)
+        archive._resolve_file_response = failing(requests.ReadTimeout("slow"))
+        assert archive.probe_resource(None, "https://moodle.example/mod/resource/view.php?id=2") is None
+        failsafe.wait_idle()
+        assert [r.levelname for r in records] == ["WARNING"] * 3 and not any(r.exc_info for r in records), records
+        assert all("did not answer" in r.getMessage() for r in records) and OUTBOX == [], "no alarm for the network"
+
+        records.clear()
+        moodle.fetch_html = failing(KeyError("submissionstatustable"))
+        assert moodle.fetch_submission_status(None, "https://moodle.example/mod/assign/view.php?id=1") is None
+        assert moodle.fetch_submission_status(None, "https://moodle.example/mod/assign/view.php?id=3") is None
+        archive._resolve_file_response = failing(AttributeError("no headers"))
+        assert archive.probe_resource(None, "https://moodle.example/mod/resource/view.php?id=2") is None
+        failsafe.wait_idle()
+        assert [r.levelname for r in records] == ["ERROR"] * 3 and all(r.exc_info for r in records), records
+        assert len([t for t in OUTBOX if "submission status could not be read" in t]) == 1, ("told once", OUTBOX)
+        assert any("checked for a new version" in t for t in OUTBOX), OUTBOX
+
+        moodle.fetch_html = failing(moodle.SessionExpiredError("redirected to login"))
+        try:
+            moodle.fetch_submission_status(None, "https://moodle.example/mod/assign/view.php?id=1")
+            raise AssertionError("an ended session must reach the caller")
+        except moodle.SessionExpiredError:
+            pass
+
+        class Page:                   # the participants page came, its table did not: said with the table's name
+            url = "https://moodle.example/user/index.php?id=5"
+
+            def goto(self, *a, **k):
+                return None
+
+            def wait_for_selector(self, *a, **k):
+                raise BrowserTimeout("Timeout 30000ms exceeded.")
+        records.clear()
+        _fresh_failsafe()
+        assert moodle.fetch_teachers(Page(), "5") is None
+        failsafe.wait_idle()
+        assert [r.levelname for r in records] == ["WARNING"] and "table#participants" in records[0].getMessage(), records
+        assert OUTBOX == [], OUTBOX
+    finally:
+        moodle.fetch_html, archive._resolve_file_response = keep
+        log.removeHandler(handler)
+        _fresh_failsafe()
 
 
 def test_state_files_are_written_through_fileio():

@@ -27,8 +27,8 @@ from datetime import datetime
 from lxml import html as lxml_html
 from playwright.sync_api import TimeoutError as PWTimeoutError
 
-from uninotifier import richtext
-from uninotifier.httpctx import HttpContext
+from uninotifier import failsafe, richtext
+from uninotifier.httpctx import HttpContext, not_answered
 from uninotifier.zuj_auth import BASE_URL
 from uninotifier import paths
 
@@ -40,6 +40,18 @@ SESSION_FILE = paths.DATA / "auth_state.json"
 
 class SessionExpiredError(Exception):
     """The saved portal session no longer logs in."""
+
+
+def _swallowed(area: str, headline: str, exc: BaseException, what: str, *args) -> None:
+    """What a catch-all here does with what it caught, so the check goes on. Moodle not answering is one warning line
+    (no traceback: an evening of dropped connections filled the log with them) and is tried again at the next run.
+    Anything else is a bug or a page that changed: its traceback is logged and the owner is told once
+    (failsafe.bug), so a feature never stops in silence with only a log line to show for it."""
+    if not_answered(exc):
+        log.warning(what + " — Moodle did not answer (%s)", *args, type(exc).__name__)
+        return
+    log.error(what, *args, exc_info=exc)
+    failsafe.bug(f"moodle:{area}", headline, exc)
 
 # Only these (modname, eventtype) pairs are tracked for due-date reminders:
 # assignment due dates, and a quiz's opening and closing times. This Moodle
@@ -70,7 +82,10 @@ def ajax_call(context, sesskey: str, methodname: str, args: dict) -> dict:
         data=json.dumps(payload),
         headers={"Content-Type": "application/json"},
     )
-    return resp.json()[0]
+    answer = resp.json()
+    if isinstance(answer, dict):        # a failure outside the call (database, session lock): one object, not a list
+        return {"error": True, "exception": answer}
+    return answer[0]
 
 
 def ajax_batch(context, sesskey: str, calls: list[tuple[str, dict]]) -> list[dict]:
@@ -92,7 +107,8 @@ def fetch_html(context, url: str) -> str | None:
     resp = context.request.get(url, timeout=30000)
     if "/login/" in resp.url:
         raise SessionExpiredError(f"redirected to login while fetching {url}")
-    return resp.text() if resp.ok else None
+    text = resp.text() if resp.ok else ""
+    return text if text.strip() else None          # an empty page is one that could not be read, not one to parse
 
 
 def fetch_courses(context, sesskey: str) -> dict:
@@ -173,8 +189,9 @@ def fetch_course_content(page, course_id: str, course_url: str, course_name: str
                 "url": href,
                 "cmid": cmid,
             }
-        except Exception:
-            log.exception("Skipping a malformed content item in %s", course_name)
+        except Exception as e:
+            _swallowed("content-item", "An item of a course on Moodle could not be read", e,
+                       "Skipping a malformed content item in %s", course_name)
 
     log.info("  - %s: %d content item(s)", course_name, len(content))
     return content
@@ -187,8 +204,8 @@ def fetch_deadline_events(context, sesskey: str, limit: int = 50) -> list:
             context, sesskey, "core_calendar_get_action_events_by_timesort",
             {"timesortfrom": 0, "limitnum": limit},
         )
-    except Exception:
-        log.exception("Could not reach the calendar deadlines endpoint")
+    except Exception as e:
+        _swallowed("deadlines", "Moodle's deadlines could not be read", e, "Could not reach the calendar deadlines endpoint")
         return []
 
     if result.get("error"):
@@ -210,8 +227,9 @@ def _quiz_openings(context, sesskey: str, action_events: list) -> list:
     try:
         result = ajax_call(context, sesskey, "core_calendar_get_calendar_upcoming_view",
                            {"courseid": 1, "categoryid": 0})
-    except Exception:
-        log.exception("Could not read the upcoming events (quiz opening times)")
+    except Exception as e:
+        _swallowed("quiz-openings", "Quiz opening times could not be read from Moodle", e,
+                   "Could not read the upcoming events (quiz opening times)")
         return []
     if result.get("error"):
         log.warning("Upcoming events not available: %s", result.get("exception"))
@@ -275,8 +293,9 @@ def update_deadlines(saved_deadlines: dict, events: list) -> dict:
                 if existing and existing.get("event", "open") != entry["event"]:
                     entry.update(reminded_24h=False, reminded_1h=False)
             deadlines[key] = entry
-        except Exception:
-            log.exception("Skipping a malformed calendar event: %r", ev)
+        except Exception as e:
+            _swallowed("deadline-event", "A deadline on Moodle could not be read", e,
+                       "Skipping a malformed calendar event: %r", ev)
     return deadlines
 
 
@@ -320,8 +339,9 @@ def fetch_quiz_times(context, quiz_url: str) -> tuple[float | None, float | None
         return quiz_page_times(html) if html else (None, None)
     except SessionExpiredError:
         raise
-    except Exception:
-        log.exception("Quiz dates could not be read from %s", quiz_url)
+    except Exception as e:
+        _swallowed("quiz-dates", "A quiz's dates could not be read from its page", e,
+                   "Quiz dates could not be read from %s", quiz_url)
         return None, None
 
 
@@ -464,8 +484,8 @@ def enrich_with_page(context, course_id: str, course_name: str, content: dict, s
                 own = fetch_page_body(context, item["url"])
             except SessionExpiredError:
                 raise
-            except Exception:  # one unreadable page must not hide the rest
-                log.exception("Could not read page %s", item["url"])
+            except Exception as e:  # one unreadable page must not hide the rest
+                _swallowed("page", "A page on Moodle could not be read", e, "Could not read page %s", item["url"])
                 own = ""
             if richtext.is_meaningful(own):
                 body = f"{body}<hr>{own}" if richtext.is_meaningful(body) else own
@@ -526,8 +546,9 @@ def fetch_activity_index(page, course_id: str, course_name: str) -> dict:
                     "section": "",
                     "cmid": cmid,
                 })
-        except Exception:
-            log.exception("Activity index check failed (%s, %s)", modname, course_name)
+        except Exception as e:
+            _swallowed("activity-index", "A course's list of assignments or quizzes could not be read from Moodle", e,
+                       "Activity index check failed (%s, %s)", modname, course_name)
     return found
 
 
@@ -592,8 +613,9 @@ def fetch_submission_status(context, assign_url: str) -> bool | None:
         return parse_submission_status(text, bool(_with_class(tree, "submissionstatussubmitted")))
     except SessionExpiredError:
         raise
-    except Exception:
-        log.exception("Submission status check failed for %s", assign_url)
+    except Exception as e:
+        _swallowed("submission-status", "An assignment's submission status could not be read", e,
+                   "Submission status check failed for %s", assign_url)
         return None
 
 
@@ -619,8 +641,9 @@ def fetch_submission_state(context, assign_url: str) -> dict | None:
         return read_submission(html) if html else None
     except SessionExpiredError:
         raise
-    except Exception:
-        log.exception("Submission state check failed for %s", assign_url)
+    except Exception as e:
+        _swallowed("submission-state", "An assignment's submission could not be read", e,
+                   "Submission state check failed for %s", assign_url)
         return None
 
 
@@ -695,8 +718,8 @@ def fetch_task_page(context, url: str) -> tuple[bool | None, str | None]:
         return (quiz_attempted(html) if "/mod/quiz/" in url else None), task_grade(html)
     except SessionExpiredError:
         raise
-    except Exception:
-        log.exception("Grade check failed for %s", url)
+    except Exception as e:
+        _swallowed("grade", "A task's grade could not be read from its page", e, "Grade check failed for %s", url)
         return None, None
 
 
@@ -707,8 +730,9 @@ def fetch_quiz_attempted(context, quiz_url: str) -> bool | None:
         return quiz_attempted(html) if html else None
     except SessionExpiredError:
         raise
-    except Exception:
-        log.exception("Quiz attempt check failed for %s", quiz_url)
+    except Exception as e:
+        _swallowed("quiz-attempt", "A quiz's attempts could not be read from its page", e,
+                   "Quiz attempt check failed for %s", quiz_url)
         return None
 
 
@@ -770,8 +794,8 @@ def set_completion(context, sesskey: str, cmid: str, done: bool) -> bool:
     """Tick or untick an activity's manual "Mark as done" toggle."""
     try:
         result = ajax_call(context, sesskey, COMPLETION_METHOD, {"cmid": int(cmid), "completed": done})
-    except Exception:
-        log.exception("Completion update failed for cm %s", cmid)
+    except Exception as e:
+        _swallowed("completion", "Mark as done could not be changed on Moodle", e, "Completion update failed for cm %s", cmid)
         return False
     ok = not result.get("error") and (result.get("data") or {}).get("status") is True
     if not ok:
@@ -806,8 +830,16 @@ def fetch_teachers(page, course_id: str) -> list | None:
     try:
         page.goto(f"{BASE_URL}/user/index.php?id={course_id}&perpage=5000",
                   wait_until="domcontentloaded", timeout=60000)
-        page.wait_for_selector("table#participants", timeout=30000)
+        try:
+            page.wait_for_selector("table#participants", timeout=30000)
+        except PWTimeoutError:
+            if "/login/" in (page.url or ""):
+                raise
+            # the page came and its table did not: a course that hides it, or Moodle renamed table#participants
+            log.warning("Course %s: no table#participants on its participants page; teachers not read", course_id)
+            return None
         return page.evaluate(_TEACHERS_JS)
-    except Exception:
-        log.exception("Could not read the teachers of course %s", course_id)
+    except Exception as e:
+        _swallowed("teachers", "The teachers of a course could not be read from Moodle", e,
+                   "Could not read the teachers of course %s", course_id)
         return None
