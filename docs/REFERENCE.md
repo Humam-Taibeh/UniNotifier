@@ -919,6 +919,15 @@ and Finals Watch every 15 minutes while you have it on. Never while another port
 that would need a verification code is skipped. The menu fallback that finds a moved page never clicks a
 link whose words say it does something (`portal.ACTION_WORDS`: confirm, cancel, delete, add, drop, pay …).
 
+Midterm Watch tells a mark that appears, one that changes (was → now), and one the site takes off again
+(`exams_watch._removed`: a row that had a number now shows `-`, or its row is gone from the grade table, unless a
+row of a new name has a number, which is the exam renamed): *Midterm Mark Removed*, with what it was, once. The
+calculator then no longer uses that mark (one you typed yourself stays), and a mark that comes back is posted
+again. A grade the site cannot give for a moment ("Error" while it recalculates, a word) keeps the mark it had;
+a page that is no grade table at all (a maintenance or sign-in page answered without an error) takes nothing away
+and is read again at the next look. With the watch off the site is read only by Check Now, so a mark taken off is
+noticed at that look.
+
 Put the login in `.env` (never in chat; it is re-read on every request, so no
 restart is needed):
 

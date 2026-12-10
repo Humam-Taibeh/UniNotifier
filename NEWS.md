@@ -4,6 +4,9 @@ What is new, in plain words, for the people who use UniNotifier. The bot shows t
 does not have yet when it tells its owner that a new version is ready (newest first; one entry is
 `## YYYY-MM-DD — Title`, then the text). The full list of changes is in [CHANGELOG.md](CHANGELOG.md).
 
+## 2026-12-11 — A midterm mark taken off is told
+- **Removed marks**: when the exams site takes a midterm mark off again (it shows "-" once more), Midterm Watch tells you once, with what the mark was, and the calculator stops using it until a mark is back.
+
 ## 2026-12-10 — The whole app checked
 - **Weeks in Updates fit**: a timetable inside an update now fits the card on a phone, and a longer one shows a soft shade on the side that has more to scroll.
 - **Less motion means none**: with less motion on, nothing in the app moves any more, the tab bar's light included.
