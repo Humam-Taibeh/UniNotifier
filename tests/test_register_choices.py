@@ -397,7 +397,8 @@ def test_every_week_the_count_says_fits_is_listed_and_a_save_during_a_look_count
         counted, problem = register._count({"goal": {"wants": wants, "hours": [6, 6]}})
         exact = [o for o in options if not o["same"] and not o["gives_up"] and o["hours"] == 6]
         assert not problem and counted["fits"] == len(exact), (counted, len(exact))
-        assert len(options) <= register.FIT_KEEP and len(look["pins"]) == len(options)
+        assert len(options) <= register.FIT_KEEP + register.WAITING and len(look["pins"]) == len(options)
+        assert counted["most"] > counted["fits"], "a count Schedule lists in full is never 'N or more'"
 
         # saved while the portal is read: the look ends with the options of the saved choices
         page = regsim.SimPortal(_five(), hours=(3, 18))
@@ -421,6 +422,22 @@ def test_every_week_the_count_says_fits_is_listed_and_a_save_during_a_look_count
         look = autoregister._read(register.LOOK_FILE)
         assert look["asked"] == [9, 9] and all(o["hours"] == 9 for o in look["options"]), look["asked"]
         assert "replan" not in register._state and register._state["looking"] is False
+
+        # saved as the look was being written: worked out before it counts as ended (the page waits while it looks,
+        # and nothing else may write the look in between), then it ends
+        register._state["looking"] = True
+        assert not register.act({"action": "save", "goal": {"wants": wants, "hours": [6, 6]}})[1]
+        assert register._state.get("replan") is True and autoregister._read(register.LOOK_FILE)["asked"] == [9, 9], \
+            "only asked for while it looks"
+        seen = []
+        real = register._replan_now
+        register._replan_now = lambda: (seen.append(register._state["looking"]), real())
+        try:
+            register._look_ends()
+        finally:
+            register._replan_now = real
+        assert seen == [True] and register._state["looking"] is False and "replan" not in register._state
+        assert autoregister._read(register.LOOK_FILE)["asked"] == [6, 6]
 
         # a look from hours ago: saving still redraws its options (only shown; a yes asks for a new look)
         look["at"] = time.time() - 6 * 3600

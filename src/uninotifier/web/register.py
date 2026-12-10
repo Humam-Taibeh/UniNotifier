@@ -33,11 +33,12 @@ PREF_KEYS = ("earliest", "latest", "max_days", "avoid_days", "prefer_days", "sty
 MAX_FREE, MAX_TEACHERS = 6, 10
 HISTORY_SHOWN = 15
 CARRY_KEPT = 6 * 3600               # seconds: the week you were building stays through looks this long after it was made
-FIT_KEEP = 20                      # weeks counted for "N weeks fit": more than this reads "20 or more"
+FIT_KEEP = 20                      # weeks Schedule lists at most (and "N weeks fit" counts); past it "N or more"
 PRETEND = {"wants": [{"code": "1000001", "name": "Course A", "must": True}, {"code": "1000002", "name": "Course B"},
                      {"code": "1000003", "name": "Course C"}, {"code": "1000004", "name": "Course D"}],
            "hours": [12, 18], "mode": "fill", "prefs": {}, "ask_first": True}      # for practice before you chose anything
 _state = {"looking": False}
+_replan_lock = threading.Lock()     # "looking" ends and a save asks for its options again, never in between
 
 
 # ---------------------------------------------------------------- what the page shows
@@ -513,11 +514,13 @@ def _exact(s: rp.Schedule, goal: rp.Goal) -> bool:
 def _listed(snapshot: autoregister.Snapshot) -> tuple:
     """(the weeks Schedule lists for a look, whether more fit than it lists): the OPTIONS most different ones (_varied:
     the planner's best first), then every other week that fits exactly, the most different first, up to FIT_KEEP in
-    all. So the count of weeks that fit (_count) is the number of them you can see."""
+    all (beside the weeks that wait: _waiting). So the count of weeks that fit (_count) is the number of them you can
+    see. The week you hold as it is never goes behind the button: it is no week to change to."""
     goal = snapshot.goal
+    now = frozenset(p.key() for p in snapshot.held + snapshot.locked)
     weeks = _weeks(snapshot)
     found = _varied(weeks, len(weeks), goal.hours_min, _musts(snapshot))
-    more = [s for s in found[OPTIONS:] if _exact(s, goal)]
+    more = [s for s in found[OPTIONS:] if _exact(s, goal) and s.signature() != now]
     return found[:OPTIONS] + more[:max(0, FIT_KEEP - OPTIONS)], len(more) > FIT_KEEP - OPTIONS
 
 
@@ -674,11 +677,15 @@ def _replan() -> None:
     read), so a day you closed or the hours you changed show in Schedule without reading the portal again. The week
     you were building stays. Nothing when no look shows options. Saved while the portal is read (the
     page reads it by itself every few minutes while registration is open): that look, which began with the choices
-    before, works its options out with these as it ends (`replan`)."""
-    if _state["looking"]:
-        _state["replan"] = True
-        if _state["looking"]:                           # else it ended just now: worked out here
+    before, works its options out with these as it ends (`replan`), and the page waits for that."""
+    with _replan_lock:
+        if _state["looking"]:
+            _state["replan"] = True
             return
+    _replan_now()
+
+
+def _replan_now() -> None:
     # any look that shows options, however old (the count of weeks reads it too): to register from one, the yes
     # still asks for a recent look (_fresh_look), so an old one is only ever shown
     look = autoregister._read(LOOK_FILE)
@@ -754,10 +761,23 @@ def _look_thread(goal: rp.Goal, lock, deep: bool = False) -> None:
             _carry(result)                                  # the week you were building, whatever this look found
             fileio.write_json_atomic(LOOK_FILE, result)
         finally:
-            _state["looking"] = False
             let_go()
-    if _state.pop("replan", False):                     # saved as it was written: worked out again from it
-        _replan()
+            _look_ends()
+
+
+def _look_ends() -> None:
+    """The look is written: choices saved meanwhile (after _saved_since) are worked out from it before it counts as
+    ended, so the page, which waits while it is looking, shows their options and nothing writes the look in between."""
+    while True:
+        with _replan_lock:
+            if not _state.pop("replan", False):
+                _state["looking"] = False
+                return
+        try:
+            _replan_now()
+        except Exception as e:                              # never a look that stays "looking" for ever
+            failsafe.bug("bot:register-replan", "Register could not work out the options again", e,
+                         "Your choices are saved; Check the portal again to see the options made with them.")
 
 
 def _rows_key(rows) -> list:
@@ -1181,7 +1201,8 @@ def _count(request: dict) -> tuple:
     listed, capped = _listed(snapshot)
     found = [s for s in listed if s.signature() != now and any(p.kind != "locked" for p in s.picks)]
     exact = [s for s in found if _exact(s, goal)]
-    return {"fits": len(exact), "close": len(found) - len(exact), "most": len(exact) if capped and exact else FIT_KEEP,
+    # "N or more" only when more fit than Schedule lists (a count that never reaches `most` is said as it is)
+    return {"fits": len(exact), "close": len(found) - len(exact), "most": len(exact) if capped and exact else FIT_KEEP + 1,
             "at": look.get("at"),
             "kept": bool(now) and not found, "best": rp.describe(found[0]) if found else ""}, ""
 

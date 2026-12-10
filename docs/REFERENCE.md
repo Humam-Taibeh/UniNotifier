@@ -569,8 +569,9 @@ university's system (`regdriver.py` is the only place that does), so it is off u
   planner's 5): it shows five schedules as a week table (`OPTIONS`; `_varied`: the planner's best first, always; then
   other courses, other days, other sections of the same courses, each keeping as many must courses as the best and
   reaching your hours when it does), what each one drops and adds and what it gives up; every other week that fits
-  exactly (your hours, no wish broken) follows behind one button, the most different first, up to `FIT_KEEP` in all
-  (`_listed`; those options carry `more`, keep their number and their yes, and come after the waiting weeks). A cell
+  exactly (your hours, no wish broken) follows behind one button, the most different first, up to `FIT_KEEP` weeks
+  beside the waiting ones (`_listed`; those options carry `more`, keep their number and their yes, and come after the
+  waiting weeks; the week you hold as it is never goes behind the button). A cell
   of the week shows a course name in at most three lines (whole in the list of changes). When you hold courses, the
   weeks are found twice (`_weeks`): with your choices as saved, then with what you hold free to move to other sections
   or make way for another course you chose (`_wider`: improve mode, never fewer hours than you hold unless you chose
@@ -591,9 +592,12 @@ university's system (`regdriver.py` is the only place that does), so it is off u
   `_replan`: nothing is asked of the portal; from any look that shows options, however old, since a yes still asks
   for a recent one), so saved choices show in Schedule at once. Saved while the portal is read (the page reads it by
   itself every few minutes while registration is open), the look under way, which began with the choices before,
-  works its options out with the saved ones as it ends (`_state["replan"]`, `_saved_since`). The live count
-  (`_count`) counts the very weeks Schedule lists (`_listed` on `_from_look`): "N weeks fit" shows N there, or
-  "N or more" when more fit than it lists. Every open option carries `drops_now` (`_drops_now`: a course it
+  works its options out with the saved ones as it ends (`_state["replan"]`, `_saved_since`; one saved as it is
+  written, by `_look_ends` under `_replan_lock` before "looking" ends, so the page waits for it and nothing writes the
+  look in between). The live count (`_count`) counts the weeks Schedule lists once the choices are saved (`_listed`
+  on `_from_look`, as `_replan` makes them): "N weeks fit" shows N there, or "N or more" when more fit than it lists.
+  (A fresh look with substitutes allowed is made by the run's own `gather`, which may offer another course in place
+  of a full one; the count never does.) Every open option carries `drops_now` (`_drops_now`: a course it
   drops that nothing new meets at the time of and that would still fit under the run's most hours, `max(now, new)`
   within the portal's; for a week you built, under the portal's most), which becomes the run's `exclude`, so the run
   drops exactly what the option shows instead of keeping a course the hours allow, and a one-for-one swap is still

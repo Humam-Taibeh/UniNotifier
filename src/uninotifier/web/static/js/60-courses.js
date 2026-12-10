@@ -176,9 +176,11 @@ const FEED_TONE = { message: "info", notification: "amber", moodle: "olive", gra
 // a Moodle item by the kind of page its address names, a notice of the bot by what it is about: each its own picture
 const MOODLE_ICON = [["/mod/assign/", "task"], ["/mod/quiz/", "quiz"], ["/mod/forum/", "chat"], ["/mod/folder/", "folder"],
   ["/mod/page/", "record"], ["/mod/resource/", "file"], ["/mod/url/", "link"]];
-const OTHER_ICON = [[/balance/i, "wallet", ""], [/attendance|checked in|check-in/i, "attendance", "olive"],
-  [/registration/i, "register", "olive"], [/open tasks/i, "task", ""], [/schedule/i, "week", ""],
-  [/needs attention|stopped respond|looks different/i, "warning", "amber"], [/reads normally/i, "check", "olive"]];
+// a problem first (it may name what failed: "Auto Check-in Failed"), then its end ("I restarted it"), then the subject
+const OTHER_ICON = [[/restarted it|is back|back to normal|fine again|reads normally/i, "check", "olive"],
+  [/fail|isn't responding|not responding|is broken|needs attention|looks different|could not|absent/i, "warning", "amber"],
+  [/balance/i, "wallet", ""], [/attendance|checked in|check-in/i, "attendance", "olive"],
+  [/registration/i, "register", "olive"], [/open tasks/i, "task", ""], [/schedule|timetable/i, "week", ""]];
 
 function feedLook(e) {
   /* [icon, tone] of an update. */

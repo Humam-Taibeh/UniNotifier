@@ -250,6 +250,14 @@ def test_each_update_shows_the_picture_of_what_it_is():
              ({"kind": "other", "title": "Attendance — Sunday"}, "attendance"),
              ({"kind": "other", "title": "Registration is open!"}, "register"),
              ({"kind": "other", "title": "UniNotifier needs attention"}, "warning"),
+             ({"kind": "other", "title": "Check In by Hand — Auto Check-in Failed"}, "warning"),
+             ({"kind": "other", "title": "Attendance Recorded as Absent"}, "warning"),
+             ({"kind": "other", "title": "The bot isn't responding"}, "warning"),
+             ({"kind": "other", "title": "The bot had stopped responding — I restarted it"}, "check"),
+             ({"kind": "other", "title": "A project file is broken"}, "warning"),
+             ({"kind": "other", "title": "Registration — the portal could not be read"}, "warning"),
+             ({"kind": "other", "title": "Your timetable on the portal changed"}, "week"),
+             ({"kind": "other", "title": "Moodle reads normally again"}, "check"),
              ({"kind": "other", "title": "Something new"}, "bell"),
              ({"kind": "message", "title": "A message from Dr. Invented"}, "chat")]
     program = icons + source + "\nconst cases = " + json.dumps([c for c, _ in cases]) \
@@ -263,14 +271,16 @@ def test_each_update_shows_the_picture_of_what_it_is():
 def test_small_controls_have_room_for_a_finger_and_long_names_stay_three_lines():
     """The (i) notes were 20 px and the small links 19 px high: hard to hit on a phone. Each has a larger area around
     it now, drawn the same. And a long course name made a cell of the week eight lines tall: three now, whole in the
-    list of changes and on a long press."""
+    list of changes."""
     static = Path(__file__).resolve().parents[1] / "src" / "uninotifier" / "web" / "static" / "css"
     css = (static / "70-register.css").read_text(encoding="utf-8")
     page = (static / "30-page.css").read_text(encoding="utf-8")
     assert ".info-btn::after { content: \"\"; position: absolute; inset: -9px;" in css
     assert "position: relative; }" in css[css.index(".info-btn {"):css.index(".info-btn::after")]
     assert ".small-link {" in page and "padding-block: 10px; margin-block: -10px;" in page
-    assert "-webkit-line-clamp: 3" in css[css.index(".week-table.compare .wk-name"):]
+    clamp = css[css.index(".week-table.compare:not(.edit) .wk-name"):]
+    assert "-webkit-line-clamp: 3" in clamp.split("}")[0] and "anywhere" not in clamp.split("}")[0], \
+        "the week you edit keeps its names whole, and a word is never cut in two"
     js = app_js()
     grid = js[js.index("function regCompareGrid("):]
     grid = grid[:grid.index("\nfunction ", 1)]

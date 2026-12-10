@@ -143,7 +143,7 @@ html[lang="ar"] .reg-list-group .reg-title { font-size: 14px; letter-spacing: 0;
 .week-table.compare td.wk-gone { background: var(--danger-soft); color: var(--danger); }
 .week-table.compare td.wk-gone s { text-decoration-thickness: 1.5px; }
 .week-table.compare td.wk-new .wk-online { color: inherit; opacity: .85; }
-.week-table.compare .wk-name { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-clamp: 3; overflow: hidden; overflow-wrap: anywhere; }
+.week-table.compare:not(.edit) .wk-name { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-clamp: 3; overflow: hidden; }
 .week-table .wk-note { display: block; margin-top: 2px; font-size: 10px; font-weight: 500; opacity: .9; }
 .reg-legend { display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: 11px; color: var(--muted); }
 .reg-legend span { display: inline-flex; align-items: center; gap: 6px; }
