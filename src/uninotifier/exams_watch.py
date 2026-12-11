@@ -8,10 +8,12 @@ A course the site lists for the first time later is news only if it already hold
 site is down, the sign-in refused) changes nothing and is tried again next time.
 
 State: data/exams_watch.json — {"started": when, "checked": when, "courses": {course: {"overview": grade,
-"items": {exam: grade}}}}.
+"items": {exam: grade}}}}. What you change in the app ("manual", "enabled") is written under `lock`, and a look keeps
+what is on disk for those two: it never puts back what it read before you changed them.
 """
 
 import json
+import threading
 import time
 
 from uninotifier import exams, fileio, media, paths
@@ -35,8 +37,26 @@ def load() -> dict:
     return state
 
 
+# What the app changes and what a look writes, one at a time (the web app and the watch run in the same process).
+lock = threading.RLock()
+YOURS = ("manual", "enabled")
+
+
 def save(state: dict) -> None:
     fileio.write_json_atomic(STATE_FILE, state)
+
+
+def with_yours(state: dict) -> dict:
+    """`state` with your own choices as they are on disk now: a look takes seconds, and you may have typed a midterm,
+    taken one back or switched the watch off meanwhile."""
+    now = load()
+    return {**{k: v for k, v in state.items() if k not in YOURS}, **{k: now[k] for k in YOURS if k in now}}
+
+
+def save_look(state: dict) -> None:
+    """What a look found, saved without undoing what you changed while it read."""
+    with lock:
+        save(with_yours(state))
 
 
 def enabled(state: dict | None = None) -> bool:
@@ -45,10 +65,11 @@ def enabled(state: dict | None = None) -> bool:
 
 
 def set_enabled(on: bool) -> None:
-    state = load()
-    state["enabled"] = bool(on)
-    state["checked"] = 0                                     # switched on: the first look comes right away
-    save(state)
+    with lock:
+        state = load()
+        state["enabled"] = bool(on)
+        state["checked"] = 0                                 # switched on: the first look comes right away
+        save(state)
 
 
 def due(now: float | None = None, state: dict | None = None) -> bool:
@@ -58,9 +79,10 @@ def due(now: float | None = None, state: dict | None = None) -> bool:
 
 def skipped(now: float | None = None) -> None:
     """A look that could not be made: remembered as tried, so the next one waits RETRY_SECONDS."""
-    state = load()
-    state["checked"] = (time.time() if now is None else now) + RETRY_SECONDS - INTERVAL_SECONDS
-    save(state)
+    with lock:
+        state = load()
+        state["checked"] = (time.time() if now is None else now) + RETRY_SECONDS - INTERVAL_SECONDS
+        save(state)
 
 
 def _mark(grade: str, top: float | None, percent: str = "") -> str:
@@ -80,16 +102,18 @@ def hundred(got: float, out_of: float) -> float:
 
 def set_manual(course: str, got: float, out_of: float, now: float | None = None) -> None:
     """A mark you know yourself (a doctor posted it somewhere else): it is the one used until you remove it."""
-    state = load()
-    state.setdefault("manual", {})[course] = {"got": got, "out_of": out_of, "at": time.time() if now is None else now}
-    save(state)
+    with lock:
+        state = load()
+        state.setdefault("manual", {})[course] = {"got": got, "out_of": out_of, "at": time.time() if now is None else now}
+        save(state)
 
 
 def clear_manual(course: str) -> bool:
-    state = load()
-    found = (state.get("manual") or {}).pop(course, None)
-    if found:
-        save(state)
+    with lock:
+        state = load()
+        found = (state.get("manual") or {}).pop(course, None)
+        if found:
+            save(state)
     return bool(found)
 
 
@@ -138,8 +162,8 @@ def apply_to_gpa(state: dict | None = None) -> list[str]:
     """Hand every course's mark in use to the grade calculator (gpa.json: "midterm"), so what a course can
     still reach is known from now on. A course with no mark loses an old one. Returns the courses changed."""
     from uninotifier import gpa
-    state = load() if state is None else state
     with gpa.lock:                                   # the web app may type a mark meanwhile: never lose it
+        state = load() if state is None else with_yours(state)      # ... nor one it typed while the site was read
         record = gpa.load()
         changed = []
         for name, course in record["courses"].items():

@@ -880,6 +880,55 @@ def test_the_exams_flow_tells_you_and_remembers_only_what_went_out():
         exams_watch.STATE_FILE.unlink(missing_ok=True)
 
 
+def test_what_you_change_in_the_app_during_a_look_is_kept():
+    """A look reads the exams site for seconds; a midterm typed in the app, one taken back, or the watch switched off
+    meanwhile is what stays, in the watch and in the grade calculator: the look never puts back what it read before."""
+    from uninotifier import exams, exams_watch, feed, gpa, notifier, portal
+    from uninotifier.bot import exams_flow
+    from uninotifier.web import actions
+    over = exams.parse_overview(_EXAMS_OVERVIEW)
+    meanwhile = {"do": None}
+
+    def read(user, password, known=None):
+        if meanwhile["do"]:
+            meanwhile["do"]()                       # the student, in the app, while the site is being read
+        return [dict(c, grade=g, report=exams.parse_course(_exams_report(grade=g))) for c, g in zip(over, ("18.00", "24.00"))]
+
+    with tempfile.TemporaryDirectory() as tmp:
+        keep = (exams.read, notifier.send_message, portal.credentials, feed.record,
+                gpa.STATE_FILE, exams_watch.STATE_FILE, exams_watch.FOUND_FILE)
+        gpa.STATE_FILE, exams_watch.STATE_FILE = Path(tmp) / "gpa.json", Path(tmp) / "exams_watch.json"
+        exams_watch.FOUND_FILE = Path(tmp) / "midterm_found.json"
+        exams.read = read
+        notifier.send_message = lambda text, picture=None: True
+        feed.record = lambda kind, text, url=None, extra=None: True
+        portal.credentials = lambda: ("209900001", "pw")
+        try:
+            record = gpa.load()
+            record["courses"] = {"Big Data": gpa.new_course()}
+            gpa.save(record)
+            midterm = lambda: gpa.load()["courses"]["Big Data"].get("midterm")
+            exams_flow.check_once()                                         # the first look: the site's 18 / 30
+            assert midterm() == {"got": 18.0, "out_of": 30.0}, midterm()
+
+            meanwhile["do"] = lambda: actions.marks({"course": "Big Data", "midterm": {"got": 26, "out_of": 30}})
+            exams_flow.check_once()
+            assert (exams_watch.load().get("manual") or {}).get("Big Data", {}).get("got") == 26.0, "typed: kept"
+            assert midterm() == {"got": 26.0, "out_of": 30.0}, ("yours reaches the calculator", midterm())
+
+            meanwhile["do"] = lambda: actions.marks({"course": "Big Data", "midterm": None})
+            exams_flow.check_once()
+            assert "Big Data" not in (exams_watch.load().get("manual") or {}), "taken back: stays taken back"
+            assert midterm() == {"got": 18.0, "out_of": 30.0}, midterm()
+
+            meanwhile["do"] = lambda: exams_watch.set_enabled(False)
+            exams_flow.check_once()
+            assert not exams_watch.enabled(), "switched off during a look: stays off"
+        finally:
+            (exams.read, notifier.send_message, portal.credentials, feed.record,
+             gpa.STATE_FILE, exams_watch.STATE_FILE, exams_watch.FOUND_FILE) = keep
+
+
 def test_the_exams_site_sign_in_is_refused_cleanly():
     """exams.sign_in: a refused sign-in or an unreachable site is an ExamsError with words, never a traceback."""
     import requests

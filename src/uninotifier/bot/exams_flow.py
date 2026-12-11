@@ -80,7 +80,7 @@ def check_once(manual: bool = False) -> int:
     if failed:                                # something did not go out: nothing is remembered, the next look tells again
         exams_watch.skipped()
         return sent
-    exams_watch.save(new_state)
+    exams_watch.save_look(new_state)          # what you changed in the app meanwhile stays
     return sent + (1 if first else 0)
 
 

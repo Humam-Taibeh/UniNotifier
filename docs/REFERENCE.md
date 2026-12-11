@@ -886,7 +886,10 @@ calculator then no longer uses that mark (one you typed yourself stays), and a m
 again. A grade the site cannot give for a moment ("Error" while it recalculates, a word) keeps the mark it had;
 a page that is no grade table at all (a maintenance or sign-in page answered without an error) takes nothing away
 and is read again at the next look. With the watch off (`exams_watch.set_enabled`; the app shows no switch) the site is read only by a check started
-with `POST /api/check`, so a mark taken off is noticed at that look.
+with `POST /api/check`, so a mark taken off is noticed at that look. A look takes seconds; what you change in the
+app meanwhile (a midterm typed or taken back, the watch switched off) is what stays: those changes are written under
+`exams_watch.lock`, and a look saves what it found with your choices as they are on disk then
+(`exams_watch.save_look`, `with_yours`; `apply_to_gpa` reads them again under `gpa.lock`).
 
 Put the login in `.env` (never in the app; it is re-read on every request, so no
 restart is needed):
