@@ -28,7 +28,7 @@ PASSWORD = os.getenv("ZUJ_PASSWORD")
 STUDENT_ID = os.getenv("STUDENT_ID") or os.getenv("PORTAL_USERNAME") or ""   # for finding your marks in files
 
 
-ATTACHMENT_MAX = 50 * 1024 * 1024            # bytes of a forum post's attachment read for your mark (a bigger one: skipped)
+ATTACHMENT_MAX = 25 * 1024 * 1024            # bytes of a forum post's attachment kept and read for your mark (what the app opens; a bigger one: skipped)
 
 
 LOCK_STALE_SECONDS = 30 * 60                 # ... or at once, when the PID in it is gone

@@ -1479,13 +1479,52 @@ def test_each_notification_goes_out_in_the_clearest_shape():
                 "_files": [("Quiz 1.csv", "ID,Name,Mark (/10)\n209911111,Invented Student,9\n".encode()),
                            ("Notes.txt", b"nothing about marks")]}
         forum = {"name": "Announcements", "course": "20261-Big Data-AllSec-3-", "cmid": "5", "url": "https://x/f"}
-        assert notify.notify_forum_post(forum, post)
-        assert told[0][1] == b"PNG" and "Quiz 1 marks" in told[0][0]
-        lines = [text for text, _ in told[1:]]
-        assert len(lines) == 2 and lines[0].startswith("🎉 *Marks Detected:* *9/10*") and "Quiz 1.csv" in lines[0], lines
-        assert lines[1].startswith("📎 Notes.txt") and "could not find your mark" in lines[1], "a marks list without you"
-        assert [k[1] for k in kept[-2:]] == lines and kept[-1][2] == "https://x/p77", "Open: the post"
-        assert not list(notify.paths.DATA.glob("_attachment_77_*")), "no copy of an attachment stays in data/"
+        with tempfile.TemporaryDirectory() as tmp:
+            old_root = notify.archive.ARCHIVE_ROOT, notify.archive._ARCHIVE_ROOT_RESOLVED
+            notify.archive.ARCHIVE_ROOT = Path(tmp) / "Semester"
+            notify.archive._ARCHIVE_ROOT_RESOLVED = notify.archive.ARCHIVE_ROOT.resolve()
+            try:
+                assert notify.notify_forum_post(forum, post)
+                assert told[0][1] == b"PNG" and "Quiz 1 marks" in told[0][0]
+                lines = [text for text, _ in told[1:]]
+                assert len(lines) == 2 and lines[0].startswith("🎉 *Marks Detected:* *9/10*") and "Quiz 1.csv" in lines[0], lines
+                assert lines[1].startswith("📎 Notes.txt") and "could not find your mark" in lines[1], "a marks list without you"
+                assert [k[1] for k in kept[-2:]] == lines and kept[-1][2] == "https://x/p77", "Open: the post"
+                course = notify.archive.ARCHIVE_ROOT / "Big Data"
+                folder = course / notify.archive.LECTURES
+                assert (course / notify.archive.EXAMS / "Quiz 1.csv").is_file() and (folder / "Notes.txt").is_file(), \
+                    "kept in the course's folder, filed like any course file"
+                assert [k[3].get("file") for k in kept[-2:]] == [f"Big Data/{notify.archive.EXAMS}/Quiz 1.csv",
+                                                                 f"Big Data/{notify.archive.LECTURES}/Notes.txt"], "Open file"
+                assert all("Saved to" in k[1] for k in kept[-2:])
+                assert not list(notify.archive.paths.DATA.glob("_attachment_77_*")), "no temporary copy stays in data/"
+
+                # an attachment with nothing to say about it: a line in Updates, no notification, the file kept
+                told.clear()
+                kept.clear()
+                config.STUDENT_ID = ""
+                quiet = {**post, "id": "78", "_shots": [], "_files": [("Slides week 3.pdf", b"%PDF-invented"),
+                                                                     ("../../evil.txt", b"x")]}
+                assert notify.notify_forum_post(forum, quiet)
+                assert len(told) == 1, "only the post itself is pushed"
+                mine = [k for k in kept if (k[3] or {}).get("silent")]
+                assert len(mine) == 2 and all(k[3]["file"].startswith("Big Data/") for k in mine), kept
+                assert len(list(folder.iterdir())) == 3 and "Slides week 3.pdf" in {p.name for p in folder.iterdir()}
+                assert sorted(p.name for p in Path(tmp).rglob("*") if p.is_file()).count("Slides week 3.pdf") == 1
+                assert all(notify.archive.ARCHIVE_ROOT in p.parents for p in Path(tmp).rglob("*.txt")), \
+                    "a name from Moodle never leaves the course folder"
+                told.clear()
+                before = len(kept)
+                real_feed = notify.feed.recent
+                notify.feed.recent = lambda limit=50: [{"file": k[3]["file"], "url": k[2]} for k in kept if (k[3] or {}).get("file")]
+                try:
+                    assert notify.notify_forum_post(forum, quiet)
+                finally:
+                    notify.feed.recent = real_feed
+                assert len(list(folder.iterdir())) == 3, "told again: the same bytes are not saved twice"
+                assert len(kept) == before + 1, "told again: the post's own line only, not the files' again"
+            finally:
+                notify.archive.ARCHIVE_ROOT, notify.archive._ARCHIVE_ROOT_RESOLVED = old_root
     finally:
         notify.notifier.send_message, notify.feed.record, config.STUDENT_ID = keep
 
@@ -1504,10 +1543,13 @@ def test_each_notification_goes_out_in_the_clearest_shape():
         def get(self, url, timeout=0):
             if url == "boom":
                 raise OSError("connection reset")
-            return {"good": Response(True, b"data"), "gone": Response(False, b""),
+            signin = Response(True, b"<html>sign in</html>")
+            signin.headers = {"content-type": "text/html; charset=utf-8"}
+            bare = Response(True, b"  <!DOCTYPE html><title>sign in</title>")
+            return {"good": Response(True, b"data"), "gone": Response(False, b""), "signin": signin, "bare": bare,
                     "huge": Response(True, b"x" * (config.ATTACHMENT_MAX + 1))}[url]
 
-    post = {"attachments": [("a.pdf", "good"), ("b.pdf", "gone"), ("c.pdf", "huge"), ("d.pdf", "boom")]}
+    post = {"attachments": [("a.pdf", "good"), ("b.pdf", "gone"), ("c.pdf", "huge"), ("d.pdf", "boom"), ("e.pdf", "signin"), ("f.pdf", "bare")]}
     keep_max, config.ATTACHMENT_MAX = config.ATTACHMENT_MAX, 10
     try:
         notify.download_attachments(Moodle(), post)
