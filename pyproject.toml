@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "uninotifier"
 version = "1.1.0"
-description = "Slack (or Telegram) assistant for Al-Zaytoonah University students: Moodle monitoring, reminders, grades and GPA."
+description = "Unofficial app for Al-Zaytoonah University students: Moodle updates, course files, deadlines, grades and GPA, on your phone."
 readme = "README.md"
 requires-python = ">=3.11"
 dependencies = [
@@ -18,7 +18,6 @@ dependencies = [
     "python-docx>=1.1",
     "pypdf>=5.0",
     "lxml>=5.0",
-    "slack_sdk>=3.33",
     "cryptography>=46.0",
     "segno>=1.6",
 ]

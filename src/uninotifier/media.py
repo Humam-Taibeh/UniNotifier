@@ -1,19 +1,19 @@
 """
 Smart media handling: decide how each new item should be treated and build
-the Telegram text for it.
+the text of its message for it.
 
   file      resource / folder      -> download, archive, attach
   link      url module             -> never downloaded; send title + direct link
                                       (🎥 for video hosts, 🔗 otherwise)
-  text      label, page, section   -> full formatted text + screenshot album
+  text      label, page, section   -> full formatted text + screenshots
   activity  assign, quiz, forum... -> screenshot of the portal page
-  meeting   a Microsoft Teams meeting (teamscheduler) -> details + 🔗 Join Teams Lecture
-  attendance  an attendance activity           -> next session + ✍️ Check In
+  meeting   a Microsoft Teams meeting (teamscheduler) -> details + its join link
+  attendance  an attendance activity           -> next session + its check-in
   unknown   unrecognised module type, or a file/link we failed to handle
                                    -> ⚠️ "unclassified item" alert
 
 Every message carries the item's own text (description, label, page body)
-in full, and a "Mark as Done" toggle when the activity has one.
+in full, and the app offers Mark as done when the activity has one.
 """
 
 import difflib
@@ -66,8 +66,6 @@ NEW_ITEM_HEADINGS = {
     "teamscheduler": "💻 *New Online Lecture*",
     "attendance": "📝 *Attendance Check-in*",
 }
-JOIN_TEAMS_BUTTON = "🔗 Join Teams Lecture"
-CHECK_IN_BUTTON = "✍️ Check In / تأكيد الحضور"
 STATUS_SUBMITTED = "✅ Submitted"
 STATUS_PENDING = "⏳ Pending"
 DIVIDER = "━━━━━━━━━━━━━━━━━━"
@@ -82,7 +80,7 @@ ATTENDANCE_TYPES = {"attendance"}     # read by activities.py: the sessions
 # folder once it is saved in the archive, a link once it was resolved. Graded
 # work is never touched (Moodle ticks it on submission/attempt), and pages,
 # labels, books and forums are left for the student — they may ask for
-# something. Everything that isn't ticked gets a one-tap toggle.
+# something. Everything that isn't ticked gets Mark as done in the app.
 AUTO_DONE_TYPES = {"resource", "folder", "url"}
 NEVER_DONE_TYPES = {"assign", "quiz"}
 # A forum is only a container (every course has an empty "Announcements"):
@@ -90,12 +88,7 @@ NEVER_DONE_TYPES = {"assign", "quiz"}
 # unless its own description carries text: instructors also write an
 # announcement straight into a forum's intro (see silent_container).
 CONTAINER_TYPES = {"forum"}
-# Assignments and quizzes are tracked in Upcoming Tasks by themselves; every
-# other notification carries 📌 Add to Reminders.
-TASK_TYPES = {"assign", "quiz"}
-DONE_BUTTON = "✅ Mark as Done"
-UNDO_BUTTON = "↩️ Undo Done"
-
+# Assignments and quizzes are tracked in Tasks by themselves.
 VIDEO_HOST_RE = re.compile(
     r"(youtube\.com|youtu\.be|vimeo\.com|zoom\.us|teams\.microsoft\.com|"
     r"teams\.live\.com|meet\.google\.com|drive\.google\.com|panopto|"
@@ -126,27 +119,9 @@ def silent_container(item: dict) -> bool:
     return item["type"] in CONTAINER_TYPES and not richtext.is_meaningful(item.get("_body", ""))
 
 
-def completion_row(cmid: str, done: bool) -> list[dict]:
-    """The inline toggle: callback 'done:<cmid>:<1|0>' asks the bot to set
-    the portal's completion to that value."""
-    if done:
-        return [{"text": UNDO_BUTTON, "callback_data": f"done:{cmid}:0"}]
-    return [{"text": DONE_BUTTON, "callback_data": f"done:{cmid}:1"}]
-
-
-FAILED_BUTTON = "⚠️ Couldn't update — tap to retry"
-
-
-def completion_failed_row(cmid: str, done: bool) -> list[dict]:
-    """The toggle after an update that failed while the person was already told it was in progress:
-    pressing it tries the same change again."""
-    return [{"text": FAILED_BUTTON, "callback_data": f"done:{cmid}:{1 if done else 0}"}]
-
-
-def completion_rows(item: dict) -> list[list[dict]]:
-    if not item.get("manual") or not item.get("cmid") or item["type"] in NEVER_DONE_TYPES:
-        return []
-    return [completion_row(item["cmid"], bool(item.get("done")))]
+def has_completion(item: dict) -> bool:
+    """Whether the app offers Mark as done for it: a manual completion on Moodle, never on graded work."""
+    return bool(item.get("manual") and item.get("cmid") and item["type"] not in NEVER_DONE_TYPES)
 
 
 def is_video_url(url: str) -> bool:
@@ -381,20 +356,16 @@ def build_link_message(item: dict, target: str, deadline: dict | None = None) ->
 
 def build_meeting_message(item: dict, meeting: dict | None) -> str:
     """A Teams meeting activity: its details from the portal; the join link
-    is the button under the message, never raw text."""
+    is the message's own link (Open), never raw text."""
     from uninotifier import activities
     meeting = meeting or {}
     lines = [NEW_ITEM_HEADINGS["teamscheduler"], "", *_fields(item, "Microsoft Teams Meeting / Online Lecture", "👥", None, None)]
     if meeting.get("details"):
         lines.append("")
         lines += [f"{activities.meeting_icon(k)} *{escape_md(k)}:* {escape_md(v)}" for k, v in meeting["details"]]
-    lines += ["", f"Tap *{JOIN_TEAMS_BUTTON[2:]}* below to open the meeting in Teams."
-              if meeting.get("url") else "The join link opens from the meeting's portal page (button below)."]
+    lines += ["", "Open, below, joins the meeting in Teams."
+              if meeting.get("url") else "The join link opens from the meeting's portal page (Open, below)."]
     return "\n".join(lines)
-
-
-def meeting_rows(item: dict, meeting: dict | None) -> list[list[dict]]:
-    return [[{"text": JOIN_TEAMS_BUTTON, "url": (meeting or {}).get("url") or item["url"]}]]
 
 
 def build_attendance_message(item: dict, sessions: list[dict] | None, now: datetime | None = None) -> str:
@@ -410,12 +381,8 @@ def build_attendance_message(item: dict, sessions: list[dict] | None, now: datet
             lines.append(f'🎯 *Points:* {escape_md(upcoming["points"].replace("?", "–"))}')
     if sessions:
         lines.append(f"📋 *Sessions listed:* {len(sessions)}")
-    lines += ["", "Check-in opens on the portal during each session — tap *Check In* below then."]
+    lines += ["", "Check-in opens on the portal during each session — open it then (Open, below)."]
     return "\n".join(lines)
-
-
-def attendance_rows(item: dict) -> list[list[dict]]:
-    return [[{"text": CHECK_IN_BUTTON, "url": item["url"]}]]
 
 
 def build_reminder_message(deadline: dict, flag: str) -> str:

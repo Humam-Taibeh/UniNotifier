@@ -256,22 +256,21 @@ def test_the_server_serves_only_paired_devices():
             auth._cache.update(mtime=None, state=None)
 
 
-def test_the_web_app_is_off_unless_switched_on():
-    """WEB_APP=true starts it; the port comes from WEB_PORT (a bad one falls back); the pair command prints the
-    tunnel's https link when there is one, else this PC's own address and says so."""
+def test_the_port_and_the_pairing_link():
+    """The app is the way in: always on while the bot runs, no switch. The port comes from WEB_PORT (a bad one falls
+    back); the pair command prints the tunnel's https link when there is one, else this PC's own address and says so."""
     from uninotifier.web import __main__ as cli, server
-    assert not server.enabled() and not server.start()
+    assert not hasattr(server, "enabled"), "no switch to turn the app off"
     assert server.host_name("[::1]:80") == "::1" and server.host_name("Example.ORG:443") == "example.org"
     assert server.host_name("[broken") == "" and server.host_name("") == ""
     out = io.StringIO()
     with redirect_stdout(out):
-        assert cli.main([]) == 2 and cli.main(["pair"]) == 1
-    assert "WEB_APP=true" in out.getvalue()
+        assert cli.main([]) == 2
     with tempfile.TemporaryDirectory() as tmp:
         auth, keep = _isolated_auth(tmp)
-        os.environ.update(WEB_APP="true", WEB_PORT="70000")
+        os.environ.update(WEB_PORT="70000")
         try:
-            assert server.enabled() and server.port() == server.DEFAULT_PORT
+            assert server.port() == server.DEFAULT_PORT
             os.environ["WEB_PORT"] = "abc"
             assert server.port() == server.DEFAULT_PORT
             os.environ["WEB_PORT"] = "9123"
@@ -279,7 +278,8 @@ def test_the_web_app_is_off_unless_switched_on():
             with redirect_stdout(out):
                 assert cli.main(["pair"]) == 0
             link = re.search(r"http://127\.0\.0\.1:9123/pair\?code=(\S+)", out.getvalue())
-            assert link and auth.redeem(link.group(1)), "the printed link pairs a device"
+            assert link and auth.pairing_open(link.group(1)), "a link preview spends nothing"
+            assert auth.redeem(link.group(1)) and not auth.pairing_open(link.group(1)), "the printed link pairs a device, once"
             assert "this PC" in out.getvalue()
             os.environ["WEB_HOST"] = "app.example.invalid"
             out = io.StringIO()
@@ -292,7 +292,7 @@ def test_the_web_app_is_off_unless_switched_on():
                 assert cli.main(["pair"]) == 1
             assert "cannot be read" in out.getvalue() and auth.STATE_FILE.read_text(encoding="utf-8") == "not json"
         finally:
-            for name in ("WEB_APP", "WEB_PORT", "WEB_HOST"):
+            for name in ("WEB_PORT", "WEB_HOST"):
                 os.environ.pop(name, None)
             auth.STATE_FILE = keep
             auth._cache.update(mtime=None, state=None)
@@ -414,16 +414,14 @@ def _isolated_feed(tmp: str):
     return feed, keep
 
 
-def test_the_feed_keeps_what_was_told_only_while_the_app_is_on():
-    """Nothing is kept unless WEB_APP=true; then each delivered message is kept once as plain text (its leading
-    emoji dropped: the app shows its own icon), newest first, the last KEEP only; only https links; an unreadable
-    feed reads as empty and is never overwritten."""
+def test_the_feed_keeps_what_was_told():
+    """Each delivered message is kept once as plain text (its leading emoji dropped: the app shows its own icon),
+    newest first, the last KEEP only; only https links; secrets masked; an unreadable feed reads as empty and is never
+    overwritten."""
     with tempfile.TemporaryDirectory() as tmp:
         feed, keep = _isolated_feed(tmp)
         try:
-            assert not feed.add("moodle", "New file") and not feed.FEED_FILE.exists(), "off: nothing written"
-            os.environ["WEB_APP"] = "true"
-            assert not feed.add("moodle", "", "")
+            assert not feed.add("moodle", "", "") and not feed.FEED_FILE.exists(), "nothing to keep: nothing written"
             assert feed.add_message("message", "💬 *New Moodle Message*\n\n👤 *From:* Dr\\_X\n\nHello", "https://m.example.invalid/1")
             assert feed.add("weird-kind", "🔔 Graded", "Quiz", "javascript:alert(1)", now=1)
             newest, oldest = feed.recent()
@@ -434,8 +432,8 @@ def test_the_feed_keeps_what_was_told_only_while_the_app_is_on():
                 feed.add("moodle", f"Item {n}", now=1000 + n)
             assert len(json.loads(feed.FEED_FILE.read_text(encoding="utf-8"))) == feed.KEEP
             assert feed.recent(1)[0]["title"] == f"Item {feed.KEEP + 4}"
-            assert feed.add("moodle", "Token xoxb-1234567890-abcdefghij")
-            assert "xoxb-" not in feed.recent(1)[0]["title"], "redacted like every log line"
+            assert feed.add("moodle", "Password not-a-real-password")
+            assert "not-a-real-password" not in feed.recent(1)[0]["title"], "redacted like every log line"
             feed.FEED_FILE.write_text("not json", encoding="utf-8")
             reported, keep_bug = [], feed_failsafe().bug
             feed_failsafe().bug = lambda *a, **k: reported.append(a[0])
@@ -450,7 +448,6 @@ def test_the_feed_keeps_what_was_told_only_while_the_app_is_on():
             feed.FEED_FILE.write_text('[{"at": "soon", "title": "odd"}, 5]', encoding="utf-8")
             assert [e["title"] for e in feed.recent()] == ["odd"]
         finally:
-            os.environ.pop("WEB_APP", None)
             feed.FEED_FILE = keep
 
 
@@ -461,10 +458,8 @@ def test_delivered_messages_reach_the_feed():
     from uninotifier.monitor import notify
     with tempfile.TemporaryDirectory() as tmp:
         feed, keep = _isolated_feed(tmp)
-        os.environ["WEB_APP"] = "true"
-        keep_send = notifier.send_long_message, notifier.send_message
+        keep_send = notifier.send_message
         outcome = [True]
-        notifier.send_long_message = lambda *a, **k: outcome[0]
         notifier.send_message = lambda *a, **k: outcome[0]
         try:
             assert notify.deliver("📄 *New File*", "Week 9", "https://moodle.example.invalid/f")
@@ -472,8 +467,8 @@ def test_delivered_messages_reach_the_feed():
             assert not notify.deliver("📄 *Not sent*", "", None)
             assert [(e["kind"], e["title"]) for e in feed.recent()] == [("moodle", "New File")]
             outcome[0] = True
-            assert inbox._send("💬 *New Moodle Message*\n\nHi", "https://moodle.example.invalid/m", "Open")
-            assert inbox._send("🔔 *New Moodle Notification*\n\nGraded", "https://moodle.example.invalid/n", "Open")
+            assert inbox._send("💬 *New Moodle Message*\n\nHi", "https://moodle.example.invalid/m")
+            assert inbox._send("🔔 *New Moodle Notification*\n\nGraded", "https://moodle.example.invalid/n")
             assert [e["kind"] for e in feed.recent()][:2] == ["notification", "message"]
 
             # keeping it can never make a delivered message look failed (it would be sent again)
@@ -481,13 +476,12 @@ def test_delivered_messages_reach_the_feed():
             feed.add_message = lambda *a, **k: 1 / 0
             feed_failsafe().bug = lambda *a, **k: reported.append(a[0])
             try:
-                assert notify.deliver("📄 *New File*", "Week 10", None) and inbox._send("💬 *Hi*", "https://x.invalid/", "Open")
+                assert notify.deliver("📄 *New File*", "Week 10", None) and inbox._send("💬 *Hi*", "https://x.invalid/")
                 assert reported == ["feed:record", "feed:record"]
             finally:
                 feed.add_message, feed_failsafe().bug = keep_add, keep_bug
         finally:
-            notifier.send_long_message, notifier.send_message = keep_send
-            os.environ.pop("WEB_APP", None)
+            notifier.send_message = keep_send
             feed.FEED_FILE = keep
 
 
@@ -502,7 +496,6 @@ def test_the_inbox_and_degree_screens():
         feed, keep_feed = _isolated_feed(tmp)
         keep = data.TRANSCRIPT_FILE
         data.TRANSCRIPT_FILE = Path(tmp) / "transcript.json"
-        os.environ["WEB_APP"] = "true"
         try:
             feed.add("message", "Hello", now=5)
             assert [e["title"] for e in data.inbox()["items"]] == ["Hello"]
@@ -556,7 +549,6 @@ def test_the_inbox_and_degree_screens():
             d = data.degree()
             assert [c["title"] for c in d["completes"]] == ["Major · Elective"] and d["placement"] is None
         finally:
-            os.environ.pop("WEB_APP", None)
             data.TRANSCRIPT_FILE = keep
             feed.FEED_FILE = keep_feed
 
@@ -614,8 +606,8 @@ def test_the_degree_plan_shows_what_you_registered_for_next_term():
             data.TRANSCRIPT_FILE, register.LOOK_FILE = keep
 
 
-def test_the_app_changes_the_same_settings_as_slack():
-    """Settings and Check now go through Slack's own code (settings_flow.switch, exams_watch, checks.start_check):
+def test_the_app_changes_the_bots_settings_and_starts_a_manual_check():
+    """Settings and Check now go through the bot's own code (settings_flow.switch, exams_watch, checks.start_check):
     only a paired device, only a JSON POST from the app's origin (no HTML form can send one), only known switches."""
     from uninotifier import exams_watch
     from uninotifier.bot import checks, settings_flow
@@ -633,7 +625,7 @@ def test_the_app_changes_the_same_settings_as_slack():
             return "⚠️ Auto Check-In needs the portal login (`PORTAL_USERNAME`)." if name == "AUTO_CHECK_IN" and on else ""
         settings_flow.switch = fake_switch
         exams_watch.set_enabled = lambda on: switched.append(("MIDTERM_WATCH", on)) or midterm.update(on=on)
-        checks.start_check = lambda message_id: started.append(message_id) or len(started) == 1
+        checks.start_check = lambda: started.append(1) or len(started) == 1
         try:
             jar = {"Cookie": srv.pair(auth.new_pairing())[1]["set-cookie"].split(";")[0]}
             post = {**jar, **srv.origin, "Content-Type": "application/json"}
@@ -647,12 +639,12 @@ def test_the_app_changes_the_same_settings_as_slack():
             status, _, body = ask({"name": "AUTO_CHECK_IN", "on": True})
             answer = json.loads(body)
             assert status == 200, "saved with a warning is saved: the app must show it On, never Off"
-            assert answer["note"].startswith("Auto Check-In needs") and "`" not in answer["note"], "Slack's own warning, plain"
+            assert answer["note"].startswith("Auto Check-In needs") and "`" not in answer["note"], "the switch's own warning, plain"
             assert {s["name"]: s["on"] for s in answer["switches"]}["AUTO_CHECK_IN"] is True
             assert ask({"name": "AUTO_CHECK_IN", "on": False})[0] == 200
             assert ask({"name": "MIDTERM_WATCH", "on": False})[0] == 200 and switched[-1] == ("MIDTERM_WATCH", False)
             before = list(switched)
-            assert ask({"name": "SLACK_BOT_TOKEN", "on": True})[0] == 400, "only the app's switches, never another setting"
+            assert ask({"name": "PORTAL_PASSWORD", "on": True})[0] == 400, "only the app's switches, never another setting"
             assert ask({"name": "AUTO_MARK_DONE", "on": "yes"})[0] == 400 and switched == before
             assert ask({"name": "AUTO_MARK_DONE", "on": True}, {**jar, **srv.origin})[0] == 415, "a form post: refused"
             assert ask({"name": "AUTO_MARK_DONE", "on": True}, {**jar, "Content-Type": "application/json"})[0] == 403
@@ -661,12 +653,12 @@ def test_the_app_changes_the_same_settings_as_slack():
             assert srv.ask("POST", "/api/settings", headers=post, body=b"[1]")[0] == 400
             assert switched == before
 
-            assert srv.ask("POST", "/api/check", headers=post, body=b"{}")[0] == 200 and started == [None]
+            assert srv.ask("POST", "/api/check", headers=post, body=b"{}")[0] == 200 and started == [1]
             assert srv.ask("POST", "/api/check", headers=post, body=b"{}")[0] == 409, "one check at a time"
 
             reported, keep_bug = [], srv_failsafe().bug
             srv_failsafe().bug = lambda *a, **k: reported.append(a[0])
-            checks.start_check = lambda message_id: 1 / 0
+            checks.start_check = lambda: 1 / 0
             try:
                 assert srv.ask("POST", "/api/check", headers=post, body=b"{}")[0] == 500 and reported == ["bot:web-action"]
             finally:
@@ -681,7 +673,7 @@ def test_the_app_changes_the_same_settings_as_slack():
     # the real switch text, plain (no Markdown) and without its warning sign
     assert actions.switch("NOT_A_SWITCH", True) == (False, "That setting is not known.")
 
-    # Slack and the app may switch at the same moment: one .env write at a time (no lost update)
+    # the app and the registration helper may switch at the same moment: one .env write at a time (no lost update)
     from uninotifier import setup
     inside, overlaps, keep_write = [0], [], setup.write_env
 
@@ -711,8 +703,8 @@ def srv_failsafe():
 
 def test_reminders_from_the_app_use_the_bots_own_store():
     """Tasks & Reminders: every open task, the reminders to come, the quick times; a reminder is added, snoozed or
-    deleted through reminders.py (the same store and delivery as Slack's). Only a note and a time ahead are taken,
-    only from a paired device; two changes at the same moment (Slack and the app) are both kept."""
+    deleted through reminders.py (the bot's own store and delivery). Only a note and a time ahead are taken,
+    only from a paired device; two changes at the same moment (two devices) are both kept."""
     from uninotifier import reminders
     from uninotifier.web import actions, data
     with tempfile.TemporaryDirectory() as tmp:
@@ -747,7 +739,7 @@ def test_reminders_from_the_app_use_the_bots_own_store():
 
             status, _, body = ask({"action": "snooze", "id": rid})
             assert status == 200 and reminders.get(rid)["due"] == ahead + reminders.SNOOZE.total_seconds(), "an hour past its own time"
-            # ✏️ change it (reminders.update, as Slack's Edit): a new time moves it; the same time keeps its notices
+            # ✏️ change it (reminders.update): a new time moves it; the same time keeps its notices
             status, _, body = ask({"action": "edit", "id": rid, "note": " Bring the lab report and the USB ", "due": ahead + 600})
             changed = reminders.get(rid)
             assert status == 200 and changed["note"] == "Bring the lab report and the USB" and changed["due"] == ahead + 600
@@ -776,7 +768,7 @@ def test_reminders_from_the_app_use_the_bots_own_store():
             assert [r["note"] for r in reminders.pending()] == ["Once only"]
             reminders.remove(reminders.pending()[0]["id"])
 
-            # Slack and the app at the same moment: both kept (one read-modify-write at a time)
+            # two devices at the same moment: both kept (one read-modify-write at a time)
             real_load, slow = reminders.load, []
 
             def slow_load():
@@ -816,8 +808,8 @@ def test_reminders_from_the_app_use_the_bots_own_store():
 
 def test_the_week_and_absences_screen():
     """Week: the timetable Sunday first (today marked), and each counted course's absences as 🎒 Attendance shows them;
-    one more or one fewer through attendance.adjust (only a counted course, only ±1). Two changes at once (the
-    chat and the app) are both kept."""
+    one more or one fewer through attendance.adjust (only a counted course, only ±1). Two changes at once (two
+    paired devices) are both kept."""
     from uninotifier import attendance
     from uninotifier.web import actions, data
     with tempfile.TemporaryDirectory() as tmp:
@@ -908,13 +900,13 @@ def test_finals_watch_and_the_registration_plan_in_the_app():
 
             portal.credentials = lambda: ("user", "pw")
             ran = []
-            finals_flow.run_finals_check = lambda manual, message_id: ran.append((manual, message_id)) or portal_flow._portal_lock.release()
+            finals_flow.run_finals_check = lambda manual: ran.append(manual) or portal_flow._portal_lock.release()
             assert actions.finals_check() == (True, "")
             for _ in range(50):
                 if ran:
                     break
                 time.sleep(0.02)
-            assert ran == [(True, None)] and not portal_flow._portal_lock.locked(), "the reading released the portal lock"
+            assert ran == [True] and not portal_flow._portal_lock.locked(), "the reading released the portal lock"
             portal_flow._portal_lock.acquire()
             try:
                 assert actions.finals_check()[0] is False, "one portal reading at a time"
@@ -975,35 +967,6 @@ def test_finals_watch_and_the_registration_plan_in_the_app():
             assert data.registration_plan() == {"available": False}, "an odd plan: none, never a crash"
         finally:
             finals.STATE_FILE, data.TRANSCRIPT_FILE, portal.credentials, finals_flow.run_finals_check = keep
-
-
-def test_the_app_command_sends_a_one_time_link():
-    """📱 /app (the word "app" on Slack): the web app off -> what to set; no tunnel name -> this PC's pair command;
-    else a button with a one-time https link that only shows the Pair page (a link preview spends nothing)."""
-    from uninotifier.bot import app as bot_app, web_flow
-    assert ("app", "📱 Open the App on Your Phone") in bot_app.COMMANDS
-    with tempfile.TemporaryDirectory() as tmp:
-        auth, keep = _isolated_auth(tmp)
-        try:
-            text, rows = web_flow.view()
-            assert "WEB_APP=true" in text and rows[-1] == web_flow.chat.BACK_ROW
-            os.environ["WEB_APP"] = "true"
-            text, rows = web_flow.view()
-            assert "WEB_HOST" in text and "uninotifier.web pair" in text
-            os.environ["WEB_HOST"] = "app.example.invalid"
-            text, rows = web_flow.view()
-            link = rows[0][0]["url"]
-            assert link.startswith("https://app.example.invalid/pair?code=") and "once" in text
-            code = link.split("code=", 1)[1]
-            assert auth.pairing_open(code) and auth.redeem(code) and not auth.pairing_open(code)
-            auth.STATE_FILE.write_text("not json", encoding="utf-8")
-            assert "could not be made" in web_flow.view()[0]
-        finally:
-            for name in ("WEB_APP", "WEB_HOST"):
-                os.environ.pop(name, None)
-            auth.STATE_FILE = keep
-            auth._cache.update(mtime=None, state=None)
-
 
 def _isolated_term(tmp: str):
     """gpa.json, attendance.json, the feed, Moodle's saved state and the portal cache, all in `tmp`."""
@@ -1094,7 +1057,7 @@ def test_courses_grades_and_the_record_in_the_app():
             assert {c["name"] for c in grades["courses"]} == {name, "Course Not On The Timetable"}
             assert {c["name"]: c["page"] for c in grades["courses"]}[name] == name, "a row opens its course page"
 
-            assert data.record() == {"transcript": None, "balance": None, "pass_mark": 50.0}, "nothing read yet: none"
+            assert data.record() == {"transcript": None, "balance": None, "pass_mark": 50.0, "reading": {}}, "nothing read yet: none"
             data.TRANSCRIPT_FILE.parent.mkdir()
             data.TRANSCRIPT_FILE.write_text(json.dumps({"at": 5, "result": {"figures": {"cgpa": 75.0, "passed_hours": 90},
                 "data": {"semesters": [{"term": "First semester 2026/2027", "average": 80.5, "cumulative": 75.0,
@@ -1110,7 +1073,7 @@ def test_courses_grades_and_the_record_in_the_app():
             term = record["transcript"]["terms"][0]
             assert len(record["transcript"]["terms"]) == 2 and term["average"] == 80.5 and len(term["courses"]) == 1
             older = record["transcript"]["terms"][1]["courses"][0]
-            assert older["passed"] is False and older["repeated"] is True, "retaken in a newer term, as Slack says"
+            assert older["passed"] is False and older["repeated"] is True, "retaken in a newer term"
             assert term["courses"][0]["name_ar"] == "مادة" and term["courses"][0]["mark"] == 81
             assert record["balance"] == {"at": 6.0, "total": 0.0}
             (data.TRANSCRIPT_FILE.parent / "balance.json").write_text("not json", encoding="utf-8")
@@ -1129,8 +1092,8 @@ def test_courses_grades_and_the_record_in_the_app():
 
 
 def test_marks_whole_days_and_gpa_targets_from_the_app():
-    """The app types your marks before the final (as the GPA screen's Coursework on Slack), records a whole day's
-    attendance at once (as the 🎒 question does: idempotent, only a recent day that had counted lectures, only its
+    """The app types your marks before the final, records a whole day's
+    attendance at once (as Today's question does: idempotent, only a recent day that had counted lectures, only its
     own lectures) and works out a GPA target (gpa.plan: changes nothing). Bad input is refused and changes nothing;
     a mark typed while the Midterm Watch saves waits for it (gpa.lock) instead of being lost."""
     from datetime import timedelta
@@ -1242,7 +1205,7 @@ def test_marks_whole_days_and_gpa_targets_from_the_app():
 
 
 def test_today_asks_about_attendance_once_the_day_is_over():
-    """Today's "Did you attend?" comes once the day's last counted lecture is over (as Slack asks), and goes away once
+    """Today's "Did you attend?" comes once the day's last counted lecture is over, and goes away once
     answered; today's reminders sit on the day's rail."""
     from datetime import timedelta
     from uninotifier import attendance, schedule
@@ -1270,17 +1233,14 @@ def test_today_asks_about_attendance_once_the_day_is_over():
 
 def test_your_portal_code_can_be_typed_in_the_app():
     """While YOUR portal sign-in waits for its verification code, the app shows it (Today's data and /api/portal-code)
-    and takes the code — only then, only a code, only from a paired device — and hands it to the waiting sign-in, as
-    a reply in the chat does. A guest's sign-in never shows there."""
+    and takes the code — only then, only a code, only from a paired device — and hands it to the waiting sign-in. It
+    is never kept, said or logged. (A guest's sign-in asks in the guest's own sheet: web/guest.py.)"""
+    from uninotifier import feed
     from uninotifier.bot import portal_flow
     from uninotifier.web import data
-    bot = portal_flow.chat
     with tempfile.TemporaryDirectory() as tmp:
         auth, keep_auth = _isolated_auth(tmp)
-        keep = (bot.send_view, portal_flow.guest_flow.guest_send, portal_flow.PORTAL_WAIT_FOR_CODE)
-        said = []
-        bot.send_view = lambda text, rows=None, **k: said.append(text)
-        portal_flow.guest_flow.guest_send = lambda text, rows=None: said.append(text)
+        keep = portal_flow.PORTAL_WAIT_FOR_CODE
         portal_flow.PORTAL_WAIT_FOR_CODE = 30         # the code comes at once; a slow machine never runs out of wait
         import logging
         logged = []
@@ -1310,27 +1270,19 @@ def test_your_portal_code_can_be_typed_in_the_app():
             assert send("481 516")[0] == 200
             asker.join(5)
             assert got == ["481516"] and portal_flow.code_waiting() is None, "handed to the waiting sign-in"
-            assert not any("481516" in text or "481 516" in text for text in said), "never repeated in the chat"
+            assert not any("481516" in json.dumps(e) for e in feed._load()), "never kept in Updates"
             assert not any("481516" in line or "481 516" in line for line in logged), "never in a log line"
-
-            # a guest's sign-in: its code is theirs, typed in the chat; the app never asks for it
-            guest = threading.Thread(target=lambda: got.append(portal_flow.ask_portal_code(1, False, for_guest=True)))
-            guest.start()
-            _wait_for(lambda: portal_flow._portal_code is not None, "the guest's sign-in waits")
-            assert portal_flow.code_waiting() is None and send("111111")[0] == 409
-            portal_flow.submit_code("222222")
-            guest.join(5)
-            assert got[-1] == "222222"
+            assert send("111111")[0] == 409, "answered: nothing waits any more"
         finally:
             logging.getLogger("uninotifier").removeHandler(catcher)
             srv.close()
-            bot.send_view, portal_flow.guest_flow.guest_send, portal_flow.PORTAL_WAIT_FOR_CODE = keep
+            portal_flow.PORTAL_WAIT_FOR_CODE = keep
             auth.STATE_FILE = keep_auth
             auth._cache.update(mtime=None, state=None)
 
 
 def test_the_timetable_picture_from_the_app():
-    """The Week screen's Timetable picture: the same files as Slack's Weekly Timetable button — your own in assets/
+    """The Week screen's Timetable picture: your own in assets/
     first, else the drawn one (never one of each) — only for a paired device; none: 404; a failure: reported, 500."""
     from uninotifier import paths, timetable_image
     from uninotifier.web import data, server
@@ -1490,7 +1442,7 @@ def test_a_friends_record_once_in_the_app():
                ["", "الفصل الأول 2026/2027", "منتظم", "نظم المعلومات", "18", "د.أ0"]]
     results = {"transcript": portal.Result("transcript", True, None, [], {"passed_hours": 6.0, "cgpa": 52.0,
                                                                           "record_cgpa": 52.4, "record_hours": 12.0},
-                                           [], [], {"semesters": semesters, "status": "منتظم"}),
+                                           [], {"semesters": semesters, "status": "منتظم"}),
                "grades": portal.Result("grades", True, data={"results": [{"code": "0101221", "mark": 64.0}]}),
                "balance": portal.Result("balance", True, None, [finance], {"balance": 225.0}),
                "home": portal.Result("home", True, data={"timetable": [

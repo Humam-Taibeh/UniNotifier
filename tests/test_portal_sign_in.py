@@ -305,7 +305,7 @@ class _SectionPage:
         return found
 
 
-def test_each_portal_section_is_read_into_figures_and_lines():
+def test_each_portal_section_is_read_into_figures_and_data():
     """The transcript gives the passed hours, the CGPA, this term's retakes and the status; the balance its total (owed
     or in your favour); the grades page this term's results; the home page every timetable row, 15 to a page. A page
     whose reader breaks is told once and still answered with its table; a page that navigates away mid-read is read
@@ -333,13 +333,13 @@ def test_each_portal_section_is_read_into_figures_and_lines():
         portal._interpret(_SectionPage(fieldsets=fieldsets), transcript, "الحالة: منتظم")
         assert transcript.figures["passed_hours"] == 3 and transcript.figures["cgpa"] == 71.3
         assert transcript.data["retakes"] == {"0101221": 35.0} and transcript.data["status"] == "منتظم"
-        assert transcript.lines and transcript.data["semesters"][0]["term"] == "First semester 2026/2027"
+        assert transcript.data["semesters"][0]["term"] == "First semester 2026/2027"
         assert [s["term"] for s in transcript.data["ahead"]] == ["Second semester 2099/2100"], "kept apart, not this term"
 
         tables = [[["", "الفصل الدراسي", "الحالة", "عدد الساعات", "الرصيد"], ["", "الفصل الأول 2026/2027", "منتظم", "18", "د.أ1250"]]]
         balance = portal.Result("balance", True, tables=tables)
         portal._interpret(_SectionPage(), balance, "الرصيد الكلي 1250 مدين")
-        assert balance.figures == {"balance": 1250.0} and balance.lines[0].startswith("💰 *Total balance:* 1,250 JD")
+        assert balance.figures == {"balance": 1250.0}
 
         grids = [{"heads": ["رمز المقرر", "اسم المقرر", "النشاط", "الحالة", "العلامة", "ناجح؟"],
                   "rows": [["0101221", "جبر خطي (1)", "نظري", "مسجلة", "70", "✓"]]}]
@@ -391,68 +391,74 @@ def test_each_portal_section_is_read_into_figures_and_lines():
         failsafe.bug, portal.DEBUG_DIR = keep
 
 
-def test_a_saved_portal_answer_is_refreshed_in_place_or_left_alone():
-    """Behind a saved Balance answer the portal is read again: when that fails the saved copy stays and says so; Back
-    pressed meanwhile leaves everything; nothing changed only touches the caption; a changed answer replaces the
-    picture and, when its text has another number of parts, sends the text again. A copy that never arrived as a
-    file is answered afresh. A cache that cannot be written or read is no answer, never an error, and a grade or
-    retake that cannot be synced is told while the answer still goes out."""
+def test_read_from_the_portal_runs_once_in_the_background_and_keeps_the_copy():
+    """Record → Read from the portal: one read of the transcript and balance in the background, behind the portal lock
+    (a second press while it runs, or without the portal login, is refused with why). It keeps the new copy and syncs
+    the grade calculator; a portal that is down, a bug, or pages not found leave the copy read before and say why,
+    and the lock is always given back. A cache that cannot be written or read is no answer, never an error, and a grade
+    or retake that cannot be synced is told."""
     import tempfile
+    import threading
     from pathlib import Path
     from uninotifier import failsafe, maintenance, portal
     import importlib
     flow = importlib.import_module("uninotifier.bot.portal_flow")
-    old = portal.Result("balance", True, png=b"PNG", figures={"balance": 10.0}, lines=["💰 *Total balance:* 10 JD"])
-    new = portal.Result("balance", True, png=b"PNG2", figures={"balance": 25.0},
-                        lines=["💰 *Total balance:* 25 JD"] + [f"• line {n} " + "x" * 90 for n in range(60)])
-    done, told = [], []
-    keep = (portal.fetch_many, flow._edit_caption, flow._edit_media, flow.send_portal_result, flow.settle, flow.chat.api,
-            flow.notifier.send_message, flow.CACHE_DIR, failsafe.bug, flow.gpa.record_portal_grades, flow.gpa.sync_retakes)
-    flow._edit_caption = lambda message_id, header, rows: done.append(("caption", message_id, header))
-    flow._edit_media = lambda message_id, header, rows, result: done.append(("media", message_id))
-    flow.send_portal_result = lambda result: done.append(("fresh", result.figures["balance"]))
-    flow.settle = lambda section: done.append(("settle", section))
-    flow.chat.api = lambda method, **data: done.append((method, data.get("message_id")))
-    flow.notifier.send_message = lambda token, chat_id, text, **k: done.append(("part",)) or True
+    new = portal.Result("balance", True, png=b"PNG2", figures={"balance": 25.0})
+    told, synced = [], []
+    keep = (portal.fetch_many, portal.credentials, flow.CACHE_DIR, failsafe.bug, flow.apply_syncs,
+            flow.gpa.record_portal_grades, flow.gpa.sync_retakes, flow._read_timetable)
+    timetable = []
+    flow._read_timetable = lambda: timetable.append(1)
     flow.CACHE_DIR = Path(tempfile.mkdtemp()) / "portal_cache"
     failsafe.bug = lambda area, headline, exc, detail="": told.append(area) or True
+    flow.apply_syncs = lambda result: synced.append(result.section)
+    portal.credentials = lambda: ("209900001", "not-a-real-password")
 
-    def portal_answers(answer):
+    def portal_answers(answer, gate=None):
         def fetch_many(sections, ask_code, creds=None, keep_debug=True):
+            assert list(sections) == ["transcript", "balance"] and ask_code is flow.ask_portal_code
+            if gate is not None:
+                gate.wait(5)
             if isinstance(answer, Exception):
                 raise answer
-            return {sections[0]: answer}
+            return {"balance": answer}
         portal.fetch_many = fetch_many
-    try:
-        portal_answers(maintenance.PortalUnavailable("registration portal", "down", "Service Unavailable"))
-        flow.refresh("balance", old, 0.0, {"doc": 5, "body": []})
-        assert done[-1][0] == "caption" and flow.REFRESH_FAILED in done[-1][2]
-        portal_answers(ZeroDivisionError("bug"))
-        flow.refresh("balance", old, 0.0, {"doc": 5, "body": []})
-        assert told == ["bot:portal-refresh"] and flow.REFRESH_FAILED in done[-1][2]
-        portal_answers(portal.Result("balance", False))
-        done.clear()
-        flow.refresh("balance", old, 0.0, {"doc": None, "body": []})
-        assert done == [], "not found, and no file to say it on: the saved copy stays as it is"
 
-        portal_answers(new)
-        flow._cancelled.set()
-        done.clear()
-        flow.refresh("balance", old, 0.0, {"doc": 5, "body": []})
-        assert done == [], "Back was pressed: nothing is edited"
-        flow._cancelled.clear()
-        flow.refresh("balance", old, 0.0, {"doc": None, "body": []})
-        assert done[-1] == ("fresh", 25.0)
-        portal_answers(portal.Result("balance", True, png=b"PNG", figures={"balance": 10.0}, lines=["💰 *Total balance:* 10 JD"]))
-        done.clear()
-        flow.refresh("balance", old, 0.0, {"doc": 5, "body": []})
-        assert [d[0] for d in done] == ["caption"] and flow.UPDATED not in done[0][2], "unchanged: only the caption's time"
-        portal_answers(new)
-        done.clear()
-        flow.refresh("balance", old, 0.0, {"doc": 5, "body": [6]})
-        kinds = [d[0] for d in done]
-        assert kinds[0] == "media" and ("deleteMessage", 6) in done and kinds.count("part") >= 2 and kinds[-1] == "settle"
+    def read(answer) -> dict:
+        portal_answers(answer)
+        assert flow.start_record_read() == (True, "")
+        for _ in range(200):
+            if "done" in flow.record_reading():
+                break
+            threading.Event().wait(0.02)
+        assert not flow._portal_lock.locked(), "the lock is given back"
+        return flow.record_reading()
+
+    try:
+        gate = threading.Event()
+        portal_answers(new, gate)
+        assert flow.start_record_read() == (True, "") and "since" in flow.record_reading()
+        busy, why = flow.start_record_read()
+        assert not busy and "already running" in why, "one read at a time"
+        gate.set()
+        for _ in range(200):
+            if "done" in flow.record_reading():
+                break
+            threading.Event().wait(0.02)
+        assert flow.record_reading()["error"] == "" and synced == ["balance"]
         assert flow.load_cached("balance")[0].figures == {"balance": 25.0}, "the new answer is the saved copy now"
+        assert timetable == [1], "a good read reads your timetable again too (the way to say your courses changed)"
+
+        assert read(maintenance.PortalUnavailable("registration portal", "down", "Service Unavailable"))["error"]
+        assert read(portal.PortalError("refused"))["error"] == "refused"
+        assert read(portal.Result("balance", False))["error"] == "the portal's pages were not found"
+        assert read(ZeroDivisionError("bug"))["error"] and told == ["bot:record-read"]
+        assert flow.load_cached("balance")[0].figures == {"balance": 25.0}, "a failed read leaves the copy read before"
+        assert timetable == [1], "and reads no timetable"
+
+        portal.credentials = lambda: None
+        started, why = flow.start_record_read()
+        assert not started and "PORTAL_USERNAME" in why
 
         (flow.CACHE_DIR / "balance.json").write_text("{ broken", encoding="utf-8")
         assert flow.load_cached("balance") is None and flow.load_cached("grades") is None
@@ -465,10 +471,9 @@ def test_a_saved_portal_answer_is_refreshed_in_place_or_left_alone():
         flow.sync_retakes({"0900211": 35.0})
         assert told[-2:] == ["bot:lock-grades", "bot:sync-retakes"]
     finally:
-        flow._cancelled.clear()
-        (portal.fetch_many, flow._edit_caption, flow._edit_media, flow.send_portal_result, flow.settle, flow.chat.api,
-         flow.notifier.send_message, flow.CACHE_DIR, failsafe.bug, flow.gpa.record_portal_grades,
-         flow.gpa.sync_retakes) = keep
+        (portal.fetch_many, portal.credentials, flow.CACHE_DIR, failsafe.bug, flow.apply_syncs,
+         flow.gpa.record_portal_grades, flow.gpa.sync_retakes, flow._read_timetable) = keep
+        flow._record_read.clear()
 
 
 def test_a_session_that_ends_mid_read_is_never_read_as_the_page():

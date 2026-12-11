@@ -43,31 +43,35 @@ def test_deadline_flag_and_reminders():
     saved["assign-7"]["submitted"] = True
     assert moodle.update_deadlines(saved, ev)["assign-7"]["submitted"] is True   # survives a refresh
     monitor = _package("uninotifier.monitor")
-    sent = []
-    monitor.send_telegram = lambda text, url=None, kind="other": sent.append(text) or True
-    soon = {"assign-7": {**saved["assign-7"], "timestamp": time.time() + 1800}}
-    monitor.send_deadline_reminders(soon)
-    assert sent == [], "reminder sent for a submitted assignment"
-    soon["assign-7"]["submitted"] = False
-    monitor.send_deadline_reminders(soon)
-    # found half an hour before it is due: ONE message, the final reminder — not that one and a
-    # "24 hours" reminder beside it — and it says what is really left, not "1 hour"
-    assert len(sent) == 1 and "Final Reminder" in sent[0] and "Due in about 30 minutes." in sent[0], sent
-    assert soon["assign-7"]["reminded_24h"] and soon["assign-7"]["reminded_1h"], "both windows are settled"
-    monitor.send_deadline_reminders(soon)
-    assert len(sent) == 1, "nothing is repeated"
-    # the ordinary case is untouched: a day ahead, then an hour ahead
-    later = {"assign-8": {**saved["assign-7"], "submitted": False, "timestamp": time.time() + 20 * 3600}}
-    monitor.send_deadline_reminders(later)
-    assert len(sent) == 2 and sent[1].startswith("⏰ *Reminder*") and not later["assign-8"].get("reminded_1h")
-    later["assign-8"]["timestamp"] = time.time() + 3500
-    monitor.send_deadline_reminders(later)
-    assert len(sent) == 3 and "Due in 1 hour." in sent[2], sent[2]
-    # a message that fails leaves both flags unset: the next check tries again
-    monitor.send_telegram = lambda text, url=None, kind="other": False
-    failed = {"assign-9": {**saved["assign-7"], "submitted": False, "timestamp": time.time() + 1800}}
-    monitor.send_deadline_reminders(failed)
-    assert not failed["assign-9"].get("reminded_24h") and not failed["assign-9"].get("reminded_1h")
+    alerts = monitor.alerts
+    sent, keep = [], alerts.send
+    alerts.send = lambda text, url=None, kind="other", picture=None: sent.append(text) or True
+    try:
+        soon = {"assign-7": {**saved["assign-7"], "timestamp": time.time() + 1800}}
+        monitor.send_deadline_reminders(soon)
+        assert sent == [], "reminder sent for a submitted assignment"
+        soon["assign-7"]["submitted"] = False
+        monitor.send_deadline_reminders(soon)
+        # found half an hour before it is due: ONE message, the final reminder — not that one and a
+        # "24 hours" reminder beside it — and it says what is really left, not "1 hour"
+        assert len(sent) == 1 and "Final Reminder" in sent[0] and "Due in about 30 minutes." in sent[0], sent
+        assert soon["assign-7"]["reminded_24h"] and soon["assign-7"]["reminded_1h"], "both windows are settled"
+        monitor.send_deadline_reminders(soon)
+        assert len(sent) == 1, "nothing is repeated"
+        # the ordinary case is untouched: a day ahead, then an hour ahead
+        later = {"assign-8": {**saved["assign-7"], "submitted": False, "timestamp": time.time() + 20 * 3600}}
+        monitor.send_deadline_reminders(later)
+        assert len(sent) == 2 and sent[1].startswith("⏰ *Reminder*") and not later["assign-8"].get("reminded_1h")
+        later["assign-8"]["timestamp"] = time.time() + 3500
+        monitor.send_deadline_reminders(later)
+        assert len(sent) == 3 and "Due in 1 hour." in sent[2], sent[2]
+        # a message that fails leaves both flags unset: the next check tries again
+        alerts.send = lambda text, url=None, kind="other", picture=None: False
+        failed = {"assign-9": {**saved["assign-7"], "submitted": False, "timestamp": time.time() + 1800}}
+        monitor.send_deadline_reminders(failed)
+        assert not failed["assign-9"].get("reminded_24h") and not failed["assign-9"].get("reminded_1h")
+    finally:
+        alerts.send = keep
 
 
 def test_quizzes_keep_their_opening_and_closing_times():
@@ -215,11 +219,12 @@ def test_quizzes_keep_their_opening_and_closing_times():
 
 
 def test_open_tasks_and_the_noon_digest():
-    """Every open task — assignments, quizzes, Cambridge One — in the ⏳ screen and in a
+    """Every open task — assignments, quizzes, Cambridge One — in the app's Tasks screen and in a
     message every day at noon until it is done: anything due within a day comes first,
     loudly; a quiz that has not opened yet waits; nothing open, no message; once a day."""
     from datetime import datetime
     from uninotifier import cambridge, tasks
+    from uninotifier.web import data
     bot = _package("uninotifier.bot")
     noon = datetime(2030, 3, 4, 12, 0)
     h, day = 3600, 86400
@@ -254,7 +259,7 @@ def test_open_tasks_and_the_noon_digest():
     ident = cambridge.parse(feed)[0]["id"]
     with tempfile.TemporaryDirectory() as tmp:
         keep = (cambridge.active, cambridge.SEEN_FILE, cambridge.FEED_FILE, cambridge.assignments_url,
-                daily.CLAIM_DIR, notifier.send_message, bot.load_state)
+                daily.CLAIM_DIR, notifier.send_message, data._saved_state)
         cambridge.active, cambridge.assignments_url = (lambda today=None: True), (lambda: "https://cambridge.example/a")
         cambridge.SEEN_FILE, cambridge.FEED_FILE = Path(tmp) / "c.json", Path(tmp) / "f.json"
         cambridge.SEEN_FILE.write_text(json.dumps({"seen": {
@@ -268,59 +273,41 @@ def test_open_tasks_and_the_noon_digest():
                                                   "Reading notes"], found
             assert found[2]["progress"] == "0 of 15 activities done — 15 left" and found[2]["kind"] == "cambridge"
 
-            text, rows = tasks.digest(found, t)
+            text = tasks.digest(found, t)
             assert _legacy_markdown_ok(text), text
             last_day, still = text.split("⏳ *Still open*")
             assert "LAST DAY" in last_day and "Quiz 10" in last_day and "Report 1" in last_day and "Project" in still
             assert "Quiz 9" not in text, "a quiz that has not opened yet waits for its own reminders"
             assert "*Closes:*" in last_day and "5h 0m left" in last_day and "20h 0m left" in last_day, last_day
             assert "No due date set" in still and "0 of 15 activities done — 15 left" in still
-            assert rows[0][0]["text"] == "🔗 Open Task 1 · Quiz 10" and rows[2][0]["url"] == "https://cambridge.example/a"
-            assert len(rows) == 5, "every task with a link has a button (the 5 that can be done today)"
             assert tasks.digest([], t) is None and tasks.digest([found[3]], t) is None, "nothing to do today: silence"
 
             sent, ok = [], {"v": True}
-            notifier.send_message = lambda token, chat, text, url=None, rows=None, silent=False: \
-                sent.append((text, rows)) or ok["v"]
-            assert not tasks.send_digest("t", "c", state, datetime(2030, 3, 4, 11, 59)) and not sent, "before noon"
+            notifier.send_message = lambda text, picture=None: sent.append(text) or ok["v"]
+            assert not tasks.send_digest(state, datetime(2030, 3, 4, 11, 59)) and not sent, "before noon"
             ok["v"] = False
-            assert not tasks.send_digest("t", "c", state, noon) and len(sent) == 1
+            assert not tasks.send_digest(state, noon) and len(sent) == 1
             ok["v"] = True
-            assert tasks.send_digest("t", "c", state, datetime(2030, 3, 4, 12, 0, 20)), "a failed send is tried again"
-            assert not tasks.send_digest("t", "c", state, datetime(2030, 3, 4, 18, 0)), "bot + monitor: once a day"
-            assert tasks.send_digest("t", "c", state, datetime(2030, 3, 5, 12, 0)), "and again the next day"
-            assert sent[-1][0].startswith("📋 *Your Open Tasks*")
+            assert tasks.send_digest(state, datetime(2030, 3, 4, 12, 0, 20)), "a failed send is tried again"
+            assert not tasks.send_digest(state, datetime(2030, 3, 4, 18, 0)), "bot + monitor: once a day"
+            assert tasks.send_digest(state, datetime(2030, 3, 5, 12, 0)), "and again the next day"
+            assert sent[-1].startswith("📋 *Your Open Tasks*")
 
-            bot.load_state = lambda: at(time.time())     # the screen counts from the real clock
-            screen, buttons = bot.view_tasks()
-            assert "Course tasks" in screen and "Quiz 9" in screen and "*Opens:*" in screen, screen
-            assert "Assignment 1" in screen and "Old quiz" not in screen and "Practice quiz" not in screen, screen
-            assert _legacy_markdown_ok(screen)
+            data._saved_state = lambda: at(time.time())     # the app's screen counts from the real clock
+            screen = data.tasks_screen()
+            names = [x["name"] for x in screen["tasks"]]
+            assert "Quiz 9" in names and "Assignment 1" in names, names
+            assert "Old quiz" not in names and "Practice quiz" not in names, names
+            quiz = next(x for x in screen["tasks"] if x["name"] == "Quiz 9")
+            assert quiz["opens"] and quiz["opens"] > time.time(), "a quiz that opens later says when"
         finally:
             (cambridge.active, cambridge.SEEN_FILE, cambridge.FEED_FILE, cambridge.assignments_url,
-             daily.CLAIM_DIR, notifier.send_message, bot.load_state) = keep
+             daily.CLAIM_DIR, notifier.send_message, data._saved_state) = keep
 
     import inspect
     from uninotifier.monitor import run
     assert "tasks.send_digest" in inspect.getsource(bot.lecture_loop), "the bot's clock sends it at noon"
     assert "tasks.send_digest" in inspect.getsource(run.run), "a check sends it when the bot could not"
-
-
-def test_reminders_list_is_tidy():
-    """A reminder in the list is its title, then the course and the time on lines of their own: an
-    Arabic note never runs into an English course name. The note is shown whole, line by line under its
-    title, and the screen only ever drops whole reminders (never half of one) to stay under Telegram's limit."""
-    from uninotifier.bot import views
-    arabic = views.reminder_lines(1, {"note": "امتحان قصير / شعبة 2", "course": "Technical Writing", "due": 1900000000})
-    assert len(arabic) == 3 and arabic[0].endswith(views.PDI) and views.FSI + "امتحان قصير / شعبة 2" in arabic[0]
-    assert "Technical Writing" in arabic[1] and "Technical Writing" not in arabic[0] and "🕐" in arabic[2]
-    post = views.reminder_lines(2, {"note": "Exam Reminder — Technical Writing\nCourse: Technical Writing\nRoom 12",
-                                    "course": None, "due": 1900000000})
-    assert len(post) == 4 and "Course: Technical Writing" in post[1] and "Room 12" in post[2], "the whole note, not its first line"
-    assert post[0].startswith(views.LRM + "2. 📝") and "🕐" in post[3]
-    same = views.reminder_lines(3, {"note": "Technical Writing quiz", "course": "Technical Writing", "due": 1900000000})
-    assert len(same) == 2, "a course already in the title is not said twice"
-    assert all(line.startswith(views.LRM) for line in arabic + post + same)
 
 
 def test_an_overdue_assignment_that_still_accepts_work_is_a_task():
@@ -373,7 +360,7 @@ def test_an_overdue_assignment_that_still_accepts_work_is_a_task():
     assert [(t["name"], t["late"]) for t in listed] == [("Activity 4", True), ("Ahead", False)]
     lines = tasks.task_lines(1, listed[0], now)
     assert any("Overdue — Moodle still accepts it" in line for line in lines) and not any("left" in line for line in lines)
-    text, _ = tasks.digest(listed, now)
+    text = tasks.digest(listed, now)
     assert text.index("LAST DAY") < text.index("Ahead") < text.index("Overdue — still accepted") < text.index("Activity 4")
     content["c-5"]["done"] = True
     assert [t["name"] for t in tasks.open_tasks(state, now)] == ["Activity 4", "Ahead"], \
@@ -383,11 +370,11 @@ def test_an_overdue_assignment_that_still_accepts_work_is_a_task():
     timed = _package("uninotifier.monitor").timed
     alerts_module = _package("uninotifier.monitor").alerts
     pages["5"] = closed_page
-    keep_state, keep_send = moodle.fetch_submission_state, alerts_module.send_telegram
+    keep_state, keep_send = moodle.fetch_submission_state, alerts_module.send
     keep_exists = moodle.activity_exists
     told = []
     moodle.fetch_submission_state = lambda http, url: moodle.read_submission(pages[url[-1]])
-    alerts_module.send_telegram = lambda text, url=None, kind="other": told.append((text, url)) or True
+    alerts_module.send = lambda text, url=None, kind="other", picture=None: told.append((text, url)) or True
     try:
         assert scan.check_overdue(None, content, deadlines) == [] and deadlines["assign-5"]["notice"] == "closed"
         assert [t["name"] for t in tasks.open_tasks(state, now)] == ["Ahead"]
@@ -435,7 +422,7 @@ def test_an_overdue_assignment_that_still_accepts_work_is_a_task():
         scan.check_overdue(None, loose, {}, undated)
         assert undated == {"assign-20": True} and tasks.open_tasks(loose_state, now) == []
     finally:
-        moodle.fetch_submission_state, alerts_module.send_telegram = keep_state, keep_send
+        moodle.fetch_submission_state, alerts_module.send = keep_state, keep_send
         moodle.activity_exists = keep_exists
     deadlines["assign-5"].update(late_open=True, notice="told")
     # the flag survives the next calendar read
@@ -497,15 +484,13 @@ def test_claims_are_exclusive_and_old_ones_are_forgotten():
             daily.CLAIM_DIR = keep
 
 
-def test_tasks_and_reminders_planner():
-    """Upcoming Tasks & Reminders: deadlines with 🔗 Open Task, personal reminders
-    (➕ typed, 📌 from a post) scheduled by buttons, delivered once at the minute;
+def test_reminders_are_set_for_a_campus_day_or_a_lecture_and_told_once():
+    """Personal reminders: the quick times (the next campus day, before the next lecture) follow the timetable;
+    a reminder is told once at its minute, in the app and on the phone, with its Moodle page; a snoozed one is
+    told again an hour later; one that did not go out is tried on the next tick; a change keeps its place.
     Monday stays an activity — no lecture alerts."""
     from datetime import timedelta
-
-    bot = _package("uninotifier.bot")
-    monitor = _package("uninotifier.monitor")
-    from uninotifier import reminders
+    from uninotifier import feed, reminders
 
     sch = schedule.load_schedule()
     # Monday is an activity: no lecture alert or Join button, Wednesday's online lecture keeps them
@@ -526,210 +511,59 @@ def test_tasks_and_reminders_planner():
     assert reminders.before_next_lecture("Arabic Communication Skills", tue, sch) == \
         (datetime(2026, 10, 18, 9, 0), "Linear Algebra (1)"), "an online-only course: the next class on campus"
     assert reminders.before_next_lecture(None, tue, sch)[0] == datetime(2026, 10, 18, 9, 0), "any course"
-    bot._reminder_draft.update(note="x", course="Arabic Communication Skills")
-    assert "has no in-person lecture" in bot.view_when(bot._reminder_draft)[0]
-    bot._reminder_draft.clear()
-    for text, hm in (("18:45", (18, 45)), ("6:45 pm", (18, 45)), ("6PM", (18, 0)), ("12 am", (0, 0)), ("9", (9, 0))):
-        assert reminders.parse_time(text) == hm, text
-    for bad in ("25:00", "abc", "6:75"):
-        try:
-            reminders.parse_time(bad)
-            raise AssertionError(bad)
-        except ValueError:
-            pass
-    labels = [label for label, _ in reminders.day_choices(datetime(2026, 10, 13, 10, 0))]
-    assert labels[:3] == ["Today", "Tomorrow", "Next Sunday"] and "Thu 15" in labels and len(labels) == 9
-    assert reminders.day_choices(datetime(2026, 10, 13, 23, 0))[0][0] == "Tomorrow"
     assert reminders.when_text(datetime(2026, 10, 14, 18, 0).timestamp()) == "Wed 14 Oct · 6:00 PM"
 
     with tempfile.TemporaryDirectory() as tmp:
-        keep = (reminders.STATE_FILE, reminders.SOURCES_FILE, reminders.CLAIM_DIR)
-        reminders.STATE_FILE, reminders.SOURCES_FILE = Path(tmp) / "r.json", Path(tmp) / "s.json"
-        reminders.CLAIM_DIR = Path(tmp) / "sent"
-        sent, views, edits, answers = [], [], [], []
-        orig = (reminders.notifier.send_message, bot.send_view, bot.edit_view, bot.api, bot.load_state)
-        replies = []
-        reminders.notifier.send_message = lambda token, chat, text, url=None, rows=None, silent=False, reply_to=None: \
-            sent.append((text, rows)) or replies.append(reply_to) or True
-        bot.send_view = lambda text, rows: views.append((text, rows)) or {"message_id": 1}
-        bot.edit_view = lambda mid, text, rows: edits.append((text, rows))
-        api_calls, api_ok = [], {"v": False}
-
-        def fake_api(method, **data):
-            answers.append((method, data.get("text")))
-            api_calls.append((method, data))
-            return {"message_id": 99} if api_ok["v"] and method == "sendMessage" else None
-        bot.api = fake_api
+        keep = (reminders.STATE_FILE, reminders.CLAIM_DIR, notifier.send_message, feed.record)
+        reminders.STATE_FILE, reminders.CLAIM_DIR = Path(tmp) / "r.json", Path(tmp) / "sent"
+        sent, recorded, ok = [], [], {"v": True}
+        notifier.send_message = lambda text, picture=None: sent.append(text) or ok["v"]
+        feed.record = lambda kind, text, url=None, extra=None: recorded.append((kind, text, url)) or True
         try:
             # delivery: once, at the minute; snooze makes it a new delivery
             item = reminders.add("Buy the textbook", time.time() - 5, "Big Data", "https://x/post")
-            assert reminders.send_due("t", "c") == 1 and reminders.send_due("t", "c") == 0
-            text, rows = sent[-1]
-            assert text.startswith("⏰ *Reminder*") and "Buy the textbook" in text and _legacy_markdown_ok(text)
-            assert rows[0][0] == {"text": "🌐 Open on Moodle", "url": "https://x/post"}
-            assert replies[-1] is None, "a typed reminder quotes nothing"
-            assert [b["callback_data"] for b in rows[1]] == [f"rem:z:{item['id']}", f"rem:done:{item['id']}"]
+            assert reminders.send_due() == 1 and reminders.send_due() == 0
+            text = sent[-1]
+            assert text.startswith("⏰ *Reminder*") and "Buy the textbook" in text and "Big Data" in text
+            assert _legacy_markdown_ok(text)
+            assert recorded[-1] == ("reminder", text, "https://x/post"), "the phone is told, Open goes to its page"
             assert reminders.pending() == [], "delivered: no longer upcoming"
             later = reminders.snooze(item["id"])["due"]                 # an hour from now: a new delivery then
-            assert reminders.send_due("t", "c") == 0 and reminders.send_due("t", "c", later + 1) == 1, "snoozed: sent again"
+            assert reminders.send_due() == 0 and reminders.send_due(later + 1) == 1, "snoozed: sent again"
             future = reminders.add("Submit the form", time.time() + 30 * 86400)
             assert reminders.snooze(future["id"])["due"] == future["due"] + 3600, \
                 "a reminder for next month moves an hour after its own time, never to an hour from now"
-            reminders.remove(future["id"])
+            assert reminders.remove(future["id"])["note"] == "Submit the form" and reminders.get(future["id"]) is None
 
-            # 📌 under a forum post: the monitor files the source, the button carries a short key
-            delivered = []
-            keep_deliver = monitor.deliver
-            monitor.deliver = lambda header, body="", url=None, rows=None, shots=(), shot_name="", document=None, app=None: \
-                delivered.append(rows) or True
-            try:
-                forum = {"name": "Announcements", "course": "20261-Big Data-AllSec-3-", "url": "https://x/f"}
-                post = {"id": "101", "subject": "Install Hadoop before Sunday", "author": "Dr", "time": 1,
-                        "html": "<p>x</p>", "is_reply": False, "url": "https://x/d#p101", "attachments": []}
-                assert monitor.notify_forum_post(forum, post)
-            finally:
-                monitor.deliver = keep_deliver
-            assert delivered[-1] == [[{"text": "📌 Add to Reminders", "callback_data": "rem:s:p101"}]]
-            assert reminders.source("p101") == {**reminders.source("p101"), "note": "Install Hadoop before Sunday\nx",
-                                                "course": "Big Data", "url": "https://x/d#p101"}
+            # a message that did not go out is not remembered: the next tick tells it
+            ok["v"] = False
+            retry = reminders.add("Bring the form", time.time() - 5)
+            told = len(recorded)
+            assert reminders.send_due() == 0 and len(recorded) == told, "not kept: the phone is not told"
+            ok["v"] = True
+            assert reminders.send_due() == 1 and "Bring the form" in sent[-1]
+            assert reminders.get(retry["id"]) is not None, "a delivered reminder is kept a week, then forgotten"
 
-            tomorrow = (datetime.now() + timedelta(days=1)).strftime("%Y%m%d")
-            press = iter(range(10 ** 6))                       # every press has its own id, as on Telegram
-            cb = lambda data, mid=5: bot.handle_callback({"id": f"p{next(press)}", "data": data, "message": {"message_id": mid}})
-            cb("rem:s:p101")
-            text, rows = views[-1]
-            assert text.startswith("📌 *Add to Reminders*") and "Install Hadoop" in text and "Big Data" in text
-            assert [r[0]["callback_data"] for r in rows] == ["rem:q:campus", "rem:q:lecture", "rem:q:custom", "cancel:tasks"]
-            assert rows[0][0]["text"].startswith("🏫 Next Campus Day · ") and rows[1][0]["text"].startswith("⏰ Before Next Lecture · ")
-            cb("rem:q:custom")
-            assert edits[-1][0].startswith("🗓️ *Pick a day*")
-            cb(f"rem:day:{tomorrow}")
-            assert edits[-1][0].startswith("🕐 *Pick a time") and edits[-1][1][0][0]["callback_data"] == f"rem:hr:{tomorrow}:0800"
-            cb(f"rem:hr:{tomorrow}:1800")
-            assert edits[-1][0].startswith("✅ *Reminder set*")
-            mine = reminders.pending()
-            assert len(mine) == 1 and mine[0]["note"] == "Install Hadoop before Sunday\nx" and mine[0]["url"] == "https://x/d#p101"
-            assert mine[0]["message_id"] == 5, "remembers the chat message the 📌 sat under"
-            assert datetime.fromtimestamp(mine[0]["due"]).strftime("%Y%m%d %H:%M") == f"{tomorrow} 18:00"
-            cb("rem:s:p101")
-            cb("rem:q:lecture")
-            assert edits[-1][0].startswith("✅ *Reminder set*") and len(reminders.pending()) == 2
-            cb("rem:q:campus")
-            assert answers[-1] == ("answerCallbackQuery", "⌛ That reminder draft expired — start again."), "used up"
-            cb("rem:s:p999")
-            assert "too old" in answers[-1][1]
-
-            # ➕ typed note -> typed time
-            bot.handle_command("/remind")
-            assert views[-1][0].startswith("➕ *New Custom Reminder*") and bot._reminder_wait == "note"
-            bot.handle_command("اشتري كتاب كلية الآداب طابق 1")
-            assert views[-1][0].startswith("📌 *Add to Reminders*") and "كلية الآداب" in views[-1][0]
-            cb("rem:q:custom")
-            cb(f"rem:type:{tomorrow}")
-            assert bot._reminder_wait == "time"
-            bot.handle_command("25:99")
-            assert views[-1][0].startswith("⚠️") and bot._reminder_wait == "time", "a bad time keeps the question"
-            bot.handle_command("6:45 pm")
-            assert views[-1][0].startswith("✅ *Reminder set*") and bot._reminder_wait is None
-            assert len(reminders.pending()) == 3
-            bot.handle_command("/remind")
-            cb("rem:cancel")
-            assert bot._reminder_wait is None and edits[-1][0].startswith("✖️")
-
-            # the planner view: deadlines with Open Task, reminders, ➕ and 🗑️
-            bot.load_state = lambda: {"deadlines": {"assign-1": {
-                "name": "Assignment 2 — ER Diagram", "type": "assign", "course": "20261-Databases-AllSec-3-F",
-                "url": "https://x/mod/assign/view.php?id=1", "timestamp": time.time() + 86400 * 2}}}
-            text, rows = bot.view_tasks()
-            assert "Course tasks" in text and "Assignment 2" in text and "Your reminders" in text
-            assert "كلية الآداب" in text and _legacy_markdown_ok(text)
-            assert rows[0][0]["text"].startswith("🔗 Open Task 1 · Assignment 2") and rows[0][0]["url"].endswith("id=1")
-            views_btns = [r[0] for r in rows if r[0].get("callback_data", "").startswith("rem:view:")]
-            pinned = [r for r in reminders.pending() if r.get("message_id")]
-            assert len(views_btns) == len(pinned) == 2, "one per pinned reminder; the typed one has none"
-            numbered = [f"🔗 View Original Post ({n})" for n, r in enumerate(reminders.pending(), 1) if r.get("message_id")]
-            assert [b["text"] for b in views_btns] == numbered and len(numbered) == 2, "numbered as the list numbers them"
-            assert [b["callback_data"] for b in rows[3]] == ["rem:new", "rem:list"]
-
-            # 🔗 View Original Post: a reply quoting the pinned message (tap the quote to jump)
-            api_ok["v"] = True
-            cb(views_btns[0]["callback_data"])
-            method, data = api_calls[-2]
-            assert method == "sendMessage" and data["reply_parameters"] == {"message_id": 5}
-            assert data["text"].startswith("📌 *Original post*") and "Install Hadoop" in data["text"]
-            # ...and if that message was deleted, the Moodle link instead
-            api_ok["v"] = False
-            cb(views_btns[0]["callback_data"])
-            assert views[-1][0].startswith("⚠️ The original message was deleted")
-            assert views[-1][1][0][0] == {"text": "🌐 Open on Moodle", "url": "https://x/d#p101"}
-            typed = next(r for r in reminders.pending() if not r.get("message_id"))
-            cb(f"rem:view:{typed['id']}")
-            assert answers[-1][1] == "That reminder has no original post."
-
-            cb("rem:list")
-            assert edits[-1][0].startswith("✏️ *Manage Reminders*") and len(edits[-1][1]) == 4
-            assert all(row[0]["callback_data"].startswith("rem:open:") for row in edits[-1][1][:3]), "a tap opens, never deletes"
-            first = reminders.pending()[0]["id"]
-            cb(f"rem:open:{first}")
-            screen, buttons = edits[-1]
-            from uninotifier.notifier import escape_md
-            assert screen.startswith("📝 *Reminder*") and escape_md(reminders.get(first)["note"]) in screen, "the reminder, whole"
-            offered = {b.get("callback_data") for row in buttons for b in row}
-            assert {f"rem:et:{first}", f"rem:ed:{first}", f"rem:eh:{first}", f"rem:del:{first}", "rem:list"} <= offered, offered
-            cb(f"rem:del:{first}")
-            assert edits[-1][0].startswith("🗑️ *Delete this reminder?*") and len(reminders.pending()) == 3, "deleting asks first"
-            cb(f"rem:open:{first}")
-            assert len(reminders.pending()) == 3, "Keep It keeps it"
-
-            cb(f"rem:et:{first}")                                   # the text
-            assert bot._reminder_wait == "edit"
-            bot.handle_command("Bring the new notes")
-            assert views[-1][0].startswith("✅ *Text changed*") and bot._reminder_wait is None
-            assert reminders.get(first)["note"] == "Bring the new notes" and reminders.get(first)["message_id"] == 5
-
-            far = datetime.now() + timedelta(days=40)               # the day: typed, because no button reaches it
-            cb(f"rem:ed:{first}")
-            assert edits[-1][0].startswith("🗓️ *Pick a day*")
-            assert "rem:typedate" in {b["callback_data"] for row in edits[-1][1] for b in row}
-            cb("rem:typedate")
-            assert bot._reminder_wait == "date"
-            bot.handle_command("99/99")
-            assert views[-1][0].startswith("⚠️") and bot._reminder_wait == "date", "a bad date keeps the question"
-            bot.handle_command(f"{far.day}/{far.month}")
-            assert views[-1][0].startswith("🕐 *Pick a time") and bot._reminder_wait is None
-            cb(f"rem:hr:{far:%Y%m%d}:1800")
-            assert edits[-1][0].startswith("✅ *Time changed*")
-            assert datetime.fromtimestamp(reminders.get(first)["due"]).strftime("%Y%m%d %H:%M") == f"{far:%Y%m%d} 18:00"
-            assert len(reminders.pending()) == 3, "changed in place, not added"
-
-            cb(f"rem:eh:{first}")                                   # the time, then think better of it
-            assert edits[-1][0].startswith("🕐 *Pick a time")
-            cb("rem:cancel")
-            assert edits[-1][0].startswith("📝 *Reminder*"), "cancelling a change goes back to the reminder"
-
-            cb(f"rem:del:{first}")
-            cb(f"rem:yes:{first}")
-            assert len(reminders.pending()) == 2 and len(edits[-1][1]) == 3
-            # the reminder itself arrives as a reply to the original post
-            state = reminders.load()
-            for r in state["items"]:
-                if r.get("message_id"):
-                    r["due"] = time.time() - 1
-            reminders.save(state)
-            assert reminders.send_due("t", "c") == 1 and replies[-1] == 5
+            # a change keeps its place; a new time is a new delivery; what is gone is None, never an error
+            kept = reminders.add("Old words", time.time() + 86400, "Big Data")
+            changed = reminders.update(kept["id"], note="  New words  ")
+            assert changed["note"] == "New words" and changed["due"] == kept["due"] and changed["course"] == "Big Data"
+            assert reminders.update(kept["id"], note="   ")["note"] == "New words", "a blank text keeps the old one"
+            soon = time.time() - 1
+            assert reminders.update(kept["id"], due=soon)["due"] == soon and reminders.send_due() == 1
+            assert "New words" in sent[-1]
+            for gone in (reminders.update(999, note="x"), reminders.snooze(999), reminders.remove(999), reminders.get(999)):
+                assert gone is None
+            far = reminders.add("x" * (reminders.NOTE_LIMIT + 50), time.time() + timedelta(days=3).total_seconds())
+            assert len(far["note"]) == reminders.NOTE_LIMIT, "a note made from an update is kept whole, up to its limit"
         finally:
-            (reminders.notifier.send_message, bot.send_view, bot.edit_view, bot.api, bot.load_state) = orig
-            reminders.STATE_FILE, reminders.SOURCES_FILE, reminders.CLAIM_DIR = keep
-            bot._reminder_draft.clear()
-            bot._reminder_wait = None
+            reminders.STATE_FILE, reminders.CLAIM_DIR, notifier.send_message, feed.record = keep
 
 
-def test_pin_rule_and_forum_announcements():
-    """📌 Add to Reminders on every notification except assignments and quizzes (those are
-    tracked by themselves); a forum whose description carries an announcement is announced,
-    an empty forum stays silent."""
+def test_a_forum_with_an_announcement_is_told_and_an_empty_one_is_not():
+    """A forum whose description carries an announcement is announced (with its words); an empty forum stays
+    silent; every kind of new item is kept for the app with its link."""
     monitor = _package("uninotifier.monitor")
-    from uninotifier import reminders
 
     course = "20261-الاتصال والتواصل باللغة الإنجليزية-ش27-3-و"
     notice = ("<h3>إعلان هام لطلبة المساق</h3><p>يرجى من جميع الطلبة شراء الكتاب يومي الثلاثاء والأربعاء، "
@@ -743,49 +577,34 @@ def test_pin_rule_and_forum_announcements():
     assert not media.silent_container(item("page", 1))
 
     with tempfile.TemporaryDirectory() as tmp:
-        keep = (reminders.SOURCES_FILE, monitor.deliver)
-        reminders.SOURCES_FILE = Path(tmp) / "s.json"
+        keep = monitor.deliver
         sent = []
-        monitor.deliver = lambda header, body="", url=None, rows=None, shots=(), shot_name="", document=None, app=None: \
-            sent.append((header, body, rows or [])) or True
+        monitor.deliver = lambda header, body="", url=None, shots=(), app=None: sent.append((header, body, url)) or True
         try:
-            def pins(rows):
-                return [b["callback_data"] for row in rows for b in row if b.get("callback_data", "").startswith("rem:s:")]
             pdf = Path(tmp) / "Chapter 1.pdf"
             pdf.write_bytes(b"%PDF")
-            cases = [(item("assign", 1), {"kind": "activity"}, []),
-                     (item("quiz", 2), {"kind": "activity"}, []),
-                     (item("resource", 3), {"kind": "file", "path": str(pdf), "size": 4}, ["rem:s:i3"]),
-                     (item("url", 4), {"kind": "link", "target": "https://youtu.be/x"}, ["rem:s:i4"]),
-                     (item("page", 5, _body="<p>Install Outlook</p>"), {"kind": "text"}, ["rem:s:i5"]),
-                     (item("book", 6), {"kind": "activity"}, ["rem:s:i6"]),
-                     (forum, {"kind": "activity"}, ["rem:s:i66689"]),
+            cases = [(item("assign", 1), {"kind": "activity"}),
+                     (item("resource", 3), {"kind": "file", "path": str(pdf), "size": 4}),
+                     (item("url", 4), {"kind": "link", "target": "https://youtu.be/x"}),
+                     (item("page", 5, _body="<p>Install Outlook</p>"), {"kind": "text"}),
+                     (forum, {"kind": "activity"}),
                      (item("teamscheduler", 7), {"kind": "meeting", "meeting": {"url": "https://teams.microsoft.com/l/x",
-                                                                               "details": []}}, ["rem:s:i7"])]
-            for it, art, expected in cases:
+                                                                               "details": []}})]
+            for it, art in cases:
                 assert monitor.notify_new_item(it, None, art)
-                assert pins(sent[-1][2]) == expected, (it["type"], sent[-1][2])
-            header, body, rows = sent[-2]                       # the forum announcement
-            assert header.startswith("📢 *New Announcement*") and "شراء الكتاب" in body
-            assert reminders.source("i66689")["course"] == "English Communication Skills"
-            assert sent[-1][2][0][0]["text"] == "🔗 Join Teams Lecture", "the meeting keeps its Join button first"
-
-            # updates: a re-uploaded file and an edited page get 📌 too, under their own keys
-            monitor.notify_file_update(item("resource", 3), {"path": str(pdf), "size": 4, "modified": 2,
-                                                             "old_modified": 1})
-            assert pins(sent[-1][2]) == ["rem:s:u3"]
-            monitor.notify_content_update(item("page", 5, _body="<p>v2</p>"), {"shots": []})
-            assert pins(sent[-1][2]) == ["rem:s:e5"]
+                assert sent[-1][2], (it["type"], "kept with a link")
+            header, body, url = sent[-2]                        # the forum announcement
+            assert header.startswith("📢 *New Announcement*") and "شراء الكتاب" in body and url == forum["url"]
+            assert sent[-1][2] == "https://teams.microsoft.com/l/x", "a meeting opens the meeting itself"
         finally:
-            reminders.SOURCES_FILE, monitor.deliver = keep
+            monitor.deliver = keep
 
     # monitor.run: the forum with an announcement in its description is reported, the empty one is not
     with tempfile.TemporaryDirectory() as tmp:
-        keep = {k: getattr(monitor, k) for k in ("DATA_FILE", "USERNAME", "PASSWORD", "BOT_TOKEN", "CHAT_ID",
-                                                 "run_scan", "notify_new_item", "send_schedule_messages",
-                                                 "mfa_allowed", "notify_new_course")}
+        keep = {k: getattr(monitor, k) for k in ("DATA_FILE", "USERNAME", "PASSWORD", "run_scan", "notify_new_item",
+                                                 "send_schedule_messages", "mfa_allowed", "notify_new_course")}
         monitor.DATA_FILE = Path(tmp) / "saved_items.json"
-        monitor.USERNAME = monitor.PASSWORD = monitor.BOT_TOKEN = monitor.CHAT_ID = "x"
+        monitor.USERNAME = monitor.PASSWORD = "x"
         monitor.send_schedule_messages = lambda saved: None
         monitor.mfa_allowed = lambda saved: False
         monitor.notify_new_course = lambda c: True
@@ -805,361 +624,6 @@ def test_pin_rule_and_forum_announcements():
         finally:
             for k, v in keep.items():
                 setattr(monitor, k, v)
-
-
-def test_a_full_reminders_screen_fits_in_one_telegram_message():
-    """Every reminder is shown whole, so ten long ones could pass Telegram's 4096 characters. The
-    screen then drops whole reminders from the end (never half of one), says how many are left and
-    where the rest is, and keeps its buttons; a pinned post's button is named by its first line."""
-    from uninotifier import reminders, tasks
-    from uninotifier.bot import chat, views
-
-    note = "Announcement title\n" + "\n".join(f"Line {n} of what the instructor wrote, in full." for n in range(1, 6))
-    note = note[:reminders.NOTE_LIMIT]
-    items = [{"id": n, "note": note, "course": "Technical Writing", "due": 1900000000 + n, "message_id": 100 + n}
-             for n in range(1, 11)]
-    keep = (reminders.pending, tasks.open_tasks, chat.load_state)
-    try:
-        reminders.pending = lambda now=None: list(items)
-        tasks.open_tasks = lambda state, now: []
-        chat.load_state = lambda: {}
-        text, rows = views.view_tasks()
-        shown = text.count("📝")
-        assert len(text) <= 4096, len(text)
-        assert 1 <= shown < 10 and f"… and {10 - shown} more" in text, (shown, text[-300:])
-        assert text.count("Line 5 of what the instructor wrote, in full.") == shown, "each shown reminder is whole"
-        labels = [b["text"] for row in rows for b in row if b.get("callback_data", "").startswith("rem:view:")]
-        assert labels == [f"🔗 View Original Post ({n})" for n in range(1, len(labels) + 1)], labels
-        reminders.pending = lambda now=None: items[:2]
-        text, rows = views.view_tasks()
-        assert text.count("📝") == 2 and "more" not in text
-    finally:
-        reminders.pending, tasks.open_tasks, chat.load_state = keep
-
-
-def test_a_reminder_date_can_be_typed():
-    """The day buttons reach only the coming week, so a date is also typed: day first (26/11, 26-11-2026,
-    26.11, 26 Nov, Nov 26, 26 November 2026, Arabic digits). Without a year it is the next such day —
-    this year, or next year once this year's has passed. A date that does not exist or has passed is
-    refused with what to send."""
-    from datetime import date
-    from uninotifier import reminders
-
-    today = date(2026, 11, 13)
-    for text in ("26/11", "26-11-2026", "26.11", "26 Nov", "Nov 26", "26 November 2026", "٢٦/١١", " 26 / 11 "):
-        assert reminders.parse_date(text, today) == date(2026, 11, 26), text
-    assert reminders.parse_date("13/11", today) == date(2026, 11, 13), "today is allowed"
-    assert reminders.parse_date("12/11", today) == date(2027, 11, 12), "this year's has passed: next year's"
-    assert reminders.parse_date("29/2", date(2027, 11, 1)) == date(2028, 2, 29)
-    for bad in ("", "tomorrow", "31/2", "32/1", "5/13", "26 Foo", "12/11/2026", "12/11/2025"):
-        try:
-            reminders.parse_date(bad, today)
-        except ValueError as e:
-            assert str(e), bad
-        else:
-            raise AssertionError(f"{bad!r} must be refused")
-
-
-def test_reminder_buttons_and_edits_survive_a_reminder_that_is_gone():
-    """Snooze and Done on a delivered reminder, and every way a reminder can vanish while a screen
-    for it is open (deleted from another screen, already done): each answers plainly and returns to
-    something usable, none raises. An empty new text and a time that has passed keep the question."""
-    from datetime import timedelta
-    from uninotifier import reminders
-    bot = _package("uninotifier.bot")
-    from uninotifier.bot import reminder_flow
-
-    with tempfile.TemporaryDirectory() as tmp:
-        keep = (reminders.STATE_FILE, reminders.SOURCES_FILE, reminders.CLAIM_DIR, bot.send_view, bot.edit_view, bot.api)
-        reminders.STATE_FILE, reminders.SOURCES_FILE = Path(tmp) / "r.json", Path(tmp) / "s.json"
-        reminders.CLAIM_DIR = Path(tmp) / "sent"
-        views, edits, answers, calls = [], [], [], []
-        bot.send_view = lambda text, rows: views.append((text, rows)) or {"message_id": 1}
-        bot.edit_view = lambda mid, text, rows: edits.append((text, rows))
-        bot.api = lambda method, **data: calls.append((method, data)) or (answers.append(data.get("text")) if method == "answerCallbackQuery" else None)
-        press = iter(range(10 ** 6))
-        cb = lambda data: bot.handle_callback({"id": f"q{next(press)}", "data": data, "message": {"message_id": 7, "reply_markup": {"inline_keyboard": [[{"text": "x", "callback_data": "rem:z:1"}]]}}})
-        try:
-            soon = (datetime.now() + timedelta(days=2)).timestamp()
-            item = reminders.add("Bring the form", soon)
-            cb(f"rem:z:{item['id']}")
-            assert answers[-1].startswith("⏰ Snoozed until"), answers
-            assert reminders.get(item["id"])["due"] > time.time() + 3000, "snoozed an hour from now"
-            cb(f"rem:done:{item['id']}")
-            assert answers[-1] == "✅ Done" and reminders.get(item["id"]) is None
-            cb(f"rem:z:{item['id']}")
-            assert answers[-1] == "Already gone", "snoozing what is gone"
-            assert any(m == "editMessageReplyMarkup" for m, _ in calls), "the Snooze and Done buttons leave the message"
-
-            gone = reminders.add("Will vanish", soon)["id"]
-            for what in ("et", "ed", "eh"):                      # a change started on a reminder that is gone
-                views.clear(); edits.clear()
-                cb(f"rem:{what}:999")
-                assert answers[-1] == "Already gone" and edits[-1][0].startswith("✏️ *Manage Reminders*")
-            assert reminders.get(gone) is not None
-            cb(f"rem:open:{gone}")
-            reminders.remove(gone)
-            cb(f"rem:del:{gone}")                                # asked to delete what is already gone
-            assert edits[-1][0].startswith("That reminder is already gone"), edits[-1][0]
-            cb(f"rem:yes:{gone}")
-            assert answers[-1] == "Already gone"
-
-            again = reminders.add("Edit me", soon)["id"]
-            cb(f"rem:et:{again}")
-            reminder_flow.handle_reminder_text("   ")
-            assert views[-1][0].startswith("⚠️ Send the new text") and bot._reminder_wait == "edit", "blank text keeps the question"
-            reminders.remove(again)                              # it vanished while the new text was awaited
-            reminder_flow.handle_reminder_text("Too late")
-            assert views[-1][0].startswith("That reminder is already gone") and bot._reminder_wait is None
-
-            back = reminders.add("Time passes", soon)["id"]
-            cb(f"rem:eh:{back}")
-            yesterday = f"{datetime.now() - timedelta(days=1):%Y%m%d}"
-            reminder_flow._reminder_draft["day"], reminder_flow._reminder_wait = yesterday, "time"
-            reminder_flow.handle_reminder_text("6 pm")
-            assert views[-1][0].startswith("⚠️ That time has already passed") and bot._reminder_wait == "time"
-            reminder_flow._reminder_draft["edit"] = 999          # the reminder is gone when the new time arrives
-            reminder_flow._reminder_draft["day"] = f"{datetime.now() + timedelta(days=3):%Y%m%d}"
-            reminder_flow.handle_reminder_text("6 pm")
-            assert views[-1][0].startswith("That reminder is already gone")
-        finally:
-            (reminders.STATE_FILE, reminders.SOURCES_FILE, reminders.CLAIM_DIR, bot.send_view, bot.edit_view, bot.api) = keep
-            bot._reminder_draft.clear()
-            bot._reminder_wait = None
-
-
-def test_view_original_post_buttons_carry_the_number_the_list_gives():
-    """Each 🔗 View Original Post button says which reminder it is for — the number in the list — and
-    the numbers follow the list: finish the first and the rest move up, the buttons with them. A
-    reminder typed by hand has no original post, so it has no button but still takes its number. A
-    button opens the reminder by its id, so a screen that is a little old never opens another one."""
-    from uninotifier import reminders, tasks
-    from uninotifier.bot import chat, views
-
-    def item(n, pinned):
-        return {"id": n, "note": f"Reminder {n}", "course": None, "due": 1900000000 + n,
-                "message_id": 100 + n if pinned else None}
-
-    items = [item(1, True), item(2, False), item(3, True), item(4, True)]
-    keep = (reminders.pending, tasks.open_tasks, chat.load_state)
-    try:
-        reminders.pending = lambda now=None: list(items)
-        tasks.open_tasks = lambda state, now: []
-        chat.load_state = lambda: {}
-
-        def buttons():
-            text, rows = views.view_tasks()
-            return [(b["text"], b["callback_data"]) for row in rows for b in row if b.get("callback_data", "").startswith("rem:view:")], text
-
-        found, text = buttons()
-        assert found == [("🔗 View Original Post (1)", "rem:view:1"), ("🔗 View Original Post (3)", "rem:view:3"),
-                         ("🔗 View Original Post (4)", "rem:view:4")], found
-        assert "3. 📝" in text and "2. 📝" in text
-        del items[0]                                           # the first one is done: the rest move up
-        found, text = buttons()
-        assert found == [("🔗 View Original Post (2)", "rem:view:3"), ("🔗 View Original Post (3)", "rem:view:4")], found
-        assert "Reminder 3" in text.split("2. 📝")[1].split("3. 📝")[0], "the number on the button is the number in the list"
-        del items[1]
-        found, _ = buttons()
-        assert found == [("🔗 View Original Post (2)", "rem:view:4")], found
-        items.clear()
-        assert buttons()[0] == []
-    finally:
-        reminders.pending, tasks.open_tasks, chat.load_state = keep
-
-
-def test_slack_tasks_screen_has_no_indent_a_long_line_could_wrap_out_of():
-    """In Slack a wrapped line goes back to the margin, so an indented line that wraps looks broken (a long
-    "Location: …" line of a pinned announcement): nothing is indented there. A line separates the course's
-    tasks from your reminders. There is no quote to tap in Slack, so a pinned reminder offers its Moodle page
-    (or nothing), never a 'View Original Post' that cannot work. Telegram keeps its indentation and button."""
-    from uninotifier import reminders, slack, tasks
-    from uninotifier.bot import chat, views
-    long_line = "📍 Location: Faculty of Science - Labs (9101, 9103, 9104, 9105)"
-    items = [{"id": 1, "note": "New Announcement\n" + long_line, "course": "English", "due": 1900000000,
-              "message_id": 101, "url": "https://moodle.example/post/1"},
-             {"id": 2, "note": "Typed by hand", "course": None, "due": 1900000100, "message_id": 102, "url": None}]
-    task = {"kind": "assign", "name": "Essay", "course": "English", "due": 1900000000, "opens": None,
-            "late": False, "progress": None, "url": None}
-    keep = (reminders.pending, tasks.open_tasks, chat.load_state, slack.mode)
-    try:
-        reminders.pending = lambda now=None: list(items)
-        tasks.open_tasks = lambda state, now: [task]
-        chat.load_state = lambda: {}
-        slack.mode = lambda: "slack"
-        text, rows = views.view_tasks()
-        lines = text.splitlines()
-        assert not [l for l in lines if l[:1] in (" ", "\u00a0") or l.lstrip("\u200e")[:1] in (" ", "\u00a0")], lines
-        assert any(long_line in l for l in lines)
-        heading = lines.index(slack.HEAD + "🔔 Your reminders")
-        assert lines.index(media.DIVIDER, 2) < heading                                  # a line between course tasks and yours
-        assert slack.HEAD + "📚 Course tasks" in lines                                  # headings are big in Slack
-        assert lines[heading + 2].lstrip("\u200e").startswith("1. 📝 *"), lines[heading + 2]
-        assert all(l.startswith(slack.SMALL) for l in lines[heading + 3:heading + 6]), lines[heading + 3:heading + 6]   # its details: small
-        blocks = slack.blocks(text, {"inline_keyboard": rows}, live=True)
-        kinds = [(b["type"], b.get("block_id")) for b in blocks]
-        assert ("header", None) in kinds and len([k for k in kinds if str(k[1]).startswith("small")]) >= 2, kinds    # a heading, then item / its small details
-        buttons = [b for row in rows for b in row]
-        assert not [b for b in buttons if "View Original Post" in b["text"]]
-        assert not [b for b in buttons if "Open Post" in b["text"] or "Original" in b["text"]]      # the reminder shows the whole post
-        for block in (b for b in slack.buttons({"inline_keyboard": rows}) if b["type"] == "actions"):
-            labels = [e["text"]["text"] for e in block["elements"]]
-            assert not (any("Open Post" in l for l in labels) and any("New Custom Reminder" in l for l in labels)), labels     # the controls stand apart
-        slack.mode = lambda: "telegram"
-        text, rows = views.view_tasks()
-        assert any(l.startswith("\u200e      ") or l.startswith("    ") for l in text.splitlines())
-        assert [b["callback_data"] for row in rows for b in row if "View Original Post" in b["text"]] == ["rem:view:1", "rem:view:2"]
-    finally:
-        reminders.pending, tasks.open_tasks, chat.load_state, slack.mode = keep
-
-
-def test_slack_original_post_shows_the_post_not_a_quote_that_cannot_exist():
-    """A reminder pinned in Telegram, opened in Slack: no 'tap the quote' (Slack has none), the note itself, its page, a way back."""
-    from uninotifier import reminders, slack
-    from uninotifier.bot import chat, reminder_flow
-    sent, told = [], []
-    keep = (reminders.get, slack.mode, chat.send_view, chat.send_reply_view)
-    try:
-        reminders.get = lambda rid: {"id": rid, "note": "امتحان منتصف الفصل", "message_id": 55, "url": "https://moodle.example/p"}
-        slack.mode = lambda: "slack"
-        chat.send_view = lambda text, rows: sent.append((text, rows))
-        chat.send_reply_view = lambda *a, **k: (_ for _ in ()).throw(AssertionError("Slack has no quote to send"))
-        taken = reminder_flow.original_picture
-        reminder_flow.original_picture = lambda url: []          # the portal cannot be reached: the note and the link
-        reminder_flow.show_original(1, lambda *a: told.append(a))
-    finally:
-        reminder_flow.original_picture = taken
-        reminders.get, slack.mode, chat.send_view, chat.send_reply_view = keep
-    text, rows = sent[0]
-    assert "quote" not in text and "امتحان منتصف الفصل" in text
-    assert rows[0][0]["url"] == "https://moodle.example/p" and rows[-1] == chat.BACK_ROW
-
-
-def test_a_pinned_announcement_keeps_its_picture_and_wording():
-    """📌 Add to Reminders keeps the announcement whole: its wording in the reminder, and its screenshot
-    on disk with the reminder — so 🖼️ Show Original brings the picture back whenever it is needed, and
-    deleting the reminder removes the picture."""
-    from uninotifier import reminders
-    from uninotifier.bot import reminder_flow
-
-    png = b"\x89PNG-test-picture"
-    reminders.remember_source("i42", "Announcement\nBring your ID card", "English", "https://x/a", [png])
-    reminders.remember_source("i43", "No picture", "English", None)
-    item = reminders.add("Announcement\nBring your ID card", time.time() + 3600, "English", "https://x/a", 7, "i42")
-    plain = reminders.add("No picture", time.time() + 3600, key="i43")
-    assert item["shots"] == 1 and "shots" not in plain
-    assert reminders.shots_of(item["id"]) == [png]
-    assert "Bring your ID card" in reminders.get(item["id"])["note"], "the wording is kept, not only the title"
-    buttons = [b["text"] for row in reminder_flow.view_reminder(item["id"])[1] for b in row]
-    assert "🖼️ Show Original" in buttons
-    assert "🖼️ Show Original" not in [b["text"] for row in reminder_flow.view_reminder(plain["id"])[1] for b in row]
-    reminders.remove(item["id"])
-    assert reminders.shots_of(item["id"]) == [], "deleted with the reminder"
-    reminders.remove(plain["id"])
-    # an announcement that drops out of the remembered list (the oldest beyond KEEP_SOURCES) takes its pictures along
-    keep = reminders.KEEP_SOURCES
-    reminders.KEEP_SOURCES = 1
-    try:
-        reminders.remember_source("i44", "Newer", "English", None, [png])
-        assert not (reminders.SHOTS_DIR / "src-i42").exists() and (reminders.SHOTS_DIR / "src-i44").is_dir()
-    finally:
-        reminders.KEEP_SOURCES = keep
-
-
-def test_show_original_pictures_an_old_reminder_again_and_keeps_it():
-    """A reminder made before pictures were kept has only its link: 🖼️ Show Original takes the page's picture
-    now, sends it, and keeps it with the reminder — the next time it is there at once. When the portal
-    cannot be reached the reminder says so and offers the link, never an empty answer."""
-    from uninotifier import reminders
-    from uninotifier.bot import reminder_flow, chat
-
-    item = reminders.add("Announcement", time.time() + 3600, "English", "https://x/forum", 0)
-    assert "🖼️ Show Original" in [b["text"] for row in reminder_flow.view_reminder(item["id"])[1] for b in row]
-    sent, views, taken = [], [], []
-    keep = (notifier.send_png_file, chat.send_view, reminder_flow.original_picture)
-    def fake_file(token, chat_id, png, name, caption="", url=None, rows=None):
-        assert caption.strip(), "Slack refuses a file sent without words"
-        sent.append([png])
-        return True
-    notifier.send_png_file = fake_file
-    chat.send_view = lambda text, rows: views.append((text, rows))
-    reminder_flow.original_picture = lambda url: taken.append(url) or []
-    try:
-        reminder_flow.show_original(item["id"], lambda *a: None)
-        assert not sent and "couldn't take the picture" in views[-1][0]
-        reminder_flow.original_picture = lambda url: taken.append(url) or [b"\x89PNG-now"]
-        reminder_flow.show_original(item["id"], lambda *a: None)
-        assert sent[-1] == [b"\x89PNG-now"] and reminders.get(item["id"])["shots"] == 1
-        reminder_flow.original_picture = lambda url: taken.append("again") or []
-        reminder_flow.show_original(item["id"], lambda *a: None)
-        assert sent[-1] == [b"\x89PNG-now"] and "again" not in taken, "kept: not taken twice"
-    finally:
-        notifier.send_png_file, chat.send_view, reminder_flow.original_picture = keep
-        reminders.remove(item["id"])
-
-
-def test_a_reminders_picture_is_the_whole_post_not_a_corner_of_the_page():
-    """The picture Show Original takes is the post's whole main region — the same as its notification had — not
-    the check-in page's clipped box (which cut the announcement away and kept only the forum's search bar)."""
-    import sys
-    import types
-    from uninotifier.bot import reminder_flow
-    from uninotifier.monitor import items
-
-    asked = []
-
-    class Page:
-        url = "https://x/forum"
-
-    class Browser:
-        def new_context(self, **kw):
-            return types.SimpleNamespace(new_page=lambda: Page())
-
-        def close(self):
-            pass
-
-    class Playwright:
-        chromium = types.SimpleNamespace(launch=lambda headless=True: Browser())
-
-        def __enter__(self):
-            return self
-
-        def __exit__(self, *a):
-            return False
-
-    fake = types.ModuleType("playwright.sync_api")
-    fake.sync_playwright = lambda: Playwright()
-    keep_mod, keep_capture = sys.modules.get("playwright.sync_api"), items.capture_screens
-    sys.modules["playwright.sync_api"] = fake
-    items.capture_screens = lambda page, url, selector: asked.append(selector) or ([b"png"], False)
-    try:
-        assert reminder_flow.original_picture("https://x/forum") == [b"png"]
-    finally:
-        items.capture_screens = keep_capture
-        if keep_mod is None:
-            sys.modules.pop("playwright.sync_api", None)
-        else:
-            sys.modules["playwright.sync_api"] = keep_mod
-    assert asked == ["#region-main"]
-
-
-def test_a_pinned_announcement_takes_the_words_of_its_page():
-    """📌 on an announcement whose note is only a title ("Announcement") reads what the post says from its page
-    and puts it under the title — so the reminder list shows the wording, not just a picture. A note that
-    already has its wording is left alone, and a page that cannot be read leaves the title."""
-    from uninotifier.bot import reminder_flow
-
-    keep = reminder_flow.page_words
-    asked = []
-    reminder_flow.page_words = lambda url: asked.append(url) or "Exam on Thu 26 Nov, 1:00 PM"
-    try:
-        assert reminder_flow.with_words("Announcement", "https://x/f") == "Announcement\nExam on Thu 26 Nov, 1:00 PM"
-        assert reminder_flow.with_words("Title\nalready here", "https://x/f") == "Title\nalready here" and len(asked) == 1
-        assert reminder_flow.with_words("Announcement", None) == "Announcement"
-        reminder_flow.page_words = lambda url: ""
-        assert reminder_flow.with_words("Announcement", "https://x/f") == "Announcement"
-    finally:
-        reminder_flow.page_words = keep
 
 
 _EXAMS_OVERVIEW = """<table><tr><th>Course name</th><th>Grade</th></tr>
@@ -1373,14 +837,14 @@ def test_a_midterm_mark_taken_off_the_exams_site_is_told_once_and_no_longer_used
 
 
 def test_the_exams_flow_tells_you_and_remembers_only_what_went_out():
-    """bot/exams_flow.check_once: the first look sends one 'watch is on' message; a new mark sends its message with the
-    exams-site button; a message that does not go out leaves the mark unremembered so the next look tells it; a site
-    that cannot be read says nothing and is tried again later."""
-    from uninotifier import exams, exams_watch, notifier, portal
+    """bot/exams_flow.check_once: the first look sends one 'watch is on' message; a new mark sends its message, and the
+    phone is told with the exams site's page to open; a message that does not go out leaves the mark unremembered so
+    the next look tells it; a site that cannot be read says nothing and is tried again later."""
+    from uninotifier import exams, exams_watch, feed, notifier, portal
     from uninotifier.bot import exams_flow
     over = exams.parse_overview(_EXAMS_OVERVIEW)
-    sent, ok = [], {"v": True}
-    keep = (exams.read, notifier.send_message, portal.credentials)
+    sent, recorded, ok = [], [], {"v": True}
+    keep = (exams.read, notifier.send_message, portal.credentials, feed.record)
     grades = {"v": ["-", "24.00"]}
 
     def read(user, password, known=None):
@@ -1389,7 +853,8 @@ def test_the_exams_flow_tells_you_and_remembers_only_what_went_out():
     def down(user, password, known=None):
         raise exams.ExamsError("the exams site could not be reached")
     exams.read = read
-    notifier.send_message = lambda token, chat_id, text, rows=None, **k: sent.append((text, rows)) or ok["v"]
+    notifier.send_message = lambda text, picture=None: sent.append((text, picture)) or ok["v"]
+    feed.record = lambda kind, text, url=None, extra=None: recorded.append((kind, text, url)) or True
     portal.credentials = lambda: ("209900001", "pw")
     exams_watch.STATE_FILE.unlink(missing_ok=True)
     try:
@@ -1400,7 +865,9 @@ def test_the_exams_flow_tells_you_and_remembers_only_what_went_out():
         assert exams_flow.check_once() == 0 and len(sent) == 2, "the message did not go out"
         ok["v"] = True
         assert exams_flow.check_once() == 1 and len(sent) == 3, "told again at the next look"
-        assert sent[-1][0].startswith("🎉 *Midterm Mark Posted*") and sent[-1][1][0][0]["callback_data"] == "mid:status" and sent[-1][1][1][0]["url"].startswith("https://exams.example/")
+        assert sent[-1][0].startswith("🎉 *Midterm Mark Posted*") and callable(sent[-1][1]), "its picture, taken when sent"
+        assert recorded[-1][0] == "grade" and recorded[-1][1] == sent[-1][0] and recorded[-1][2].startswith("https://exams.example/")
+        assert len(recorded) == 1, "a message that did not go out is not on the phone"
         assert exams_flow.check_once() == 0 and len(sent) == 3, "now remembered"
         exams.read = down
         grades["v"] = ["19.00", "24.00"]
@@ -1409,7 +876,7 @@ def test_the_exams_flow_tells_you_and_remembers_only_what_went_out():
         portal.credentials = lambda: None
         assert exams_flow.check_once() == 0, "no portal login: nothing is read"
     finally:
-        exams.read, notifier.send_message, portal.credentials = keep
+        exams.read, notifier.send_message, portal.credentials, feed.record = keep
         exams_watch.STATE_FILE.unlink(missing_ok=True)
 
 
@@ -1443,23 +910,6 @@ def test_the_exams_site_sign_in_is_refused_cleanly():
             assert words in str(e)
 
 
-def test_a_typed_midterm_mark_is_understood_or_refused_with_words():
-    """'24' is out of 30, '24/25' out of 25, Arabic digits and words work; more than the maximum, no number or three
-    numbers is refused with what to send."""
-    from uninotifier import exams_watch
-    assert exams_watch.parse_mark("24") == (24.0, 30.0)
-    assert exams_watch.parse_mark("24/25") == (24.0, 25.0)
-    assert exams_watch.parse_mark("٢٤ من ٣٠") == (24.0, 30.0)
-    assert exams_watch.parse_mark("22.5 of 30") == (22.5, 30.0)
-    for bad in ("", "abc", "1 2 3", "31", "5/0", "40/30", "5/200"):
-        try:
-            exams_watch.parse_mark(bad)
-            raise AssertionError(f"{bad!r} must be refused")
-        except ValueError as e:
-            assert str(e)
-    assert exams_watch.hundred(24, 30) == 80.0 and exams_watch.hundred(0, 0) == 0.0
-
-
 def test_a_midterm_mark_lowers_what_a_course_can_reach_until_the_coursework_total_takes_over():
     """The calculator knows each course's midterm: 24 of 30 means 94 at best; the coursework total (out of 60) then
     replaces it. A mark entered by hand wins over the site's; removing it brings the site's back; a course with no mark
@@ -1491,111 +941,49 @@ def test_a_midterm_mark_lowers_what_a_course_can_reach_until_the_coursework_tota
         assert exams_watch.clear_manual("Beta Course") and not exams_watch.clear_manual("Beta Course")
         exams_watch.apply_to_gpa()
         assert "midterm" not in gpa.load()["courses"]["Beta Course"], "removed: no limit again"
-        text = __import__("uninotifier.gpa_ui", fromlist=["x"])._coursework_lines(
-            {**gpa.new_course(), "midterm": {"got": 24.0, "out_of": 30.0}})
-        assert any("Midterm:* 24 / 30 (80 / 100)" in line for line in text) and any("Best possible:* 94" in line for line in text)
+        assert exams_watch.hundred(24, 30) == 80.0 and exams_watch.hundred(0, 0) == 0.0
     finally:
         gpa.STATE_FILE = keep_file
         exams_watch.STATE_FILE.unlink(missing_ok=True)
 
 
-def test_the_midterm_watch_screens_show_every_course_and_take_a_mark_by_hand():
-    """The summary lists each course (timetable order) with its mark, the mark out of 100 and the best possible, or
-    'waiting'; it has the switch, ✍️ and 🔄; the marks drop-down sets a mark out of 30, removes it, or asks for a typed
-    figure; a typed mark is used (and the calculator told); Back and Main Menu are on every screen."""
-    from uninotifier import exams_watch, gpa, portal, schedule
-    from uninotifier.bot import chat, exams_flow
-    keep = (portal.credentials, schedule.sort_courses, gpa.STATE_FILE, chat.send_view, chat.edit_view, chat.answer)
-    gpa.STATE_FILE = Path(tempfile.mkdtemp(prefix="uninotifier-mid-")) / "gpa.json"
-    sent, edits = [], []
-    portal.credentials = lambda: ("209900001", "pw")
-    schedule.sort_courses = lambda names, name=lambda x: x: sorted(names)
-    chat.send_view = lambda text, rows: sent.append((text, rows))
-    chat.edit_view = lambda mid, text, rows: edits.append((text, rows))
-    chat.answer = lambda *a, **k: None
-    exams_watch.STATE_FILE.unlink(missing_ok=True)
-    try:
-        exams_watch.save({"courses": {"Alpha Course": {"overview": "24.00", "items": {}, "mark": {"got": 24.0, "out_of": 30.0, "exam": "M"}},
-                                      "Beta Course": {"overview": "-", "items": {}}}})
-        text, rows = exams_flow.view_status()
-        assert text.startswith("📝 *Midterm Watch*") and "🟢 *On*" in text
-        assert "✅ *1. Alpha Course*" in text and "24 / 30 · 80 / 100 · best possible 94" in text.replace("\x00", "")
-        assert "⏳ *2. Beta Course*" in text and "waiting for the mark" in text
-        callbacks = [b["callback_data"] for row in rows for b in row]
-        assert callbacks == ["mid:check", "mid:off", "mid:set", "academic", "menu"], callbacks
-        cb = lambda action, message_id=7: exams_flow.handle_callback({"id": "x", "data": action}, action, message_id)
-        cb("mid:off")
-        assert not exams_watch.enabled() and "⏸️ *Off*" in edits[-1][0] and "mid:on" in str(edits[-1][1])
-        cb("mid:on")
-        assert exams_watch.enabled() and "🟢 *On*" in edits[-1][0]
-        cb("mid:set")
-        assert edits[-1][0].startswith("✍️ *Add / Change a Mark*") and [b["callback_data"] for b in edits[-1][1][-1]] == ["mid:status", "menu"]
-        cb("mid:s:1:18")                                         # Beta: 18 out of 30 from the drop-down
-        assert exams_watch.effective(exams_watch.load(), "Beta Course")["got"] == 18.0
-        assert gpa.load()["courses"] == {} or True
-        cb("mid:s:1:t")                                          # Beta: type another figure
-        assert exams_flow._wait == {"course": "Beta Course"} and edits[-1][0].startswith("✍️ *Mark for Beta Course*")
-        assert edits[-1][1][-1][0]["callback_data"] == "cancel:mid:status"
-        assert exams_flow.handle_text("nonsense") and exams_flow._wait, "an unusable answer keeps the question open"
-        assert exams_flow.handle_text("20/25") and exams_flow._wait is None
-        mark = exams_watch.effective(exams_watch.load(), "Beta Course")
-        assert (mark["got"], mark["out_of"], mark["source"]) == (20.0, 25.0, "you")
-        assert "20 / 25 · 80 / 100" in sent[-1][0] and "added by you" in sent[-1][0]
-        assert exams_flow.handle_text("hello") is False, "nothing is being asked: not an answer"
-        cb("mid:s:1:x")                                          # remove it
-        assert exams_watch.effective(exams_watch.load(), "Beta Course") is None
-        cb("mid:s:9:5")                                          # a course number that does not exist: back to the list
-        assert edits[-1][0].startswith("✍️ *Add / Change a Mark*")
-        portal.credentials = lambda: None
-        assert "portal" in exams_flow.view_status()[0].lower()
-    finally:
-        (portal.credentials, schedule.sort_courses, gpa.STATE_FILE, chat.send_view, chat.edit_view, chat.answer) = keep
-        exams_flow._wait = None
-        exams_watch.STATE_FILE.unlink(missing_ok=True)
-
-
 def test_a_new_midterm_mark_message_has_the_mark_out_of_100_the_best_possible_and_a_picture():
     """The message: the mark itself (24 / 30), out of 100 (80 / 100), the most the course can reach (94), and — when
-    you entered one yourself — that yours is in use; it goes with the picture of the grade page and the buttons
-    📊 All Courses / 🌐 Open Exams Site; without a picture it still goes (as text)."""
-    from uninotifier import exams, exams_watch, gpa, notifier
+    you entered one yourself — that yours is in use; the picture of the grade page goes beside it, taken only when
+    the message is sent; without a picture it still goes. The phone opens the course's page on the exams site."""
+    from uninotifier import exams, exams_watch, feed, gpa, notifier
     from uninotifier.bot import exams_flow
-    keep = (exams.screenshots, notifier.send_png_file, notifier.send_message, gpa.STATE_FILE)
+    keep = (exams.screenshots, notifier.send_message, feed.record, gpa.STATE_FILE)
     gpa.STATE_FILE = Path(tempfile.mkdtemp(prefix="uninotifier-mid-")) / "gpa.json"
-    files, texts = [], []
-    notifier.send_png_file = lambda token, chat_id, png, name, caption="", url=None, rows=None: files.append((png, name, caption, rows)) or True
-    notifier.send_message = lambda token, chat_id, text, rows=None, **k: texts.append((text, rows)) or True
+    texts, recorded, taken = [], [], []
+    notifier.send_message = lambda text, picture=None: texts.append((text, picture() if callable(picture) else picture)) or True
+    feed.record = lambda kind, text, url=None, extra=None: recorded.append((kind, url)) or True
     exams_watch.STATE_FILE.unlink(missing_ok=True)
     item = {"course": "Alpha Course", "exam": "Midterm exam", "was": None, "now": "24.00", "mark": "24 / 30 (80%)", "got": 24.0,
             "out_of": 30.0, "url": "https://exams.example/q", "course_url": "https://exams.example/c"}
     state = {"courses": {"Alpha Course": {"overview": "24.00", "items": {}, "mark": {"got": 24.0, "out_of": 30.0, "exam": "M"}}}}
     try:
-        exams.screenshots = lambda *a: [b"\x89PNG-grades"]
-        assert exams_flow._notify(item, state, ("209900001", "pw")) and not texts
-        png, name, caption, rows = files[-1]
-        assert png == b"\x89PNG-grades" and name.endswith(".png")
+        exams.screenshots = lambda *a: taken.append(a) or [b"\x89PNG-grades"]
+        assert exams_flow._notify(item, state, ("209900001", "pw"))
+        caption, png = texts[-1]
+        assert png == b"\x89PNG-grades" and taken[-1][-1] == "https://exams.example/c"
         assert "🏆 *Mark:* *24 / 30 (80%)*" in caption and "💯 *Out of 100:* *80 / 100*" in caption
         assert "🔝 *Best possible in the course:* *94*" in caption and "entered" not in caption
-        assert rows[0][0] == {"text": "📊 All Courses", "callback_data": "mid:status"}
-        assert rows[1][0] == {"text": "🌐 Open Exams Site", "url": "https://exams.example/c"}
+        assert recorded[-1] == ("grade", "https://exams.example/c")
         exams_watch.set_manual("Alpha Course", 25.0, 30.0)
         mine = {**state, "manual": exams_watch.load()["manual"]}
         exams.screenshots = lambda *a: []
-        assert exams_flow._notify(item, mine, ("209900001", "pw")) and texts, "no picture: the message still goes"
-        assert "You entered 25 / 30 yourself" in texts[-1][0] and "*94*" not in texts[-1][0] and "*95*" in texts[-1][0]
+        assert exams_flow._notify(item, mine, ("209900001", "pw")), "no picture: the message still goes"
+        text, png = texts[-1]
+        assert png is None and "You entered 25 / 30 yourself" in text and "*94*" not in text and "*95*" in text
     finally:
-        exams.screenshots, notifier.send_png_file, notifier.send_message, gpa.STATE_FILE = keep
+        exams.screenshots, notifier.send_message, feed.record, gpa.STATE_FILE = keep
         exams_watch.STATE_FILE.unlink(missing_ok=True)
 
 
-def test_the_midterm_watch_is_part_of_the_hub_and_its_notification_stays_put():
-    """The hub lists 📝 Midterm Watch beside 🏁 Finals Watch; /midterms opens it; pressing 📊 All Courses under a
-    notification opens the summary below it (the notification is not taken away); the watch is off when switched off."""
+def test_the_midterm_watch_can_be_switched_off_and_on():
+    """Midterm Watch is on by default and looks when it is due; switched off it never looks; on again, it does."""
     from uninotifier import exams_watch
-    from uninotifier.bot import app, views
-    text, rows = views.view_academic()
-    assert "Midterm Watch" in text and ["mid:status", "finals:status"] == [b["callback_data"] for b in rows[1]]
-    assert "mid:status" in app.NOTIFICATION_BUTTONS
     exams_watch.STATE_FILE.unlink(missing_ok=True)
     try:
         assert exams_watch.enabled() and exams_watch.due()
@@ -1604,37 +992,6 @@ def test_the_midterm_watch_is_part_of_the_hub_and_its_notification_stays_put():
         exams_watch.set_enabled(True)
         assert exams_watch.due()
     finally:
-        exams_watch.STATE_FILE.unlink(missing_ok=True)
-
-
-def test_the_midterm_screens_build_valid_slack_blocks():
-    """In Slack the screens are real blocks Slack accepts: every course a line with a drop-down (marks out of 30, remove, type
-    another), no block id twice, a drop-down within Slack's 100 options, Back and Main Menu at the end."""
-    import json
-    from uninotifier import exams_watch, portal, schedule, slack
-    from uninotifier.bot import exams_flow
-    from uninotifier import gpa
-    keep = (portal.credentials, schedule.sort_courses, slack.mode, gpa.STATE_FILE)
-    gpa.STATE_FILE = Path(tempfile.mkdtemp(prefix="uninotifier-mid-")) / "gpa.json"
-    portal.credentials = lambda: ("209900001", "pw")
-    schedule.sort_courses = lambda names, name=lambda x: x: sorted(names)
-    slack.mode = lambda: "slack"
-    exams_watch.STATE_FILE.unlink(missing_ok=True)
-    try:
-        exams_watch.save({"courses": {"Alpha Course": {"overview": "24.00", "items": {}, "mark": {"got": 24.0, "out_of": 30.0, "exam": "M"}},
-                                      "Beta Course": {"overview": "-", "items": {}}}})
-        for view in (exams_flow.view_status(), exams_flow.view_set()):
-            blocks = slack.blocks(view[0], view[1], live=True)
-            ids = [b.get("block_id") for container in blocks for b in container.get("blocks", [container]) if b.get("block_id")]
-            assert len(ids) == len(set(ids)), "a block id twice makes Slack refuse the whole message"
-            assert json.dumps(blocks), "serialisable"
-        text, rows = exams_flow.view_set()
-        selects = [b["line"] for row in rows for b in row if b.get("line")]
-        assert len(selects) == 2 and all(len(s["options"]) <= 100 for s in selects)
-        assert selects[0]["options"][0] == ["Remove my mark", "mid:s:0:x"] and selects[0]["options"][-1][1] == "mid:s:0:t"
-        assert [b["callback_data"] for b in rows[-1]] == ["mid:status", "menu"]
-    finally:
-        portal.credentials, schedule.sort_courses, slack.mode, gpa.STATE_FILE = keep
         exams_watch.STATE_FILE.unlink(missing_ok=True)
 
 
@@ -1676,54 +1033,6 @@ def test_notifications_do_not_say_when_they_were_detected_or_their_status():
     assert "*Course:*" in media.build_item_message(item, deadline) and "Opens" in media.build_item_message(item, deadline)
 
 
-def test_finals_watch_has_the_look_of_midterm_watch_and_no_edit_button():
-    """The Finals Watch screen: a numbered list like Midterm Watch (a published grade ✅/❌ with its figure out of 100, a
-    waiting one ⏳), the switch, Check Grades Now — and nothing to edit a grade by hand (they come from the portal)."""
-    from uninotifier import finals
-    from uninotifier.bot import finals_flow
-    state = {"term": "T", "published": 1, "total": 3, "complete": False, "courses": [
-        {"code": "2", "name": "Mike", "hours": 3, "mark": None}, {"code": "1", "name": "Zulu", "hours": 3, "mark": 45},
-        {"code": "3", "name": "Alpha", "hours": 3, "mark": 80}]}
-    lines = finals.grades_lines(state)
-    assert lines[2:] == ["❌ *1. Zulu*", "45 / 100 · below the 50 pass mark", "", "✅ *2. Alpha*", "80 / 100 · passed", "",
-                         "⏳ *3. Mike*", "not published yet"], lines      # published first, each in the timetable's order
-    text = finals.status_text({**state, "enabled": False, "last_check": 0, "failure_notice": 0, "seen": {}})
-    assert text.startswith("🏁 *Finals Watch*") and "⏸️ *Off*" in text
-    rows = finals_flow.finals_status_view()[1]
-    labels = [b["text"] for row in rows for b in row]
-    assert not any("Edit" in label or "Change" in label for label in labels), labels
-    assert [b["callback_data"] for b in rows[-1]] == ["academic", "menu"]
-
-
-def test_a_full_reminders_screen_fits_in_one_slack_message():
-    """Slack refused the Upcoming Tasks screen (msg_too_long) once nine reminders with long Arabic notes made
-    it ~3500 characters, though Telegram would take 4096: in Slack the screen keeps to a smaller budget,
-    drops whole reminders from the end and says how many are left."""
-    from uninotifier import reminders, tasks
-    from uninotifier.bot import chat, views
-
-    note = ("امتحان منتصف الفصل — مادة تجريبية — 100100\nالسبت 28-11-2026، من الساعة 10:00 إلى 10:50\n"
-            "القاعات حسب الجدول المنشور: " + "، ".join(str(9100 + n) for n in range(8))
-            + "\nتأكد من قاعة شعبتك. بعده مباشرة امتحان مادة أخرى الساعة 11:00.")
-    items = [{"id": n, "note": note, "course": "Sample Course", "due": 1900000000 + n, "message_id": None}
-             for n in range(1, 10)]
-    keep = (reminders.pending, tasks.open_tasks, chat.load_state, views.slack.mode)
-    try:
-        reminders.pending = lambda now=None: list(items)
-        tasks.open_tasks = lambda state, now: []
-        chat.load_state = lambda: {}
-        views.slack.mode = lambda: "slack"
-        text, rows = views.view_tasks()
-        shown = text.count("📝")
-        assert len(text) <= views.SLACK_SCREEN_BUDGET + 200, len(text)
-        assert 1 <= shown < 9 and f"… and {9 - shown} more" in text, (shown, text[-200:])
-        views.slack.mode = lambda: "telegram"
-        text, rows = views.view_tasks()
-        assert text.count("📝") == 9 and "more —" not in text, "Telegram keeps its larger budget"
-    finally:
-        reminders.pending, tasks.open_tasks, chat.load_state, views.slack.mode = keep
-
-
 def test_an_exam_reminder_is_one_reminder_that_tells_three_times():
     """A note that speaks of an exam, a midterm or a quiz is kept once but is told 24 hours before, 1 hour before
     and when it starts — each notice once; a reminder set late has no notice whose time had passed; a bot that was
@@ -1742,46 +1051,46 @@ def test_an_exam_reminder_is_one_reminder_that_tells_three_times():
     item = {"id": 7, "note": "امتحان جبر خطي\nالقاعات: 9134", "due": due, "course": "Linear Algebra (1)",
             "created": due - 5 * 86400, "message_id": None}
     plain = {"id": 8, "note": "call the doctor", "due": due, "created": due - 5 * 86400}
+    from uninotifier import feed
     sent = []
-    keep = (reminders.CLAIM_DIR, reminders.load, notifier.send_message)
+    keep = (reminders.CLAIM_DIR, reminders.load, notifier.send_message, feed.record)
     with tempfile.TemporaryDirectory() as tmp:
         try:
             reminders.CLAIM_DIR = Path(tmp)
             reminders.load = lambda: {"next_id": 9, "items": [dict(item), dict(plain)]}
-            notifier.send_message = lambda token, chat, text, rows=None, reply_to=None: sent.append((text, rows)) or True
+            notifier.send_message = lambda text, picture=None: sent.append((text, None)) or True
+            feed.record = lambda kind, text, url=None, extra=None: True
 
-            assert reminders.send_due("t", "c", due - 25 * hour) == 0, "nothing is due yet"
-            assert reminders.send_due("t", "c", due - 24 * hour) == 1 and "24 hours to go" in sent[-1][0]
-            assert reminders.send_due("t", "c", due - 24 * hour + 60) == 0, "the same notice is not sent twice"
-            assert not any("Snooze" in b["text"] for row in sent[-1][1] for b in row), "no Done on an early notice"
-            assert reminders.send_due("t", "c", due - hour) == 1 and "1 hour to go" in sent[-1][0]
-            assert reminders.send_due("t", "c", due - 600) == 0
-            assert reminders.send_due("t", "c", due) == 2          # the exam's third notice and the plain reminder
+            assert reminders.send_due(due - 25 * hour) == 0, "nothing is due yet"
+            assert reminders.send_due(due - 24 * hour) == 1 and "24 hours to go" in sent[-1][0]
+            assert reminders.send_due(due - 24 * hour + 60) == 0, "the same notice is not sent twice"
+            assert reminders.send_due(due - hour) == 1 and "1 hour to go" in sent[-1][0]
+            assert reminders.send_due(due - 600) == 0
+            assert reminders.send_due(due) == 2          # the exam's third notice and the plain reminder
             assert any("starting now" in text for text, _ in sent)
-            assert any("Snooze" in b["text"] for row in sent[-2][1] + sent[-1][1] for b in row), "the last one has them"
             assert sum("call the doctor" in text for text, _ in sent) == 1 and len(sent) == 4, [t[:30] for t, _ in sent]
-            assert reminders.send_due("t", "c", due + 3600) == 0
+            assert reminders.send_due(due + 3600) == 0
             assert reminders.delivered(item), "after the last notice it is a delivered reminder"
 
             # a bot that was off: only the latest due notice goes out, the earlier ones are skipped
             sent.clear()
             late = {**item, "id": 11}
             reminders.load = lambda: {"next_id": 12, "items": [dict(late)]}
-            assert reminders.send_due("t", "c", due - 30 * 60) == 1 and "1 hour to go" in sent[0][0]
-            assert reminders.send_due("t", "c", due - 29 * 60) == 0, "the 24 h notice is not told afterwards"
+            assert reminders.send_due(due - 30 * 60) == 1 and "1 hour to go" in sent[0][0]
+            assert reminders.send_due(due - 29 * 60) == 0, "the 24 h notice is not told afterwards"
 
             # an exam reminder sent whole before notices existed (its plain marker is there): nothing early follows
             sent.clear()
             old = {**item, "id": 13, "created": due - 5 * 86400}
             (Path(tmp) / f"{reminders._key(old)}.sent").write_text("", encoding="utf-8")
             reminders.load = lambda: {"next_id": 14, "items": [dict(old)]}
-            assert reminders.send_due("t", "c", due + 3 * 86400) == 0 and not sent, "an old, delivered reminder is quiet"
+            assert reminders.send_due(due + 3 * 86400) == 0 and not sent, "an old, delivered reminder is quiet"
 
             # set 10 hours before: no 24 h notice at all, the 1 h one still comes
             sent.clear()
             soon = {**item, "id": 12, "created": due - 10 * hour}
             reminders.load = lambda: {"next_id": 13, "items": [dict(soon)]}
-            assert reminders.send_due("t", "c", due - 9 * hour) == 0, "no '24 hours to go' for an exam set 10 hours ahead"
-            assert reminders.send_due("t", "c", due - hour) == 1 and "1 hour to go" in sent[0][0]
+            assert reminders.send_due(due - 9 * hour) == 0, "no '24 hours to go' for an exam set 10 hours ahead"
+            assert reminders.send_due(due - hour) == 1 and "1 hour to go" in sent[0][0]
         finally:
-            reminders.CLAIM_DIR, reminders.load, notifier.send_message = keep
+            reminders.CLAIM_DIR, reminders.load, notifier.send_message, feed.record = keep

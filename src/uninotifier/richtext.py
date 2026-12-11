@@ -1,5 +1,5 @@
 """
-Portal HTML -> Telegram text.
+Portal HTML -> the text of a message (light Markdown).
 
 Labels, section descriptions, activity descriptions, pages and forum posts
 arrive as HTML. They are turned into readable legacy-Markdown text (headings
@@ -95,7 +95,7 @@ def _walk(el, out: list[str], ordered: list[int]) -> None:
 
 
 def to_text(html: str) -> str:
-    """Formatted Telegram (legacy Markdown) text of an HTML fragment."""
+    """Light Markdown text (*bold*, _italic_) of an HTML fragment."""
     root = _parse(html)
     if root is None:
         return ""

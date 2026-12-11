@@ -1,6 +1,6 @@
 """
 The registration portal's pages, read: pure functions from what a page shows (its tables, its
-text, its HTML) to data and to the lines of a message — the transcript's semesters, the balance,
+text, its HTML) to data — the transcript's semesters, the balance,
 this term's results, the home page's timetable, the figures a page states. No browser, no
 network, no files: portal.py opens the pages and hands them here.
 
@@ -12,9 +12,6 @@ column title.
 
 import re
 from datetime import date
-
-from uninotifier import transcript
-from uninotifier.notifier import escape_md
 
 _NUM = r"(-?\d[\d,]*(?:\.\d+)?)"
 
@@ -51,10 +48,6 @@ def english_status(raw: str) -> str:
 TIMETABLE_COLUMNS = {"رمز المقرر": "code", "اسم المقرر": "name", "الشعبة": "section",
                      "النشاط": "activity", "قاعة": "room", "الوقت": "time"}
 
-
-MAX_TABLE_ROWS = 80          # rows sent as text; the screenshot has the rest
-
-
 def clean_tables(raw: list[list[list[str]]]) -> list[list[list[str]]]:
     """Keep real data tables: at least two rows and two columns of content,
     no row entirely empty."""
@@ -81,36 +74,7 @@ def find_figures(text: str) -> dict[str, float]:
                 break
     return found
 
-
-def table_lines(tables: list[list[list[str]]], limit: int = MAX_TABLE_ROWS,
-                translate: bool = False) -> list[str]:
-    """Plain 'cell | cell | cell' lines (Markdown-escaped); the first row of
-    each table is its header, translated to English with translate=True. A
-    blank line separates tables; output stops after `limit` rows."""
-    lines, used = [], 0
-    for table in tables:
-        for n, row in enumerate(table):
-            if used >= limit:
-                lines.append(f"… {sum(len(t) for t in tables) - used} more rows — see the screenshot")
-                return lines
-            cells = [HEADER_NAMES.get(c, c) if translate and n == 0 else c for c in row if c]
-            text = escape_md(" | ".join(cells))
-            lines.append(f"*{text}*" if n == 0 else text)
-            used += 1
-        lines.append("")
-    return lines
-
-
 TERM_NAMES = {"الأول": "First semester", "الثاني": "Second semester", "الصيفي": "Summer semester"}
-
-
-HEADER_NAMES = {"رمز المقرر": "Code", "اسم المقرر": "Course", "النشاط": "Activity", "الحالة": "Status",
-                "العلامة": "Mark", "ناجح؟": "Passed", "ناجح": "Passed", "عدد الساعات المعتمدة": "Hours",
-                "الفصل الدراسي": "Semester", "الرصيد": "Balance", "التخصص": "Major"}
-
-
-NO_RESULTS = re.compile(r"لا\s*يوجد\s*(?:نتائج|بيانات)")
-
 
 def english_term(legend: str) -> str:
     """'الفصل الثاني 2025/2026 20252' -> 'Second semester 2025/2026'."""
@@ -205,12 +169,6 @@ def passed_hours(semesters: list[dict]) -> float:
                 hours[c["code"]] = c["hours"]
     return sum(hours.values())
 
-
-def transcript_lines(semesters: list[dict]) -> list[str]:
-    """The semester blocks (see transcript.py)."""
-    return transcript.blocks(semesters)
-
-
 def parse_balance(text: str, tables: list[list[list[str]]]) -> dict:
     """{"total": float|None (positive = owed / debit, negative = credit),
     "rows": [(term, hours, balance)]} from the financial record page."""
@@ -247,23 +205,6 @@ def parse_major(tables: list[list[list[str]]]) -> str | None:
                 return row[col].strip()
     return None
 
-
-def balance_lines(info: dict) -> list[str]:
-    lines = []
-    total = info["total"]
-    if total is not None:
-        side = "owed to the university (debit)" if total > 0 else "in your favour (credit)" if total < 0 else "settled"
-        lines.append(f"💰 *Total balance:* {abs(total):,.2f} JD — {side}".replace(".00", ""))
-    due = [(t, h, b) for t, h, b in info["rows"] if b]
-    for term, hours, amount in due:
-        lines.append(f"• {term}" + (f" · {hours:g}h" if hours else "") + f" · {amount:,.2f} JD".replace(".00", ""))
-    if info["rows"] and not due:
-        lines.append("• Every semester shows a zero balance.")
-    elif due and len(due) < len(info["rows"]):
-        lines.append("• All other semesters: 0 JD")
-    return lines
-
-
 def parse_results(grids: list[dict]) -> list[dict]:
     """The rows of the course-results table — [{"code", "name", "activity",
     "status", "mark" (float|None), "passed" (True/False/None)}] — found by its
@@ -288,22 +229,6 @@ def parse_results(grids: list[dict]) -> list[dict]:
                 "passed": True if passed == "\u2713" else False if passed == "\u2717" else None})
         return rows
     return []
-
-
-def results_lines(raw: dict, tables: list[list[list[str]]], rows: list[dict] | None = None) -> list[str]:
-    term = english_term(raw.get("term", "")) if raw.get("term") else "this semester"
-    if rows:
-        lines = [f"📅 *{term}*"]
-        for r in rows:
-            mark = f"{r['mark']:g}" if r["mark"] is not None else "—"
-            verdict = "" if r["mark"] is None else (" ✅" if r["passed"] is not False and r["mark"] >= 50 else " ❌")
-            lines.append(f"• {escape_md(r['code'])} {escape_md(r['name'])}"
-                         + (f" ({escape_md(r['activity'])})" if r["activity"] else "") + f" · {mark}{verdict}")
-        return lines
-    if NO_RESULTS.search(raw.get("text", "")) and not any(len(t) > 1 and not NO_RESULTS.search(" ".join(t[1])) for t in tables):
-        return [f"ℹ️ No results are published yet for {term}.", "They appear here as the instructors release them."]
-    return [f"📅 *{term}*"] + table_lines(tables, translate=True)
-
 
 def timetable_rows(html: str) -> list[dict]:
     """The sections table of the portal's home page: [{"code", "name", "section", "activity",

@@ -1,8 +1,6 @@
-"""Updates in the app: the picture a message was sent with is kept beside it (the app has no chat to show it), each kind
-offers its own buttons, a problem of the bot is red, and an update is read when you tap it, not when Updates opens.
+"""Updates in the app: the picture a message was sent with is kept beside it, each kind offers its own buttons, a problem of the bot is red, and an update is read when you tap it, not when Updates opens.
 Everything here is invented."""
 
-import os
 import tempfile
 import time
 from pathlib import Path
@@ -13,44 +11,36 @@ PNG = b"\x89PNG\r\n\x1a\n" + b"invented-picture"
 
 
 class _Feed:
-    """The app alone (NOTIFY_VIA=app) with the feed and its pictures in a temporary folder; no network."""
+    """The feed and its pictures in a temporary folder; no network."""
 
     def __enter__(self):
-        from uninotifier import feed, telegram
+        from uninotifier import feed
         self.tmp = tempfile.TemporaryDirectory()
-        self.env = {n: os.environ.get(n) for n in ("NOTIFY_VIA", "WEB_APP")}
-        self.keep = (feed.FEED_FILE, feed.PICTURES, telegram.request)
+        self.keep = (feed.FEED_FILE, feed.PICTURES)
         feed.FEED_FILE, feed.PICTURES = Path(self.tmp.name) / "web_feed.json", Path(self.tmp.name) / "pictures"
-        telegram.request = lambda *a, **k: (_ for _ in ()).throw(AssertionError("no network"))
-        os.environ.update(NOTIFY_VIA="app", WEB_APP="true")
         return feed
 
     def __exit__(self, *exc):
-        from uninotifier import feed, telegram
-        feed.FEED_FILE, feed.PICTURES, telegram.request = self.keep
-        for name, value in self.env.items():
-            if value is None:
-                os.environ.pop(name, None)
-            else:
-                os.environ[name] = value
+        from uninotifier import feed
+        feed.FEED_FILE, feed.PICTURES = self.keep
         self.tmp.cleanup()
 
 
 def test_a_message_sent_with_a_picture_keeps_the_picture_for_the_app():
-    """A screenshot sent with a caption is kept with that entry; one sent alone right after its message joins that
-    message; only a real picture is kept, never twice on one entry, and it goes when its entry leaves the feed."""
+    """A message sent with its picture is kept with that entry; a picture sent alone right after its message joins
+    that message; only a real picture is kept, never twice on one entry, and it goes when its entry leaves the feed."""
     from uninotifier import notifier
     with _Feed() as feed:
-        assert notifier.send_png_file("0:app", "app", PNG, "page.png", "⚠️ *Moodle looks different*\n\nThe page changed.")
+        assert notifier.send_message("⚠️ *Moodle looks different*\n\nThe page changed.", PNG)
         entry = feed.recent(1)[0]
         assert entry["title"] == "Moodle looks different" and entry["picture"] == entry["id"] + ".png"
         assert feed.picture_path(entry["id"]).read_bytes() == PNG
-        assert notifier.send_message("0:app", "app", "📄 *New File*\n\nLecture 3")
-        assert notifier.send_png_file("0:app", "app", PNG, "file.png")                # the picture alone, after its message
+        assert notifier.send_message("📄 *New File*\n\nLecture 3")
+        assert notifier.send_message("", PNG)                                       # the picture alone, after its message
         assert feed.recent(1)[0]["title"] == "New File" and feed.recent(1)[0].get("picture")
         assert not feed.attach_picture(PNG), "an entry with a picture keeps its own"
-        assert notifier.send_message("0:app", "app", "📄 *Not a picture*\n\nx")
-        assert notifier.send_png_file("0:app", "app", b"<html>not a picture</html>", "x.png")
+        assert notifier.send_message("📄 *Not a picture*\n\nx")
+        assert notifier.send_message("", b"<html>not a picture</html>")
         assert not feed.recent(1)[0].get("picture")
         old = feed.recent(1)[0]
         assert not feed.attach_picture(PNG, now=time.time() + feed.ATTACH_WINDOW + 5), "too late to belong to it"
@@ -66,8 +56,7 @@ def test_a_message_sent_with_a_picture_keeps_the_picture_for_the_app():
 
 
 def test_a_problem_of_the_bot_is_an_alert_with_its_picture_and_red():
-    """A paused or app-only alert is kept first by the notifier (with its picture), then its sender keeps it as an
-    alert: one entry, the alert's kind, the picture kept, marked as bad news."""
+    """An alert is kept first by the notifier (with its picture), then its sender keeps it as an alert: one entry, the alert's kind, the picture kept, marked as bad news."""
     with _Feed() as feed:
         assert feed.add_message("other", "⚠️ *Your session ended*\n\nSign in again.", held=True, picture=PNG)
         assert feed.record("alert", "⚠️ *Your session ended*\n\nSign in again.", extra={"danger": True})

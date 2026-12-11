@@ -2,9 +2,9 @@
 Is everything set up? One command that checks the whole installation and says
 what to do next, in plain words:
 
-    .venv\\Scripts\\python -m uninotifier.doctor            all checks (asks Telegram who your bot is)
+    .venv\\Scripts\\python -m uninotifier.doctor            all checks
     .venv\\Scripts\\python -m uninotifier.doctor --offline  no network
-    .venv\\Scripts\\python -m uninotifier.doctor --send     ... and send yourself a test message
+    .venv\\Scripts\\python -m uninotifier.doctor --send     ... and send yourself a test message in the app
 
 Exit code 0 when nothing blocks the scheduled check and the bot, 1 otherwise.
 scripts/setup_tasks.ps1 runs it before registering the scheduled tasks.
@@ -80,7 +80,7 @@ def check_schedule(r: Report) -> None:
                        f"{lectures} weekly classes")
         elif schedule._portal_will_build():
             r.line(INFO, "Timetable: the bot reads it from the portal by itself, a few minutes after it starts "
-                         "(send /check to read it at once)")
+                         "(press Read from the portal in the app (Transcript & balance) to read it at once)")
         else:
             r.line(FAIL, "No timetable",
                    "put PORTAL_USERNAME and PORTAL_PASSWORD in .env (the bot then reads your timetable from "
@@ -109,7 +109,7 @@ def check_schedule(r: Report) -> None:
                        f"replace or delete them (notepad {name})")
     if not (paths.SCHEDULE_PDF.is_file() or paths.SCHEDULE_IMAGE.is_file()):
         r.line(INFO, f"No timetable picture in assets/ (optional: {paths.SCHEDULE_PDF.name} / {paths.SCHEDULE_IMAGE.name} "
-                     "are what the bot's Weekly Timetable button sends)")
+                     "are what the app's Timetable picture shows)")
 
 
 def check_archive(r: Report) -> None:
@@ -141,85 +141,14 @@ def check_browser(r: Report) -> None:
                ".venv\\Scripts\\pip install -r requirements.txt, then: .venv\\Scripts\\python -m playwright install chromium")
 
 
-def check_telegram(r: Report, send: bool) -> None:
-    import requests
-    token, chat = envcheck.value("TELEGRAM_BOT_TOKEN"), envcheck.value("TELEGRAM_CHAT_ID")
-    if not (token and chat):
-        r.line(INFO, "Telegram not checked (token or chat id missing above)")
-        return
-    api = f"https://api.telegram.org/bot{token}"
-    try:
-        me = requests.get(f"{api}/getMe", timeout=15).json()
-        if not me.get("ok"):
-            r.line(FAIL, "Telegram refused the bot token", "copy the token again from @BotFather (/mybots -> API Token)")
-            return
-        r.line(OK, f"Telegram bot: @{me['result'].get('username')}")
-        chat_info = requests.get(f"{api}/getChat", params={"chat_id": chat}, timeout=15).json()
-        if not chat_info.get("ok"):
-            r.line(FAIL, "The bot can't reach your chat yet",
-                   f"open t.me/{me['result'].get('username')} on Telegram and press Start, then run this again")
-            return
-        r.line(OK, "The bot can message you")
-        if send:
-            sent = requests.post(f"{api}/sendMessage", timeout=15, data={
-                "chat_id": chat, "text": "✅ UniNotifier is set up on this PC - this is a test message from the doctor."}).json()
-            r.line(OK if sent.get("ok") else FAIL, "Test message sent" if sent.get("ok") else
-                   f"Test message refused: {sent.get('description', '?')}")
-    except requests.RequestException as e:
-        from uninotifier import slack
-        if slack.active():
-            r.line(WARN, f"Couldn't reach Telegram ({e.__class__.__name__}) - your messages go to Slack meanwhile; "
-                         "the Telegram menus answer once Telegram is reachable")
-        elif internet_works():
-            r.line(FAIL, "Your internet works, but this network blocks Telegram - nothing can reach your phone",
-                   "some providers and routers block Telegram's address: try another network (a phone hotspot) "
-                   "to be sure, or turn on a VPN such as Cloudflare WARP (1.1.1.1) on this PC. Nothing is lost "
-                   "meanwhile: what could not be sent goes out once Telegram is reachable")
-        else:
-            r.line(WARN, f"Couldn't reach Telegram ({e.__class__.__name__}) - check the internet connection")
-
-
-def check_slack(r: Report, send: bool) -> None:
-    """Slack, when it is chosen (NOTIFY_VIA=slack) or set up: the token, and the conversation."""
-    import requests
-
-    from uninotifier import slack
-    found = slack.settings()
-    if slack.mode() != "slack" and not found:
-        return
-    if not found:
-        r.line(FAIL, "NOTIFY_VIA=slack, but Slack is not set up", "run .venv\\Scripts\\python -m uninotifier.setup --slack")
-        return
-    token, channel = found
-    try:
-        info = slack.who(token)
-        r.line(OK, f"Slack app in \"{info['team']}\"" + (" - your messages go to Slack" if slack.active() else
-                                                          " (not used: NOTIFY_VIA is telegram)"))
-        if send:
-            slack.post(token, channel, "✅ UniNotifier is set up on this PC - this is a test message from the doctor.")
-            r.line(OK, "Test message sent to Slack")
-    except slack.SlackError as e:
-        r.line(FAIL if slack.active() else WARN, f"Slack refused the app ({e})",
-               "run .venv\\Scripts\\python -m uninotifier.setup --slack again")
-    except requests.RequestException as e:
-        r.line(FAIL if slack.active() else WARN, f"Couldn't reach Slack ({e.__class__.__name__})",
-               "check the internet connection")
-
-
 def check_app(r: Report, send: bool) -> None:
-    """The app, when it is chosen (NOTIFY_VIA=app) or switched on (WEB_APP=true): its https name (to open it
-    anywhere), the devices paired, and which of them get notifications. Nothing here is a FAIL but the app being off
-    when it is the only way in: a device is paired after the bot runs, so the setup's own doctor run cannot have one."""
+    """The app, the one way in: its https name (to open it anywhere), the devices paired, and which of them get
+    notifications. Nothing here is a FAIL: a device is paired after the bot runs, so the setup's own doctor run cannot
+    have one."""
     from uninotifier.web import auth, push, server
-    alone = envcheck.app_only()
-    if not (alone or server.enabled()):
-        return
-    if not server.enabled():
-        r.line(FAIL, "NOTIFY_VIA=app, but the app is off", "run .venv\\Scripts\\python -m uninotifier.setup")
-        return
     host = server.public_host()
     if host:
-        r.line(OK, f"The app: https://{host}" + (" - your messages go to the app" if alone else ""))
+        r.line(OK, f"The app: https://{host}")
     else:
         r.line(WARN, "The app opens on this PC only (no tunnel yet: WEB_HOST is empty)",
                "run .venv\\Scripts\\python -m uninotifier.setup --app to open it from your phone anywhere")
@@ -231,32 +160,18 @@ def check_app(r: Report, send: bool) -> None:
     if paired:
         r.line(OK, f"{paired} device(s) paired with the app")
     else:
-        r.line(WARN if alone else INFO, "No device is paired with the app yet",
+        r.line(WARN, "No device is paired with the app yet",
                "run .venv\\Scripts\\python -m uninotifier.web pair and scan the code with your phone's camera")
     if notified:
         r.line(OK, f"{notified} device(s) get phone notifications")
     elif paired:
-        r.line(WARN if alone else INFO, "No device gets phone notifications yet",
+        r.line(WARN, "No device gets phone notifications yet",
                "in the app: Settings -> Notifications -> on (on an iPhone, open the app from the Home Screen first)")
-    if send and alone:
+    if send:
         from uninotifier import feed
         ok = feed.add("other", "UniNotifier is set up on this PC", "This is a test message from the doctor.")
         r.line(OK if ok else FAIL, "Test message sent to the app" if ok else "The test message could not be kept",
                "" if ok else "run this again in a minute: the app's file was busy")
-
-
-NEUTRAL_SITE = "https://elearning.zuj.edu.jo/"      # what the bot reads anyway: no other address is contacted
-
-
-def internet_works() -> bool:
-    """Whether this PC reaches the university's own site. Asked only once Telegram failed: when the
-    site answers and Telegram does not, it is the network that holds Telegram back, not the internet."""
-    import requests
-    try:
-        requests.head(NEUTRAL_SITE, timeout=10, allow_redirects=False)
-        return True
-    except requests.RequestException:
-        return False
 
 
 def check_state(r: Report) -> None:
@@ -346,11 +261,7 @@ def main(argv: list[str]) -> int:
     check_schedule(r)
     check_archive(r)
     check_browser(r)
-    if not offline:
-        if not envcheck.app_only():                  # the app alone: no chat to check
-            check_telegram(r, send)
-            check_slack(r, send)
-    check_app(r, send)
+    check_app(r, send and not offline)
     check_state(r)
     check_cambridge(r)
     check_tasks(r)

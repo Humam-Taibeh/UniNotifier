@@ -302,6 +302,37 @@ async function flip(name, on) {
   }
 }
 
+async function readRecord() {
+  /* Transcript & balance → Read from the portal. The portal may ask for a verification code: its sheet comes. */
+  if (app.busy.recordRead) return;
+  app.busy.recordRead = true;
+  render();
+  try {
+    const answer = await post("/api/record");
+    if (answer.ok) { notify(t("recordReadStarted")); watchCode(40); watchRecord(Date.now()); }
+    else if (answer.status !== 401) notify(answer.body.error || t("actionFailed"));
+  } catch (e) {
+    notify(t("offline"));
+  } finally {
+    app.busy.recordRead = false;
+    await loadTab("record");
+    render();
+  }
+}
+
+function watchRecord(started) {
+  /* While the portal is read: the record looked at again every few seconds (five minutes at most); then what depends
+     on the transcript (Grades, the degree plan) is read again too. */
+  setTimeout(async () => {
+    await loadTab("record");
+    const read = (app.record && app.record.reading) || {};
+    if (read.since && Date.now() - started < 5 * 60000) { render(); watchRecord(started); return; }
+    if (read.done && !read.error) notify(t("recordReadDone"));
+    await Promise.all(["grades", "plan", "degree"].map(loadTab));
+    render();
+  }, 4000);
+}
+
 async function reminderAction(payload, done) {
   try {
     const answer = await post("/api/reminders", payload);

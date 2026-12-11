@@ -16,19 +16,17 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 # The whole run lives in a throw-away home, set up BEFORE anything of the project is imported:
-# a made-up .env (your real one is never read, so no real token, password or id is even in
+# a made-up .env (your real one is never read, so no real password or id is even in
 # memory) and an empty data folder (your state is never read or written). Both are passed on
 # in the environment, so every child process a test starts is isolated the same way.
 _HOME = Path(tempfile.mkdtemp(prefix="uninotifier-test-home-"))
 (_HOME / ".env").write_text(
-    "TELEGRAM_BOT_TOKEN=123456:test-token\nTELEGRAM_CHAT_ID=42\nADMIN_USER_ID=42\n"
     "ZUJ_USERNAME=tester@example.invalid\nZUJ_PASSWORD=not-a-real-password\n"
     f"ARCHIVE_ROOT={_HOME / 'archive'}\n", encoding="utf-8")       # never the real Documents/University
-for _key in ("TELEGRAM_BOT_TOKEN", "TELEGRAM_CHAT_ID", "ADMIN_USER_ID", "ZUJ_USERNAME", "ZUJ_PASSWORD",
-             "PORTAL_USERNAME", "PORTAL_PASSWORD", "STUDENT_ID", "ARCHIVE_ROOT", "HEALTHCHECK_URL",
-             "BOT_HEALTHCHECK_URL", "BOT_POLL_TIMEOUT", "UNINOTIFIER_MANUAL", "CAMBRIDGE_ASSIGNMENTS_URL",
+for _key in ("ZUJ_USERNAME", "ZUJ_PASSWORD", "PORTAL_USERNAME", "PORTAL_PASSWORD", "STUDENT_ID", "ARCHIVE_ROOT",
+             "HEALTHCHECK_URL", "BOT_HEALTHCHECK_URL", "UNINOTIFIER_MANUAL", "CAMBRIDGE_ASSIGNMENTS_URL",
              "CAMBRIDGE_UNTIL", "CAMBRIDGE_EMAIL", "CAMBRIDGE_PASSWORD", "AUTO_CHECK_IN", "AUTO_MARK_DONE",
-             "NOTIFY_VIA", "SLACK_BOT_TOKEN", "SLACK_CHANNEL", "SLACK_APP_TOKEN", "SLACK_USER"):
+             "AUTO_REGISTER", "WEB_HOST", "WEB_PORT"):
     os.environ.pop(_key, None)                      # nothing inherited from a shell that loaded the real one
 # git gives a hook its own variables (GIT_DIR, GIT_INDEX_FILE, …, as `git rev-parse --local-env-vars`
 # lists them): a test that runs git in its throw-away folder would otherwise write into this repository
@@ -132,9 +130,7 @@ from uninotifier import reminders  # noqa: E402
 # real ones; a test that forgets to restore a path can't reach your data either.
 _REMINDER_TMP = Path(tempfile.mkdtemp(prefix="uninotifier-test-"))
 reminders.STATE_FILE = _REMINDER_TMP / "reminders.json"
-reminders.SOURCES_FILE = _REMINDER_TMP / "reminder_sources.json"
 reminders.CLAIM_DIR = _REMINDER_TMP / "reminders_sent"
-reminders.SHOTS_DIR = _REMINDER_TMP / "reminder_shots"
 gpa.STATE_FILE = _REMINDER_TMP / "gpa.json"
 finals.STATE_FILE = _REMINDER_TMP / "finals.json"
 lecturelinks.LINKS_FILE = _REMINDER_TMP / "lecture_links.json"
@@ -142,32 +138,17 @@ lectures.CLAIM_DIR = _REMINDER_TMP / "lecture_sent"
 lectures.STATE_FILE = _REMINDER_TMP / "saved_items.json"
 daily.CLAIM_DIR = _REMINDER_TMP / "daily_sent"
 
-# The fail-loud layer must never reach Telegram or the real files from a test: its messages
-# land in OUTBOX, its hold-back record, the bot's pulse and the schedule's last good copy
-# live in the temp folder.
-from uninotifier import access  # noqa: E402
+# The fail-loud layer must never reach a phone or the real files from a test: its messages
+# land in OUTBOX (its direct push, the fallback, sends nothing), its hold-back record, the bot's
+# pulse and the schedule's last good copy live in the temp folder.
 from uninotifier import failsafe  # noqa: E402
-from uninotifier import telegram  # noqa: E402
 from uninotifier import heartbeat  # noqa: E402
 
 failsafe.STATE_FILE = _REMINDER_TMP / "failsafe.json"
-failsafe._credentials = lambda: ("123456:test-token", "42")
 OUTBOX: list[str] = []
-failsafe.send = lambda token, chat, text, *a, **k: OUTBOX.append(text) or True
+failsafe.send = lambda text, *a, **k: OUTBOX.append(text) or True
+failsafe.fallback = lambda text: False
 heartbeat.FILE = _REMINDER_TMP / "bot_heartbeat.json"
-telegram.STATS_FILE = _REMINDER_TMP / "telegram_stats.json"
-from uninotifier import fileids  # noqa: E402
-
-fileids.STORE = _REMINDER_TMP / "file_ids.json"
-telegram.MIN_SEND_INTERVAL = 0
-
-
-def _no_network(url, **kwargs):
-    raise AssertionError(f"a test reached Telegram: {url.split('/bot')[0]} (patch telegram.post)")
-
-
-_REAL_POST = telegram.post
-telegram.post = _no_network          # no test may talk to the real Telegram
 
 from uninotifier import selfheal  # noqa: E402
 
@@ -185,7 +166,7 @@ schedule.LAST_GOOD_FILE = _REMINDER_TMP / "schedule.last_good.json"
 class _Package:
     """One handle on a package that is split into submodules (uninotifier.monitor,
     uninotifier.bot): reading or overriding a name reaches the submodule that defines
-    it, so a test can still say `monitor.DATA_FILE = …` or `bot.send_view = …` and the
+    it, so a test can still say `monitor.DATA_FILE = …` or `bot.start_check = …` and the
     code that uses the name sees the change. An imported name (is_authenticated) is
     overridden in every part that imported it; a name nobody has is an error."""
 
@@ -265,7 +246,7 @@ COURSE_PAGE = """<html><body><ul>
 
 def _failure_policy_checks(monitor):
     sent, saved = [], {"alerts": {}, "failures": {}}
-    monitor.send_telegram = lambda text, url=None, kind="other": sent.append(text) or True
+    monitor.send = lambda text, url=None, kind="other", picture=None: sent.append(text) or True
     monitor.save_data = lambda data: None
     needed = _package("uninotifier.monitor").ALERT_AFTER_FAILURES["network"]
     for _ in range(needed - 1):
@@ -439,8 +420,8 @@ def _approx(a, b, tol=1e-6):
 
 
 def _legacy_markdown_ok(text: str) -> bool:
-    """Telegram's legacy Markdown rejects a message with an unclosed * _ or `. Read left to right the
-    way Telegram does: a backslash escapes _ * ` [ outside a code span, inside one it is a letter."""
+    """A message's short Markdown (*bold*, _italic_, `code`) is whole: an unclosed * _ or ` would show in the app as
+    a stray mark. Read left to right: a backslash escapes _ * ` [ outside a code span, inside one it is a letter."""
     text = re.sub(r"(?<!\\)\[[^\]]*\]\([^)]*\)", "", text)            # [label](url): its underscores are the url's
     i, in_code, stars, unders = 0, False, 0, 0
     while i < len(text):
@@ -457,26 +438,6 @@ def _legacy_markdown_ok(text: str) -> bool:
             unders += 1
         i += 1
     return not in_code and stars % 2 == 0 and unders % 2 == 0
-
-
-OWNER_ID = "424242"
-
-
-def _tg(user_id=OWNER_ID, chat_id=OWNER_ID, chat_type="private", text=None, data=None, is_bot=False, **user_extra):
-    """An update the way Telegram sends it: a message (text) or a button press (data)."""
-    user = {"id": int(user_id), "is_bot": is_bot, "first_name": "T", **user_extra}
-    chat = {"id": int(chat_id), "type": chat_type}
-    if data is not None:
-        return {"update_id": 1, "callback_query": {"id": "cb", "from": user, "data": data,
-                                                    "message": {"message_id": 5, "chat": chat}}}
-    return {"update_id": 1, "message": {"message_id": 1, "from": user, "chat": chat, "text": text}}
-
-
-def _as_owner(bot):
-    """The bot and the access gate believe the owner is OWNER_ID; returns what to restore."""
-    keep = (bot.CHAT_ID, access.ADMIN_USER_ID)
-    bot.CHAT_ID, access.ADMIN_USER_ID = OWNER_ID, OWNER_ID
-    return keep
 
 
 def _fresh_failsafe():
@@ -725,10 +686,6 @@ def portal_sections():
     from uninotifier import portal
     return portal.SECTIONS
 
-
-# A reminder reading its post's words must never reach the portal from a test: no words.
-from uninotifier.bot import reminder_flow as _reminder_flow  # noqa: E402
-_reminder_flow.page_words = lambda url: ""
 
 # The midterm marks watch keeps its state in the temp folder too.
 from uninotifier import exams_watch as _exams_watch  # noqa: E402

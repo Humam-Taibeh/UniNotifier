@@ -1,6 +1,6 @@
 """
-Sends the notification of one forum discussion again — the full card with its picture and its
-📌 Add to Reminders button — for a post whose notification was missed or whose reminder was not made.
+Tells the app about one forum discussion again — the full update with its picture, and a line for an attachment that
+holds your mark — for a post whose update was missed.
 
 Run:  .venv\\Scripts\\python -m uninotifier.tools.resend_post "https://elearning.zuj.edu.jo/mod/forum/discuss.php?d=5464"
 """

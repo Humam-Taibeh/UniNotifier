@@ -52,7 +52,7 @@ def probe_due(item_id: str, now: float, manual: bool = False) -> bool:
     """Is it this archived file's turn to be asked whether the lecturer changed it? Each file is
     due once per FILE_PROBE_SECONDS, on a run slot fixed by the file's id: the files are spread
     evenly over the runs, nothing is stored, and a missed run only delays a file to its next turn.
-    A manual check (/check) asks about every file."""
+    A manual check asks about every file."""
     if manual:
         return True
     runs = max(1, round(config.FILE_PROBE_SECONDS / config.SCAN_SLOT_SECONDS))
@@ -528,8 +528,8 @@ def run_scan(saved: dict, notify_new: bool, mfa_handler=None) -> dict:
 
         link_changes = detect_lecture_links(browser, saved, content, artifacts, forum_posts)
 
-        # Keep the cookie file current: the Telegram bot's "Mark as Done"
-        # buttons reuse it without a browser.
+        # Keep the cookie file current: the app's Mark as done reuses it
+        # without a browser.
         if browser.started:
             browser.save_state()
         else:

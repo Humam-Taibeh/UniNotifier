@@ -62,7 +62,7 @@ def resume() -> bool:
     return True
 
 
-CLOCK_SLACK = 60                  # seconds: a clock set back a little right after a pause starts does not void it
+CLOCK_LEEWAY = 60                 # seconds: a clock set back a little right after a pause starts does not void it
 
 
 def paused(now: float | None = None) -> float | None:
@@ -75,7 +75,7 @@ def paused(now: float | None = None) -> float | None:
         return None
     if isinstance(until, bool) or not isinstance(until, (int, float)):
         return None
-    return float(until) if now < until <= now + PAUSE_LONGEST + CLOCK_SLACK else None
+    return float(until) if now < until <= now + PAUSE_LONGEST + CLOCK_LEEWAY else None
 
 
 def main(argv: list[str], say=print, now: float | None = None) -> int:

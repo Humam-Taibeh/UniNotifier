@@ -1,7 +1,7 @@
 # Security policy
 
-UniNotifier holds a student's university password, a Slack app's tokens (or a Telegram bot token) and
-live sign-in sessions. A flaw in how it handles them matters, so please report one **privately**.
+UniNotifier holds a student's university password, live sign-in sessions and the keys of the devices
+paired with its app. A flaw in how it handles them matters, so please report one **privately**.
 
 ## What is kept, where, and who sees it
 
@@ -35,26 +35,24 @@ you'd like to be.
 
 **In scope** — anything in this repository that could:
 
-- reveal a value from `.env` (in logs, Slack or Telegram messages, error alerts, the state backup or Git);
-- let someone other than the owner (`SLACK_USER` / `ADMIN_USER_ID`) make the bot answer, act, or reveal data;
+- reveal a value from `.env` (in logs, the app, phone notifications, error alerts, the state backup or Git);
+- let a device the owner did not pair open the app, make the bot act, or reveal data;
 - make the bot change something on a university site that the student did not switch on;
 - write files outside the archive folder (`ARCHIVE_ROOT`), e.g. through a crafted file name on Moodle;
-- run code or commands from content read on Moodle, the student portal, Cambridge One, Slack or Telegram;
+- run code or commands from content read on Moodle, the student portal, the exams site or Cambridge One;
 - push a session, cookie or password to a backup repository.
 
 **Out of scope** — please report these to their owners instead:
 
-- Moodle, the student portal, Microsoft sign-in, Slack, Telegram or Cambridge One themselves;
+- Moodle, the student portal, Microsoft sign-in, Tailscale or Cambridge One themselves;
 - a PC that is already compromised, or settings someone has shared on purpose.
 
 ## If you exposed your own secrets
 
 Act at once — it takes two minutes:
 
-- **Slack tokens** → [api.slack.com/apps](https://api.slack.com/apps) → your app: *OAuth & Permissions* →
-  **Revoke** / reinstall for a new `xoxb-` token, and *Basic Information → App-Level Tokens* → revoke and
-  generate a new `xapp-` one; then run `.venv\Scripts\python -m uninotifier.setup --slack`.
-- **Telegram bot token** → in Telegram, @BotFather → `/revoke` → your bot; put the new token in `.env`.
+- **A lost phone, or a device you no longer trust** → in the app, Settings → Devices → that device →
+  *Sign this device out*.
 - **University password** → change it on the university's Microsoft account page; update `.env`.
 - **healthchecks.io URL** → delete the check and create a new one; update `.env`.
 

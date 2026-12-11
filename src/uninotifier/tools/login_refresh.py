@@ -1,6 +1,6 @@
 """
 Run this by hand whenever monitor.py reports that it needs a fresh login
-(an "MFA required" alert on Telegram, or MFARequiredError in data/logs/monitor.log).
+(an "MFA required" alert in the app, or MFARequiredError in data/logs/monitor.log).
 
 It opens a real, visible browser window and walks through the university's
 Microsoft sign-in. If a second factor is requested, approve it yourself

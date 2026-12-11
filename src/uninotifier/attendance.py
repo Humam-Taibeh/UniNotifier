@@ -35,7 +35,7 @@ ASK_AGAIN_AT = (22, 0)                           # asked once more at 10 PM if t
 ASK_AGAIN_GAP_MINUTES = 30                       # half an hour after the first time: a late lecture's question is not repeated at once)
 ASK_TIMES = 2
 
-# attendance.json is changed by more than one of the bot's threads (the chat's answer workers, its clock, the web
+# attendance.json is changed by more than one of the bot's threads (its clock, the web
 # app's server): every change is one read-modify-write under `lock`, so two at once cannot lose one.
 lock = threading.RLock()
 
@@ -157,9 +157,6 @@ def status(course: str, kind: str, data: dict | None = None) -> dict:
     return {"count": used, "allowed": allowed, "left": max(left, 0), "state": state}
 
 
-LIMIT_CHOICES = (2, 3, 4, 5, 6)             # the limits offered by hand; the rule's own number is "auto"
-
-
 @_locked
 def set_limit(course: str, allowed: int | None) -> None:
     """The absences allowed in one course, set by you (the next one deprives); None goes back to the rule's own number."""
@@ -264,18 +261,6 @@ def state_text(info: dict) -> str:
     if info["state"] == "last":
         return "ONE absence left before *deprivation*"
     return f"{info['left']} left"
-
-
-@_locked
-def set_count(course: str, number: int) -> int:
-    """Make the course's absences `number` (earlier, undated ones are added or removed first)."""
-    number = max(int(number), 0)
-    while count(course) < number:
-        adjust(course, 1)
-    while count(course) > number:
-        adjust(course, -1)
-    return count(course)
-
 
 EARLIER = "earlier-"            # an absence from before the bot counted: kept as a count, with no date
 

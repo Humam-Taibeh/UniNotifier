@@ -1,6 +1,6 @@
 """
 The web app's server: a small threaded HTTP server inside the bot (Python's own http.server, no new package),
-listening on this PC only (127.0.0.1:WEB_PORT). It is on when WEB_APP=true in .env.
+listening on this PC only (127.0.0.1:WEB_PORT). It is the way in: always on while the bot runs.
 
   pages     a fixed list of files from web/static (STATIC): no path from a request ever reaches the disk.
   data      /api/... needs a paired device's session (auth.py); without one: 401, nothing else said.
@@ -66,7 +66,7 @@ SCREENS = {"/api/today": "today", "/api/inbox": "inbox", "/api/degree": "degree"
 ACTIONS = ("/api/settings", "/api/check", "/api/reminders", "/api/absences", "/api/finals-check",
            "/api/attend-day", "/api/marks", "/api/gpa-plan", "/api/guest", "/api/portal-code", "/api/signin", "/api/done", "/api/update",
            "/api/push/subscribe", "/api/push/unsubscribe", "/api/push/test", "/api/push/quiet",
-           "/api/push/chat", "/api/register")   # POST: web/actions.py
+           "/api/register", "/api/record")   # POST: web/actions.py
 FILES = {"/api/registration.png": ("registration", "image/png"),     # the registration page as the last look saw it
          "/api/photo": ("photo", ""),                               # your photo (its type read from its bytes)
          "/api/timetable.png": ("png", "image/png"),                # the weekly timetable (data.timetable_file)
@@ -89,10 +89,6 @@ PAIR_PAGE = """<!doctype html>
 <form method="post" action="/pair"><input type="hidden" name="code" value="{code}">
 <button class="btn primary" type="submit">Pair this device · اربط</button></form>
 </section></main></body></html>"""
-
-
-def enabled() -> bool:
-    return envcheck.value("WEB_APP").lower() == "true"
 
 
 def port() -> int:
@@ -256,7 +252,7 @@ class Handler(BaseHTTPRequestHandler):
                 except Exception as e:                # one unreadable file must not leave the app blank
                     log.exception("Web app: the %s data failed", screen)
                     failsafe.bug(f"bot:web-{screen}", f"The web app's {screen.title()} screen is failing", e,
-                                 "Slack still has everything; the app shows an error until it is fixed.")
+                                 "The rest of the app works; this screen shows an error until it is fixed.")
                     return self._json(500, {"error": "unavailable"})
                 if screen == "settings":                   # which of the devices listed is the one asking
                     payload = {**payload, "this_device": auth.session_id(self._token())}
@@ -372,7 +368,7 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(200, {"saved": True})
 
     def _act(self, path: str, request: dict, token: str | None = None) -> None:
-        from uninotifier.web import actions                 # the bot's own Settings and /check
+        from uninotifier.web import actions                 # the bot's own Settings and its actions
         try:
             if path == "/api/settings":
                 saved, note = actions.switch(request.get("name"), request.get("on"))
@@ -388,13 +384,13 @@ class Handler(BaseHTTPRequestHandler):
                 if path == "/api/push/unsubscribe":
                     push.unsubscribe(request.get("endpoint"))
                     return self._json(200, {"devices": push.devices()})
-                if path == "/api/push/chat":
-                    problem = push.set_chat_paused(request.get("on"))
-                    return self._json(400, {"error": problem}) if problem else self._json(200, actions.state())
                 if path == "/api/push/quiet":
                     problem = push.set_quiet(request.get("on"), request.get("from"), request.get("to"))
                     return self._json(400, {"error": problem}) if problem else self._json(200, actions.state())
                 return self._json(200, {"sent": push.test()})
+            if path == "/api/record":                   # Transcript & balance → Read from the portal
+                started, problem = actions.record_read()
+                return self._json(200, {"started": True}) if started else self._json(409, {"error": problem})
             if path == "/api/finals-check":
                 started, problem = actions.finals_check()
                 return self._json(200, {"started": True}) if started else self._json(409, {"error": problem})
@@ -471,7 +467,7 @@ class Handler(BaseHTTPRequestHandler):
         except Exception as e:
             known = next((p for p in ACTIONS if p == path), "an action")   # our own text in the log, never the request's
             log.exception("Web app: %s failed", known)
-            failsafe.bug("bot:web-action", f"The web app's {known} failed", e, "Use Slack for it until it is fixed.")
+            failsafe.bug("bot:web-action", f"The web app's {known} failed", e, "The rest of the app works.")
             return self._json(500, {"error": "unavailable"})
 
 
@@ -483,7 +479,7 @@ class Handler(BaseHTTPRequestHandler):
         except Exception as e:
             log.exception("Web app: the timetable %s failed", kind)
             failsafe.bug("bot:web-timetable", "The web app's timetable picture is failing", e,
-                         "The Weekly Timetable button on Slack still sends it.")
+                         "The timetable's PDF may still open.")
             return self._json(500, {"error": "unavailable"})
         if body is None:
             return self._json(404, {"error": "no timetable"})
@@ -610,7 +606,7 @@ class Server(ThreadingHTTPServer):
         if isinstance(exc, (ConnectionError, TimeoutError)):
             return                                    # the browser went away, or stayed silent: nothing to tell
         log.error("Web app: a request failed — %s", notifier.redact(f"{type(exc).__name__}: {exc}"))
-        failsafe.bug("bot:web-request", "A web app request failed", exc, "The app may show an error; Slack is not affected.")
+        failsafe.bug("bot:web-request", "A web app request failed", exc, "The app may show an error once.")
 
 
 def make_server(port_number: int | None = None) -> Server:
@@ -623,17 +619,20 @@ def loop() -> None:
         server = make_server(port())
     except OSError as e:
         log.warning("Web app: port %d is taken (%s) — set WEB_PORT in .env", port(), type(e).__name__)
+        failsafe.report("bot:web-port", "The app could not start: its port is taken",
+                        f"Port {port()} is used by another program. Set another WEB_PORT in .env and restart the bot.",
+                        wait=False)
         return
     log.info("Web app: on http://%s:%d", BIND, server.server_address[1])
     try:
         server.serve_forever()
     except Exception as e:
         log.exception("Web app failed")
-        failsafe.bug("bot:web", "The web app stopped", e, "Slack keeps working; restart the bot to bring the app back.")
+        failsafe.bug("bot:web", "The web app stopped", e, "Restart the bot to bring the app back.")
 
 
-def start() -> bool:
-    if not enabled():
-        return False
-    threading.Thread(target=loop, name="web", daemon=True).start()
-    return True
+def start() -> threading.Thread:
+    """The web thread, started; the bot's pulse watches it (bot/app.py: alive_beat)."""
+    thread = threading.Thread(target=loop, name="web", daemon=True)
+    thread.start()
+    return thread

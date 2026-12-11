@@ -73,28 +73,9 @@ def _mark(grade: str, top: float | None, percent: str = "") -> str:
     return text + (f" ({pct:g}%)" if pct is not None and top else "")
 
 
-DEFAULT_OUT_OF = 30.0                      # a midterm is out of 30 at the university: what a typed "24" is out of
-
-
 def hundred(got: float, out_of: float) -> float:
     """The mark as a figure out of 100: 24 of 30 -> 80."""
     return got / out_of * 100 if out_of else 0.0
-
-
-def parse_mark(text: str) -> tuple[float, float]:
-    """'24', '24/30', '24 of 30', '24 من 30' -> (24.0, 30.0). A bare number is out of DEFAULT_OUT_OF.
-    Raises ValueError with what to send instead."""
-    import re
-    numbers = re.findall(r"\d+(?:\.\d+)?", (text or "").translate(str.maketrans("٠١٢٣٤٥٦٧٨٩", "0123456789")))
-    if len(numbers) not in (1, 2):
-        raise ValueError("Send the mark, e.g. 24 (out of 30) or 24/25 (out of 25).")
-    got = float(numbers[0])
-    out_of = float(numbers[1]) if len(numbers) == 2 else DEFAULT_OUT_OF
-    if out_of <= 0 or out_of > 100:
-        raise ValueError("A midterm is out of 1 to 100 — e.g. 24/30.")
-    if got > out_of:
-        raise ValueError(f"{got:g} is more than {out_of:g} — send it as mark/out of, e.g. 24/30.")
-    return got, out_of
 
 
 def set_manual(course: str, got: float, out_of: float, now: float | None = None) -> None:

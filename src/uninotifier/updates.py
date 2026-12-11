@@ -46,7 +46,7 @@ _VISIBLE = re.compile(r"^(feat|fix|perf)(\(.+?\))?:\s*", re.I)
 
 
 class UpdateError(Exception):
-    """Why an update could not be done, in words for the chat."""
+    """Why an update could not be done, in words for the app."""
 
 
 # ---------------------------------------------------------------- git
@@ -115,12 +115,8 @@ def message(found: dict) -> str:
                 lines.append(f"… and {len(subjects) - SUBJECTS_SHOWN} more")
         else:
             lines += ["", "Small improvements under the hood."]
-    lines += ["", "⬇️ *Update Now* installs it and restarts the bot — about a minute. Your settings and data stay as they are."]
+    lines += ["", "Install it in the app's Settings: it restarts the bot, about a minute. Your settings and data stay as they are."]
     return "\n".join(lines)
-
-
-ROWS = [[{"text": "⬇️ Update Now", "callback_data": "update:now"},
-         {"text": "⏰ Later", "callback_data": "update:later"}]]
 
 
 # ---------------------------------------------------------------- the check
@@ -163,13 +159,13 @@ def due(now: float | None = None, state: dict | None = None) -> bool:
 
 
 def check(send, now: float | None = None, root: Path | None = None) -> dict | None:
-    """The daily look. `send(text, rows)` is called once per new version. Returns what was found."""
+    """The daily look. `send(text)` is called once per new version. Returns what was found."""
     now = time.time() if now is None else now
     state = load()
     found = look(root)
     state["checked"] = now
     if found and found["behind"] and state.get("told") != found["sha"]:
-        if send(message(found), ROWS):
+        if send(message(found)):
             state["told"] = state["offered"] = found["sha"]
             log.info("Update: told about %s (%d commits behind)", found["sha"][:7], found["behind"])
     _save(state)
@@ -184,8 +180,8 @@ def _save(state: dict) -> None:
 
 
 def offer(sha: str) -> None:
-    """The version an ⬇️ Update Now button stands for (the daily message, or /update): that one — the version
-    whose news you read — is what the press installs, never something pushed after it."""
+    """The version the app's Update now stands for (what its Settings showed): that one — the version whose news you
+    read — is what the press installs, never something pushed after it."""
     state = load()
     state["offered"] = sha
     _save(state)
@@ -234,7 +230,7 @@ def apply(root: Path | None = None, python: str | None = None, expected: str | N
     target = "@{u}"
     if expected:
         if _out("merge-base", "--is-ancestor", expected, "@{u}", root=root) is None:
-            raise UpdateError("the version I offered is no longer the one on GitHub — send /update to see the new one")
+            raise UpdateError("the version I offered is no longer the one on GitHub — look for the new version again in the app's Settings")
         target = expected
     if _out("rev-list", "--count", f"HEAD..{target}", root=root) == "0":
         return "Already on the newest version."

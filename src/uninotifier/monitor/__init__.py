@@ -3,11 +3,11 @@ UniNotifier — the unattended, scheduled entry point. It orchestrates:
 
   moodle.py    reads courses, the full content tree, activity indexes, deadlines,
                labels/descriptions, forum posts; ticks "Mark as done"
-  richtext.py  turns portal HTML into formatted Telegram text
+  richtext.py  turns portal HTML into the text of a message
   media.py     decides how each new item is handled and words the messages
   archive.py   downloads files into the per-course folder tree
   grades.py    looks for the student's number inside downloaded documents
-  notifier.py  Telegram delivery (Markdown, inline button, auto-retry)
+  notifier.py  keeps each message for the app (feed.py), and the phone is told
   schedule.py  lecture reminders from schedule.json
   gitsync.py   commits/pushes the state to its own private repository (optional)
   zuj_auth.py  Microsoft SSO login

@@ -19,9 +19,6 @@ def main(argv: list[str]) -> int:
     if argv[:1] != ["pair"]:
         print("Usage: python -m uninotifier.web pair")
         return 2
-    if not server.enabled():
-        print("The web app is off: add WEB_APP=true to .env and restart the bot first.")
-        return 1
     try:
         code = auth.new_pairing()
     except (auth.Unreadable, TimeoutError) as e:

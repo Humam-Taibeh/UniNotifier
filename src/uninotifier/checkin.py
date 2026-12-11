@@ -30,10 +30,10 @@ What you get, once per session:
   🚨 Check In by Hand       it could not be done for you — a password or QR code, no
                             "Present" choice, Moodle refused or did not record it, or
                             could not be read for TROUBLE_AFTER: why, the page it saw,
-                            and a button to the attendance page. It goes on watching, so
+                            and a link to the attendance page. It goes on watching, so
                             ✅ follows once you have checked in yourself.
   ℹ️ No Check-in Opened     an online lecture ended without check-in ever opening
-                            (sent silently).
+                            (no screenshot; kept in Updates, the phone is not told).
 
 A saved session that has expired starts a check, which signs in again. The bot runs this
 on its own thread; a monitor run is the fallback while the bot is down; claim files
@@ -51,7 +51,7 @@ from datetime import datetime, timedelta
 
 import requests
 
-from uninotifier import activities, archive, classtable, daily, failsafe, fileio, media, notifier, paths, probe, schedule
+from uninotifier import activities, classtable, daily, failsafe, fileio, media, notifier, paths, probe, schedule
 from uninotifier.httpctx import HttpContext
 from uninotifier.notifier import escape_md
 
@@ -77,8 +77,6 @@ KEEP_PAGES = 30
 TICK = 20                             # seconds between the bot thread's looks
 VIEWPORT, SCALE = {"width": 1100, "height": 900}, 2
 
-MANUAL_BUTTON = "✍️ Check In by Hand"
-OPEN_BUTTON = "📝 Open Attendance"
 LECTURE_NOTE = ("🤖 Auto check-in is on: I'll check you in as soon as your instructor opens it, "
                 "and send you the proof.")
 SESSKEY_RE = re.compile(r'sesskey(?:=|"\s*:\s*"|"\s+value=")([A-Za-z0-9]{6,})')
@@ -343,15 +341,15 @@ def screenshot(url: str, want: str | None = None) -> bytes | None:
         return None
 
 
-def _send(token: str, chat_id: str, text: str, rows: list, png: bytes | None, activity: dict,
-          silent: bool = False) -> bool:
-    sent = bool(png and len(text) <= notifier.CAPTION_LIMIT and notifier.send_png_file(
-        token, chat_id, png, f"{archive.safe_name(activity['course'], 'attendance')} - attendance.png",
-        text, rows=rows)) or bool(notifier.send_message(token, chat_id, text, rows=rows, silent=silent))
-    if sent and not silent:                              # the phone too (web app); a silent one stays silent there
-        from uninotifier import feed
-        link = next((b.get("url") for row in rows or [] for b in row if b.get("url")), None)   # e.g. Check In by hand
-        feed.record("other", text, link)
+def _send(text: str, png: bytes | None, activity: dict, silent: bool = False) -> bool:
+    """Told in the app, with the screenshot beside it and the attendance page as its link (Open). A silent one is kept
+    in Updates only: the phone is not told."""
+    from uninotifier import feed
+    if silent:
+        return feed.record("other", text, activity.get("url"), {"silent": True})
+    sent = notifier.send_message(text, png)
+    if sent:
+        feed.record("other", text, activity.get("url"))          # the phone told now; Open: the attendance page
     return sent
 
 
@@ -376,7 +374,7 @@ def failed_message(activity: dict, row: dict | None, reason: str, png: bool) -> 
     if row:
         lines.append(_session_line(row))
     lines += [f"❌ *Why:* {escape_md(reason[:1].upper() + reason[1:])}.", "",
-              f"⚠️ *Do it now:* tap *{MANUAL_BUTTON}* below and choose *Present* before check-in "
+              "⚠️ *Do it now:* open the attendance page (Open, below) and choose *Present* before check-in "
               "closes. I'll keep watching and confirm once Moodle shows you checked in."]
     if png:
         lines.append("📸 The page I saw is attached.")
@@ -389,14 +387,14 @@ def no_check_in_message(activity: dict, row: dict) -> str:
                       "If your instructor opens it later, check in yourself."])
 
 
-def report_recorded(token: str, chat_id: str, activity: dict, row: dict, key: str, by_me: bool = False) -> bool:
+def report_recorded(activity: dict, row: dict, key: str, by_me: bool = False) -> bool:
     if not daily.claim(f"{key}-done", pending=True):
         return False
     text = recorded_message(activity, row, by_me)
     png = screenshot(page_url(activity), f"{row['date']} {row['time']}")
     if png:
         text += "\n📸 Your row on Moodle's attendance page is attached."
-    if _send(token, chat_id, text, [[{"text": OPEN_BUTTON, "url": activity["url"]}]], png, activity):
+    if _send(text, png, activity):
         daily.confirm(f"{key}-done")
         log.info("Check-in: %s is recorded (%s) — sent", key, row["status"])
         return True
@@ -404,14 +402,14 @@ def report_recorded(token: str, chat_id: str, activity: dict, row: dict, key: st
     return False
 
 
-def report_failure(token: str, chat_id: str, activity: dict, row: dict | None, key: str, reason: str,
+def report_failure(activity: dict, row: dict | None, key: str, reason: str,
                    shot_url: str | None = None) -> bool:
     if not daily.claim(f"{key}-alerted", pending=True):
         return False
     want = f"{row['date']} {row['time']}" if row and not shot_url else None
     png = screenshot(shot_url or page_url(activity), want) if row else None
     text = failed_message(activity, row, reason, bool(png))
-    if _send(token, chat_id, text, [[{"text": MANUAL_BUTTON, "url": activity["url"]}]], png, activity):
+    if _send(text, png, activity):
         daily.confirm(f"{key}-alerted")
         log.warning("Check-in: %s failed (%s) — told you to check in by hand", key, reason)
         return True
@@ -441,17 +439,17 @@ def _sign_in(watch: Watch, now: float) -> None:
     log.info("Check-in: the saved session has expired — started a check to sign in again")
 
 
-def _trouble(token: str, chat_id: str, watch: Watch, activity: dict, key: str, row: dict | None,
+def _trouble(watch: Watch, activity: dict, key: str, row: dict | None,
              reason: str, now: float) -> None:
     since = watch.trouble.setdefault(key, now)
     log.info("Check-in: %s — %s", key, reason)
     if "expired" in reason:
         _sign_in(watch, now)
     if now - since >= TROUBLE_AFTER:
-        report_failure(token, chat_id, activity, row, key, reason)
+        report_failure(activity, row, key, reason)
 
 
-def attempt(token: str, chat_id: str, watch: Watch, http, activity: dict, row: dict, key: str,
+def attempt(watch: Watch, http, activity: dict, row: dict, key: str,
             now: float) -> None:
     """Check-in is open: submit it once, then read the page to see what Moodle recorded."""
     if not daily.claim(f"{key}-try", pending=True):     # released below; a process killed mid-try leaves it to the next
@@ -470,20 +468,20 @@ def attempt(token: str, chat_id: str, watch: Watch, http, activity: dict, row: d
         after = None
     if after and activities.recorded(after):
         watch.trouble.pop(key, None)
-        report_recorded(token, chat_id, activity, after, key, by_me=True)
+        report_recorded(activity, after, key, by_me=True)
         return
     if outcome["retry"]:
-        _trouble(token, chat_id, watch, activity, key, row, outcome["reason"], now)
+        _trouble(watch, activity, key, row, outcome["reason"], now)
         return
     daily.claim(f"{key}-gave-up")             # never sent again: the next looks only watch for your own check-in
     reason = (outcome["reason"] if not outcome["ok"]
               else "I sent the form, but Moodle still does not show you as checked in")
     form_problem = not outcome["ok"] and outcome["page"] is not None
-    report_failure(token, chat_id, activity, after or row, key, reason,
+    report_failure(activity, after or row, key, reason,
                    shot_url=row["submit_url"] if form_problem else None)
 
 
-def during(token: str, chat_id: str, watch: Watch, activity: dict, start: datetime, key: str,
+def during(watch: Watch, activity: dict, start: datetime, key: str,
            now: float) -> None:
     """One look while the session runs (every POLL_SECONDS)."""
     if now - watch.last_read.get(key, float("-inf")) < POLL_SECONDS:
@@ -493,18 +491,18 @@ def during(token: str, chat_id: str, watch: Watch, activity: dict, start: dateti
         http = _http()
         row = find_row(read_sessions(http, activity), start)
     except Trouble as e:
-        _trouble(token, chat_id, watch, activity, key, None, str(e), now)
+        _trouble(watch, activity, key, None, str(e), now)
         return
     watch.trouble.pop(key, None)
     if activities.recorded(row):
-        report_recorded(token, chat_id, activity, row, key)
+        report_recorded(activity, row, key)
     elif row["submit_url"]:
         daily.claim(f"{key}-opened")
         if not daily.claimed(f"{key}-gave-up"):
-            attempt(token, chat_id, watch, http, activity, row, key, now)
+            attempt(watch, http, activity, row, key, now)
 
 
-def wrap_up(token: str, chat_id: str, watch: Watch, activity: dict, start: datetime, key: str,
+def wrap_up(watch: Watch, activity: dict, start: datetime, key: str,
             now: float) -> None:
     """The session is over: what it ended as, once."""
     if now - watch.last_read.get(key, float("-inf")) < POLL_SECONDS:
@@ -515,15 +513,14 @@ def wrap_up(token: str, chat_id: str, watch: Watch, activity: dict, start: datet
     except Trouble:
         return                                  # tried again on the next look, until WRAP_UP ends
     if activities.recorded(row):
-        report_recorded(token, chat_id, activity, row, key)
+        report_recorded(activity, row, key)
         return
     if daily.claimed(f"{key}-opened"):
         if not daily.claimed(f"{key}-alerted"):
-            report_failure(token, chat_id, activity, row, key, "check-in closed before I could finish it")
+            report_failure(activity, row, key, "check-in closed before I could finish it")
         daily.claim(f"{key}-done")
     elif daily.claim(f"{key}-done", pending=True):
-        if _send(token, chat_id, no_check_in_message(activity, row),
-                 [[{"text": OPEN_BUTTON, "url": activity["url"]}]], None, activity, silent=True):
+        if _send(no_check_in_message(activity, row), None, activity, silent=True):
             daily.confirm(f"{key}-done")
         else:
             daily.release(f"{key}-done")
@@ -535,7 +532,6 @@ def wrap_up(token: str, chat_id: str, watch: Watch, activity: dict, start: datet
 
 READY, NO_ACTIVITY, NO_ONLINE, NO_SESSIONS = "ready", "no_activity", "no_online", "no_sessions"
 TOLD_FILE = paths.DATA / "checkin_told.json"      # the course states last told (readiness_message)
-MAX_BUTTONS = 6
 
 
 def readiness(cache: dict, sched: dict, content: dict, now: datetime) -> list[dict]:
@@ -568,9 +564,8 @@ def readiness(cache: dict, sched: dict, content: dict, now: datetime) -> list[di
     return found
 
 
-def readiness_message(states: list[dict]) -> tuple[str, list]:
-    """One message: every online course and whether the check-in can work for it, and why not —
-    with a button to each attendance page (it shows the sessions you attended)."""
+def readiness_message(states: list[dict]) -> str:
+    """One message: every online course and whether the check-in can work for it, and why not."""
     lines = ["🤖 *Auto Check-In — Your Online Courses*", ""]
     if not states:
         lines.append("You have no online course this term — there is nothing for me to check in to.")
@@ -589,11 +584,10 @@ def readiness_message(states: list[dict]) -> tuple[str, list]:
     if any(s["state"] == READY for s in states):
         lines += ["", "_A session that asks for a password or a QR code can only be known when it opens: "
                       "then you get 🚨 Check In by Hand._"]
-    rows = [[{"text": f"📝 {s['course'][:40]}", "url": s["url"]}] for s in states if s["url"]][:MAX_BUTTONS]
-    return "\n".join(lines), rows
+    return "\n".join(lines)
 
 
-def tell_readiness(token: str, chat_id: str, cache: dict, sched: dict, now: datetime) -> bool:
+def tell_readiness(cache: dict, sched: dict, now: datetime) -> bool:
     """The message above, once at the start of a term and again whenever a course's state changes —
     only after the attendance pages have been read, so nothing is guessed."""
     if not cache.get("read"):
@@ -609,8 +603,8 @@ def tell_readiness(token: str, chat_id: str, cache: dict, sched: dict, now: date
     key = "checkin-readiness-" + hashlib.sha1(json.dumps(told, ensure_ascii=False).encode("utf-8")).hexdigest()[:12]
     if not daily.claim(key, pending=True):     # the bot and a fallback run: one message
         return False
-    text, rows = readiness_message(states)
-    if not notifier.send_message(token, chat_id, text, rows=rows):
+    text = readiness_message(states)
+    if not notifier.send_message(text):
         daily.release(key)
         return False
     daily.confirm(key)
@@ -619,14 +613,14 @@ def tell_readiness(token: str, chat_id: str, cache: dict, sched: dict, now: date
     return True
 
 
-def tick(token: str, chat_id: str, watch: Watch, now: datetime | None = None) -> None:
+def tick(watch: Watch, now: datetime | None = None) -> None:
     now = now or datetime.now()
     sched = schedule.load_schedule()
     if not enabled(sched):
         return
     cache = refresh(watch, sched, now.timestamp())
     try:
-        tell_readiness(token, chat_id, cache, sched, now)
+        tell_readiness(cache, sched, now)
     except Exception as e:
         log.exception("Telling which courses can be checked in failed")
         failsafe.bug("checkin:readiness", "The message about which courses can be checked in failed", e,
@@ -644,20 +638,19 @@ def tick(token: str, chat_id: str, watch: Watch, now: datetime | None = None) ->
             if daily.claimed(f"{key}-done"):
                 continue
             if now <= end + LATE:
-                during(token, chat_id, watch, activity, start, key, now.timestamp())
+                during(watch, activity, start, key, now.timestamp())
             else:
-                wrap_up(token, chat_id, watch, activity, start, key, now.timestamp())
+                wrap_up(watch, activity, start, key, now.timestamp())
 
 
-def loop(token: str, chat_id: str) -> None:
+def loop() -> None:
     """The bot's check-in thread."""
     watch = Watch()
     while True:
         try:
-            tick(token, chat_id, watch)
+            tick(watch)
         except Exception as e:
             log.exception("Automatic check-in failed")
             failsafe.bug("bot:checkin", "Automatic attendance check-in is failing", e,
-                         f"Check in yourself until it is fixed: the {media.CHECK_IN_BUTTON} button in the "
-                         "lecture alert.")
+                         "Check in yourself until it is fixed: Open on the lecture's alert in the app.")
         time.sleep(TICK)

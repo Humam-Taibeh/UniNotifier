@@ -94,7 +94,7 @@ def enabled() -> bool:
 
 def _stage() -> list[str]:
     """Stage the backed-up files BY NAME — never `add -A` on the folder: data/ also holds the Microsoft sign-in
-    cookies, the portal session and the Slack message map, and a .gitignore that was edited or deleted must not
+    cookies, the portal session and the app's own files, and a .gitignore that was edited or deleted must not
     be able to send them to GitHub. Anything else found staged (an old index, a hand-made `git add`) is taken out
     again and you are told. The staged backed-up names."""
     present = [name for name in ALLOWED if (STATE_REPO / name).exists()]

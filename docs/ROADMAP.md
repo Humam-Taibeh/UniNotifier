@@ -20,7 +20,7 @@ The suite (`tests/test_architecture.py`, one file per topic in `tests/`) runs of
 green; CI runs it on Windows with Python 3.11, 3.13, 3.14 and 3.15 and runs the student installer.
 Coverage of the bot's own logic (lines and branches; everything but `tools/`) is 90% (2026-11-30, in a
 clean copy); CI fails below the floor in `pyproject.toml` (89), which is raised as tests are added. The
-largest gaps left are the Slack transport (`slack.py`, `slackbot.py`) and code that needs a live site.
+largest gap left is code that needs a live site.
 
 Decisions already taken — do not reopen them without the owner:
 - License: PolyForm Noncommercial 1.0.0.
@@ -85,7 +85,7 @@ Cases to handle:
 - The term is never chosen by hand: in the first semester the plan is for the second, in the second for the summer, in the
   summer for the first of next year (from the transcript, and the term code on Moodle's course names).
 
-Built 2026-11-18 (ahead of the rest): the **Register** button reads the portal's registration page and says whether it is
+Built 2026-11-18 (ahead of the rest): the bot reads the portal's registration page and says whether it is
 open (its own sentence *غير مسموح التسجيل بهذه الفترة* while closed, with a screenshot), and a watch looks every 15 minutes
 and tells the owner once the moment that sentence is gone (`registration_watch.py`, `bot/registration_watch_flow.py`).
 Everything above this paragraph is still to build, from the real open page.
@@ -104,9 +104,9 @@ when a course's state changes (see REFERENCE, *Automatic check-in*). Not yet tol
 who marks attendance and gives no self-marking — Moodle shows it only when a session opens, so it
 reaches the student as 🚨 Check In by Hand.
 
-## 4. Later: the look of the bot
+## 4. Later: the look of the app
 
-The messages, buttons and menus work and are tested. A pass over their order, wording and
+The app's screens and messages work and are tested. A pass over their order, wording and
 consistency is wanted later; it changes no behaviour, so it comes after registration.
 
 ## 5. Left on purpose (known, small)
@@ -126,7 +126,7 @@ Found in the last audit and judged not worth the risk of changing without a real
   (`git config core.hooksPath .githooks`).
 - Measure before assuming: reproduce a bug against the recorded real pages or a local fake before
   changing code, and say which level a change reached: tested by the suite, run for real, or seen by
-  the owner in the chat.
+  the owner in the app.
 - After changing bot code, restart the scheduled task `UniNotifier_BotListener` and check it runs.
 - Docs stay true in the same change: README.md, REFERENCE.md,
   CHANGELOG.md, and NEWS.md only for what users would notice.

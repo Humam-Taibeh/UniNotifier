@@ -1,5 +1,5 @@
 """The phone: Web Push (encrypted, signed, only to push services), quiet hours, subscribing through the server, your
-devices (named, signed out with their notifications), and everything the chat is told reaching the phone too."""
+devices (named, signed out with their notifications), and everything the bot tells reaching the phone."""
 
 import json
 import os
@@ -44,7 +44,7 @@ def test_phone_notifications_are_encrypted_signed_and_sent_only_to_push_services
         keep = (push.KEY_FILE, push.STATE_FILE, requests.post)
         push.KEY_FILE, push.STATE_FILE = Path(tmp) / "web_push_key.pem", Path(tmp) / "web_push.json"
         feed_mod, keep_feed = _isolated_feed(tmp)
-        os.environ.update(WEB_APP="true", WEB_HOST="app.example.invalid")
+        os.environ.update(WEB_HOST="app.example.invalid")
         try:
             assert push.public_key() == push.public_key() and push.KEY_FILE.exists(), "made once, then kept"
             header = push.vapid_header("https://web.push.apple.com/QGuQyavXutnMOw", now=1000)
@@ -91,7 +91,9 @@ def test_phone_notifications_are_encrypted_signed_and_sent_only_to_push_services
             feed_mod.add("moodle", "From before", now=since - 10)
             feed_mod.add("message", "Doctor's message", "Hello", now=since + 20)
             feed_mod.add("moodle", "New file", now=since + 10)
-            assert push.tick(now=since + 30) == 2 and [s[0] for s in sent] == [apple, apple]
+            feed_mod.add("other", "No check-in opened", now=since + 15, extra={"silent": True})
+            assert push.tick(now=since + 30) == 2 and [s[0] for s in sent] == [apple, apple], "a silent one is never pushed"
+            assert [e for e in feed_mod.recent(10) if e.get("silent")], "it stays in Updates"
             assert json.loads(sent[0][1] and push.message({"title": "x"})) and push.tick(now=since + 31) == 0, "each once"
             # the bot was off while the check sent: what it missed comes when it is back — one by itself, more as one
             sent.clear()
@@ -145,8 +147,7 @@ def test_phone_notifications_are_encrypted_signed_and_sent_only_to_push_services
             push._key_cache.clear()
             push._seen_files.clear()
             feed_mod.FEED_FILE = keep_feed
-            for name in ("WEB_APP", "WEB_HOST"):
-                os.environ.pop(name, None)
+            os.environ.pop("WEB_HOST", None)
 
 
 
@@ -161,7 +162,6 @@ def test_quiet_hours_hold_the_phone_notifications():
         keep = (push.KEY_FILE, push.STATE_FILE, requests.post)
         push.KEY_FILE, push.STATE_FILE = Path(tmp) / "web_push_key.pem", Path(tmp) / "web_push.json"
         feed_mod, keep_feed = _isolated_feed(tmp)
-        os.environ.update(WEB_APP="true")
         sent = []
         requests.post = lambda url, data=None, timeout=None, headers=None, allow_redirects=True: sent.append(data) or type("R", (), {"status_code": 201})()
         auth, keep_auth = _isolated_auth(tmp)
@@ -223,7 +223,6 @@ def test_quiet_hours_hold_the_phone_notifications():
             push._key_cache.clear()
             push._seen_files.clear()
             feed_mod.FEED_FILE = keep_feed
-            os.environ.pop("WEB_APP", None)
             auth.STATE_FILE = keep_auth
             auth._cache.update(mtime=None, state=None)
 
@@ -360,11 +359,11 @@ def test_another_device_can_be_named_and_signed_out_for_good():
             auth._cache.update(mtime=None, state=None)
 
 
-def test_what_the_chat_is_told_reaches_the_phone_too():
+def test_what_the_bot_tells_reaches_the_phone():
     """Not only Moodle: a reminder, a lecture alert, a deadline from the check, a midterm or final mark, the attendance
     question, a check-in, the open-tasks summary, an alert that something broke and a Microsoft sign-in that waits
-    all go to the app's feed (so to the phone) once they went out — never one that did not go out, never a silent
-    one; an alert about the feed itself is not fed back into it (no loop). A Microsoft sign-in is pushed straight to the
+    all go to the app's feed (so to the phone) once they were kept — never one that was not; a silent one is kept
+    but marked so (never pushed); an alert about the feed itself is not fed back into it (no loop). A Microsoft sign-in is pushed straight to the
     phone with its number, and neither it nor the number is written down. A sign-in and a reminder come through quiet
     hours."""
     from datetime import date
@@ -374,22 +373,20 @@ def test_what_the_chat_is_told_reaches_the_phone_too():
     from uninotifier.web import push
     from uninotifier import lectures, lecturelinks, exams
     with tempfile.TemporaryDirectory() as tmp:
-        keep = {"feed": feed.FEED_FILE, "r": (reminders.STATE_FILE, reminders.SOURCES_FILE, reminders.CLAIM_DIR),
-                "send": notifier.send_message, "png": notifier.send_png_file, "fs": (failsafe.send, failsafe._credentials),
-                "att": (attendance.due, attendance.mark_asked, attendance.load, attendance_flow.chat.send_view),
+        keep = {"feed": feed.FEED_FILE, "r": (reminders.STATE_FILE, reminders.CLAIM_DIR),
+                "send": notifier.send_message, "fs": failsafe.send,
+                "att": (attendance.due, attendance.mark_asked, attendance.load),
                 "shots": exams.screenshots, "entry": lecturelinks.entry, "bug": lectures.failsafe.bug,
-                "mfa": (mfa.read_number, mfa.TelegramMFA._send_screen, mfa.TelegramMFA._check_remember)}
+                "mfa": (mfa.read_number, mfa.SignIn._check_remember)}
         feed.FEED_FILE = Path(tmp) / "web_feed.json"
-        reminders.STATE_FILE, reminders.SOURCES_FILE = Path(tmp) / "r.json", Path(tmp) / "s.json"
+        reminders.STATE_FILE = Path(tmp) / "r.json"
         reminders.CLAIM_DIR = Path(tmp) / "sent"
-        os.environ["WEB_APP"] = "true"
         out = {"ok": True}
-        notifier.send_message = lambda *a, **k: out["ok"]
-        notifier.send_png_file = lambda *a, **k: out["ok"]
+        notifier.send_message = lambda text, picture=None: out["ok"]
         kinds = lambda: [(e["kind"], e["title"]) for e in sorted(feed.recent(100), key=lambda e: e["at"])]
         try:
             reminders.add("Buy the textbook", time.time() - 5, "Big Data", "https://x/post")
-            assert reminders.send_due("t", "c") == 1 and kinds()[-1] == ("reminder", "Reminder")
+            assert reminders.send_due() == 1 and kinds()[-1] == ("reminder", "Reminder")
             assert "Buy the textbook" in feed.recent(1)[0]["text"]
 
             lecturelinks.entry = lambda course: {"url": "https://meet.example/abc"}
@@ -405,7 +402,7 @@ def test_what_the_chat_is_told_reaches_the_phone_too():
             spec = importlib.util.spec_from_file_location("fresh_alerts", alerts.__file__)
             alerts = importlib.util.module_from_spec(spec)
             spec.loader.exec_module(alerts)
-            assert alerts.send_telegram("⏰ *Due in 1 hour*\n\nHW", "https://x/hw", kind="reminder")
+            assert alerts.send("⏰ *Due in 1 hour*\n\nHW", "https://x/hw", kind="reminder")
             assert feed.recent(1)[0]["kind"] == "reminder" and feed.recent(1)[0]["url"] == "https://x/hw"
 
             exams.screenshots = lambda *a: []
@@ -420,25 +417,24 @@ def test_what_the_chat_is_told_reaches_the_phone_too():
             attendance.due = lambda now=None: day
             attendance.mark_asked = lambda d, now=None: None
             attendance.load = lambda: {"asked": {day.isoformat(): {"times": 1}}, "courses": {}}
-            attendance_flow.chat.send_view = lambda *a, **k: None
             assert attendance_flow.tick() and kinds()[-1][0] == "other" and "Attendance" in kinds()[-1][1]
 
             before = len(feed.recent(100))
-            assert checkin._send("t", "c", "✍️ *Checked in*\n\nAlpha", [], None, {"course": "Alpha"})
-            assert checkin._send("t", "c", "✍️ *Ready*", [], None, {"course": "Alpha"}, silent=True)
-            assert len(feed.recent(100)) == before + 1 and kinds()[-1] == ("other", "Checked in"), "a silent one stays silent"
-            assert checkin._send("t", "c", "⚠️ *Check In by hand*", [[{"text": "Open", "url": "https://moodle.example/att"}]],
-                                 b"\x89PNG", {"course": "Alpha"})
+            assert checkin._send("✍️ *Checked in*\n\nAlpha", None, {"course": "Alpha"})
+            assert not feed.recent(1)[0].get("silent")
+            assert checkin._send("✍️ *Ready*", None, {"course": "Alpha"}, silent=True)
+            assert len(feed.recent(100)) == before + 2 and kinds()[-1] == ("other", "Ready")
+            assert feed.recent(1)[0]["silent"] is True, "a silent one is kept in Updates, marked never to be pushed"
+            assert checkin._send("⚠️ *Check In by hand*", b"\x89PNG", {"course": "Alpha", "url": "https://moodle.example/att"})
             assert feed.recent(1)[0]["url"] == "https://moodle.example/att", "the push opens where to check in"
-            before += 1
+            before = len(feed.recent(100))
 
             out["ok"] = False                                     # not sent: not in the app either
-            assert not alerts.send_telegram("⚠️ *Lost*") and not exams_flow._notify(item, {"courses": {}}, ("209900001", "pw"))
-            assert len(feed.recent(100)) == before + 1
+            assert not alerts.send("⚠️ *Lost*") and not exams_flow._notify(item, {"courses": {}}, ("209900001", "pw"))
+            assert len(feed.recent(100)) == before
             out["ok"] = True
 
-            failsafe.send = lambda token, chat, text: True
-            failsafe._credentials = lambda: ("t", "c")
+            failsafe.send = lambda text, *a, **k: True
             assert failsafe.report("test:app-feed", "Something broke") and "UniNotifier needs attention" in kinds()[-1][1]
             count = len(feed.recent(100))
             assert failsafe.report("feed:unreadable:x", "The Inbox stopped") and len(feed.recent(100)) == count, "no loop"
@@ -446,24 +442,23 @@ def test_what_the_chat_is_told_reaches_the_phone_too():
 
             from uninotifier import tasks
             keep_tasks = (tasks.digest, tasks.open_tasks)
-            tasks.digest = lambda found, now: ("📋 *Open tasks*\n\nHW", [])
+            tasks.digest = lambda found, now: "📋 *Open tasks*\n\nHW"
             tasks.open_tasks = lambda state, now=None: []
             try:
-                assert tasks.send_digest("t", "c", {}, datetime(2031, 1, 6, 12, 0))
+                assert tasks.send_digest({}, datetime(2031, 1, 6, 12, 0))
             finally:
                 tasks.digest, tasks.open_tasks = keep_tasks
             assert kinds()[-1] == ("other", "Open tasks"), "a summary: quiet hours hold it"
 
             mfa.read_number = lambda page: "47"
-            mfa.TelegramMFA._send_screen = lambda self, page, caption, rows: None
-            mfa.TelegramMFA._check_remember = lambda self, page: None
+            mfa.SignIn._check_remember = lambda self, page: None
             keep_files = (mfa.MFA_REQUEST, mfa.MFA_RESPONSE)
             mfa.MFA_REQUEST, mfa.MFA_RESPONSE = Path(tmp) / "req.json", Path(tmp) / "resp.json"
             keep_push = (push.send_all, push.devices)
             pushed = []
             push.send_all = lambda payload, urgent=False, budget=None: pushed.append((json.loads(payload), urgent)) or (1, 0)
             push.devices = lambda: 1
-            sign_in = mfa.TelegramMFA("t", "c")
+            sign_in = mfa.SignIn()
             before = len(feed.recent(100))
             threads = []
             keep_tell = mfa._tell_app
@@ -486,19 +481,18 @@ def test_what_the_chat_is_told_reaches_the_phone_too():
             assert "47" not in [str(v) for v in request.values()] and "4️⃣" not in json.dumps(request, ensure_ascii=False)
             assert {"reminder", "signin"} <= set(push.QUIET_BYPASS) and {"reminder", "signin", "grade"} <= set(push.URGENT)
         finally:
-            del os.environ["WEB_APP"]
             feed.FEED_FILE = keep["feed"]
-            reminders.STATE_FILE, reminders.SOURCES_FILE, reminders.CLAIM_DIR = keep["r"]
-            notifier.send_message, notifier.send_png_file = keep["send"], keep["png"]
-            failsafe.send, failsafe._credentials = keep["fs"][0], keep["fs"][1]
-            attendance.due, attendance.mark_asked, attendance.load, attendance_flow.chat.send_view = keep["att"]
+            reminders.STATE_FILE, reminders.CLAIM_DIR = keep["r"]
+            notifier.send_message = keep["send"]
+            failsafe.send = keep["fs"]
+            attendance.due, attendance.mark_asked, attendance.load = keep["att"]
             exams.screenshots, lecturelinks.entry, lectures.failsafe.bug = keep["shots"], keep["entry"], keep["bug"]
-            mfa.read_number, mfa.TelegramMFA._send_screen, mfa.TelegramMFA._check_remember = keep["mfa"]
+            mfa.read_number, mfa.SignIn._check_remember = keep["mfa"]
 
 
 def test_a_microsoft_sign_in_is_answered_in_the_app():
     """While the monitor waits for a Microsoft sign-in, the app shows what it needs (approve, a number to type, or a
-    code; never the number itself) and takes the answer the chat takes: "text me a code instead", then the code,
+    code; never the number itself) and takes the answer: "text me a code instead", then the code,
     handed to the monitor and never kept. Nothing waits: the app is told so; a wrong code, a stale request or a code
     while only approval is asked go nowhere; a device not paired is refused."""
     from uninotifier import mfa
@@ -534,7 +528,7 @@ def test_a_microsoft_sign_in_is_answered_in_the_app():
 
             mfa._write_json(mfa.MFA_REQUEST, {"id": "r2", "created": now - 3600, "expects": "code"})
             assert mfa.waiting() is None and ask({"code": "111111"})[0] == 409, "a stale request is over"
-            sign_in = mfa.TelegramMFA("t", "c")             # each question is a new step: two refusals in a row both show
+            sign_in = mfa.SignIn()                          # each question is a new step: two refusals in a row both show
             sign_in.deadline = time.monotonic() + 300
             steps = []
             for expects, refused in (("code", False), ("checking", False), ("code", True), ("checking", False), ("code", True)):
@@ -558,7 +552,7 @@ def test_a_saved_lecture_file_opens_and_is_marked_done_in_the_app():
     """A Moodle item the check saved keeps, in Updates, its file (relative to the archive) and its Mark as done. The
     app opens the file by the entry's id, never by a path: a file outside the archive, gone, or named by anything but
     an id is not served, and only a PDF or a picture opens in place (anything else downloads). Mark as done goes to
-    Moodle as the chat's button does, from a paired device; a refusal, an expired session or Moodle out of reach is
+    Moodle from a paired device; a refusal, an expired session or Moodle out of reach is
     told and changes nothing; the app never sees the path or Moodle's id."""
     import requests
     from uninotifier import archive, moodle
@@ -577,11 +571,10 @@ def test_a_saved_lecture_file_opens_and_is_marked_done_in_the_app():
         outside.write_text("not yours to read", encoding="utf-8")
         keep_root = (archive.ARCHIVE_ROOT, archive._ARCHIVE_ROOT_RESOLVED)
         archive.ARCHIVE_ROOT, archive._ARCHIVE_ROOT_RESOLVED = root, root.resolve()
-        keep_moodle = (moodle.http_set_completion, bot_app.chat.DATA_FILE)
-        bot_app.chat.DATA_FILE = Path(tmp) / "saved_items.json"
-        bot_app.chat.DATA_FILE.write_text(json.dumps({"content": {"r": {"cmid": "4321", "done": False}}}), encoding="utf-8")
-        mirrored = lambda: json.loads(bot_app.chat.DATA_FILE.read_text(encoding="utf-8"))["content"]["r"]["done"]
-        os.environ["WEB_APP"] = "true"
+        keep_moodle = (moodle.http_set_completion, bot_app.DATA_FILE)
+        bot_app.DATA_FILE = Path(tmp) / "saved_items.json"
+        bot_app.DATA_FILE.write_text(json.dumps({"content": {"r": {"cmid": "4321", "done": False}}}), encoding="utf-8")
+        mirrored = lambda: json.loads(bot_app.DATA_FILE.read_text(encoding="utf-8"))["content"]["r"]["done"]
         srv = _Server()
         try:
             item = {"type": "resource", "cmid": "4321", "manual": True, "done": False}
@@ -632,11 +625,11 @@ def test_a_saved_lecture_file_opens_and_is_marked_done_in_the_app():
             assert ask({"id": ids["News"], "done": True})[0] == 400 and ask({"id": ids["New File"], "done": "yes"})[0] == 400
             assert ask({"id": "nope", "done": True})[0] == 400
             status, _, body = ask({"id": ids["New File"], "done": True})
-            assert status == 200 and json.loads(body) == {"done": True} and mirrored() is True, "the chat's lists too"
+            assert status == 200 and json.loads(body) == {"done": True} and mirrored() is True, "the check's own list too"
             assert feed.find(ids["New File"])["done"] is True, "Updates says so after a reload"
             assert ask({"id": ids["New File"], "done": False})[0] == 502, "Moodle refused: told"
             assert feed.find(ids["New File"])["done"] is True and mirrored() is True, "and nothing changed"
-            bot_app.set_item_done("4321", False)               # the chat's own button: the app's card follows
+            bot_app.set_item_done("4321", False)               # undone (automatic Mark as done's twin): the card follows
             assert feed.find(ids["New File"])["done"] is False
 
             def expired(cmid, done):
@@ -652,19 +645,18 @@ def test_a_saved_lecture_file_opens_and_is_marked_done_in_the_app():
                            body=json.dumps({"id": ids["New File"], "done": False}).encode())[0] == 401
         finally:
             srv.close()
-            del os.environ["WEB_APP"]
             archive.ARCHIVE_ROOT, archive._ARCHIVE_ROOT_RESOLVED = keep_root
-            moodle.http_set_completion, bot_app.chat.DATA_FILE = keep_moodle
+            moodle.http_set_completion, bot_app.DATA_FILE = keep_moodle
             feed.FEED_FILE = keep_feed
             auth.STATE_FILE = keep
             auth._cache.update(mtime=None, state=None)
 
 
 def test_a_new_version_is_found_and_installed_from_the_app():
-    """Settings → New version does what /update and ⬇️ Update Now do: a look says what is waiting (its news as plain
+    """Settings → New version: a look says what is waiting (its news as plain
     text) and offers that version; installing needs a look first and runs one update at a time; a copy that cannot
     update, or GitHub out of reach, is told. The install names the version it was shown: one offered since (by the
-    daily look or the chat) is refused. One look at a time. While it installs and restarts, the app is told so and
+    daily look) is refused. One look at a time. While it installs and restarts, the app is told so and
     which version runs. Only a paired device, by a POST from the app."""
     from uninotifier import updates
     from uninotifier.bot import update_flow
@@ -724,22 +716,19 @@ def test_a_new_version_is_found_and_installed_from_the_app():
 
 def test_the_last_automatic_messages_reach_the_phone_too():
     """Cambridge One's new assignments and reminders, a tuition balance that changed, a timetable the portal changed
-    and the daily news of a new version go to the app's feed (so to the phone) once they went out — never one that
-    did not go out."""
+    and the daily news of a new version go to the app's feed (so to the phone) with their kind and link once they were
+    kept — never one that was not."""
     from types import SimpleNamespace
     from uninotifier import balance_watch, cambridge, classtable, notifier, portal
     from uninotifier.bot import balance_flow, update_flow
     with tempfile.TemporaryDirectory() as tmp:
         feed, keep_feed = _isolated_feed(tmp)
-        keep = {"send": (notifier.send_message, notifier.send_long_message, notifier.send_png_file),
+        keep = {"send": notifier.send_message,
                 "bal": (portal.fetch_many, balance_watch.observe, balance_watch.changed, balance_watch.message),
                 "tt": (classtable.wanted, classtable.due, classtable.refresh, classtable.load, classtable.summary,
-                       classtable.checks_in, classtable.send_picture),
-                "view": update_flow.chat.send_view}
-        os.environ["WEB_APP"] = "true"
+                       classtable.checks_in)}
         out = {"ok": True}
-        notifier.send_message = notifier.send_long_message = lambda *a, **k: out["ok"]
-        notifier.send_png_file = lambda *a, **k: False
+        notifier.send_message = lambda text, picture=None: out["ok"]
         last = lambda: sorted(feed.recent(100), key=lambda e: e["at"])[-1]
         try:
             assert cambridge.send("🚨 *Reminder — Cambridge One*", "Unit 3", "https://cambridge.example/a")
@@ -758,133 +747,63 @@ def test_the_last_automatic_messages_reach_the_phone_too():
             classtable.wanted, classtable.due, classtable.refresh = (lambda: True), (lambda now: True), (lambda now, unattended: True)
             classtable.load, classtable.checks_in = (lambda: next(states)), (lambda: False)
             classtable.summary = lambda slots, first, unclear=None, check_in=True: "🗓️ *Your timetable changed*\n\nSunday"
-            classtable.send_picture = lambda token, chat_id: False
-            assert classtable.update("t", "c") and last()["title"] == "Your timetable changed"
+            assert classtable.update() and last()["title"] == "Your timetable changed"
 
-            update_flow.chat.send_view = lambda text, rows: 7
-            assert update_flow._send("🆕 *A new version of UniNotifier is ready*", [])
+            assert update_flow._send("🆕 *A new version of UniNotifier is ready*")
             assert last()["title"] == "A new version of UniNotifier is ready"
 
             count = len(feed.recent(100))
-            out["ok"] = False                                    # not sent: not on the phone either
-            update_flow.chat.send_view = lambda text, rows: None
+            out["ok"] = False                                    # not kept: not on the phone either
             assert not cambridge.send("🚨 *Reminder — Cambridge One*", "Unit 5", "https://cambridge.example/c")
-            assert not update_flow._send("🆕 *Another version*", [])
+            assert not update_flow._send("🆕 *Another version*")
             balance_flow.check_once()
             assert len(feed.recent(100)) == count
         finally:
-            del os.environ["WEB_APP"]
             feed.FEED_FILE = keep_feed
-            notifier.send_message, notifier.send_long_message, notifier.send_png_file = keep["send"]
+            notifier.send_message = keep["send"]
             portal.fetch_many, balance_watch.observe, balance_watch.changed, balance_watch.message = keep["bal"]
             (classtable.wanted, classtable.due, classtable.refresh, classtable.load, classtable.summary,
-             classtable.checks_in, classtable.send_picture) = keep["tt"]
-            update_flow.chat.send_view = keep["view"]
+             classtable.checks_in) = keep["tt"]
 
 
-def test_slack_can_be_paused_for_the_phone_and_still_answers():
-    """Settings → Pause Slack notifications: the bot's own notifications (the scheduled check, its background clocks)
-    are not sent to the chat and count as delivered — the app has them — while a reply to you, an edit and an error
-    alert still go. Only with the web app on and a device that gets notifications; the switch is refused before one
-    does. A feed entry wakes the push thread at once."""
-    import threading
-    from cryptography.hazmat.primitives.asymmetric import ec
-    from uninotifier import failsafe, notifier, slack, slackbot, telegram
+def test_a_message_and_its_senders_entry_are_one_and_wake_the_phone():
+    """Every message is kept first as it is (held: none is lost); when its sender keeps it too, with its kind and link,
+    within feed.HELD_MERGE, the two are one entry. A held one does not wake the push thread (its sender's entry, a moment
+    later, does; one left alone is pushed at the next look). A picture alone belongs to the message before it. A message
+    the feed cannot keep is not delivered: its sender tries again."""
+    from uninotifier import notifier
     from uninotifier.web import push
     with tempfile.TemporaryDirectory() as tmp:
-        auth, keep = _isolated_auth(tmp)
         feed, keep_feed = _isolated_feed(tmp)
-        keep_push = (push.KEY_FILE, push.STATE_FILE)
-        push.KEY_FILE, push.STATE_FILE = Path(tmp) / "key.pem", Path(tmp) / "push.json"
-        keep_out = (telegram.request, slack.active, slackbot.interactive)
-        went = []
-        telegram.request = lambda token, method, **k: went.append(method) or type(
-            "R", (), {"ok": True, "status_code": 200, "json": lambda self: {"ok": True, "result": {"message_id": 1}}})()
-        slack.active = slackbot.interactive = lambda: False
-        os.environ["WEB_APP"] = "true"
-        srv = _Server()
         try:
-            jar = {"Cookie": srv.pair(auth.new_pairing())[1]["set-cookie"].split(";")[0]}
-            post = {**jar, **srv.origin, "Content-Type": "application/json"}
-            ask = lambda on: srv.ask("POST", "/api/push/chat", headers=post, body=json.dumps({"on": on}).encode())
-            assert ask(True)[0] == 400 and not push.chat_paused(), "no device gets notifications yet: refused"
-            keys = {"p256dh": push.b64(push.raw_public(ec.generate_private_key(ec.SECP256R1()))), "auth": push.b64(os.urandom(16))}
-            assert push.subscribe("https://web.push.apple.com/x", keys) == ""
-            assert ask("yes")[0] == 400
-            status, _, body = ask(True)
-            assert status == 200 and json.loads(body)["push"]["chat_paused"] is True and push.chat_paused()
-
-            def in_thread(name, job):
-                out = []
-                worker = threading.Thread(target=lambda: out.append(job()), name=name)
-                worker.start()
-                worker.join(5)
-                return out[0]
-
-            went.clear()
-            assert in_thread("lectures", lambda: notifier.send_message("t", "c", "🎥 Lecture now")) and went == []
-            assert in_thread("attendance", lambda: notifier.call_api("t", "sendMessage", {"text": "x"})) == {}
-            assert in_thread("cambridge", lambda: notifier.upload("t", "sendPhoto", {}, "photo", "a.png", b"x")) == {}
-            assert went == [], "the bot's own notifications: the app only"
             entries = lambda title: [e for e in feed.recent(100) if e["title"] == title]
-            assert len(entries("Lecture now")) == 1 and entries("Lecture now")[0].get("held"), "kept even if its sender keeps nothing"
-            assert feed.record("reminder", "🎥 Lecture now", "https://meet.example/x")
+            push._wake.clear()
+            assert notifier.send_message("🎥 *Lecture now*\n\nAlpha")
+            assert len(entries("Lecture now")) == 1 and entries("Lecture now")[0].get("held")
+            assert not push._wake.is_set(), "a held one waits for its sender's entry"
+            assert feed.record("reminder", "🎥 *Lecture now*\n\nAlpha", "https://meet.example/x")
             (one,) = entries("Lecture now")
             assert one["kind"] == "reminder" and one["url"] == "https://meet.example/x" and "held" not in one, "merged, not doubled"
-            assert in_thread("finals", lambda: notifier.send_long_message("t", "c", "🏁 *Finals Watch*\n" + "line\n" * 2000))
-            assert len(entries("Finals Watch")) == 1 and len(feed.recent(100)) <= 4, "a long message is one entry"
-            assert in_thread("lectures", lambda: notifier.send_message("t", "c", "📝 *Description*\n\nThe file's words"))
-            assert not entries("Description") and went == [], "a file's description belongs to its file"
+            assert push._wake.is_set(), "the push thread looks at once"
+
+            assert notifier.send_message("📄 *Your transcript*")
+            assert notifier.send_message("", b"\x89PNG\r\n\x1a\n" + b"0" * 64)
+            assert len(entries("Your transcript")) == 1 and entries("Your transcript")[0].get("picture"), \
+                "a picture alone goes with the message before it"
+            assert notifier.send_message("") is True and len(feed.recent(100)) == 2, "nothing to keep: nothing kept"
+
+            old = time.time() - feed.HELD_MERGE - 5
+            assert feed.add("other", "Long ago", held=True, now=old)
+            assert feed.record("moodle", "*Long ago*", "https://moodle.example/1")
+            assert len(entries("Long ago")) == 2, "too far apart to be one message"
+
             keep_file, feed.FEED_FILE = feed.FEED_FILE, Path(tmp)             # a folder: the feed cannot keep anything
             try:
-                assert in_thread("lectures", lambda: notifier.send_message("t", "c", "🎥 Lost?")) and went == ["sendMessage"], \
-                    "not kept for the app: it goes to the chat after all"
+                assert notifier.send_message("🎥 *Lost?*") is False, "not kept: its sender tries again"
             finally:
                 feed.FEED_FILE = keep_file
-            went.clear()
-            assert in_thread("lectures", lambda: notifier.call_api("t", "editMessageText", {"text": "x"})), "an edit goes"
-            assert notifier.send_message("t", "c", "Your transcript") and went[-1] == "sendMessage", "a reply to you goes"
-            with notifier.always():
-                assert in_thread("probe", lambda: notifier.routine()) is True       # the flag is per thread
-            notifier.ROUTINE_PROCESS = True
-            try:
-                went.clear()
-                assert notifier.send_message("t", "c", "📁 New file") and went == [], "the scheduled check"
-                with notifier.always():
-                    assert notifier.send_message("t", "c", "⚠️ broke") and went == ["sendMessage"], "an alert still goes"
-                keep_fs = (failsafe._credentials,)
-                failsafe._credentials = lambda: ("t", "c")
-                try:
-                    assert failsafe.report("test:pause", "Something broke") and went[-1] == "sendMessage"
-                finally:
-                    failsafe._credentials = keep_fs[0]
-                from uninotifier import mfa
-                went.clear()
-                before = len(feed.recent(100))
-                mfa.TelegramMFA("t", "c")._say("🔐 Type 47 in Authenticator")
-                assert went == ["sendMessage"] and len(feed.recent(100)) == before, \
-                    "the sign-in stays in the chat: its number is never kept in the feed"
-            finally:
-                notifier.ROUTINE_PROCESS = False
-
-            del os.environ["WEB_APP"]
-            assert not push.chat_paused(), "the web app off: nothing is paused"
-            os.environ["WEB_APP"] = "true"
-            assert ask(False)[0] == 200 and not push.chat_paused()
-            went.clear()
-            assert in_thread("lectures", lambda: notifier.send_message("t", "c", "🎥 Lecture now")) and went == ["sendMessage"]
-
-            push._wake.clear()
-            assert feed.add("moodle", "New file") and push._wake.is_set(), "the push thread looks at once"
         finally:
-            srv.close()
-            os.environ.pop("WEB_APP", None)
-            telegram.request, slack.active, slackbot.interactive = keep_out
-            push.KEY_FILE, push.STATE_FILE = keep_push
-            push._key_cache.clear()
             feed.FEED_FILE = keep_feed
-            auth.STATE_FILE = keep
-            auth._cache.update(mtime=None, state=None)
 
 
 def test_the_app_behaves_like_an_app_not_a_web_page():
@@ -911,7 +830,7 @@ def test_the_app_behaves_like_an_app_not_a_web_page():
 
 
 def test_a_notification_is_whole_or_cut_cleanly_at_a_word():
-    """A phone notification carries the whole message the chat got, as far as a push may carry (PAYLOAD_MAX bytes,
+    """A phone notification carries the whole message the bot kept, as far as a push may carry (PAYLOAD_MAX bytes,
     under the 4096 a push service takes once encrypted); a longer one is cut at a word, ending in "…", never in the
     middle of a word. Updates keep a message whole up to feed.TEXT_LIMIT, cut the same clean way."""
     import json
@@ -979,8 +898,6 @@ def test_every_phone_notification_leaves_a_line_in_the_log_and_one_that_reaches_
         with tempfile.TemporaryDirectory() as tmp:
             push.STATE_FILE = Path(tmp) / "web_push.json"
             feed_mod, keep_feed = _isolated_feed(tmp)
-            keep_app = os.environ.get("WEB_APP")
-            os.environ["WEB_APP"] = "true"                       # the feed keeps entries only with the app on
             try:
                 push._save({"subs": {"a": {"endpoint": "https://web.push.apple.com/x"}}, "since": 100.0, "pushed": []})
                 feed_mod.add("moodle", "New Quiz", now=200)
@@ -991,10 +908,6 @@ def test_every_phone_notification_leaves_a_line_in_the_log_and_one_that_reaches_
                 assert any('"New Quiz" reached no device' in t for _, t in lines)
             finally:
                 feed_mod.FEED_FILE = keep_feed
-                if keep_app is None:
-                    os.environ.pop("WEB_APP", None)
-                else:
-                    os.environ["WEB_APP"] = keep_app
     finally:
         logger.removeHandler(catch)
         logger.setLevel(keep_level)
@@ -1003,70 +916,30 @@ def test_every_phone_notification_leaves_a_line_in_the_log_and_one_that_reaches_
         push._seen_files.clear()
 
 
-def test_the_app_alone_needs_no_chat_and_keeps_every_message():
-    """NOTIFY_VIA=app: no Slack or Telegram is needed (only the app, WEB_APP=true); every message, a reply or an alert
-    too, is kept for the app and never goes to the network; an edit or a button's answer simply does nothing. An alert
-    finds its way on Slack alone and on the app alone (it needed a Telegram token before, and was lost without one)."""
-    import os
-    from pathlib import Path
-    from uninotifier import envcheck, failsafe, feed, notifier, telegram
-    names = ("NOTIFY_VIA", "WEB_APP", "WEB_HOST", "TELEGRAM_BOT_TOKEN", "TELEGRAM_CHAT_ID", "SLACK_BOT_TOKEN", "SLACK_CHANNEL",
-             "SLACK_USER", "ZUJ_USERNAME", "ZUJ_PASSWORD")
+def test_the_settings_need_only_the_university_sign_in():
+    """The app is the only way the bot talks to you: the university sign-in is all .env must have, every other setting
+    is optional, and a setting of the wrong shape is named (a Tailscale name, a yes/no switch)."""
+    from uninotifier import envcheck
+    names = [v.name for v in envcheck.VARIABLES]
     keep_env = {n: os.environ.get(n) for n in names}
-    keep_feed, keep_request = feed.FEED_FILE, telegram.request
-    with tempfile.TemporaryDirectory() as tmp:
-        try:
-            for n in names:
-                os.environ[n] = ""
-            os.environ.update(NOTIFY_VIA="app", ZUJ_USERNAME="student@example.invalid", ZUJ_PASSWORD="invented")
-            assert any("WEB_APP=true" in p for p in envcheck.problems()), "the app alone needs the app"
-            os.environ["WEB_APP"] = "true"
-            assert envcheck.app_only() and envcheck.problems() == [], envcheck.problems()
-            assert (envcheck.bot_token(), envcheck.chat_id()) == ("0:app", "app") == failsafe.where()
+    keep_file = envcheck._file_values
+    try:
+        envcheck._file_values = lambda: {}
+        for n in names:
+            os.environ[n] = ""
+        assert [p.split(" ")[0] for p in envcheck.problems()] == ["ZUJ_USERNAME", "ZUJ_PASSWORD"]
+        assert envcheck.problems("bot") == [], "the bot and its app start without the Moodle sign-in"
+        os.environ.update(ZUJ_USERNAME="student@example.invalid", ZUJ_PASSWORD="invented")
+        assert envcheck.problems() == [] and envcheck.warnings() == []
+        os.environ.update(WEB_HOST="https://pc.tail1234.ts.net", AUTO_CHECK_IN="yes")
+        assert [p.split(" ")[0] for p in envcheck.problems()] == ["AUTO_CHECK_IN", "WEB_HOST"], envcheck.problems()
+        os.environ.update(WEB_HOST="pc.tail1234.ts.net", AUTO_CHECK_IN="true")
+        assert envcheck.problems() == []
+    finally:
+        envcheck._file_values = keep_file
+        for n, v in keep_env.items():
+            if v is None:
+                os.environ.pop(n, None)
+            else:
+                os.environ[n] = v
 
-            feed.FEED_FILE = Path(tmp) / "web_feed.json"
-            called = []
-            telegram.request = lambda *a, **k: called.append(a) or (_ for _ in ()).throw(AssertionError("network"))
-            assert notifier.send_message("0:app", "app", "📢 *New Announcement*\n\nLab moves to Thursday.")
-            with notifier.always():                       # an alert or a reply: kept too, there is no chat
-                assert notifier.send_message("0:app", "app", "⚠️ *The bot isn't responding*\n\nDetails.")
-            assert notifier.call_api("0:app", "editMessageText", {"text": "x"}) == {}
-            assert notifier.call_api("0:app", "answerCallbackQuery", {}) == {}
-            titles = [e["title"] for e in feed.recent(10)]
-            assert "New Announcement" in titles and "The bot isn't responding" in titles and not called
-            # the Microsoft sign-in's number is never kept in the feed (the app has its own push for it)
-            from uninotifier import mfa
-            with notifier.private():
-                assert notifier.upload("0:app", "sendPhoto", {"caption": mfa.approval_text("47", "1 min")}, "photo",
-                                       "sign-in.png", b"png") == {}
-                assert notifier.send_message("0:app", "app", "🔐 *Microsoft Sign-in* enter this number: 47")
-            assert not any("Sign-in" in f"{e.get('title')} {e.get('text')}" for e in feed.recent(20)), "the sign-in reached the feed"
-            # a message the feed cannot keep is NOT delivered: its sender tries again (and still no network)
-            keep_add = feed.add_message
-            feed.add_message = lambda *a, **k: False
-            try:
-                assert notifier.send_message("0:app", "app", "📄 *New File*\n\nLecture 3") is False
-                assert notifier.call_api("0:app", "sendMessage", {"text": "📄 *New File*\n\nLecture 4"}) is None
-                assert notifier.call_api("0:app", "editMessageText", {"text": "x"}) == {}, "an edit has nothing to keep"
-            finally:
-                feed.add_message = keep_add
-            assert not called
-
-            # a WEB_APP / WEB_HOST of the wrong shape stops only the app alone; beside a chat it is a warning
-            os.environ.update(WEB_APP="yes")
-            assert any(p.startswith("WEB_APP") for p in envcheck.problems())
-            os.environ.update(NOTIFY_VIA="slack", SLACK_BOT_TOKEN="xoxb-invented", SLACK_CHANNEL="D0INVENTED",
-                              SLACK_USER="U0INVENTED", WEB_HOST="https://pc.tail1234.ts.net")
-            assert not any(p.startswith(("WEB_APP", "WEB_HOST")) for p in envcheck.problems()), envcheck.problems()
-            assert sum(w.startswith(("WEB_APP", "WEB_HOST")) for w in envcheck.warnings()) == 2, envcheck.warnings()
-            os.environ.update(WEB_APP="", WEB_HOST="")
-            assert failsafe.where() == ("0:slack", "U0INVENTED"), "Slack alone: alerts are not lost"
-            from uninotifier import cambridge
-            assert cambridge._credentials() == failsafe.where(), "Cambridge One's notices too"
-        finally:
-            feed.FEED_FILE, telegram.request = keep_feed, keep_request
-            for n, v in keep_env.items():
-                if v is None:
-                    os.environ.pop(n, None)
-                else:
-                    os.environ[n] = v

@@ -1,14 +1,15 @@
 """
-What the web app can change — the same switches and actions as Slack's ⚙️ Settings and /check, through the same
-code (never a second copy of the rules):
+What the app can change — its switches and actions, through the code that does the work (never a second copy of the
+rules):
 
   AUTO_CHECK_IN, AUTO_MARK_DONE   settings_flow.switch: written to .env, applied at once, with its own warnings
   MIDTERM_WATCH                   exams_watch.set_enabled: the Midterm Watch on or off
-  FINALS_WATCH                    finals.json "enabled", as /finals on|off does (the timetable's window still applies)
-  finals check                    finals_flow.run_finals_check: one reading of the grades; the result goes to the chat
-  check                           checks.start_check: an ordinary /check; its result arrives in the chat as usual
-  Mark as done                    moodle.http_set_completion for an Updates item, as the chat's ✅ button
-  new version                     updates.look / update_flow.start, as /update and ⬇️ Update Now
+  FINALS_WATCH                    finals.json "enabled" (the timetable's window still applies)
+  finals check                    finals_flow.run_finals_check: one reading of the grades, told in the app
+  check                           checks.start_check: a manual check; what it finds is told in the app as usual
+  record read                     portal_flow.start_record_read: the transcript and the balance, read now
+  Mark as done                    moodle.http_set_completion for an Updates item
+  new version                     updates.look / update_flow.start
 
 Only a paired device reaches these (server.py), and only by a POST from the app's own origin.
 """
@@ -40,8 +41,7 @@ def state() -> dict:
     from uninotifier.web import push
     try:
         notifications = {"public_key": push.public_key(), "devices": push.devices(), "quiet": push.quiet(),
-                         "sessions": push.sessions(),          # which signed-in devices get notifications
-                         "chat_paused": push.chat_paused()}
+                         "sessions": push.sessions()}          # which signed-in devices get notifications
     except (OSError, ValueError):                      # an unreadable push key: Settings still work, without push
         notifications = None
     return {"switches": [{"name": name, "on": is_on(name)} for name in SWITCHES],
@@ -71,9 +71,9 @@ MAX_AHEAD = 400 * 86400            # a reminder is set at most this far ahead
 
 
 def reminder(request: dict, now: float | None = None) -> tuple[bool, str]:
-    """Add, change, delete or snooze a reminder through reminders.py (the same store and delivery as Slack's).
-    add: {"note": text, "due": a timestamp ahead}; edit: {"id", "note", "due"} (reminders.update, as Slack's ✏️ Edit:
-    a new time is a new delivery); delete / snooze: {"id": number}. (done?, what went wrong)."""
+    """Add, change, delete or snooze a reminder through reminders.py.
+    add: {"note": text, "due": a timestamp ahead}; edit: {"id", "note", "due"} (reminders.update: a new time is a new
+    delivery); delete / snooze: {"id": number}. (done?, what went wrong)."""
     from uninotifier import reminders
     now = time.time() if now is None else now
     action = request.get("action")
@@ -103,7 +103,7 @@ def reminder(request: dict, now: float | None = None) -> tuple[bool, str]:
 
 
 def absence(request: dict) -> tuple[bool, str]:
-    """One absence more or fewer in a counted course (attendance.adjust, as 🎒 Attendance's +/- on Slack): an earlier
+    """One absence more or fewer in a counted course (attendance.adjust): an earlier
     absence the bot did not count, or one counted by mistake. {"course": name, "delta": 1 | -1}."""
     from uninotifier import attendance
     course, delta = request.get("course"), request.get("delta")
@@ -122,7 +122,7 @@ def absence(request: dict) -> tuple[bool, str]:
 
 
 def attend_day(request: dict, now: float | None = None) -> tuple[bool, str]:
-    """A whole day's attendance at once, as Slack's 🎒 question records it (attendance.record_day): the courses
+    """A whole day's attendance at once (attendance.record_day): the courses
     missed that day; every other counted course of that day is attended. {"day": "YYYY-MM-DD", "absent": [names]}.
     Only a day of the last RECORD_DAYS that had counted lectures; answering it again replaces the earlier answer."""
     from datetime import date, datetime, timedelta
@@ -150,12 +150,17 @@ def attend_day(request: dict, now: float | None = None) -> tuple[bool, str]:
 
 
 def marks(request: dict) -> tuple[bool, str]:
-    """Your marks before the final in one course, typed by you (as the GPA screen's Coursework on Slack):
+    """Your marks before the final in one course, typed by you:
     {"course": name, "got": 42, "out_of": 60} — the final is the rest of the 100 — or {"course": name, "clear": true}.
     With "parts": {"no_midterm": bool, "quizzes": [{"name", "got", "out_of"}]} (gpa.set_parts) the course's own
-    parts are saved too, or alone when no coursework is sent."""
+    parts are saved too, or alone when no coursework is sent. With "midterm": {"got": 24, "out_of": 30} the midterm
+    mark you know yourself (a doctor posted it somewhere else) is used instead of the site's; "midterm": null takes
+    it back."""
     from uninotifier import gpa
     course = request.get("course")
+    problem = _midterm_problem(request.get("midterm")) if "midterm" in request else ""
+    if problem:
+        return False, problem
     online = []
     if "quiz" in request and isinstance(course, str):            # read before the lock: saved_items.json is big
         from uninotifier.web import data
@@ -178,7 +183,7 @@ def marks(request: dict) -> tuple[bool, str]:
                 gpa.set_link(found, asked[quiz["key"]], quiz.get("answer"))
             except gpa.InputError as e:
                 return False, str(e)
-        elif "parts" in request and "got" not in request:
+        elif ("parts" in request or "midterm" in request) and "got" not in request:
             pass
         else:
             got, out_of = request.get("got"), request.get("out_of")
@@ -197,12 +202,43 @@ def marks(request: dict) -> tuple[bool, str]:
                 gpa.set_parts(found, parts.get("no_midterm", False), parts.get("quizzes", []))
             except gpa.InputError as e:
                 return False, str(e)
+        if "midterm" in request:                                  # last: nothing above can refuse it any more
+            _keep_midterm(course, request.get("midterm"), found)
         gpa.save(state)
     return True, ""
 
 
+def _midterm_problem(mid) -> str:
+    """Why a typed midterm mark cannot be kept ("" when it can; None takes yours back)."""
+    if mid is None:
+        return ""
+    got, out_of = (mid.get("got"), mid.get("out_of")) if isinstance(mid, dict) else (None, None)
+    if any(isinstance(v, bool) or not isinstance(v, (int, float)) for v in (got, out_of)):
+        return "Type the midterm mark and what it is out of."
+    if not 0 < out_of <= 100:
+        return "A midterm is out of 1 to 100, e.g. 24 out of 30."
+    if not 0 <= got <= out_of:
+        return "Your midterm mark cannot be more than what it is out of."
+    return ""
+
+
+def _keep_midterm(course: str, mid, found: dict) -> None:
+    """The midterm mark you typed (exams_watch "manual": it wins over the site's until you take it back), and the
+    one now in use handed to the grade calculator at once, as apply_to_gpa would."""
+    from uninotifier import exams_watch
+    if mid is None:
+        exams_watch.clear_manual(course)
+    else:
+        exams_watch.set_manual(course, float(mid["got"]), float(mid["out_of"]))
+    mark = exams_watch.effective(exams_watch.load(), course)
+    if mark:
+        found["midterm"] = {"got": mark["got"], "out_of": mark["out_of"]}
+    else:
+        found.pop("midterm", None)
+
+
 def gpa_plan(request: dict) -> tuple[dict | None, str]:
-    """What this term's courses without a grade need for a target (gpa.plan, as Slack's 🎯 Grade Needed):
+    """What this term's courses without a grade need for a target (gpa.plan):
     {"target": 0-100, "scope": "semester" | "cgpa"}. Changes nothing."""
     from uninotifier import gpa
     target, scope = request.get("target"), request.get("scope")
@@ -218,7 +254,7 @@ def gpa_plan(request: dict) -> tuple[dict | None, str]:
 
 
 def _finals_switch(on: bool) -> str:
-    """/finals on|off, as finals_flow.handle_finals does it: the first check comes at once."""
+    """Finals Watch on or off: the first check comes at once."""
     from uninotifier import finals, portal
     finals.set_enabled(on)
     if on and portal.credentials() is None:
@@ -227,7 +263,7 @@ def _finals_switch(on: bool) -> str:
 
 
 def finals_check() -> tuple[bool, str]:
-    """🔄 Check Grades Now: one reading of the portal, in the background; its result arrives in the chat.
+    """One Finals Watch reading of the portal, in the background; what it finds is told in the app.
     (done?, why not)."""
     import threading
     from uninotifier import portal
@@ -237,16 +273,23 @@ def finals_check() -> tuple[bool, str]:
     if not portal_flow._portal_lock.acquire(blocking=False):
         return False, "A portal request is already running — try again in a minute."
     try:
-        threading.Thread(target=finals_flow.run_finals_check, args=(True, None), name="finals-web", daemon=True).start()
+        threading.Thread(target=finals_flow.run_finals_check, args=(True,), name="finals-web", daemon=True).start()
     except BaseException:
         portal_flow._portal_lock.release()          # never left held: every portal feature would wait for it
         raise
     return True, ""        # run_finals_check releases the portal lock
 
 
+def record_read() -> tuple[bool, str]:
+    """Transcript & balance → Read from the portal: both read now, in the background (portal_flow.start_record_read);
+    the Record screen says when it is done. (started?, why not)."""
+    from uninotifier.bot import portal_flow
+    return portal_flow.start_record_read()
+
+
 def mark_done(request: dict) -> tuple[dict, int]:
-    """Mark as done on Moodle for an item the app shows, as the chat's ✅ button does (a press of yours, never by
-    itself): the feed entry names the activity, never the request. (answer, HTTP status)."""
+    """Mark as done on Moodle for an item the app shows (a press of yours, never by itself): the feed entry names the
+    activity, never the request. (answer, HTTP status)."""
     import requests
     from uninotifier import feed, moodle
     from uninotifier.bot import app as bot_app
@@ -262,7 +305,7 @@ def mark_done(request: dict) -> tuple[dict, int]:
         return {"error": "Moodle cannot be reached right now. Try again later."}, 502
     if not ok:
         return {"error": "Moodle did not accept the change. Try again later."}, 502
-    bot_app.set_item_done(entry["cmid"], done)        # the chat's lists and the app's Updates say so at once
+    bot_app.set_item_done(entry["cmid"], done)        # the app's lists and Updates say so at once
     return {"done": done}, 200
 
 
@@ -273,7 +316,7 @@ _looking = threading.Lock()        # one look at GitHub at a time (two fetches f
 
 
 def _plain(text) -> str:
-    """A NEWS.md entry as the app shows it: its own marks dropped, as long as the chat shows it."""
+    """A NEWS.md entry as the app shows it: its own marks dropped, at most updates.ENTRY_CHARS long."""
     import re
     from uninotifier import updates
     text = re.sub(r"\*\*|`", "", str(text)).strip()
@@ -281,10 +324,10 @@ def _plain(text) -> str:
 
 
 def update(request: dict) -> tuple[dict, int]:
-    """Settings → New version, as /update and ⬇️ Update Now in the chat (updates.py, update_flow): "look" fetches and
-    says what is waiting, with the version it describes and the one running; "install" takes that version back and
-    installs it only while it is still the one offered (a newer one offered since, by the daily look or the chat, is
-    refused: its news was not shown), then restarts the bot, its steps told in the chat. (answer, HTTP status)."""
+    """Settings → New version (updates.py, update_flow): "look" fetches and says what is waiting, with the version it
+    describes and the one running; "install" takes that version back and installs it only while it is still the one
+    offered (a newer one offered since, by the daily look, is refused: its news was not shown), then restarts the bot;
+    when it was not installed, Updates says why. (answer, HTTP status)."""
     from uninotifier import updates
     from uninotifier.bot import update_flow
     if request.get("action") == "look":
@@ -307,7 +350,7 @@ def update(request: dict) -> tuple[dict, int]:
         offered = updates.offered()
         if not offered or request.get("sha") != offered:
             return {"error": "Look for the new version again first."}, 409
-        if not update_flow.start(None):
+        if not update_flow.start():
             return {"error": "An update is already running."}, 409
         return {"started": True}, 200
     if request.get("action") == "status":         # while it installs: is it still running, and which version runs
@@ -316,5 +359,5 @@ def update(request: dict) -> tuple[dict, int]:
 
 
 def check_now() -> bool:
-    """Start /check. False when one is already running."""
-    return checks.start_check(None)
+    """Start a manual check. False when one is already running."""
+    return checks.start_check()

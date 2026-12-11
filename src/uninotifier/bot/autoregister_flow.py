@@ -3,7 +3,7 @@ The registration helper in the bot (autoregister.py has the rules and what it do
 AND data/register_goal.json says "armed": true — then, within a minute, it starts, holding the portal lock so no other
 look signs in meanwhile (one account, one session), and runs until it is done, out of time, or keeps failing. When it
 ends it disarms the goal, so a finished or failed run never starts again by itself; you arm it again to try again.
-Everything it does is told to you in the app (and your chat) — what it registered, what it could not, and why.
+Everything it does is told to you in the app — what it registered, what it could not, and why.
 """
 
 import logging
@@ -11,7 +11,7 @@ import threading
 import time
 
 from uninotifier import autoregister, failsafe, fileio, notifier, portal
-from uninotifier.bot import chat, portal_flow
+from uninotifier.bot import portal_flow
 
 log = logging.getLogger("uninotifier")
 
@@ -19,11 +19,11 @@ TICK = 60
 
 
 def _tell(text: str) -> None:
-    """To you: the app's feed and the chat, as a code block so the week's table keeps its shape."""
+    """To you, in the app: a code block, so the week's table keeps its shape."""
     from uninotifier import feed
     body = "```\n" + notifier.redact(text).replace("```", "'''") + "\n```"
     try:
-        notifier.send_long_message(chat.BOT_TOKEN, chat.CHAT_ID, body)
+        notifier.send_message(body)
     finally:
         feed.record("other", body)
 

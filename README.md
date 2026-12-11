@@ -54,18 +54,14 @@ your grades and GPA, and your attendance.
 ## Overview
 
 UniNotifier watches Al-Zaytoonah University of Jordan's Moodle (`elearning.zuj.edu.jo`) from your
-own Windows PC and sends everything that matters to the UniNotifier app on your phone (or, if you prefer, to a
-private Slack app of your own or a Telegram bot): new files,
-assignments, quizzes, announcements and forum posts, deadline reminders, online-lecture alerts with a
-**Join** button, your transcript and balance on demand, and a GPA planner. Every course file is saved
-into a tidy folder per course.
+own Windows PC and brings everything that matters to the UniNotifier app on your phone: new files,
+assignments, quizzes, announcements and forum posts, deadline reminders, online-lecture alerts that open
+the meeting, your transcript and balance, and a GPA planner. Every course file is saved into a tidy folder
+per course.
 
 It runs quietly in the background through two Windows scheduled tasks, needs no server and no
-subscription, and nothing about you ever leaves your PC except the messages it sends to *your* phone.
-
-> **The app, Slack or Telegram — all three work, with the same alerts.** The app is the recommended one: the
-> installer sets it up by itself, and it works on every network. Slack and Telegram are there if you prefer a
-> chat; the installer asks which you want.
+subscription, and nothing about you ever leaves your PC except what it shows on *your* paired devices.
+The installer sets the app up by itself, and it works on every network.
 
 Every behaviour is described in depth in **[docs/REFERENCE.md](docs/REFERENCE.md)**.
 
@@ -73,20 +69,20 @@ Every behaviour is described in depth in **[docs/REFERENCE.md](docs/REFERENCE.md
 
 | | |
 |---|---|
-| 📚 **Everything on Moodle, as it happens** | Files, folders, links, pages, labels, quizzes, assignments, forum posts and announcements, Teams lectures and attendance — each as a sharp screenshot of the item itself, or the file itself (up to 45 MB), in a short message. An edit says what changed (*Was* / *Now*); re-uploaded files are reported too. |
-| 📱 **An app of its own** | UniNotifier on your phone's Home Screen and on the computer, in English or Arabic, light or dark — on its own, or beside Slack or Telegram. Four places — Today (your day as a timeline, and *Did you attend?* in one tap), Courses (everything about one course on one page: absences, marks, what is due), Updates, and Me (grades, *What do I need?*, the degree plan, reminders, attendance, transcript and balance, settings). Only devices you pair yourself get in. The installer sets it up, Tailscale included, so it opens from anywhere and sends phone notifications even when it is closed. |
-| 💬 **Moodle messages, never missed** | A doctor's message on Moodle, or a notification from the bell (an assignment graded, a quiz opening), reaches your chat within 2 minutes, with the text and an *Open on Moodle* button — even when the phone's Moodle app stays silent. It reads nothing extra: it rides on the 2-minute look. |
+| 📚 **Everything on Moodle, as it happens** | Files, folders, links, pages, labels, quizzes, assignments, forum posts and announcements, Teams lectures and attendance — each as a sharp screenshot of the item itself, or the file itself, saved on your PC (the app opens one up to 25 MB; a bigger one opens on Moodle), in a short message. An edit says what changed (*Was* / *Now*); re-uploaded files are reported too. |
+| 📱 **An app of its own** | UniNotifier on your phone's Home Screen and on the computer, in English or Arabic, light or dark. Four places — Today (your day as a timeline, and *Did you attend?* in one tap), Courses (everything about one course on one page: absences, marks, what is due), Updates, and Me (grades, *What do I need?*, the degree plan, reminders, attendance, transcript and balance, settings). Only devices you pair yourself get in. The installer sets it up, Tailscale included, so it opens from anywhere and sends phone notifications even when it is closed. |
+| 💬 **Moodle messages, never missed** | A doctor's message on Moodle, or a notification from the bell (an assignment graded, a quiz opening), reaches the app within 2 minutes, with the text and a link that opens it on Moodle — even when the phone's Moodle app stays silent. It reads nothing extra: it rides on the 2-minute look. |
 | 🗂️ **A tidy archive** | Every file lands in `<Course>\01_Lectures`, `02_Assignments` or `03_Exams`, never twice; an instructor's new version takes its place and the old one moves to `_Old_Versions`. |
-| 📅 **Your timetable, read and drawn for you** | With the portal login in `.env`, the bot reads your weekly timetable from the registration portal by itself — every day, time, section, room and mode — builds its lecture alerts from it, and draws it as a picture and a PDF for the 📅 Weekly Timetable button. No file to write; a `schedule.json` or a timetable picture of your own still wins. |
-| ⏰ **Deadlines & lectures** | Assignment and quiz reminders 24 h and 1 h ahead (stopped by your submission), and every day at noon a list of every open task — Cambridge One too — with a loud 🚨 on the last day; online-lecture alerts an hour before and at the start, with 🎥 Join Meeting and ✍️ Check In — and, if you switch it on, automatic attendance check-in with a screenshot as proof (or a 🚨 to do it by hand). Checking in does not replace attending: [you must be in the lecture](#disclaimer). |
-| 📌 **Your own reminders** | "Add to Reminders" under any notification, or a typed note — delivered at the exact minute. |
+| 📅 **Your timetable, read and drawn for you** | With the portal login in `.env`, the bot reads your weekly timetable from the registration portal by itself — every day, time, section, room and mode — builds its lecture alerts from it, and draws it as a picture and a PDF for the app's timetable. No file to write; a `schedule.json` or a timetable picture of your own still wins. |
+| ⏰ **Deadlines & lectures** | Assignment and quiz reminders 24 h and 1 h ahead (stopped by your submission), and every day at noon a list of every open task — Cambridge One too — with a loud 🚨 on the last day; online-lecture alerts an hour before and at the start, opening the meeting itself — and, if you switch it on, automatic attendance check-in with a screenshot as proof (or a 🚨 to do it by hand). Checking in does not replace attending: [you must be in the lecture](#disclaimer). |
+| 📌 **Your own reminders** | The bell on any update, or a note you type — for the next campus day, before the next lecture, or any time you pick; told at the exact minute, and an exam three times (a day, an hour, and when it starts). |
 | 🎉 **Your marks, found for you** | The mark of a quiz or assignment the moment Moodle shows it, with a picture of the page; and your row in any marks file an instructor uploads (Excel, Word, PDF, text) — found by the `STUDENT_ID` in your `.env`. A marks file it could not read says so. |
-| 📊 **Grades & GPA** | Grade Needed for a semester or cumulative target; type a course's coursework total once (`42/60`) to see the best mark it can still reach and what the final needs. Transcript and balance on demand, Finals Watch announcing each released grade. |
+| 📊 **Grades & GPA** | Grade Needed for a semester or cumulative target; enter a course's coursework total once (42 of 60) to see the best mark it can still reach and what the final needs. Transcript and balance when you ask, Finals Watch announcing each released grade. |
 | 🎓 **Your degree, from your own plan** | The transcript counts your study plan as the portal lists it — any major, any plan year: hours passed, this term, failed and not retaken, left now and after this term, the placement exams, and 📚 Remaining Courses group by group. A guest look-up does the same for a friend. |
-| 🗓️ **Registration Plan** | What to register next term, worked out from your plan and its prerequisites: choose the hours (12 / 15 / 18, 21 in your graduation term or with an excellent CGPA; 9 in a summer term, 12 in your last one) and get a ✨ suggestion — a failed course first, then the course that opens the most after it — or ✋ choose the courses yourself from those open to you, with the hours and the rules checked as you tap. Every course that is not open yet is listed under its reason: the course to pass first, 90 hours passed (training, the graduation project — with the department head's approval), graduation term only (military science). It is advice only: nothing is ever registered for you — you register on the portal yourself, and the bot tells you when the portal's registration opens. |
-| 📝 **Midterm marks, the moment they appear** | With the portal login set, the bot reads the exams site (`exams.zuj.edu.jo`, the same sign-in) every minute and sends each mark as it appears — the exam, the mark out of its maximum, the percentage — and tells you if a mark is changed later, or taken off again. It starts by saying which courses already have a mark and which it is waiting for; `/midterms` switches it off and on. |
-| 🎒 **Absences, counted for you** | After your last lecture of the day the bot asks whether you went (once more at 10 PM if you did not answer), keeps the count per course, and warns you before a course's absence limit. With the portal login it also tells you when your tuition balance changes and when course registration opens. |
-| 🛡️ **Quiet and self-healing** | ~10-second plain-HTTP checks of everything every minute, retries, maintenance detection, Microsoft 2FA relayed to your chat, a bot that restarts itself, and alerts when something needs you. |
+| 🗓️ **Registration Plan** | What to register next term, worked out from your plan and its prerequisites: choose the hours (12 / 15 / 18, 21 in your graduation term or with an excellent CGPA; 9 in a summer term, 12 in your last one) and get a ✨ suggestion — a failed course first, then the course that opens the most after it — or ✋ choose the courses yourself from those open to you, with the hours and the rules checked as you tap. Every course that is not open yet is listed under its reason: the course to pass first, 90 hours passed (training, the graduation project — with the department head's approval), graduation term only (military science). The plan is advice, and the bot tells you when the portal's registration opens. To have it registered for you, switch on **Register for me** (`AUTO_REGISTER`, off by default): it registers only the week you chose, after you say yes. |
+| 📝 **Midterm marks, the moment they appear** | With the portal login set, the bot reads the exams site (`exams.zuj.edu.jo`, the same sign-in) every minute and sends each mark as it appears — the exam, the mark out of its maximum, the percentage — and tells you if a mark is changed later, or taken off again. It starts by saying which courses already have a mark and which it is waiting for. |
+| 🎒 **Absences, counted for you** | After your last lecture of the day the app asks whether you went (once more at 10 PM if you did not answer), keeps the count per course, and warns you before a course's absence limit. With the portal login it also tells you when your tuition balance changes and when course registration opens. |
+| 🛡️ **Quiet and self-healing** | ~10-second plain-HTTP checks of everything every minute, retries, maintenance detection, Microsoft 2FA answered in the app, a bot that restarts itself, and alerts when something needs you. |
 
 ## Tech stack
 
@@ -94,30 +90,22 @@ Every behaviour is described in depth in **[docs/REFERENCE.md](docs/REFERENCE.md
 |---|---|
 | Language | Python 3.11+ |
 | Portal sign-in and browser automation | Playwright (Chromium) |
-| Messaging | its own web app (Web Push, Tailscale Funnel), Slack (slack_sdk) or the Telegram Bot API |
+| The app | its own web app (a Home Screen app with Web Push), reached from anywhere through Tailscale Funnel |
 | Reading course files and marks | openpyxl, xlrd, python-docx, pypdf, lxml |
 | Scheduling | Windows Task Scheduler |
 | Quality | Offline test suite and pyflakes in GitHub Actions on Windows, CodeQL, dependency review |
 
 ## Getting started
 
-UniNotifier lives on **your own Windows PC** and reaches you in one of three ways. All three work and give you
-the same alerts; pick one:
+UniNotifier lives on **your own Windows PC** and reaches you in the **UniNotifier app**: an app on your
+phone's Home Screen (and on the PC), with notifications, in English or Arabic. The installer sets up
+everything — the app's way to your phone included. It takes about 20 minutes, once.
 
-| Way | What you get | What you set up | Best for |
-|---|---|---|---|
-| **1. The UniNotifier app** ⭐ recommended | an app on your phone's Home Screen, with notifications, in English or Arabic | nothing else: the installer does it all | everyone — the easiest |
-| **2. Slack** | a private Slack chat with menus and buttons | a free Slack workspace and a small Slack app (about 5 minutes) | if you already like Slack |
-| **3. Telegram** | a private Telegram bot | a Telegram bot (about 2 minutes) | if Telegram works on your networks (some in Jordan block it) |
+> **While you type a password in the installer, nothing appears on the screen.** That is normal: it is
+> hidden so nobody can read it over your shoulder. Type it, then press **Enter**. To paste in the installer's
+> window, press **Ctrl+V** (or right-click).
 
-You can change your mind later: run the setup again (*[Switching later](#switching-later)*). Whichever you
-choose, start with **Before you start** below — then follow only your way's steps.
-
-> **While you type a password or paste a token in the installer, nothing appears on the screen.** That is
-> normal: it is hidden so nobody can read it over your shoulder. Type or paste it, then press **Enter**.
-> To paste in the installer's window, press **Ctrl+V** (or right-click).
-
-### Before you start (all three ways, about 10 minutes, once)
+### Before you start (about 10 minutes, once)
 
 **What you need**
 
@@ -156,27 +144,24 @@ cd UniNotifier
 ```
 
 The installer first prepares UniNotifier on your PC: it downloads what it needs, which takes a few minutes the
-first time. Wait until it asks **"Where do you want your messages?"** — then continue with your way below.
+first time. Wait until it says **"UniNotifier setup - four short questions"** — then continue below.
 
 > **Use `git clone`, not Download ZIP:** only a cloned copy is told about new versions and fixes and can install
 > them with one tap (see [Updating](#updating-pausing-uninstalling)). Keep the project in your user folder as
 > shown, not inside OneDrive: syncing breaks it.
 
-### Way 1: The UniNotifier app (recommended)
+### Set it up (about 10 minutes)
 
 The app opens on your phone from anywhere — at home, at university, on mobile data. For that, the installer
 sets up **Tailscale** for you: a free, well-known service that gives your PC its own private web address.
 Only the UniNotifier app is shared through it, nothing else on your PC, and only phones you pair yourself can
 open it.
 
-**Step 1 — Choose the app.** At *"Where do you want your messages?"*, press **Enter** (that chooses **1**, the
-app).
-
-**Step 2 — Your university account.**
+**Step 4 — Your university account.**
 - *1/4 Your university e-mail*: type it (for example `202312345@std-zuj.edu.jo`) and press **Enter**.
 - *2/4 The password of that e-mail*: type it (nothing shows on the screen) and press **Enter**.
 
-**Step 3 — Your phone (Tailscale).** The installer says *3/4 Your phone* and does these one after another:
+**Step 5 — Your phone (Tailscale).** The installer says *3/4 Your phone* and does these one after another:
 1. *"Tailscale is not on this PC yet. Install it now?"* — press **Enter** (yes). If Windows asks
    **"Do you want to allow this app to make changes?"**, press **Yes**. Wait until it says
    `[ OK ] Tailscale is installed.`
@@ -190,14 +175,14 @@ app).
    back to the window. It goes on by itself.
 4. It ends with `[ OK ] Your app's address: https://…ts.net` — your app's own address.
 
-**Step 4 — The registration portal (optional, but recommended).**
+**Step 6 — The registration portal (optional, but recommended).**
 - *4/4 The registration portal*: type your portal user name (usually your university number) and press
   **Enter**, then its password. With it, UniNotifier reads your timetable by itself, and shows your transcript,
   balance and marks. (Press **Enter** without typing to skip it — you can add it later.)
 - *"Check you in to your ONLINE lectures automatically?"* — press **Enter** for no, or type `y` for yes. Read
   the note on the screen first: a check-in by the bot does not replace being in the lecture.
 
-**Step 5 — Sign in to Moodle and switch it on.** The installer checks your answers, then asks *"Sign in to
+**Step 7 — Sign in to Moodle and switch it on.** The installer checks your answers, then asks *"Sign in to
 Moodle and switch UniNotifier on now?"* — press **Enter**.
 1. A browser window opens on the Microsoft sign-in. If Microsoft asks, approve it on your phone (the
    Authenticator app or the code by SMS). The window closes by itself.
@@ -205,13 +190,13 @@ Moodle and switch UniNotifier on now?"* — press **Enter**.
    appears from now on is.
 3. *Switching it on* starts UniNotifier in the background, now and every time you sign in to Windows.
 
-**Step 6 — Pair your phone.** The installer shows a **square code** (a QR code) and a link under it.
+**Step 8 — Pair your phone.** The installer shows a **square code** (a QR code) and a link under it.
 1. Open your phone's **Camera** and point it at the square. Tap the link that appears.
    (The camera does not react? Send the link to yourself — for example in WhatsApp Web — and tap it on the
    phone.) The link works for 10 minutes, once.
 2. The page says **Pair this device**. Press **Pair this device**. The app opens.
 
-**Step 7 — Put it on your Home Screen and turn on notifications.**
+**Step 9 — Put it on your Home Screen and turn on notifications.**
 - **iPhone** (in **Safari**): press the **Share** button (the square with an arrow) → **Add to Home Screen** →
   **Add**. Close Safari and open **UniNotifier** from your Home Screen — notifications only work from there.
 - **Android** (in **Chrome**): press the menu **⋮** → **Install app** (or **Add to Home screen**) → **Install**,
@@ -227,84 +212,13 @@ this in PowerShell in the project folder and open the new link on it:
 .venv\Scripts\python -m uninotifier.web pair
 ```
 
-### Way 2: Slack
+### Changing your answers later
 
-**Before the installer: get Slack and make your workspace** (free, about 3 minutes).
-1. Install **Slack** on your phone (App Store or Google Play) and, if you like, on your PC
-   ([slack.com/downloads](https://slack.com/downloads)).
-2. Open **[slack.com/get-started](https://slack.com/get-started)**, press **Create a new workspace**, sign in with
-   your e-mail, and give the workspace any name (for example *My Uni*). It is your own private Slack: nobody
-   else is in it. Skip inviting people.
-
-**Step 1 — Choose Slack.** At *"Where do you want your messages?"*, type `2` and press **Enter**.
-
-**Step 2 — Your university account.** Type your university e-mail (*1/5*) and its password (*2/5*), each
-followed by **Enter**.
-
-**Step 3 — Make your UniNotifier app in Slack.** The installer shows these steps on the screen too; do them in
-your browser while it waits:
-1. Open **[api.slack.com/apps](https://api.slack.com/apps)** and press **Create New App** → **From a manifest** →
-   choose your workspace → **Next**.
-2. Choose the **JSON** tab, delete everything in the box, and press **Ctrl+V**: the installer has already copied
-   the app's settings for you. Press **Next** → **Create**.
-3. Press **Install to Workspace** → **Allow**.
-4. In the menu on the left, open **OAuth & Permissions**. Copy the **Bot User OAuth Token** (it starts with
-   `xoxb-`), go back to the installer's window, paste it (**Ctrl+V** — nothing shows) and press **Enter**. It
-   says `[ OK ] Your app in the workspace "…"`.
-5. *"I see <your name>. Is that you?"* — press **Enter**. Slack now shows a first message from UniNotifier.
-6. In the menu on the left, open **Basic Information** → **App-Level Tokens** → **Generate Token and Scopes**.
-   Name it `socket`, press **Add Scope** → `connections:write`, then **Generate**. Copy the token (it starts with
-   `xapp-`), paste it in the installer's window and press **Enter**. It says `Buttons and menus: on`.
-
-**Step 4 — The registration portal (optional).** As in Way 1, step 4 (it is *5/5* here).
-
-**Step 5 — Sign in to Moodle and switch it on.** As in Way 1, step 5: press **Enter**, approve Microsoft if it
-asks, and wait for it to finish.
-
-**That's it.** In Slack, open **UniNotifier** under **Apps** and type **menu**. Your timetable arrives a few
-minutes from now. *(Optional: give the app its picture — Basic Information → App icon → upload
-`docs\images\uninotifier-icon.png`.)*
-
-### Way 3: Telegram
-
-> Some networks in Jordan block Telegram. If Telegram does not open on your home network, choose the app
-> (Way 1) instead.
-
-**Before the installer: make your bot** (about 2 minutes).
-1. Install **Telegram** on your phone and sign in.
-2. Search for **@BotFather** (with the blue tick) and press **Start**.
-3. Send `/newbot`. Send a name for it (for example *My Uni*), then a username that ends in `bot` (for example
-   `my_uni_2026_bot`).
-4. BotFather answers with a **token** — a long code such as `123456789:AAH…`. Keep this chat open: you copy it
-   in step 3. Anyone with this token controls your bot, so never share it.
-
-**Step 1 — Choose Telegram.** At *"Where do you want your messages?"*, type `3` and press **Enter**.
-
-**Step 2 — Your university account.** Type your university e-mail (*1/5*) and its password (*2/5*), each
-followed by **Enter**.
-
-**Step 3 — Your bot.** *3/5 Your Telegram bot*: copy the token from BotFather (on the PC, open
-[web.telegram.org](https://web.telegram.org) to copy it), paste it in the installer's window (**Ctrl+V** —
-nothing shows) and press **Enter**. It says `[ OK ] Your bot: @…`.
-
-**Step 4 — Who you are.** *4/5*: open your new bot in Telegram (the installer shows its link, `t.me/…`) and
-press **START**. Back in the installer, press **Enter**. *"I see <your name>. Is that you?"* — press **Enter**.
-Your bot writes to you.
-
-**Step 5 — The registration portal (optional).** As in Way 1, step 4.
-
-**Step 6 — Sign in to Moodle and switch it on.** As in Way 1, step 5.
-
-**That's it.** Open your bot in Telegram and send `/start`. Your timetable arrives a few minutes from now.
-
-### Switching later
-
-- **Add the app beside Slack or Telegram** (your chat stays as it is):
-  `.venv\Scripts\python -m uninotifier.setup --app`, then restart UniNotifier with
-  `powershell -ExecutionPolicy Bypass -File scripts\setup_tasks.ps1 -SkipCheck` and pair your phone with
-  `.venv\Scripts\python -m uninotifier.web pair` (Way 1, steps 6 and 7).
-- **Change the way** (app, Slack or Telegram): run `.venv\Scripts\python -m uninotifier.setup` and choose again —
-  **Enter** keeps every answer you gave before — then restart UniNotifier as above.
+- **Any answer** (a new password, the portal login, automatic check-in): run
+  `.venv\Scripts\python -m uninotifier.setup` — **Enter** keeps every answer you gave before — then restart
+  UniNotifier with `powershell -ExecutionPolicy Bypass -File scripts\setup_tasks.ps1 -SkipCheck`.
+- **Only the phone part** (Tailscale stopped in the middle, or a new PC):
+  `.venv\Scripts\python -m uninotifier.setup --app` repeats only the steps still missing.
 
 Type these in PowerShell in the project folder (`cd $HOME\UniNotifier` first).
 
@@ -348,8 +262,8 @@ by hand; an empty value means "off". Course files go to `Documents\University` u
 folder in `ARCHIVE_ROOT` (`%USERPROFILE%` works there).
 
 **Your timetable needs no file** when the portal login is set: the bot reads it from the registration
-portal by itself, tells you what it found, and draws it for the 📅 Weekly Timetable button (send
-`/check` whenever your courses change). Without the portal login — or to write the timetable your own
+portal by itself, tells you what it found, and draws it for the app's timetable (press **Read from the
+portal** in the app whenever your courses change). Without the portal login — or to write the timetable your own
 way — make a `schedule.json`; one you wrote always wins over the portal's:
 
 ```powershell
@@ -360,7 +274,7 @@ notepad schedule.json
 Replace the example classes with your own week: for each class its day, start and end
 time (24-hour), English and Arabic course name, section, and mode (`In-Person`, `Online` or
 `Activity`). Online classes get lecture alerts. Optionally put a timetable picture of your own in
-`assets\` as `Weekly_Academic_Schedule.pdf` / `Weekly_Schedule.png` — it is sent instead of the drawn
+`assets\` as `Weekly_Academic_Schedule.pdf` / `Weekly_Schedule.png` — it is shown instead of the drawn
 one (see [assets/README.md](assets/README.md)).
 
 **d. Let the doctor check everything:**
@@ -375,8 +289,8 @@ one (see [assets/README.md](assets/README.md)).
 [ OK ] Timetable: read from the portal - First Semester 2026/2027, 12 weekly classes
 [ OK ] Course files are saved to C:\Users\you\Documents\University
 [ OK ] Chromium for Playwright is installed
-[ OK ] Slack app in "My Uni" - your messages go to Slack
-[ OK ] Test message sent to Slack
+[ OK ] The app: https://your-pc.example.ts.net
+[ OK ] 1 device(s) paired with the app
 ...
 All set.
 ```
@@ -392,13 +306,13 @@ Every `[FAIL]` line comes with an arrow telling you exactly what to do.
 # 2. the first check: records what is on Moodle now, quietly, and says "monitoring activated"
 .venv\Scripts\python monitor.py
 
-# 3. a test message, to see your messages arrive (the app, Slack or Telegram)
+# 3. a test message, to see it arrive in the app
 .venv\Scripts\python -m uninotifier.doctor --send
 
 # 4. switch it on: the one-minute check and the always-on bot, as Windows scheduled tasks
 powershell -ExecutionPolicy Bypass -File scripts\setup_tasks.ps1
 
-# 5. the app only: pair your phone (a one-time link, 10 minutes)
+# 5. pair your phone (a one-time link, 10 minutes)
 .venv\Scripts\python -m uninotifier.web pair
 ```
 
@@ -414,33 +328,15 @@ registers both tasks for your Windows account — no administrator rights needed
 
 ## Everyday use
 
-**In the app**, everything is on its four tabs: **Today** (your day, and *Did you attend?*), **Courses**,
-**Updates** (every message, newest first) and **Me** (grades, *What do I need?*, reminders, attendance,
-transcript and balance, **Settings**). Moodle and the portal are looked at every minute by themselves, so there is no check button.
+Everything is in the app, on four tabs: **Today** (your day as a timeline, *Did you attend?*, what is due),
+**Courses** (each course on one page: absences, marks, what is due), **Updates** (every message, newest first,
+with its file or link) and **Me** (grades and GPA, *What do I need?*, the degree plan, registration, reminders,
+attendance, your record from the portal, and **Settings**). Moodle and the portal are looked at by
+themselves, so there is no check button; press **Read from the portal** when you want your transcript,
+balance and timetable fresh.
 
-**In a chat**, everything is buttons. In Slack, open the app's **Home** page or type **menu** in its chat; commands are
-typed without the "/" (Slack keeps a leading "/" for itself): `tasks`, `check`, `need 85`. In Telegram,
-send `/start`. A few commands are worth knowing:
-
-| Command | What it does |
-|---|---|
-| `/start` (`menu` in Slack) | the dashboard and menu |
-| `/tasks` | every open assignment, quiz and Cambridge One task, and your reminders |
-| `/remind` | a new reminder |
-| `/courses` · `/schedule` | your courses and lecturers · your timetable files |
-| `/need` · `/gpa` | Grade Needed · GPA & Grade Hub |
-| `/transcript` · `/balance` · `/record` | from the registration portal (needs `PORTAL_*` in `.env`) |
-| `/midterms` · `/attendance` | Midterm Watch · your absences per course |
-| `/register` | 🗓️ Registration Plan — what to register next term |
-| `/settings` | ⚙️ Auto Check-In and Auto Mark as Done on or off, and 🆕 Check for Updates — in Slack a window opens over the chat |
-| `/guest` | look up a friend's record with their own login (typed in a private form in Slack, never kept) |
-| `/update` | 🆕 is there a new version — what is new, and ⬇️ Update Now |
-| `/finals` · `/grades` | Finals Watch during exam season · check this term's grades now |
-| `/check` | look at everything now: Moodle, Cambridge One, Midterm marks, final grades, timetable, balance and registration |
-| `/help` | a link to this guide |
-
-The bot answers only you — `SLACK_USER` in Slack, `ADMIN_USER_ID` in Telegram; anyone else who finds it
-gets no reply, and you are told.
+Only you get in: the app opens only on devices you paired yourself. A device you lose, or no longer use, is
+signed out in **Me → Settings → Devices**.
 
 ## Optional extras
 
@@ -450,14 +346,14 @@ only at these times — each look is one ordinary sign-in with your own account,
 
 | What | How often |
 |---|---|
-| your timetable (the portal's home page) | once a semester, and again on `/check` |
-| Midterm Watch (`exams.zuj.edu.jo`) | every minute, while it is on (`/midterms`) |
+| your timetable (the portal's home page) | once a semester, and again when you press Read from the portal |
+| Midterm Watch (`exams.zuj.edu.jo`) | every minute, while it is on |
 | the tuition balance | every minute |
 | whether course registration has opened | every minute |
-| Finals Watch | every 15 minutes, only while you have it on |
+| Finals Watch | every 15 minutes, only during the final exams, while it is on |
 | Transcript, Balance, Registration Plan | when you ask |
 
-**Automatic attendance check-in** — ⚙️ **Settings** in the bot, or `AUTO_CHECK_IN=true` in `.env` (the setup
+**Automatic attendance check-in** — **Settings** in the app, or `AUTO_CHECK_IN=true` in `.env` (the setup
 asks you; off by default):
 the bot checks you in to every *online* lecture as soon as the instructor opens attendance and sends a
 screenshot as proof, or tells you to do it by hand when it cannot. Never an in-person or activity day. It
@@ -465,19 +361,11 @@ needs the portal login above, which is how it knows which days are online. **You
 Present whether or not you attend, so switch it off for a lecture you will miss; your attendance is always
 what your instructor decides (see [DISCLAIMER.md](DISCLAIMER.md)).
 
-**Mark as done by itself** — ⚙️ **Settings** in the bot, or `AUTO_MARK_DONE=true` in `.env` (off by default):
+**Mark as done by itself** — **Settings** in the app, or `AUTO_MARK_DONE=true` in `.env` (off by default):
 when the bot has saved a
 lecture file or opened a link for you, it ticks *Mark as done* on Moodle. Your instructor's completion
-report then shows it as done, so it is your choice. Without it, every such message still has a
-✅ Mark as done button you can press yourself. Assignments, quizzes and forums are never ticked.
-
-**Moving a Telegram install to Slack** — `.venv\Scripts\python -m uninotifier.setup --slack`. It walks you through a free Slack workspace and
-app (the app's settings are copied for you to paste), finds you there, and from then on every
-message goes to Slack — files, reminders, lecture alerts and alerts included, each as a card with
-its buttons. The whole bot comes with it: its menus on the app's **Home** page, redrawn in place at
-every press, and the commands typed without the "/" (`menu`, `tasks`, `check`). Back to Telegram:
-`NOTIFY_VIA=telegram` in `.env`. The app's picture is yours to set: *Basic Information → App icon* →
-`docs\images\uninotifier-icon.png`.
+report then shows it as done, so it is your choice. Without it, every such update in the app still
+has a Mark as done button you can press yourself. Assignments, quizzes and forums are never ticked.
 
 **Health monitoring** — a free [healthchecks.io](https://healthchecks.io) account tells you when your
 PC is off or the program stopped. Create two checks and put their ping URLs in `HEALTHCHECK_URL`
@@ -496,7 +384,7 @@ From then on every check commits and pushes changes to `saved_items.json`, `gpa.
 **Cambridge One** (English courses) — set `CAMBRIDGE_ASSIGNMENTS_URL` and `CAMBRIDGE_UNTIL`, then
 sign in once with `.venv\Scripts\python -m uninotifier.cambridge --login`. Cambridge ends a session
 after about three days; add `CAMBRIDGE_EMAIL` and `CAMBRIDGE_PASSWORD` and the bot signs in again by
-itself, otherwise it asks you in your chat to repeat `--login`. It stops by itself after
+itself, otherwise the app asks you to repeat `--login`. It stops by itself after
 `CAMBRIDGE_UNTIL`, or earlier once your class no longer opens on Cambridge One for two days (the
 course is over): you are told once, and `--login` turns it back on.
 
@@ -547,7 +435,7 @@ project folder: run `scripts\setup_tasks.ps1` again afterwards so the tasks poin
 
 ## Updating, pausing, uninstalling
 
-**The bot tells you when a new version is ready** — once a day it looks at the repository you cloned, and sends one message, 🆕 *A new version of UniNotifier is ready*. It says what is new in plain words (the developer writes these notes in [NEWS.md](NEWS.md); a notice about a known problem reaches you the same way) and has two buttons: ⬇️ **Update Now** installs the version and restarts the bot — about a minute, your `.env`, `schedule.json` and data untouched — and ⏰ **Later** leaves it for `/update`, which looks at once whenever you send it. Nothing is ever installed without your press, and a version that does not start is taken back. This needs a copy made with `git clone`. By hand, it is:
+**The app tells you when a new version is ready** — once a day the bot looks at the repository you cloned and tells you in **Updates** what is new, in plain words (the developer writes these notes in [NEWS.md](NEWS.md); a notice about a known problem reaches you the same way). In **Me → Settings → New version**, **Update now** installs it and restarts the bot — about a minute, your `.env`, `schedule.json` and data untouched — and the same place looks at once whenever you open it. Nothing is ever installed without your press, and a version that does not start is taken back. This needs a copy made with `git clone`. By hand, it is:
 
 ```powershell
 # update to the latest version
@@ -584,16 +472,13 @@ Then look at `data\logs\monitor.log` and `data\logs\bot.log`.
 | The app does not open on the phone | is the PC on, and UniNotifier running (`Get-ScheduledTask UniNotifier*`)? Is Tailscale running (its icon by the clock)? Run `.venv\Scripts\python -m uninotifier.setup --app` again: it repeats only the steps still missing |
 | The app says it is not paired, or the link says it expired | make a new link: `.venv\Scripts\python -m uninotifier.web pair` (10 minutes, once) |
 | No notifications from the app | iPhone: open the app from the Home Screen, not Safari. Then **Me → Settings → Phone notifications**; if the phone refused, allow UniNotifier in the phone's Settings → Notifications |
-| The doctor says *"The bot can't reach your chat yet"* (Telegram) | open your bot in Telegram and press **Start** |
-| The doctor says *"this network blocks Telegram"* (nothing arrives, the internet works) | some providers and routers block Telegram's address. Try a phone hotspot to be sure; to fix it for good, turn on a VPN such as [Cloudflare WARP](https://one.one.one.one/) on the PC, or get your messages on Slack (*Optional extras*). Nothing is lost meanwhile: what could not be sent goes out once Telegram is reachable |
-| Slack shows messages but the buttons do nothing | the App-Level Token (`xapp-`, scope `connections:write`) is missing or wrong: run `.venv\Scripts\python -m uninotifier.setup --slack` and paste it again |
-| The bot doesn't answer | is `UniNotifier_BotListener` running? (`Get-ScheduledTask UniNotifier*`) — is `SLACK_USER` (Slack) or `ADMIN_USER_ID` (Telegram) you? The setup fills both in; `data\logs\bot.log` says why it stopped |
+| The app shows nothing new, or says the bot is not running | is `UniNotifier_BotListener` running? (`Get-ScheduledTask UniNotifier*`) — `data\logs\bot.log` says why it stopped |
 | *"running scripts is disabled on this system"* | start the script as shown: `powershell -ExecutionPolicy Bypass -File scripts\setup_tasks.ps1` |
 | `No module named uninotifier` | run `.venv\Scripts\pip install --no-deps -e .` **from the project folder** (or double-click `install.bat` again) |
 | `Executable doesn't exist … chromium` | `.venv\Scripts\python -m playwright install chromium` |
-| Microsoft asks for verification | the bot relays it to the app (or Slack, or Telegram) — approve it on your phone (or reply with the SMS code). Last resort: `.venv\Scripts\python -m uninotifier.tools.login_refresh` |
+| Microsoft asks for verification | the app tells you — approve it on your phone (or type the SMS code in the app). Last resort: `.venv\Scripts\python -m uninotifier.tools.login_refresh` |
 | The doctor says *"schedule.json still holds the example classes"* | replace them with your own week (*Installing by hand*, c.) — left as they are, the bot would announce lectures you don't have |
-| *"schedule.json needs fixing"* in your chat | the message lists each mistake; reminders keep using the last good copy until it is fixed |
+| *"schedule.json needs fixing"* in the app | the message lists each mistake; reminders keep using the last good copy until it is fixed |
 | Nothing happens after a restart | sign in to Windows — the tasks run while you are signed in; checks catch up by themselves |
 
 ## Architecture
@@ -609,9 +494,9 @@ Then look at `data\logs\monitor.log` and `data\logs\bot.log`.
                                     |                            |                |
                                     | course files               | state          |
                                     v                            v                |    +----------------+
-                            +------------------+    +------------------------+    +----> Slack app      |---> your phone:
-                            | ARCHIVE_ROOT\    |    | data\  (git-ignored)   |         | or Telegram    |     alerts, files
-                            |  <Course>\       |    |  saved_items.json      |    +<---> (yours only)   |<--- taps, commands
+                            +------------------+    +------------------------+    +----> UniNotifier    |---> your phone:
+                            | ARCHIVE_ROOT\    |    | data\  (git-ignored)   |         | app (served    |     alerts, files
+                            |  <Course>\       |    |  saved_items.json      |    +<---> from this PC)  |<--- taps, settings
                             |   01_Lectures    |    |  sessions, caches      |    |    +----------------+
                             |   02_Assignments |    |  logs\                 |    |
                             |   03_Exams       |    +------------------------+    |
@@ -619,9 +504,9 @@ Then look at `data\logs\monitor.log` and `data\logs\bot.log`.
 +----------------------+                                         |                |
 | Registration portal  |    +------------------------------------------------+    |
 | portal.zuj.edu.jo    |<---| bot.py   task "UniNotifier_BotListener"        |    |
-| transcript, balance  |    | always on: menus, reminders, lecture alerts,   |<---+
-+----------------------+    | 2-min Moodle probe, /check -> monitor.py,      |
-| Cambridge One        |    | portal answers: saved copy now, fresh behind,  |
+| transcript, balance  |    | always on: the app, reminders, lecture alerts, |<---+
++----------------------+    | 2-min Moodle probe that starts monitor.py,     |
+| Cambridge One        |    | portal answers kept for the app,               |
 | class assignments    |<---| Cambridge One every 30 min (optional)          |
 | (optional)           |    +------------------------------------------------+
 +----------------------+
@@ -630,19 +515,19 @@ Then look at `data\logs\monitor.log` and `data\logs\bot.log`.
 - **`monitor.py` — the check.** Every minute it reads all your courses (plain HTTP with the
   saved session; Chromium only to sign in and take screenshots), compares them with what it saw
   last time (`data\saved_items.json`), files new documents into your archive, and sends what is new.
-- **`bot.py` — the assistant.** Always on: answers your taps and commands, sends lecture and
-  reminder alerts on the minute, takes a ~1 KB look at Moodle every 2 minutes (and starts a check at
-  once when something is new), reads the registration portal when you ask — answering
-  instantly from the last copy and refreshing it behind ("stale-while-revalidate") — plus the few
+- **`bot.py` — the assistant.** Always on: serves the app, sends lecture and reminder alerts on the
+  minute, takes a ~1 KB look at Moodle every 2 minutes (and starts a check at once when something is
+  new), reads the registration portal when you ask and keeps the answer for the app, plus the few
   unattended looks listed under [Optional extras](#optional-extras) (timetable, Midterm Watch,
   balance, registration), and, if you turn it on, watches Cambridge One.
-- **Slack** (or Telegram) is the only thing that leaves your PC: your own app, talking only to you.
+- **The app** is served from your PC to the devices you paired; Tailscale carries it to your phone
+  anywhere, and a phone notification goes through the phone's own push service, encrypted for it alone.
 
 ## Testing and development
 
 ```powershell
 .venv\Scripts\pip install -r requirements-dev.txt
-.venv\Scripts\python tests\test_architecture.py          # the whole suite, offline: no portal, no Telegram
+.venv\Scripts\python tests\test_architecture.py          # the whole suite, offline: no portal, no network
 .venv\Scripts\python -m pyflakes src tests monitor.py bot.py
 ```
 
@@ -655,17 +540,18 @@ fresh clone passes exactly like a configured PC. Architecture, every module and 
 
 - **Your passwords stay in `.env`** on your PC. It is git-ignored, and every value in it is masked in
   logs and in error alerts.
-- **Single owner.** The bot serves only you (`SLACK_USER` in Slack, `ADMIN_USER_ID` in Telegram) in your
-  private chat; anyone else in the workspace, strangers, groups and forwarded messages are dropped silently.
+- **Only your devices.** The app opens only on devices you pair yourself with a one-time link; anyone
+  else gets nothing. A lost device is signed out in **Me → Settings → Devices**.
 - **No personal file is tracked.** `.env`, `schedule.json`, `assets\`, `data\` and logs are all
   git-ignored, and a test fails if one ever is. Before you `git push`, `git status` should list none of them.
 - **It reads; it changes only what you switch on.** On Moodle it presses nothing by itself unless you
   chose it: *Mark as done* for saved files (`AUTO_MARK_DONE`) and online-lecture check-in
   (`AUTO_CHECK_IN`) — both off by default. The *Mark as done* button you press yourself always works.
-  Assignments, quizzes and course registration are never touched; on the portal it only opens pages.
-- **Your messages live where you read them.** What the bot sends you — marks, balance, screenshots — is
-  kept by Slack (or Telegram) in your own private workspace or chat, like any message you receive there.
-  A friend's login for `/guest` is typed into a private Slack form, used once and never saved.
+  Assignments and quizzes are never touched. On the portal it only reads, unless you switch on Register
+  for me (`AUTO_REGISTER`, off by default), which registers only the week you chose and said yes to.
+- **Your messages stay on your PC.** What the bot sends you — marks, balance, screenshots — is kept on
+  your PC for the app's Inbox; a phone notification travels encrypted for your device alone. A friend's
+  login for Guest is typed into the app, used once and never saved.
 - **What is kept, for how long, and how to delete it all** — see [PRIVACY.md](PRIVACY.md).
 - **Unofficial, and yours to use responsibly** — see [Disclaimer](#disclaimer).
 - **Found a security problem?** Please report it privately — see [SECURITY.md](SECURITY.md).
@@ -682,14 +568,13 @@ fresh clone passes exactly like a configured PC. Architecture, every module and 
   Plan uses are the author's understanding, not yet checked against the university's regulations; check
   them with the registrar before relying on them.
 
-Next: help during term registration itself (built from the portal's real page once it opens),
-then a pass over the bot's wording and look. Where the project stands: **[docs/ROADMAP.md](docs/ROADMAP.md)**.
+Where the project stands and what comes next: **[docs/ROADMAP.md](docs/ROADMAP.md)**.
 
 ## Disclaimer
 
 UniNotifier is an independent student project that helps a student keep up with their own courses. It is
-not affiliated with, endorsed or supported by Al-Zaytoonah University of Jordan, Moodle, Microsoft, Slack,
-Telegram or Cambridge. It signs in with *your own* account, the way you would, at a gentle pace.
+not affiliated with, endorsed or supported by Al-Zaytoonah University of Jordan, Moodle, Microsoft,
+Tailscale or Cambridge. It signs in with *your own* account, the way you would, at a gentle pace.
 
 - **It assists; it never decides.** Your attendance, marks and registration are always what your
   instructors and the university record. Automatic check-in only does what you could do yourself — it

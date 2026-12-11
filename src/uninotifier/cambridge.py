@@ -31,8 +31,8 @@ can pass, the owner is told once and waits for --login. Refused credentials are 
 for a day (a lockout is worse than waiting).
 
   new assignment        🚨 alert: course, class, title, opens, due date and its activities, the
-                        page as a 2x PNG document, 🔗 Open in Cambridge One. Not marked as seen
-                        until it reached Telegram (so a failed send is tried again).
+                        page as a 2x picture, and its link (Open, in the app). Not marked as seen
+                        until it was kept for the app (so a failed one is tried again).
   due date moved        an ordinary alert.
   gone                  an ordinary alert, after it is missing from two answers in a row.
   24 h before the due   🚨 reminder — while any activity is not done (done = handed in once:
@@ -90,7 +90,6 @@ RECON_DIR = paths.DATA / "cambridge_recon"
 CLASS_FILE = paths.DATA / "cambridge_class.json"
 
 COURSE = "English Communication Skills"
-BUTTON_TEXT = "🔗 Open in Cambridge One ↗️"
 CHECK_SECONDS = 30 * 60            # between two checks
 RETRY_SECONDS = 5 * 60             # after a network error
 FAILURES_BEFORE_ALERT = 12         # failed reads in a row (5 min apart) before the owner is told: an hour
@@ -397,35 +396,15 @@ def reminder_message(a: dict, klass: str, now: float) -> str:
                       f"⏳ Due in {hours} hour{'s' if hours != 1 else ''} — {_progress(a)}."])
 
 
-def _rows(page_url: str) -> list[list[dict]]:
-    return [[{"text": BUTTON_TEXT, "url": page_url}]]
-
-
-def _credentials() -> tuple[str, str]:
-    return failsafe.where()          # Telegram's bot and chat, or the stand-ins of Slack alone or the app alone
-
-
 def send(header: str, body: str, page_url: str, shot: bytes | None = None) -> bool:
-    """Like the monitor's notifications: the screenshot as an uncompressed PNG document captioned
-    with the whole message when it fits, otherwise followed by the full text. True when the text
-    reached Telegram. What went out is kept for the web app too (so it reaches the phone)."""
-    token, chat_id = _credentials()
+    """Like the monitor's notifications: the message, with the screenshot beside it, told in the app (and on your
+    phone at once), with the way to the assignment. True when it was kept."""
     full = f"{header}\n{DIVIDER}\n{body}" if body else header
-    sent = _send(token, chat_id, full, _rows(page_url), shot)
+    sent = notifier.send_message(full, shot)
     if sent:
         from uninotifier import feed as app_feed           # this module's own "feed" is Cambridge's
         app_feed.record("reminder" if "Reminder" in header else "moodle", full, page_url)
     return sent
-
-
-def _send(token: str, chat_id: str, full: str, rows: list, shot: bytes | None) -> bool:
-    if shot:
-        if len(full) <= notifier.CAPTION_LIMIT:
-            if notifier.send_png_file(token, chat_id, shot, "Cambridge One - Assignments.png", full, None, rows):
-                return True
-        else:
-            notifier.send_png_file(token, chat_id, shot, "Cambridge One - Assignments.png")   # best effort
-    return notifier.send_long_message(token, chat_id, full, None, rows)
 
 
 # ── the hidden browser: renewing the session, the screenshot ─────────────────────────────────

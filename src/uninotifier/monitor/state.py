@@ -1,6 +1,6 @@
 """
 What the check remembers between runs (saved_items.json), the one-run-at-a-
-time lock, and the summary of the last run that the bot reads (/check).
+time lock, and the summary of the last run that the app's status reads.
 """
 
 import json
@@ -18,10 +18,10 @@ log = logging.getLogger("uninotifier")
 DATA_FILE = paths.DATA / "saved_items.json"
 
 
-LAST_RUN_FILE = paths.DATA / "last_run.json"   # read by bot.py for the /check summary
+LAST_RUN_FILE = paths.DATA / "last_run.json"   # the last run, for the app
 
 
-LOCK_FILE = paths.DATA / "monitor.lock"        # one run at a time (scheduler vs. /check)
+LOCK_FILE = paths.DATA / "monitor.lock"        # one run at a time (scheduler vs. a manual check)
 
 
 SESSION_FILE = paths.DATA / "auth_state.json"
@@ -45,7 +45,7 @@ def lock_holder_gone() -> bool:
 
 
 def acquire_lock() -> bool:
-    """Exclusive run lock, so the scheduled task and a manual /check never
+    """Exclusive run lock, so the scheduled task and a manual check never
     overlap. A lock whose process is gone, or older than LOCK_STALE_SECONDS,
     belongs to a dead run."""
     for _ in range(2):
@@ -90,7 +90,7 @@ def write_last_run(error: str | None = None) -> None:
     except Exception as e:
         log.exception("Could not write last_run.json")
         failsafe.bug("monitor:last-run", "The check could not record its result", e,
-                     "The bot's status line and /check's summary show an older run until it is fixed.")
+                     "The app shows an older run until it is fixed.")
 
 
 # ------------------------------------------------------------------- state
@@ -214,7 +214,7 @@ def load_saved_data() -> dict:
 def save_data(data: dict) -> None:
     """Atomic write, flushed to the disk (fileio). Also proof of life for the run
     lock: a run that keeps delivering (and saving) is never mistaken for a dead
-    one, however long the Telegram timeouts make it. Under the file's write lock: the bot
+    one, however long its slow steps take. Under the file's write lock: the bot
     changes a field of it too (app.set_item_done)."""
     with fileio.write_lock(DATA_FILE):
         fileio.write_json_atomic(DATA_FILE, data)

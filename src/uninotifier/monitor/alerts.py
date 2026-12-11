@@ -6,12 +6,12 @@ policy.
 """
 
 from datetime import datetime
+import json
 import logging
 import time
 
 from uninotifier import failsafe
 from uninotifier import heartbeat
-from uninotifier import maintenance
 from uninotifier import notifier
 from uninotifier import selfheal
 from uninotifier import watchdog
@@ -20,30 +20,38 @@ from uninotifier.monitor import config, state
 log = logging.getLogger("uninotifier")
 
 
-def send_telegram(text: str, url: str | None = None, kind: str = "other") -> bool:
-    """One message to the chat; once it went out, the phone gets it too (the web app's feed, as `kind`)."""
-    sent = notifier.send_message(config.BOT_TOKEN, config.CHAT_ID, text, url)
+def send(text: str, url: str | None = None, kind: str = "other", picture: bytes | None = None) -> bool:
+    """One message for the app, kept as `kind` with its link and picture; the phone is told by the bot."""
+    sent = notifier.send_message(text, picture)
     if sent:
         from uninotifier import feed
-        feed.record(kind, text, url, extra={"danger": True} if kind == "alert" else None)   # never raises: the message is out
+        feed.record(kind, text, url, extra={"danger": True} if kind == "alert" else None)   # never raises: it is kept
     return sent
+
+
+def push_now(title: str, body: str) -> None:
+    """Straight to the phone, from this process: for when the bot — whose push thread tells the phone everything
+    else, and which serves the app — is not running. Never raises."""
+    try:
+        from uninotifier.web import push
+        if push.devices():
+            payload = json.dumps({"title": title, "body": body, "url": "/#updates", "tag": "bot-down"},
+                                 ensure_ascii=False).encode("utf-8")
+            push.send_all(payload, urgent=True, budget=20)
+    except Exception as e:
+        failsafe.bug("monitor:push-now", "The phone could not be told that the bot is down", e,
+                     "healthchecks.io still tells you, when BOT_HEALTHCHECK_URL is set.")
 
 
 def alert_error(saved: dict, kind: str, text: str, png: bytes | None = None) -> None:
     """Error alerts are throttled per kind so a persistent problem (e.g. an
     expired session) doesn't message at every run. `png`: a screenshot of
-    the page, sent as a file with the alert as its caption."""
+    the page, kept beside the alert."""
     now = time.time()
     if now - saved["alerts"].get(kind, 0) < config.ERROR_ALERT_COOLDOWN:
         log.info("Suppressing repeated '%s' alert (cooldown)", kind)
         return
-    with notifier.always():                   # an error alert reaches the chat even while it is paused for the phone
-        shown = bool(png and notifier.send_png_file(config.BOT_TOKEN, config.CHAT_ID, png, maintenance.SNAPSHOT.name, text))
-        if shown:
-            from uninotifier import feed
-            feed.record("alert", text, extra={"danger": True})
-        sent = shown or send_telegram(text, kind="alert")
-    if sent:
+    if send(text, kind="alert", picture=png):
         saved["alerts"][kind] = now
         saved["failures"]["alerted"] = True
         state.save_data(saved)
@@ -79,7 +87,7 @@ def clear_failures(saved: dict) -> None:
     """A successful run: if the user was told about a problem, say it's over."""
     failures = saved["failures"]
     if failures.get("alerted"):
-        send_telegram(f"✅ *Back to normal*\n\nPortal checks are working again "
+        send(f"✅ *Back to normal*\n\nPortal checks are working again "
                       f"(problem started {notifier.audit_timestamp(failures.get('since'))}).")
     saved["failures"] = {}
     saved["alerts"] = {}  # a successful run clears the error cooldowns
@@ -91,12 +99,12 @@ def report_layout(saved: dict, anomalies: list[str], accepted: list[str], now: f
     now = now or time.time()
     layout = saved["layout"]
     if accepted:
-        send_telegram(watchdog.accepted_text(accepted))
+        send(watchdog.accepted_text(accepted))
     if anomalies:
-        if now - layout.get("alerted_at", 0) >= watchdog.REPEAT_SECONDS and send_telegram(watchdog.alert_text(anomalies)):
+        if now - layout.get("alerted_at", 0) >= watchdog.REPEAT_SECONDS and send(watchdog.alert_text(anomalies)):
             layout["alerted_at"] = now
     elif layout.get("alerted_at") and not layout.get("short_since"):    # a short course not read this run: not yet
-        if send_telegram(watchdog.RECOVERED_TEXT):
+        if send(watchdog.RECOVERED_TEXT):
             layout.pop("alerted_at", None)
     state.save_data(saved)
 
@@ -109,7 +117,7 @@ def check_bot(saved: dict, now: float | None = None, uptime: float | None = None
     it is back, say so — and that it was restarted automatically, if it was. No pulse
     on disk = the bot never ran here. Right after Windows starts the bot has had no
     time to beat yet, so the first heartbeat.STALE_SECONDS of uptime are skipped.
-    A check the bot itself started (/check) never restarts it, and while self-heal is
+    A check the bot itself started (a manual check) never restarts it, and while self-heal is
     paused (selfheal.pause: a stop on purpose) the bot is left alone. Never raises."""
     try:
         beat = heartbeat.read()
@@ -141,22 +149,24 @@ def check_bot(saved: dict, now: float | None = None, uptime: float | None = None
                 last = max((float(beat.get(p) or 0) for p in heartbeat.PARTS), default=0)
                 tried = watch.get("bot_heals", 0)
                 cause = selfheal.code_problem()
-                if send_telegram(
+                if send(
                         "⚠️ *The bot isn't responding*\n\n"
                         f"Its last sign of life was {notifier.audit_timestamp(last)} "
-                        f"({'listening for commands' if 'poll' in stale else 'lecture clock'} stopped). "
-                        "Commands, buttons and lecture alerts are down; scheduled checks and the lecture "
-                        "fallback still run.\n\n"
+                        f"({'the app' if 'poll' in stale else 'the lecture clock'} stopped). "
+                        "The app, phone notifications and lecture alerts are down; scheduled checks and the "
+                        "lecture fallback still run.\n\n"
                         + (f"I restarted it {tried} time(s) and it did not recover. " if tried else "")
                         + (f"🔎 *Cause:* {_code_span(cause)} — fix it (or `git restore` that file), then restart the "
                            "`UniNotifier_BotListener` task." if cause else
                            "Restart the `UniNotifier_BotListener` task, or sign out and back in.")):
                     watch["bot_alert_at"] = now
+                    push_now("⚠️ The bot isn't responding", "The app and your notifications are down until it is "
+                             "restarted (the UniNotifier_BotListener task, or the PC).")
         elif watch.get("bot_down_since"):
             if watch.get("bot_alert_at"):
-                send_telegram("✅ *The bot is back* — commands and lecture alerts are working again.")
+                send("✅ *The bot is back* — the app, notifications and lecture alerts are working again.")
             elif watch.get("bot_heals"):
-                send_telegram("🔧 *The bot had stopped responding — I restarted it* and it is working again.")
+                send("🔧 *The bot had stopped responding — I restarted it* and it is working again.")
             for key in ("bot_down_since", "bot_alert_at", "bot_heals", "bot_heal_at"):
                 watch.pop(key, None)
         state.save_data(saved)
@@ -181,7 +191,7 @@ def check_code(saved: dict) -> None:
         known = watch.get("code_problem")
         if problem and problem != known:
             file = problem.split(" line ")[0].split(":")[0]
-            if send_telegram(
+            if send(
                     "⚠️ *A project file is broken*\n\n"
                     f"{_code_span(problem)}\n\n"
                     "What is running now still works, but the bot will *not start again* after Windows "
@@ -190,7 +200,7 @@ def check_code(saved: dict) -> None:
                 watch["code_problem"] = problem
                 state.save_data(saved)
         elif not problem and known:
-            if send_telegram("✅ *The project files are fine again* — the bot will start normally."):
+            if send("✅ *The project files are fine again* — the bot will start normally."):
                 watch.pop("code_problem", None)
                 state.save_data(saved)
     except Exception as e:
@@ -219,7 +229,7 @@ def track_undelivered(saved: dict, failed: dict[str, str], now: float | None = N
             failsafe.report(
                 "delivery", f"{len(stuck)} notification(s) could not be sent for {config.UNDELIVERED_ALERT_RUNS}+ checks",
                 detail=f"{names}{more}\n\nEach check tries them again. The reason is in data/logs/monitor.log "
-                       "(look for \"Telegram rejected\").",
+                       "(look for \"could not be kept\").",
                 fingerprint=",".join(stuck))
         elif not book:
             failsafe.resolve("delivery", "✅ *The notifications that could not be sent have gone out.*")
@@ -230,7 +240,7 @@ def track_undelivered(saved: dict, failed: dict[str, str], now: float | None = N
 
 
 def mfa_allowed(saved: dict, now: datetime | None = None) -> bool:
-    """May this run relay a Microsoft verification to Telegram?"""
+    """May this run ask you for a Microsoft verification in the app?"""
     if config.MANUAL_RUN:
         return True
     now = now or datetime.now()

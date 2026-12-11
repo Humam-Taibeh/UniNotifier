@@ -34,7 +34,6 @@ log = logging.getLogger("uninotifier")
 
 DIGEST_AT = clock(12, 0)
 LAST_DAY = 24 * 3600
-OPEN_BUTTONS = 8          # 🔗 Open Task buttons, closest first
 
 
 def _task(kind: str, name: str, course: str, url: str | None, due: float | None,
@@ -127,36 +126,24 @@ def _span(ts: float, now: float) -> str:
 
 
 def task_lines(n: int, task: dict, now: float) -> list[str]:
-    from uninotifier import slack
-    ind = "" if slack.mode() == "slack" else "    "          # Slack wraps a long line back to the margin: nothing is indented there
     course = task["course"] if task["kind"] == "cambridge" else media.clean_course_name(task["course"])
-    small = slack.small                                       # in Slack: the title, then its details smaller, inside it
-    lines = [f"{n}. {KIND[task['kind']]} *{escape_md(task['name'])}*", small(f"{ind}📘 *Course:* {escape_md(course)}")]
+    lines = [f"{n}. {KIND[task['kind']]} *{escape_md(task['name'])}*", f"📘 *Course:* {escape_md(course)}"]
     if task["kind"] == "quiz" and task["opens"] and task["opens"] > now:
-        lines.append(small(f"{ind}🗓️ *Opens:* {format_timestamp(task['opens'])} · ⏱️ in {_span(task['opens'], now)}"))
+        lines.append(f"🗓️ *Opens:* {format_timestamp(task['opens'])} · ⏱️ in {_span(task['opens'], now)}")
     if task.get("late"):
-        lines.append(small(f"{ind}🕐 *Due:* {format_timestamp(task['due'])}"))
-        lines.append(small(f"{ind}⚠️ Overdue — Moodle still accepts it"))
+        lines.append(f"🕐 *Due:* {format_timestamp(task['due'])}")
+        lines.append("⚠️ Overdue — Moodle still accepts it")
     elif task["due"]:
         field = "Closes" if task["kind"] == "quiz" else "Due"
-        lines.append(small(f"{ind}🕐 *{field}:* {format_timestamp(task['due'])} · ⏱️ {_span(task['due'], now)} left"))
+        lines.append(f"🕐 *{field}:* {format_timestamp(task['due'])} · ⏱️ {_span(task['due'], now)} left")
     elif not (task["kind"] == "quiz" and task["opens"]):
-        lines.append(small(f"{ind}🕐 No due date set"))
+        lines.append("🕐 No due date set")
     if task["progress"]:
-        lines.append(small(f"{ind}📊 {escape_md(task['progress'])}"))
+        lines.append(f"📊 {escape_md(task['progress'])}")
     return lines
 
 
-def open_buttons(tasks: list[dict]) -> list[list[dict]]:
-    rows = []
-    for n, task in enumerate(tasks, 1):
-        if task["url"] and len(rows) < OPEN_BUTTONS:
-            short = task["name"] if len(task["name"]) <= 28 else task["name"][:27].rstrip() + "…"
-            rows.append([{"text": f"🔗 Open Task {n} · {short}", "url": task["url"]}])
-    return rows
-
-
-def digest(tasks: list[dict], now: float) -> tuple[str, list] | None:
+def digest(tasks: list[dict], now: float) -> str | None:
     """The noon message, or None when nothing can be worked on today."""
     doable = [t for t in tasks if is_open_now(t, now)]
     if not doable:
@@ -164,7 +151,6 @@ def digest(tasks: list[dict], now: float) -> tuple[str, list] | None:
     late = [t for t in doable if t.get("late")]
     urgent = [t for t in doable if t["due"] and t["due"] - now <= LAST_DAY and t not in late]
     rest = [t for t in doable if t not in urgent and t not in late]
-    ordered = urgent + late + rest
     lines = ["📋 *Your Open Tasks*", f"{len(doable)} still waiting for you — a little every day keeps them easy."]
     n = 0
     if urgent:
@@ -183,29 +169,28 @@ def digest(tasks: list[dict], now: float) -> tuple[str, list] | None:
         for task in rest:
             n += 1
             lines += task_lines(n, task, now)
-    return "\n".join(lines), open_buttons(ordered)
+    return "\n".join(lines)
 
 
 def digest_time(now: datetime | None = None) -> bool:
     return (now or datetime.now()).time() >= DIGEST_AT
 
 
-def send_digest(token: str, chat_id: str, state: dict, now: datetime | None = None) -> bool:
+def send_digest(state: dict, now: datetime | None = None) -> bool:
     """Today's digest, once, from noon on (see the module's docstring)."""
     now = now or datetime.now()
     if not digest_time(now):
         return False
-    message = digest(open_tasks(state, now.timestamp()), now.timestamp())
-    if message is None:
+    text = digest(open_tasks(state, now.timestamp()), now.timestamp())
+    if text is None:
         return False
     key = f"tasks-{now.date()}"
     if not daily.claim(key, pending=True):
         return False
-    text, rows = message
-    if notifier.send_message(token, chat_id, text, rows=rows):
+    if notifier.send_message(text):
         daily.confirm(key)
         from uninotifier import feed
-        feed.record("other", text)                      # the phone too (web app): a summary, so quiet hours hold it
+        feed.record("other", text)                      # the phone told now: a summary, so quiet hours hold it
         log.info("Sent the open-tasks digest")
         return True
     daily.release(key)          # the next tick tries again

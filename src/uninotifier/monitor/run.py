@@ -34,7 +34,7 @@ def run(announce: bool = False) -> None:
     """One check. `announce` (monitor.py --announce) makes a first run with an
     empty state report everything it finds, instead of saving it silently as
     the baseline."""
-    if not all([config.USERNAME, config.PASSWORD, config.BOT_TOKEN, config.CHAT_ID]):
+    if not all([config.USERNAME, config.PASSWORD]):
         log.error("Missing credentials — fill in your .env file (see .env.example).")
         sys.exit(1)
 
@@ -55,7 +55,7 @@ def run(announce: bool = False) -> None:
     alerts.check_bot(saved)
     alerts.check_code(saved)
 
-    handler = mfa.TelegramMFA(config.BOT_TOKEN, config.CHAT_ID) if alerts.mfa_allowed(saved) else None
+    handler = mfa.SignIn() if alerts.mfa_allowed(saved) else None
     try:
         result = scan.scan_with_retries(saved, notify_new=not is_first_run, mfa_handler=handler)
     except watchdog.LayoutChanged as e:
@@ -69,8 +69,8 @@ def run(announce: bool = False) -> None:
         alerts.record_failure(
             saved, "mfa",
             "⚠️ *Session needs renewal*\n\n"
-            "Microsoft is asking for verification (Authenticator / SMS). Send /check and "
-            "I'll relay it here — the Authenticator number, or a request for the SMS code.",
+            "Microsoft is asking for verification (Authenticator / SMS). I try again by itself, at most once an hour "
+            "and never at night, and bring it to the app — the Authenticator number, or a request for the SMS code.",
             notify=not e.notified,
         )
         sys.exit(1)
@@ -124,13 +124,13 @@ def run(announce: bool = False) -> None:
         log.warning("Not announcing %s again: it was announced before", content[iid]["name"])
 
     # From here on, whatever is delivered is written down at once (save_data after each
-    # message), not at the end of the run: a run that dies half-way — killed by /check's
+    # message), not at the end of the run: a run that dies half-way — killed by a manual check's
     # time limit, the PC going to sleep, a second run starting on a stale lock — must not
     # make the next cycle announce the same things again.
     saved["deadlines"] = deadlines
     state.save_data(saved)
 
-    # Items whose Telegram notification failed are left out of the saved
+    # Items whose notification could not be kept are left out of the saved
     # state so the next run reports them again.
     undelivered_content: set[str] = set()
     undelivered_courses: set[str] = set()
@@ -257,21 +257,21 @@ def run(announce: bool = False) -> None:
         failsafe.bug("monitor:timetable", "Your timetable could not be built from the portal's table", e,
                      "Lecture alerts and the drawn timetable use the last one that was built.")
     try:
-        tasks.send_digest(config.BOT_TOKEN, config.CHAT_ID, saved)    # the noon digest, if the bot missed it
+        tasks.send_digest(saved)    # the noon digest, if the bot missed it
     except Exception as e:
         log.exception("Open-tasks digest failed")
         failsafe.bug("monitor:tasks", "The daily open-tasks message failed", e,
                      "The noon list of open assignments and quizzes may not arrive.")
     try:
-        checkin.tick(config.BOT_TOKEN, config.CHAT_ID, checkin.Watch())   # attendance, if the bot is down
+        checkin.tick(checkin.Watch())   # attendance, if the bot is down
     except Exception as e:
         log.exception("Automatic check-in failed")
         failsafe.bug("monitor:checkin", "Automatic attendance check-in is failing", e,
-                     "Check in yourself until it is fixed: the Check In button in the lecture alert.")
+                     "Check in yourself until it is fixed: Open on the lecture's alert in the app.")
 
 
 def main() -> None:
-    """One scheduled (or /check) run: lock, check, report, back up. Exits with
+    """One scheduled (or manual) run: lock, check, report, back up. Exits with
     0 (done), 1 (failed) or EXIT_BUSY (another run holds the lock)."""
     notifier.setup_logging(paths.LOGS / "monitor.log")
     failsafe.install_excepthooks("monitor")

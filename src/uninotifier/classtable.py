@@ -11,8 +11,8 @@ are made from.
 When   for every student whose PORTAL_USERNAME / PORTAL_PASSWORD are in .env — putting them
        there is what lets the bot sign in to the portal for you. ONCE: as soon as there is no
        table (a new student, or the first look of a new semester, when the old table is
-       STALE_AFTER old), not again until you run /check — the way to tell the bot that your
-       courses changed. After a failed look it waits RETRY_AFTER.
+       STALE_AFTER old), and again whenever you press Read from the portal in the app (Transcript &
+       balance) — the way to tell the bot that your courses changed. After a failed look it waits RETRY_AFTER.
        It never starts while a command of yours is using the portal.
 Tells  what it found, on the first look and whenever the timetable changed: the online
        lectures, and how many days are in person or activities — so you can see it understood —
@@ -129,7 +129,7 @@ def _no_code(attempt: int, rejected: bool) -> None:
 def read(unattended: bool = False) -> tuple[list[dict], list[dict]]:
     """(the slots, the rows not understood) on the portal's home page now. Raises
     portal.PortalError (something to read) or maintenance.PortalUnavailable (try later).
-    unattended: the bot's own look, not your /check — it never signs you out (portal.PortalBusy)."""
+    unattended: the bot's own look, not one you asked for — it never signs you out (portal.PortalBusy)."""
     from uninotifier import portal
     rows = portal.fetch_many(["home"], _no_code, unattended=unattended)["home"].data.get("timetable") or []
     return slots_from_rows(rows), unreadable(rows)
@@ -155,7 +155,7 @@ def refresh(now: float | None = None, unattended: bool = False) -> bool:
         log.warning("Timetable: %s", e)
         failsafe.report("classtable:portal", "The bot could not read your timetable from the portal",
                         detail=f"{e} Automatic check-in goes on with the codes in Moodle and schedule.json; "
-                               f"send /check to try again, or the bot tries by itself in "
+                               f"press Read from the portal in the app (Transcript & balance) to try again, or the bot tries by itself in "
                                f"{RETRY_AFTER // 3600} hours.", wait=False)
     else:
         if slots:
@@ -183,7 +183,7 @@ def build_schedule() -> None:
 
 
 def summary(slots: list[dict], first: bool, unclear: list[dict] | None = None, check_in: bool = True) -> str:
-    """What the bot understood, for the chat. `check_in`: automatic check-in is on, so the
+    """What the bot understood, for the app. `check_in`: automatic check-in is on, so the
     message says what the bot does with each kind of day."""
     online = sorted((s for s in slots if s["mode"] == "Online"),
                     key=lambda s: (schedule.DAY_KEYS.index(s["day"]), s["start"]))
@@ -203,29 +203,29 @@ def summary(slots: list[dict], first: bool, unclear: list[dict] | None = None, c
                       f"{', '.join(r['code'] or '?' for r in unclear)})"
                       + (": for those days the check-in uses the codes in Moodle and your schedule.json."
                          if check_in else " — they are not in your timetable; look at them on the portal.")]
-    lines.append("Courses changed? Send /check and I read it again.")
+    lines.append("Courses changed? Press Read from the portal in the app (Transcript & balance) and I read it again.")
     return "\n".join(lines)
 
 
-def send_picture(token: str, chat_id: str) -> bool:
-    """The drawn timetable, under the message that says what was read — only when the drawn files
-    are the ones the bot sends (you keep no timetable of your own in assets/). Never fails the read."""
+def drawn_picture() -> bytes | None:
+    """The drawn timetable, kept beside the message that says what was read — only when the drawn files are the ones
+    the app shows (you keep no timetable of your own in assets/). None otherwise; never fails the read."""
     if paths.SCHEDULE_PDF.is_file() or paths.SCHEDULE_IMAGE.is_file():
-        return False
+        return None
     try:
         from uninotifier import autoschedule, timetable_image
         current = schedule.load_schedule()
         files = timetable_image.ensure(current, autoschedule.hours_for(current))
-        return bool(files) and notifier.send_document(token, chat_id, files[0], "🗓️ Your weekly timetable")
+        return files[0].read_bytes() if files else None
     except Exception as e:
         log.exception("Drawing the timetable failed")
         failsafe.bug("classtable:picture", "Your timetable could not be drawn", e,
-                     "The Weekly Timetable button tries again when you press it.")
-        return False
+                     "The app's timetable tries again when you open it.")
+        return None
 
 
-def update(token: str, chat_id: str, lock=None, now: float | None = None, force: bool = False) -> bool:
-    """Read the portal's timetable when it is due — or whenever `force` (a manual /check) — and
+def update(lock=None, now: float | None = None, force: bool = False) -> bool:
+    """Read the portal's timetable when it is due — or whenever `force` (you asked) — and
     tell what it found when it is new or changed. True when it was read."""
     now = time.time() if now is None else now
     if not wanted() or not (force or due(now)):
@@ -240,21 +240,20 @@ def update(token: str, chat_id: str, lock=None, now: float | None = None, force:
         if (after["slots"], after.get("unreadable")) != (before.get("slots"), before.get("unreadable")):
             told = summary(after["slots"], first=not before.get("slots"), unclear=after.get("unreadable"),
                            check_in=checks_in())
-            if notifier.send_message(token, chat_id, told):
+            if notifier.send_message(told, drawn_picture):
                 from uninotifier import feed
-                feed.record("other", told)              # the phone too (web app)
-            send_picture(token, chat_id)
+                feed.record("other", told)              # told on the phone now
         return True
     finally:
         if lock is not None:
             lock.release()
 
 
-def loop(token: str, chat_id: str, lock=None) -> None:
+def loop(lock=None) -> None:
     """The bot's timetable thread."""
     while True:
         try:
-            update(token, chat_id, lock)
+            update(lock)
         except Exception as e:
             log.exception("Reading the timetable failed")
             failsafe.bug("bot:classtable", "Reading your timetable from the portal is failing", e,

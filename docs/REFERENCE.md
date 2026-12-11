@@ -6,7 +6,7 @@ comes next: [ROADMAP.md](ROADMAP.md).
 - [Authentication](#authentication) · [Silent operation](#silent-operation) · [Local archive](#local-archive)
 - [Deep check & smart handling](#deep-check--smart-handling) · [How it works](#how-it-works) · [Project layout](#project-layout)
 - [Settings check and the doctor](#settings-check-and-the-doctor) · [Scheduled tasks](#scheduled-tasks) · [Moving to a new PC](#moving-to-a-new-pc)
-- [Testing](#testing) · [Security notes](#security-notes) · [Interactive bot](#interactive-bot)
+- [Testing](#testing) · [Security notes](#security-notes) · [The always-on bot](#the-always-on-bot)
 
 ## Authentication
 
@@ -25,54 +25,46 @@ which can include:
    Authenticator push notification or an SMS code). **No script can
    complete this on your behalf** — it requires your phone.
 
-### Second factor from your chat
+### Second factor, answered in the app
 
-When the saved session expires and Microsoft asks for verification,
-`monitor.py` relays it to your chat — Slack or Telegram (`mfa.py`) — instead of failing:
+When the saved session expires and Microsoft asks for verification, `monitor.py` asks you in the app
+(`mfa.py`) instead of failing. The moment it waits, it pushes a notification straight to the paired devices
+(`mfa._tell_app`: urgent, through quiet hours, never kept in the feed), with the number to type when Authenticator
+shows one, so the number shows on the lock screen: the push is encrypted for each device and the number is never
+written down.
 
-| Microsoft shows | You get in your chat |
+| Microsoft shows | You get |
 |---|---|
-| Authenticator number matching | `🔐 Microsoft Sign-in Approval` with the number (e.g. 4️⃣7️⃣) and a screenshot of the sign-in box. Enter it in Authenticator; the check carries on by itself |
-| A plain "approve" push | The same message, asking you to tap **Approve** |
-| An SMS / app code | `📱 Verification Code Needed`; reply in the chat with the digits |
+| Authenticator number matching | `🔐 Approve the Microsoft sign-in` with the number. Enter it in Authenticator; the check carries on by itself |
+| A plain "approve" push | The same, asking you to tap **Approve** |
+| An SMS / app code | The app's **Microsoft sign-in** sheet asks for the digits |
 | "We didn't hear from you" | One fresh request is sent automatically |
+| A screen it does not know | A notification to open Authenticator; the page's HTML and a screenshot are kept in `mfa_debug/` |
 
-Every approval message has a **📱 Text me a code instead** button: the
-monitor switches Microsoft to SMS and then waits for the code you reply
-with. A wrong code is reported and can be re-sent. "Don't ask again for N
-days" is ticked whenever offered, and the renewed session is saved to
-`auth_state.json`. Success ends with `✅ Signed in`.
+A tap opens the app's **Microsoft sign-in** sheet (it also opens by itself; Today's data carries `mfa.waiting()`,
+`GET /api/signin`): approve in Authenticator, or **Text me a code instead**, then type the code. `POST /api/signin`
+takes `{"choice": "sms"}` or `{"code": ...}` from a paired device only and hands it on through `mfa.ask_for_sms` /
+`mfa.submit_code`; it is refused when no sign-in waits or it expects the other answer. The sheet follows the sign-in
+(a code asked next, a refused code) and closes when it ends. A wrong code is reported and can be sent again. "Don't
+ask again for N days" is ticked whenever offered, and the renewed session is saved to `auth_state.json`.
 
-One attempt waits up to 5 minutes. An unanswered attempt is retried
-automatically at most **once an hour** and **never between 00:00 and
-07:00**, so an ignored request can't become a stream of Authenticator
-pushes; the expiry message has a **🔄 Try again now** button, and `/check`
-always tries immediately. Only `bot.py` reads Telegram; it hands your code
-or choice to the waiting monitor through `mfa_request.json` /
-`mfa_response.json` (git-ignored), so **`bot.py` must be running** for SMS
-codes (number matching works without it). An unrecognised verification
-screen is still sent to you as a screenshot, and its HTML is kept in
-`mfa_debug/` for diagnosis.
+The monitor and the bot meet in two small files (git-ignored): the monitor writes `mfa_request.json` while it waits —
+only what it expects (`choice` or `code`), whether a number shows, whether a code was refused, a step counter, and
+until when — and the bot writes your code or choice from the app to `mfa_response.json`. So **`bot.py` must be
+running** to type a code (number matching works without it).
 
-**In the web app** (`WEB_APP=true`), the same sign-in is answered without the chat. The moment it waits, the monitor
-pushes a notification straight to the paired devices (`mfa._tell_app`: urgent, through quiet hours, never kept in the
-feed), with the number to type when Authenticator shows one (so the number shows on the lock screen, as it does in the
-chat's notification): the push is encrypted for each device and the number is never written down — `mfa_request.json` says only what is expected (`choice` or `code`), whether a number shows,
-whether a code was refused, a step counter (each new question; "checking" while a typed code is checked), and until
-when. A tap opens the app's **Microsoft sign-in** sheet (it also opens by
-itself; Today's data carries `mfa.waiting()`, `GET /api/signin`): approve in Authenticator, or **Text me a code
-instead**, then type the code. `POST /api/signin` takes `{"choice": "sms"}` or `{"code": ...}` from a paired device
-only and hands it on through `mfa.ask_for_sms` / `mfa.submit_code`, the functions the chat uses; it is refused when no
-sign-in waits or it expects the other answer. The sheet follows the sign-in (a code asked next, a refused code) and
-closes when it ends.
+One attempt waits up to 5 minutes. An unanswered attempt is retried automatically at most **once an hour** and
+**never between 00:00 and 07:00** (`alerts.mfa_allowed`), so an ignored request can't become a stream of
+Authenticator pushes; a check the bot starts on request (`POST /api/check`, which sets `UNINOTIFIER_MANUAL`; the
+app has no button for it) always tries at once.
 
 `python -m uninotifier.tools.login_refresh` remains as a last resort: it opens a real, visible
 browser window so you can complete the sign-in yourself.
 
 ## Silent operation
 
-The scheduled run is fully silent: headless browser, no windows. Telegram
-messages are sent **only** when:
+The scheduled run is fully silent: headless browser, no windows. Updates reach
+the app **only** when:
 
 1. a new item, assignment, file, forum topic or reply is detected;
 2. an instructor edits existing text (a label, page, description or
@@ -91,7 +83,7 @@ messages are sent **only** when:
    the screenshot — and when the browser was already inside Moodle (past the sign-in page) the
    alert says so, that the password is fine and that the next check retries, instead of
    printing the raw timeout. If Moodle's own session lapses while Microsoft's is still valid,
-   the sign-in simply lands back on the dashboard and counts as signed in. The registration portal (`/grades`, Finals Watch) does the same.
+   the sign-in simply lands back on the dashboard and counts as signed in. The registration portal (Finals Watch) does the same.
 
 **Network hiccups.** The university server drops connections now and then (WinError
 10054, TLS handshake timeouts). Each request is retried twice with backoff (2 s, 4 s,
@@ -105,10 +97,9 @@ transfer, and is never allowed to open a credential window (pin the account with
 `git config --local credential.https://github.com.username <you>` when the credential
 manager holds more than one GitHub account).
 
-The very first run saves a silent baseline. A message that fails to
-deliver (after 3 attempts with backoff) is retried on the next run rather
-than lost. The bot token is masked (`bot<redacted>`) in every log line,
-including network tracebacks.
+The very first run saves a silent baseline. An update that could not be
+kept for the app is tried again on the next run rather than lost. Every value
+from `.env` is masked in every log line, including network tracebacks.
 
 ## Local archive
 
@@ -154,10 +145,9 @@ folder, never overwrites, and takes the monitor's run lock).
 
 New files (resources; folders are extracted from their zip) are downloaded
 with the existing session, filed by type/name keywords, and recorded
-(id + size) in `saved_items.json` so they're never downloaded twice. Files
-up to 45 MB are attached to the Telegram message; anything else gets a
-full-page screenshot of the portal page. Every message has a
-**🔗 Open in Portal** button.
+(id + size) in `saved_items.json` so they're never downloaded twice. A saved
+file opens straight from its update in the app (`/api/file/`), beside *Mark as
+done* when the item has one; every update opens its Moodle page.
 
 ## Deep check & smart handling
 
@@ -173,17 +163,16 @@ section summaries, and which activities have a manual "Mark as done" toggle.
 
 | Item kind | Handling |
 |---|---|
-| Files (PDF, Word, PPTX, Zip…) and folders | Downloaded, filed into the course's archive folder by type (lectures & slides, assignments, exams), attached to Telegram with `📂 Saved to: <course>/<folder>` |
+| Files (PDF, Word, PPTX, Zip…) and folders | Downloaded, filed into the course's archive folder by type (lectures & slides, assignments, exams); the update says `📂 Saved to: <course>/<folder>` and opens the file |
 | URL / video links | Not downloaded. `🎥 New Video` (video hosts) or `🔗 New Link` with the direct link |
 | Labels, pages, section summaries | Full formatted text **plus** screenshots of exactly that part of the portal |
 | Assignments, quizzes, other activities | Screenshots of the activity page + deadline + its description as text |
-| Forum topics and replies | Subject, author, time and the full post; attachments forwarded as files |
+| Forum topics and replies | Subject, author, time and the full post; an attachment that holds your mark (or might) gets a line of its own |
 | Unrecognised type, or a file/link that couldn't be handled | `⚠️ Unclassified Item` with the link |
 
-Every message carries the item's own text in full (long text is split into
-numbered parts). The screenshot is one full-length image of exactly that
-block, rendered at 2x and sent as a **PNG file**, so Telegram keeps it
-uncompressed and the text stays sharp when zoomed. Only a block taller than
+Every update carries the item's own text in full. The screenshot is one
+full-length image of exactly that block, rendered at 2x and kept as a PNG
+beside the words, so the text stays sharp when zoomed. Only a block taller than
 Chromium's ~16k-pixel limit is split, into the fewest equal parts. Untitled items
 get a real title: a page named "." is shown under its section's title, a
 label under its first line.
@@ -222,17 +211,16 @@ Two activity types ZUJ uses for online teaching are read from their own pages
 (`activities.py`):
 
 * **Teams meeting** (`teamscheduler`) — `💻 New Online Lecture` with the meeting's
-  details (repeat days, period, time, organizer) and a **🔗 Join Teams Lecture** button
-  that opens the meeting itself (the raw link is never pasted). The join link also becomes
-  the course's lecture link, so the lecture reminders carry 🎥 Join Meeting. A meeting
+  details (repeat days, period, time, organizer); the update opens the meeting itself (the
+  raw link is never pasted). The join link also becomes the course's lecture link, so the
+  lecture alerts open the meeting too. A meeting
   saved before its link was read is read again, quietly, until the link is known.
-* **Attendance** (`attendance`) — `📝 Attendance Check-in` with the next session and a
-  **✍️ Check In / تأكيد الحضور** button to the attendance page, where check-in opens
-  during each session.
+* **Attendance** (`attendance`) — `📝 Attendance Check-in` with the next session; the
+  update opens the attendance page, where check-in opens during each session.
 
 ### Automatic check-in
 
-With Auto Check-In on — ⚙️ Settings in the bot, or `AUTO_CHECK_IN=true` in `.env` (a true/false there wins;
+With Auto Check-In on — Settings in the app, or `AUTO_CHECK_IN=true` in `.env` (a true/false there wins;
 when it is empty, `"auto_check_in"` in a `schedule.json` of your own decides: `schedule.auto_check_in`) — `checkin.py` checks you
 in to every session that is an **online lecture** — live on Teams. It is off by default; the setup asks. Never an in-person day
 (your instructor marks you there) nor an activity day (no class at all).
@@ -267,8 +255,8 @@ order). Each session's day is decided by, in order:
 meetings in those codes. For every student whose `PORTAL_USERNAME` / `PORTAL_PASSWORD` are in
 `.env` — automatic check-in on or off — the bot reads that table by itself, as soon as there is
 none (a new student, a new semester), and keeps it in `data/class_table.json`, so nothing needs
-to be typed in for it. Once is enough: it is not read again until you send `/check` (the way to
-tell the bot that your courses changed) or the table is 120 days old (a past semester's). It
+to be typed in for it. Once is enough: it is not read again until you press **Read from the portal** in the app (the
+way to tell the bot that your courses changed) or the table is 120 days old (a past semester's). It
 tells you what it found — the online lectures, and how many days are in person or activities —
 on the first look and whenever the timetable changed, with the drawn timetable under the
 message (see *Class schedule* below).
@@ -281,7 +269,7 @@ activity the other, in either order), or on one day only. Thursday to Saturday (
 lab) are never checked in. A row with a code the bot does not know — an unknown day or mode letter,
 no codes at all — is never dropped silently: the message names its course and says the
 check-in uses the codes in Moodle and `schedule.json` for those days. It signs in with your own portal session (never while
-a command of yours is using the portal), sets the table to 15 rows a page so one look reads
+another reading of yours is using the portal), sets the table to 15 rows a page so one look reads
 them all, and never answers a verification code on its own: if the portal ever asks for one,
 you are told once and the check-in goes on with rules 2–4. A table older than 120 days is
 not trusted. A course whose sessions are none of them online by that table is marked idle and
@@ -293,8 +281,7 @@ reads it now.
 work for it: ✅ its attendance page lists online sessions (and how many are ahead); ⚠️ the course has
 no attendance activity on Moodle (the instructor takes attendance another way); ⚠️ its attendance
 activity has not one online session by the timetable; ⏳ it lists no session yet (the instructor adds
-them — it is looked at again every 6 hours). A button opens each attendance page, which also shows
-the sessions you attended. What can only be known when a session opens — a password or a QR code —
+them — it is looked at again every 6 hours). What can only be known when a session opens — a password or a QR code —
 is said in the message. It is sent again only when a course's state changes (a course added, sessions
 added); sessions running out at the end of a term change nothing. `data/checkin_told.json` keeps what
 was told.
@@ -311,11 +298,11 @@ Then:
    Late/Absent/…** when it was taken some other way.
 4. When it cannot be done for you — the session asks for a password or a QR code, the
    form has no *Present* choice, Moodle does not record it, or the page cannot be read
-   for 10 minutes — you get **🚨 Check In by Hand** at once: why, the page it saw, and a
-   **✍️ Check In by Hand** button to the attendance page. It goes on watching, so ✅
+   for 10 minutes — you get **🚨 Check In by Hand** at once: why, and the page it saw; the
+   update opens the attendance page. It goes on watching, so ✅
    follows once you have checked in yourself.
-5. An online lecture whose check-in never opened ends with a silent
-   **ℹ️ No Check-in Opened**. In-person and activity days are never touched or reported,
+5. An online lecture whose check-in never opened ends with **ℹ️ No Check-in Opened**, kept
+   in Updates without a phone notification. In-person and activity days are never touched or reported,
    even when check-in opens there.
 
 The lecture alert at the start says that auto check-in is on. A saved session that has
@@ -329,7 +316,7 @@ there: switch it off (`false`) for a lecture you will miss.
 
 A doctor's private message on Moodle, a group conversation, or a notification from the bell (an
 assignment graded, a quiz opening, ...) is forwarded as **💬 New Moodle Message** (who, when, the text)
-or **🔔 New Moodle Notification** (the subject and its text), with an *Open on Moodle* button
+or **🔔 New Moodle Notification** (the subject and its text), opening it on Moodle
 (`inbox.py`). The phone's Moodle app does not always ring; this does.
 
 It costs no request of its own: the two reads (`core_message_get_conversations`,
@@ -348,13 +335,14 @@ marks anything as read on Moodle. State: `data/inbox_watch.json`.
 
 | Item | Behaviour |
 |---|---|
-| Files, folders, links (saved or resolved) | Ticked **automatically** once delivered — only with `AUTO_MARK_DONE=true` in `.env` (off by default: the tick shows in the instructor's completion report); the message has a `↩️ Undo Done` button. Without it, a `✅ Mark as Done` button |
-| Forums and other activities | Never automatic; the message has a `✅ Mark as Done` button |
+| Files, folders, links (saved or resolved) | Ticked **automatically** once kept for the app — only with `AUTO_MARK_DONE=true` in `.env` or Settings (off by default: the tick shows in the instructor's completion report); the update in the app can take it back. Without it, the update has *Mark as done* |
+| Forums and other activities | Never automatic; the update has *Mark as done* |
 | Assignments and quizzes | **Never touched** — Moodle completes them on submission/attempt |
 
-Only activities whose completion is manual on the portal get a button. The
-buttons are handled by `bot.py`, which calls the portal over plain HTTP with
-the saved session (refreshed in `auth_state.json` after every run).
+Only activities whose completion is manual on the portal can be marked. A press in Updates goes to
+`POST /api/done` (`actions.mark_done`), which names the activity from the kept update (never from the
+request) and calls the portal over plain HTTP with the saved session (refreshed in `auth_state.json`
+after every run).
 
 ### Grade finder
 
@@ -372,16 +360,15 @@ days, and the mark is told once as `🎉 Grade Posted`.
 
 ### Class schedule
 
-Each online lecture produces two Telegram messages (`lectures.py`, sent on the
+Each online lecture produces two alerts in the app (`lectures.py`, sent on the
 minute by the bot and, as a fallback when the bot is down, by the monitor — a
 claim file guarantees each goes out once):
 
-1. **One hour before** — plain text, no buttons: `⏰ Reminder: <course> starts in 1 hour`.
-2. **At the start** — the actionable alert: **🎥 Join Meeting**, **🌐 Open Course
-   Page**, a screenshot of the post where the link was published (or a note
-   that no link has been posted yet) and **✍️ Check In** for each attendance
-   activity of that course — whichever online course it is. A late start (PC was off) says "in progress,
-   started N min ago".
+1. **One hour before** — words only: `⏰ Reminder: <course> starts in 1 hour`.
+2. **At the start** — the alert opens the meeting itself, with a screenshot of the post
+   where the link was published beside it (or a note that no link has been posted yet),
+   and says when automatic check-in will check you in. A late start (PC was off) says
+   "in progress, started N min ago".
 
 `schedule.json` holds the weekly timetable (days, times, rooms, mode). Only
 `Online` slots get alerts (`remind_modes`), 60 minutes ahead
@@ -400,8 +387,8 @@ end of every check, and rewritten only when it changes. A `schedule.json` you wr
 `doctor` says which of the two is in force. With neither, and no portal login, you are told what
 to do; with the login set, nothing is reported — the timetable is on its way.
 
-**The drawn timetable** (`timetable_image.py`). 📅 Weekly Timetable sends your own files from
-`assets\` when you keep any; otherwise the timetable drawn from the schedule in force — a PNG at
+**The drawn timetable** (`timetable_image.py`). The app's timetable (`/api/timetable.png`, `.pdf`) shows your own files
+from `assets\` when you keep any; otherwise the timetable drawn from the schedule in force — a PNG at
 twice the size and a one-page PDF in `data\timetable\`: one column per day that has a class
 (the week starting on Saturday), one row per start–end pair (so a lab with its own hours has its
 own row), a break row for a gap of an hour or more, and a card per class with both names, the
@@ -419,63 +406,54 @@ the semester (`lecturelinks.py`). Every run looks for Teams / Zoom /
 Google Meet links in everything that course publishes — labels, section
 summaries, descriptions, pages, URL activities and forum posts. The first
 time a link appears it is saved and announced (`📌 Lecture Link Saved`), and
-from then on each lecture reminder carries two buttons — **🎥 Join Meeting**
-(opens Teams / Zoom directly) and **🌐 Open Course Page** (the exact post,
-section or item the link was found in) — plus a screenshot of that post, so
-you can check the context at a glance. The screenshot is taken during the run
+from then on each lecture alert opens the meeting (Teams / Zoom directly), with a
+screenshot of the post, section or item the link was found in beside it, so you can
+check the context at a glance. The screenshot is taken during the run
 that finds the link and kept in `lecture_link_shots/`. Without a link, the
 reminder says it hasn't been posted yet and the next one carries it once it is.
 
 The newest link wins: every link ever seen is remembered, so an old link
-left in a label never overrides a newer one posted later. There is no screen or
-command for links — the lecture reminder is where the link is used. Links are kept in
+left in a label never overrides a newer one posted later. Today and the course's page in the app
+show it for an online lecture; the lecture alert is where it is used. Links are kept in
 `lecture_links.json` (git-ignored).
 
-### Guest look-up (`/guest`)
+### Guest look-up
 
-To let someone else see what the bot does with *their* record — once, from the chat:
+To let someone else see what the bot does with *their* record — once, in the app (Me, then *Look up a friend*;
+`web/guest.py`, with the summary and target rules of `guest.py`):
 
-1. `/guest` (or 👤 Guest Look-up under 📜 Academic Record & Balance).
-2. Their login. **In Slack** an app can never delete a message you typed, so the bot never asks for it
-   in the chat: 🔑 Enter Their Login opens a private Slack form (a modal) for the student ID and the
-   password — what is typed there never becomes a message, is never written to disk, and is kept in
-   memory only for the sign-in. **In Telegram** they are two messages; the bot **deletes the password
-   message at once** (and asks you to delete it by hand if Telegram does not confirm). A sign-in the portal
-   refuses (a wrong ID or password) ends in ONE message: why, with a picture of the portal's own page,
-   🔁 Try Again and the way back — no session panel, since there was no session.
-3. If the portal sends them a verification code, read it from their phone and reply with it.
-4. Their record arrives in the layout of your own transcript: the screenshot with an executive
-   summary — 📘 major, 🎓 cumulative GPA, 📌 status and the degree progress from **their own study
-   plan** on the portal (see the 📜 Transcript below) — and the same two buttons: ✅ Courses Taken
-   (the semesters, the term in progress first, this term's published marks filled in) and
-   📚 Remaining Courses. The major is read from the financial page of their portal, which is used
-   for nothing else and shown nowhere.
-5. **🎯 Target GPA** (under the record): pick 60–90% or type your own, and see the average they need
-   over this term, this + the next, and this + the next two terms — the university's rules (marks
-   under 35 count as 35, a retake replaces the old attempt), the same numbers the planner gives for
-   the term in progress.
-6. **🚪 Sign Out & Delete Messages** removes the whole session from the chat (or **Sign Out,
-   Keep Messages**). Nothing is stored or synced at any point: not your GPA base, retakes,
-   grades, saved state or `portal_debug/`. No alerts are set up for them.
+1. Their student ID and password, typed into the app on your paired device. The password is handed to that one
+   portal reading only: never kept, never written to disk or a log, never put in an answer or an error. The
+   look-up holds the portal lock (one reading at a time, yours included). A sign-in the portal refuses (a wrong ID
+   or password) says why, with the portal's own words.
+2. If the portal sends them a verification code, read it from their phone and type it in the app.
+3. Their record, laid out like your own: this term's marks, their degree plan from **their own study plan** on
+   the portal, what is left and when they can graduate, their transcript, and whether they registered. The major
+   is read from the financial page of their portal, which is used for nothing else and shown nowhere.
+4. **Target GPA**: pick what they want to reach (40–100) and see the average they need over the coming terms —
+   the university's rules (marks under 35 count as 35, a retake replaces the old attempt).
+5. **Free together** (`freetime.py`): the best time to meet between your lectures on campus, your weeks side by
+   side, and the courses you share.
+6. **Sign out**: everything of theirs is forgotten at once. It is also forgotten 15 minutes after it was read, or
+   when the bot stops. Nothing is stored or synced at any point: not your GPA base, retakes, grades, saved state,
+   the feed, a notification or `portal_debug/`.
 
-The same report is available on this PC without Telegram: `.venv\Scripts\python -m uninotifier.guest`.
+The same report is available on this PC: `.venv\Scripts\python -m uninotifier.guest`.
 
-### Registration Plan (`/register`)
+### Registration Plan
 
-🗓️ **Registration Plan**, under 📜 Academic Record & Balance: what to register next term. It is
-worked out from the study plan the last 📜 Transcript read brought — every course's status and its
-prerequisites (المتطلبات السابقة), as the portal lists them — so it works for any major and plan
-year, and it contacts nothing: open 📜 Transcript to refresh what it knows. A guest look-up has the
-same button for a friend's plan.
+**Registration Plan** in the app (Me; `data.registration_plan`, the rules in `registration.py`): what to register
+next term. It is worked out from the study plan the last transcript read brought — every course's status and its
+prerequisites (المتطلبات السابقة), as the portal lists them — so it works for any major and plan year, and it
+contacts nothing: **Read from the portal** refreshes what it knows. A guest look-up shows the same for a friend's
+plan (`data.registration_of`).
 
 This term's courses are counted as passed: the plan is for the term after them. When a final mark
 comes out as a fail, the portal's plan shows the course as failed, and the next transcript read
 puts it back here as a retake — with whatever it was the prerequisite of closed again.
 
-The screen says the hours left, how many of them are open to you and how many are not yet (hours
-and courses — the two add up to what is left), when the plan was read (🔄 Update My Plan reads it
-again), then offers two ways to the term's courses: **✨ a suggestion** for the hours you choose,
-and **✋ Choose Courses Myself**.
+It says the hours left, how many of them are open to you and how many are not yet (hours and courses — the two
+add up to what is left), and offers a suggestion for each load the term allows (`registration.options`):
 
 | Term | Choices |
 |------|---------|
@@ -483,11 +461,10 @@ and **✋ Choose Courses Myself**.
 | Summer | 3 · 6 · 9 — 12 only when it is your last term at the university |
 | Graduation term | the choices below what is left, and *all that is left* |
 
-The term is the one after your transcript's newest; 🔁 plans the summer term (or the regular one)
-instead. It is your **graduation term** when everything left fits in the term's highest load and
-none of it is held back.
+The term is the one after your transcript's newest. It is your **graduation term** when everything left fits in
+the term's highest load and none of it is held back.
 
-The suggestion fills the hours in this order, never with a course that is not open to you:
+The suggestion (`registration.propose`) fills the hours in this order, never with a course that is not open to you:
 
 1. a remedial course you still owe (on top of the plan's hours);
 2. a failed course (retake);
@@ -495,42 +472,20 @@ The suggestion fills the hours in this order, never with a course that is not op
    lower year;
 4. electives, only up to the hours their category still needs.
 
-How hard a course is cannot be known for every major and plan, so the suggestion does not pretend
-to balance it: **✋ Choose Courses Myself** (also ✋ Change These Courses under a suggestion, which
-it starts from) lists every open course as a button — a tap adds it or takes it out — and says the
-total as you go, with what the rules say: fewer than 12 hours, more than 18 or than the term
-takes at all, an elective beyond what its group still needs (`adds nothing to your plan`).
+How hard a course is cannot be known for every major and plan, so the suggestion does not pretend to balance it.
+A course whose prerequisite you are taking now is offered as one you can take *if you pass it this term*. Every
+other course is listed under its reason:
 
-A course whose prerequisite you are taking now is offered as `if you pass … this term`. **✅ What I
-Can Take** lists the open courses under what they are (retake first, compulsory, each group of
-electives with the hours to choose). **⛔ Not Yet — Why** lists every other course under its reason:
+- *Another course comes first* — each course with the one to pass first named under it;
+- *After 90 hrs passed* — field training, the graduation project and its methodology course (a
+  plan with one project or two reads the same), each with the department head's approval;
+- *Graduation term only* — military science.
 
-- 🔗 *Another course comes first* — each course with the one to pass first named under it;
-- 🎓 *After 90 hrs passed* — field training, the graduation project and its methodology course (a
-  plan with one project or two reads the same), each with the department head's approval; the
-  screen says how many hours you will have passed;
-- 🏁 *Graduation term only* — military science.
+A prerequisite the plan does not list is said (`needs 0900999 — not on your plan, check it`), never guessed. The
+rules are constants at the top of `registration.py`.
 
-A prerequisite the plan does not list is said (`⚠️ needs 0900999 — not on your plan, check it`),
-never guessed. The rules are constants at the top of `registration.py`.
-
-**With the registration period** (the portal's registration page only exists then, so this part is
-built against the real page when it opens — the screen says so until then):
-
-- it opens the portal's own page (التسجيل → التسجيل الإلكتروني); when the portal does not let you
-  register — an unpaid balance to settle with the finance department, a closed period — it says so
-  with a picture of what the portal shows, and registers nothing;
-- the days you want to attend (Sun/Tue, Mon/Wed, or every day) and the courses you want: must-have
-  courses, and alternates to use when a must-have has no section that fits;
-- a course with no section on your days is said, with the ways out: change your days to the ones it
-  is taught on, attend all four days, or leave it for an alternate;
-- the sections that make that timetable with no clash, closed sections marked;
-- after you approve the timetable, registering those sections for you, and watching a closed
-  section every few minutes to take a seat the moment one frees — with a message each time, and a
-  switch that shows whether the watch is running and stops it.
-
-Two rules it will keep: it registers only a section of a course you approved by name, and it never
-drops a course.
+**With the registration period**, the bot watches the portal's registration page and tells you the moment it
+opens (`registration_watch.py`), and **Register for me** (below) can register the week you choose.
 
 ### Registration helper (opt-in, `autoregister.py`)
 
@@ -779,19 +734,20 @@ university's system (`regdriver.py` is the only place that does), so it is off u
   refuses and the exact wording of its confirmation are handled by the checks above, not by wording, and have not
   been seen on the real page.
 
-### New versions and news (`/update`)
+### New versions and news
 
-A copy that was cloned with git is told when a new version is ready. Once a day (and on `/update`)
-the bot fetches the repository the copy was cloned from — its own `origin`; no address is written
-in the code — and, when the copy is behind, sends **one** message per new version:
+A copy that was cloned with git is told when a new version is ready. Once a day (and whenever
+Settings → **New version** looks, `POST /api/update`) the bot fetches the repository the copy was cloned from — its own `origin`; no address is written
+in the code — and, when the copy is behind, tells you **once** per new version in Updates:
 
 - what is new: the entries of [`NEWS.md`](../NEWS.md) the copy does not have yet — written by the
   developer for the people who use the project, so a notice (a known problem, something to do)
   reaches everyone the same way; when a version brings no entry, the subjects of its `feat` / `fix`
   commits;
-- **⬇️ Update Now** and **⏰ Later**.
+- in Settings → **New version**, **Update now** — it installs only the version whose news you were shown
+  (a newer one offered since is refused until you have seen it).
 
-Nothing is installed without that press. Update Now only fast-forwards a clean copy: a project file
+Nothing is installed without that press. Update now only fast-forwards a clean copy: a project file
 you changed yourself stops it, with the file's name (`git pull` by hand then). A copy that follows an
 address without encryption (`http://`, `git://`) is refused before anything is fetched. When
 `requirements.txt` changed, the requirements are installed again (and Playwright's Chromium is
@@ -800,16 +756,15 @@ says so. Then the bot ends itself and its scheduled task starts it again a few s
 new code; the next check (a minute later) reads the new code by itself. `.env`, `schedule.json` and `data\` are
 not part of the repository and are never touched.
 
-A copy downloaded as a ZIP has no git history and is not checked: `/update` says how to update it.
+A copy downloaded as a ZIP has no git history and is not checked: Settings → New version says how to update it.
 State: `data/updates.json` (when it last looked, which version it told you about).
 
 ### Saved portal answers and session reuse
 
-**Transcript** and **Balance** answer at once from the last read, stamped `🕒 As of`. When that
-copy is 15 minutes old or more, the portal is read right behind it and the same message is
-updated in place: only the stamp when nothing changed, the screenshot and text when something
-did (`🔄 updated`). A refresh that fails leaves the saved copy and says so. Grades (the Finals
-Watch check) are always read fresh. Saved answers live in `data/portal_cache/`. The hourly balance watch refreshes the saved balance on every readable look, so the app never shows an older amount than the watch knows.
+**Transcript** and **Balance** are kept for the app (`portal_flow`, `data/portal_cache/`) and shown at
+once, with when they were read; **Read from the portal** (`POST /api/record`, `portal_flow.start_record_read`)
+reads them again, and your timetable with them (`classtable.update(force=True)`, after a good read only). A read
+that fails leaves the kept copy and says so. Grades (the Finals Watch check) are always read fresh. The hourly balance watch refreshes the saved balance on every readable look, so the app never shows an older amount than the watch knows.
 
 Every portal read of your own keeps the session (`data/portal_session.json`) and the next read
 within 15 minutes reuses it — no sign-in, measured 9.3 s → 4.1 s. Measured on 2026-10-20: a
@@ -827,11 +782,11 @@ So a **watch** (registration, balance, the timetable, Finals Watch's own checks:
 whose kept session answers with the sign-in form (another sign-in ended it) raises `PortalBusy` and **steps back** for
 30 minutes (`data/portal_step_back.json`): meanwhile no watch signs in, though one may still use a session that is
 alive; after it, a watch signs in again. A session that cannot be opened (the network, a maintenance page) is not a
-sign-in of yours: the watch goes on as before. A read you ask for (a button, a command) signs in as always. A session that ends part way through a read leaves the portal
+sign-in of yours: the watch goes on as before. A read you ask for in the app signs in as always. A session that ends part way through a read leaves the portal
 answering every address with its sign-in form at that same address: that form is never read as the page. A read you
 asked for signs in again once and opens the page again (a second end fails the read); a watch steps back.
 
-### Finals Watch (`/finals`)
+### Finals Watch
 
 While **finals mode** is on, the bot signs in every 15 minutes (`finals.py`) and tells you
 (the portal's other unattended looks are listed under *Official portal data* below):
@@ -839,18 +794,19 @@ While **finals mode** is on, the bot signs in every 15 minutes (`finals.py`) and
 * `🎓 Grade Released` — one message per course the moment its mark appears
   (`✏️ Grade Updated` if the portal changes it), marking a retake and what it replaces;
 * `🏁 Semester Results` — once every course has a mark: the semester average and
-  your **new cumulative GPA**, with a button to make it your CGPA in `/gpa`.
+  your **new cumulative GPA**, which becomes the base of *What do I need?* by itself.
 
-Turn it on with `/finals on` (off: `/finals off`; `/finals check` reads the portal
-now), or let `schedule.json` do it: `"finals": {"from": "2027-01-04", "to": "2027-01-31",
-"interval_minutes": 30}`. The first check of a term only reports how many grades are
-already out. An unattended check never waits for a verification code; it says so once
-every few hours and leaves it to `/finals check`.
+It is on inside the finals window of `schedule.json` (`"finals": {"from": "2027-01-04", "to": "2027-01-31",
+"interval_minutes": 30}`), or when switched on (`finals.set_enabled`, the `FINALS_WATCH` switch of `POST /api/settings`;
+the app shows no switch: everything is watched by itself). The Grades screen shows what it read (`GET /api/finals`).
+The first check of a term only reports how many grades are already out. An unattended check never waits for a
+verification code; it says so once every few hours (`finals_flow.auto_ask_code`): **Read from the portal** in the
+app asks for the code, and the sign-in it makes is kept for the next checks.
 
 Each reading is compared with the last one kept in `finals.json` (`seen`: course code →
 mark), so a new or changed grade is announced exactly once. When every course of the term
-has its grade, Finals Watch **pauses itself** (`⏸️ Finals Watch Paused`, with a ▶️ Resume
-button) and stops signing in to the portal; `/finals on` resumes it — a late correction
+has its grade, Finals Watch **pauses itself** (`⏸️ Finals Watch Paused`) and stops signing in
+to the portal; switching it on again in Grades resumes it — a late correction
 isn't noticed while paused. A `schedule.json` window with a new `from` date arms it again.
 
 The new CGPA is computed from your **full course record** (`gradebook.py`), not the
@@ -859,7 +815,7 @@ portal's cumulative field, which updates late. The rules, verified against the p
 course counts — passed or failed — with its credit hours; a mark below 35 is recorded
 as 35; a retaken course replaces its old attempt (matched by code or name) and its
 hours aren't counted twice. So the hours behind your CGPA are *all* attempted hours,
-not only passed ones — `/transcript` shows both.
+not only passed ones — the transcript shows both.
 
 That rule is **proved on every record, every time it is read** (`gradebook.agreement`): the
 newest finished semester that prints a cumulative average is recomputed from the attempts up to
@@ -884,10 +840,9 @@ CGPA = (CGPA × passed hours + semester average × semester hours) /
 points and adds no hours: new points = old points − old grade × hours + new
 grade × hours.
 
-* **🎯 Grade Needed** (`/need`, all buttons): pick **📊 Target Semester GPA** or
-  **🎓 Target Cumulative CGPA**, then a target — 50, 60, 70, 75, 80, 85, 90 or
-  ✏️ Custom Value. The plan locks every course that already has a grade (🔒
-  official marks from `/grades` or Finals Watch win over typed ones) and shares the rest of
+* **What do I need?** (the app, `POST /api/gpa-plan`): a target semester average or cumulative GPA. The
+  plan locks every course that already has a grade (official marks from the portal or Finals Watch win over
+  typed ones) and shares the rest of
   the target equally over the courses still open: the mark each needs, the semester average
   and CGPA it leads to, and — for a course with a coursework total — the final-exam mark it takes.
   A course that already lost marks is never asked for more than it can still reach (coursework
@@ -897,34 +852,30 @@ grade × hours.
   "at that pace" is shown (every final at zero is no pace). On the app, when the open courses
   need different marks, the headline says the figure is an average and the table gives each one.
   A cumulative target uses your base (CGPA and record hours) and treats retakes correctly.
-* **⚙️ Course Adjustments** (the calculator): tap a course to set its hours (1 / 2 / 3),
-  flag it as a retake (it asks for the previous grade), and enter its **📝 Coursework Total** —
-  your marks before the final and what they are out of, typed once as `42/60` (`42 of 60` and
-  Arabic digits work too; the final is the rest of the 100). The panel then shows the best mark
-  the course can still end on and what the final must bring to pass. **✏️ Final Grade** is the
-  course's mark out of 100 once you know it; **⚙️ CGPA & Record Hours** sets the base. It shows the
-  semester average, projected CGPA and any course below the 50 pass mark.
+* **A course's marks** (the app's course page and Grades, `POST /api/marks`, `actions.marks`): its hours, a
+  retake with its previous grade, and its **coursework total** — your marks before the final and what they are
+  out of (usually 60; the final is the rest of the 100) — or its parts (no midterm, quizzes), and the midterm
+  you know yourself. The course then shows the best mark it can still end on and what the final must bring to
+  pass; its final grade once you know it. The base (CGPA and record hours) comes from the transcript. It shows
+  the semester average, projected CGPA and any course below the 50 pass mark.
 
 Everything is kept in `gpa.json` (git-ignored: it holds grades). The "record hours"
 you give it are all attempted hours, failed courses included (see Finals Watch);
-They are **synced automatically**: every transcript read (`/transcript`, 📜 Academic Record &
-Balance) and every Finals Watch check sets the base to the record *before the current term*
+They are **synced automatically**: every transcript read (**Read from the portal**) and every Finals Watch check sets the base to the record *before the current term*
 — all attempted hours, failures at 35, a retake counted once — so this term's grades,
 locked into the planner as they are published (`portal_grade`), are never counted twice.
 
 ### Official portal data (on demand)
 
-`/transcript` and `/balance` (and 🔄 Check Grades Now in Finals Watch, also `/grades`) sign in to
-[portal.zuj.edu.jo](https://portal.zuj.edu.jo/faces/ui/login.xhtml) and read the page. The answer is
-**one message** — the page's screenshot with its summary (and, for a balance, every figure) in the
-caption; only a transcript's semesters follow as a single text — and the hub you came from returns
-under it as the menu. While it works the chat shows "typing…", not a status message.
+**Read from the portal** in the app (your record) and each Finals Watch check sign in to
+[portal.zuj.edu.jo](https://portal.zuj.edu.jo/faces/ui/login.xhtml) and read the pages: the transcript, the
+balance and the timetable, kept for the app (see *Saved portal answers* above); the screenshots are kept too.
 
 With the portal login set, the bot also looks by itself — each look one ordinary sign-in, reading only:
-the timetable once a semester (again on `/check`); Midterm Watch on `exams.zuj.edu.jo` every minute
-while it is on (`/midterms`, `exams_watch.py`); the tuition balance every minute (`balance_watch.py`, told
+the timetable once a semester (again on Read from the portal); Midterm Watch on `exams.zuj.edu.jo` every
+minute while it is on (`exams_watch.py`, switched in the app); the tuition balance every minute (`balance_watch.py`, told
 only when it changes); whether registration has opened every minute (`registration_watch.py`, told once);
-and Finals Watch every 15 minutes while you have it on. Never while another portal request runs, and a look
+and Finals Watch every 15 minutes while it is on. Never while another portal request runs, and a look
 that would need a verification code is skipped. The menu fallback that finds a moved page never clicks a
 link whose words say it does something (`portal.ACTION_WORDS`: confirm, cancel, delete, add, drop, pay …).
 
@@ -934,23 +885,23 @@ row of a new name has a number, which is the exam renamed): *Midterm Mark Remove
 calculator then no longer uses that mark (one you typed yourself stays), and a mark that comes back is posted
 again. A grade the site cannot give for a moment ("Error" while it recalculates, a word) keeps the mark it had;
 a page that is no grade table at all (a maintenance or sign-in page answered without an error) takes nothing away
-and is read again at the next look. With the watch off the site is read only by Check Now, so a mark taken off is
-noticed at that look.
+and is read again at the next look. With the watch off (`exams_watch.set_enabled`; the app shows no switch) the site is read only by a check started
+with `POST /api/check`, so a mark taken off is noticed at that look.
 
-Put the login in `.env` (never in chat; it is re-read on every request, so no
+Put the login in `.env` (never in the app; it is re-read on every request, so no
 restart is needed):
 
     PORTAL_USERNAME=your portal username
     PORTAL_PASSWORD=your portal password
 
-The portal sends a verification code after the password; the bot asks for it
-in the chat and types it in. Reading the transcript also re-syncs the Grade Needed
+When the portal sends a verification code after the password, the app asks for it (`POST /api/portal-code`)
+and the bot types it in. Reading the transcript also re-syncs the Grade Needed
 base and retakes (see below).
 
 Each page is opened by its address (read from the portal's own menu) and, should an
 address ever change, found by its Arabic / English menu text; the screenshot is the
 source of truth. If a page isn't found, the
-bot sends what it saw (and the menu entries) and keeps a dump in
+bot tells you what it saw (and the menu entries) and keeps a dump in
 `portal_debug/` (git-ignored; it holds personal data) so the navigation can
 be tightened.
 
@@ -963,8 +914,7 @@ teacher refresh, or the **deep check** every 6 hours (the one pass that needs
 rendered pages: it confirms through the activity indexes that no assignment or
 quiz was missed — it has never found anything the activity tree lacked). A
 routine check with nothing new takes about **9 seconds** end to end (it was
-about 50) and the log line `Portal read in … s (no browser)` shows it; `/check`
-reports the time too.
+about 50) and the log line `Portal read in … s (no browser)` shows it.
 
 ### Layout watchdog
 
@@ -983,8 +933,8 @@ holds back "reads normally again" until it is read.
 ### Alerts are recorded as they are sent
 
 Every ID — a new item, a forum post, a file update, an edit, a deadline reminder — is
-written to `saved_items.json` the moment its Telegram message is delivered, not at the
-end of the run. A run that dies half-way (killed by `/check`'s time limit, the PC
+written to `saved_items.json` the moment it is kept for the app, not at the
+end of the run. A run that dies half-way (killed by a manual check's time limit, the PC
 going to sleep, a second run taking over a stale lock) therefore never makes the next
 cycle announce the same things again. Saving state also refreshes the run lock, so a
 long run that keeps delivering is never mistaken for a dead one.
@@ -997,7 +947,7 @@ scheduled task stopped, a hung run, or the session failing for hours.
 
 1. Create a check there. Suggested settings: **Period 15 minutes** (a check runs
    every minute; the longer period lets a slow run pass) and **Grace time 45 minutes**, so an
-   alert comes after about an hour without a successful check. Add Telegram / e-mail as its integration.
+   alert comes after about an hour without a successful check. Add your e-mail as its integration.
 2. Put its ping URL in `.env` as `HEALTHCHECK_URL=https://hc-ping.com/<uuid>`
    (leave it unset to disable). Treat the URL as a secret; it is never logged.
 
@@ -1006,121 +956,29 @@ run only adds an entry to the check's log and does **not** reset the countdown,
 so one network blip stays quiet while a persistent failure alerts after the
 grace time. Pings never raise and never delay a run by more than a few seconds.
 
-### Who can use the bot (`access.py`)
+### Who can use it
 
-Only you. On Slack you are `SLACK_USER` (the setup finds it); anyone else in the workspace reaches the
-bot as `slack:<their id>` — never the owner's number — and is dropped like any stranger. With no Telegram
-id set, the Slack owner is given the number `access.SLACK_OWNER_ID`, so a Slack-only install starts (a bot
-that cannot tell who you are says so through `failsafe` before it stops).
+Only you. The app opens only on devices you paired yourself (`python -m uninotifier.web pair`: a one-time link,
+valid 10 minutes, once; `web/auth.py`). Each device keeps a key of its own — only its hash is kept, in
+`data/web_auth.json` — and every request carries it in a cookie; a device you sign out is refused at once, and one
+not seen for 90 days must pair again. The bot is single-user by design: there are no roles and no other users' data.
+The app's threat model is under *The web app* below.
 
-On Telegram, `ADMIN_USER_ID` in `.env` is your Telegram user id; an update is served only when it comes
-from that user (`from.id`), the sender is not a bot, and the conversation is your private chat with
-that same id. Everyone else — a stranger who found the bot, a group it was added to, a forwarded or
-channel post — is **dropped silently**: no reply, no button answer, nothing that shows the bot exists.
-You are told when an unknown id tries (the id, the username and name Telegram shows, never what was
-typed): once per id per day, at most 5 a day in all. With no valid `ADMIN_USER_ID` nobody is served and
-the bot refuses to start (it falls back to `TELEGRAM_CHAT_ID`, with a warning, when the line is missing).
-`TELEGRAM_CHAT_ID` must be your private chat — the same number. The bot is single-user by design: there are
-no roles and no other users' data.
+### Messages and the feed (`notifier.py`, `feed.py`)
 
-### How the chat behaves (`telegram.py`, `bot/chat.py`)
-
-- **One menu, always at the bottom.** A screen with buttons replaces the previous one (the old
-  message is deleted — or, if Telegram will not delete it, loses its buttons). Pressing a button on
-  an old screen puts the answer at the bottom and removes the old screen. Files the bot sends on
-  request (the timetable) are followed by the menu again, silently. Alerts and their buttons (Join
-  Meeting, Mark as Done, SMS code) are not menus and are never touched; an automatic alert that
-  lands under the menu leaves it where it is until you use the bot again. Which message is the menu
-  lives in `data/ui_state.json`.
-- **Buttons answer at once** with the toast at the top of the chat; the same button pressed twice
-  within a second is handled once. *Mark as Done* no longer waits for the portal before answering:
-  after 2.5 s it says "updating…" and the outcome shows on the button (a late failure says
-  "tap to retry"). Long jobs show *typing…* / *sending a document…* instead of a message.
-- **Files are uploaded once.** Uploads to Telegram can be as slow as ~0.35 MB/s, so the timetable album (1.4 MB) took
-  5-9 s every time. Telegram remembers a file it has received: the first upload's `file_id` is kept by the file's
-  *content* (SHA-256 + size, `data/file_ids.json`) and every later send uses it — nothing is uploaded, the album
-  arrives in a fraction of a second. A changed file is uploaded again; an id Telegram no longer accepts is dropped
-  and the file uploaded afresh (`fileids.py`, used by `send_document` / `send_document_group`).
-- **One door to Telegram.** Connections are kept alive and reused (0.28 s per call instead of 0.78 s,
-  and far fewer failures), a dead pooled connection is replaced and the call repeated (never a send),
-  sends to one chat are paced, a "slow down" (HTTP 429) is honoured, and every outcome is counted per
-  hour in `data/telegram_stats.json` — read it to see how the connection really behaves
-  (`python -c "from uninotifier import telegram; print(telegram.summary(24))"`). The long poll is 20 s
-  (`BOT_POLL_TIMEOUT` in `.env` changes it); an outage is logged once when it starts and once when it ends.
-
-### Messages on Slack instead (`slack.py`)
-
-For a network that blocks Telegram (measured in Jordan in November 2026: the connection is cut as soon
-as it names telegram.org), or a student who prefers Slack. `python -m uninotifier.setup --slack` makes
-it with you: a free workspace, an app made from `docs/slack-app-manifest.json` (copied to the clipboard
-for pasting; scopes `chat:write`, `files:write`, `im:write`, `im:history`, `users:read`; the Home tab,
-Socket Mode, interactivity and the `app_home_opened` / `message.im` events), its Bot User OAuth Token
-checked with Slack (`auth.test`), you found among the workspace's people, your private conversation
-with the app opened (`conversations.open`) and greeted, and its App-Level Token checked
-(`apps.connections.open`). It writes `SLACK_BOT_TOKEN`, `SLACK_CHANNEL`, `SLACK_USER`, `SLACK_APP_TOKEN`
-and `NOTIFY_VIA=slack`.
-
-With `NOTIFY_VIA=slack`, `notifier._request` — the one door every message, file and album goes
-through — hands each Telegram call to `slack.deliver`, which says it in Slack's words: Telegram's
-Markdown as mrkdwn (`*bold*`, `_italic_` and `` `code` `` are written the same; `[label](address)` becomes
-`<address|label>`; `& < >` are escaped), the buttons that open a page as links under the message,
-files with Slack's two-step upload (`files.getUploadURLExternal`, then one `files.completeUploadExternal`
-that shares an album as one message; the next message waits until the files show in the conversation,
-read with `conversations.history`, so a menu never lands above them). Telegram's remembered file Ids
-are not used. New messages are paced to about one a second (edits are not); every call goes over one
-connection kept open per thread (`slack._post`: a fresh HTTPS connection to Slack costs about a second).
-A network failure, a server error or a "slow down" is tried again, a refusal is not; either way the call
-counts as not delivered and is tried again on the next check, as with Telegram. The Microsoft sign-in
-picture goes to Slack too. The doctor checks the app and, while messages go to Slack, a Telegram it
-cannot reach is only a warning.
-
-### The app alone (`NOTIFY_VIA=app`)
-
-No chat at all: what the setup chooses by default. `notifier._for_app` stops every Telegram call before any network
-use; a message (its text or a file's caption) is kept in the feed instead (`feed.add_message`), and the feed pushes
-it to the phone. A picture alone and the later parts of a long message are not kept twice. A message the feed cannot
-keep (busy or unreadable) counts as not delivered, so its sender tries again, as with a chat that cannot be reached.
-The Microsoft sign-in's own messages are sent inside `notifier.private()` and never kept: the app gets the number by
-its encrypted push only. A wrong-shaped `WEB_APP` or `WEB_HOST` stops a run only here; beside a chat it is a warning. The bot
-runs all its jobs as usual (reminders, the watches, check-in, the timetable, the app and its pushes), but polls no
-chat: its main thread only beats the heartbeat. It registers no chat commands and has no chat owner to check (only
-paired devices open the app). `envcheck` needs no Telegram or Slack setting, only
-`WEB_APP=true`; `bot_token()` and `chat_id()` give the stand-ins `0:app` and `app` that the senders pass along
-(also on Slack alone: `0:slack` and the Slack user, so alerts reach Slack there too). The doctor checks the app
-instead of a chat: its https name, paired devices, and devices with notifications (`--send` keeps a test entry).
-
-**How a message looks** (`slack.blocks`, then the first look Slack takes, in `_layouts`). The text
-is read into Block Kit: the first line `emoji *Title*` a header (`emoji *Title* • more`: the rest as
-a subtitle), `*Label:* value` lines in two columns, italic lines small. Then:
-
-1. **a card** (`notice`) — a notification that fits ALL of it into Slack's card: the title, the
-   course as the subtitle, the details as the body (≤ 200 characters), "Detected" and the notes as
-   small print, at most three buttons. Anything that would not fit, or a screen (it has the way back),
-   is never cut down to a card;
-2. **a box** (`boxed`) — Slack's container: the title on it, a line under it, everything else inside
-   (at most 10 blocks: neighbouring button rows, then paragraphs, are joined until it fits);
-3. **a coloured frame** (`framed`: attachments in short pieces, the colour from `tone`), then plain
-   text — for a Slack that refuses the newer blocks.
-
-Nothing is sent as attachments while a box is taken: Slack folds a tall attachment under "Show more".
-
-**The whole bot in Slack** (`slackbot.py`). With `SLACK_APP_TOKEN` (an App-Level Token, scope
-`connections:write`) and `SLACK_USER` as well, the bot opens Slack's Socket Mode — a connection from
-this PC to Slack, so nothing listens to the internet — and `notifier.call_api` / `notifier.upload` hand
-the bot's Telegram calls to it: `sendMessage` / `editMessage*` / `deleteMessage` become cards posted,
-updated in place and deleted, each given a Telegram-like number (kept with its Slack timestamp in
-`data/slack_messages.json`, shared under a lock with the scheduled check). A press arrives as Telegram's
-`callback_query` carrying the button's callback data; a typed message as a message (`menu`, `tasks`,
-`check` … read as the commands — Slack keeps a leading "/" for itself). Only `SLACK_USER` is the owner;
-anyone else in the workspace is a stranger to `access.py`. The app's **Home** page is the bot's screen
-(message number `HOME_ID`): drawn with the main menu at start and when opened empty, redrawn by
-`views.publish` at every press there. The menu state for Slack is kept apart (`data/ui_state.slack.json`).
+Everything the bot has for you goes through one door, `notifier.send_message(text, picture)`: it is kept in the
+app's feed (`feed.add_message`, held), with its picture beside it — bytes, or a function that reads them only then,
+so a screenshot is taken only for a message that is kept. The sender then names its kind and link (`feed.record`),
+and the two become one entry (within `feed.HELD_MERGE`, 30 seconds), which wakes the phone. A held entry alone does
+not wake the phone; a silent one (`{"silent": True}`, a check-in that never opened) is kept in Updates and never
+pushed. A message the feed cannot keep (busy or unreadable) counts as not delivered, so its sender tries again. The
+feed keeps the last 200 entries. The Microsoft sign-in's number never comes here (see *Second factor*).
 
 ### The web app (`web/`)
 
-A third way in, beside Telegram and Slack: the app in a browser, on the phone (added to the Home Screen) and on
-the computer, in English or Arabic (right to left), light or dark (or as the device is), in Readex Pro (SIL OFL
-1.1, `web/static/fonts/OFL.txt`). It is on with `WEB_APP=true` in `.env`; the bot then serves it on this PC,
+The one way in: the app in a browser, on the phone (added to the Home Screen) and on the computer, in English or
+Arabic (right to left), light or dark (or as the device is), in Readex Pro (SIL OFL 1.1,
+`web/static/fonts/OFL.txt`). It is always on while the bot runs: the bot serves it on this PC,
 `http://127.0.0.1:WEB_PORT` (8765 by default), and through the tunnel below from anywhere.
 
 **Four places** on the phone's bar — Today, Courses, Updates, Me — and a sidebar on a wide screen that lists every
@@ -1148,14 +1006,14 @@ a first visit is drawn whole. `web_smoke` checks all of this with motion on. Eac
   for an online lecture whose meeting link the bot saved (`lecturelinks.py`, https only; also on its course page).
   A banner counts the updates that are new since you last opened Updates. **Did you attend today?** comes once the day's
   last counted lecture is over (the day of the last three still unanswered): All, None, or Missed some (tap the
-  ones you missed) — one save for the whole day, `attendance.record_day`, as Slack's 🎒 question records it.
+  ones you missed) — one save for the whole day, `attendance.record_day`.
   Coming up lists the tasks due later. A Today / Week switch sits on top (a new reminder is made from Reminders or
   an update); refreshing is only in Settings. After the term (`data.lectures_off`): in the finals season (Finals
   Watch on, or some marks out but not all) Today shows no lectures and no Did you attend?, with a Finals season
   banner; once every mark is out it stays so while the timetable is the one in force when the season began
   (`term_end.json`), so a next term's timetable published during the exams shows only after the last final.
 - **Week**: the timetable one day at a time (a day picker, today marked), each lecture with its room or online.
-  🖼️ Timetable picture opens the same files as Slack's Weekly Timetable button (`/api/timetable.png` and `.pdf`,
+  🖼️ Timetable picture opens the timetable's files (`/api/timetable.png` and `.pdf`,
   `data.timetable_file`: yours in `assets/` when you keep one, else the drawn one, never one of each): the picture
   in a sheet (press and hold to save it on a phone) and Save as PDF. The picture is kept on the device and shown at
   once; the PC answers 304 to its `ETag` when it did not change (`server._file`), so a new one replaces it only then.
@@ -1198,9 +1056,8 @@ a first visit is drawn whole. `web_smoke` checks all of this with motion on. Eac
   inside the archive (`archive.ensure_inside_archive`; above `MAX_FILE`, 25 MB, it answers 413 and the app says to
   open it on Moodle). Only a PDF or a picture is marked to show in place; anything else (a saved web page too) is
   only ever a download. The app fetches it with its session and hands it to the phone as a file to preview, share or
-  save, as the timetable's PDF. `POST /api/done {"id", "done"}` sets the completion on Moodle as the chat's ✅ button does
-  (`moodle.http_set_completion`, then `set_item_done`, which also updates the feed: the chat's button and the app's
-  stay in step); a refusal, Moodle out of reach (502) or an
+  save, as the timetable's PDF. `POST /api/done {"id", "done"}` sets the completion on Moodle
+  (`moodle.http_set_completion`, then `set_item_done`, which also updates the feed and the saved state); a refusal, Moodle out of reach (502) or an
   expired session (409) is told and changes nothing. It is your press, never automatic: Auto Mark as done stays its own
   setting.
 - **Me**: your name and photo (`profile.py`: read from the Moodle dashboard the check opens for its session key, the
@@ -1211,8 +1068,8 @@ a first visit is drawn whole. `web_smoke` checks all of this with motion on. Eac
   friend and Settings. A transcript term with no courses (postponed) says Postponed instead of a GPA.
 - **Grades**: the GPA and with this term so far; this term's marks as bars (each opens its course); + Add or change
   a mark yourself (your marks before the final and what they are out of — the final is the rest of the 100 —
-  `gpa.set_coursework`, as Slack's Coursework); 🏁 Finals Watch (on/off as `/finals on|off`, this term's grades as
-  last read, Check my grades now through `finals_flow.run_finals_check` — one portal reading at a time).
+  `gpa.set_coursework`); 🏁 Finals Watch in the finals season (`GET /api/finals`: this term's grades as
+  last read; each reading through `finals_flow.run_finals_check`, one portal reading at a time).
 - **What do I need?**: in one course, the final mark needed for 50…90 from your marks before the final (worked out
   on the device as you type); for a GPA, what this term's courses without a grade need for a target — this term or
   cumulative — through `gpa.plan` (a course that already lost marks gives all it can, the others make up for it).
@@ -1237,7 +1094,7 @@ a first visit is drawn whole. `web_smoke` checks all of this with motion on. Eac
   says so and can be taken back, and the hours left after next term are given. A course taken now or passed is never next term, so a
   look from this term's add and drop adds nothing. A list you open or close stays so when the screen is drawn anew
   and when you come back (`keepLists`, by screen and list); opening pours it in, closing folds it away.
-- **Reminders**: today's and later ones (✏️ change the words or the time — `reminders.update`, as Slack's Edit: a
+- **Reminders**: today's and later ones (✏️ change the words or the time — `reminders.update`: a
   new time is a new delivery, the same time keeps its notices — snooze an hour past its own time or from now, whichever
   is later, delete; a time up to 400 days ahead, the picker and the server agree), + New reminder in a sheet with quick times (in an
   hour, tonight, tomorrow, before it is due, the next campus day, before the next lecture, or one you pick), kept
@@ -1248,11 +1105,11 @@ a first visit is drawn whole. `web_smoke` checks all of this with motion on. Eac
   first answer kept (at most `HISTORY_DAYS` back), up to the last one that is over, absent where you said so,
   present on an answered day, not answered otherwise.
 - **Transcript & balance**: the tuition balance and every term (its average and the cumulative, each course's
-  mark) from the portal answers the bot keeps (`portal_cache/`, the same saved copies Slack answers from) —
-  nothing is read from the portal here.
-- **Look up a friend** (`web/guest.py`): the guest look-up of `/guest`, in the app. Their student ID and portal
+  mark) from the portal answers the bot keeps (`portal_cache/`) — nothing is read from the portal here until
+  you press **Read from the portal** (`POST /api/record`), which reads them and your timetable again.
+- **Look up a friend** (`web/guest.py`): the guest look-up, in the app. Their student ID and portal
   password start one sign-in in the background (`portal.fetch_many` with their login, `keep_debug=False`, holding
-  the portal lock — one portal reading at a time — /guest's pages and their home page for their timetable); when
+  the portal lock — one portal reading at a time — the guest look-up's pages and their home page for their timetable); when
   the portal sends them a verification code, a code field
   appears (the app looks every 2 s while it waits, up to 5 minutes). Their page is laid out as yours, in four tabs:
   **Overview** (this term's marks as published, with how many are out and the average so far; when they may
@@ -1276,28 +1133,28 @@ a first visit is drawn whole. `web_smoke` checks all of this with motion on. Eac
   the student ID) lives only in the bot's memory and is forgotten 15 minutes after the look-up ended — by a timer,
   whether or not the app is open — at Sign out of their account, or when the bot stops; leaving the screen drops it
   from the page. Signing out while it waits for the code stops the sign-in; signing out while it reads lets that one
-  reading finish (the portal stays busy until then) and keeps nothing of it. Nothing of it goes to the chat, the
+  reading finish (the portal stays busy until then) and keeps nothing of it. Nothing of it goes to the
   feed, a notification or your own files.
 - **Your portal code**: when your own portal sign-in (a check, Check my grades now, …) waits for the verification
   code the portal sent you, the phone gets a notification ("The portal needs your code") and the app opens a code
   sheet by itself (Today's data carries the wait: `portal_flow.code_waiting`). The code typed there goes to the
-  waiting sign-in through `portal_flow.submit_code`, as a reply in the chat does; it is accepted only while a sign-in
-  waits, only from a paired device, and it is never kept, logged or repeated in the chat. The sheet closes by itself
-  when the code was answered in the chat or the wait ran out. A guest's sign-in never shows here.
-- **Settings**: phone notifications (no check button: everything is looked at every minute), the
-  same switches as Slack's Settings (Auto Check-In with its warning, Auto Mark as done), Midterm and Finals
-  Watch, language, theme, motion, the paired devices, signing this device out, and **New version**.
-- **New version** (Settings): what /update and ⬇️ Update Now do in the chat, through the same code. **Check**
+  waiting sign-in through `portal_flow.submit_code`; it is accepted only while a sign-in waits, only from a paired
+  device, and it is never kept, logged or repeated. The sheet closes by itself when the code was answered or the
+  wait ran out. A guest's sign-in never shows here.
+- **Settings**: phone notifications (no check button: everything is looked at every minute), Auto Check-In
+  with its warning and Auto Mark as done (`settings_flow.switch`: written to `.env`, applied at once),
+  language, theme, motion, the paired devices, signing this device out, and **New version**.
+- **New version** (Settings; `updates.py`, `bot/update_flow.py`). **Check**
   (`POST /api/update {"action": "look"}`, `actions.update`) runs `updates.look` and shows what is waiting: the
-  NEWS.md entries this copy does not have (as plain text, as long as the chat shows them) or the visible commit
+  NEWS.md entries this copy does not have (as plain text, up to three) or the visible commit
   subjects, or why it cannot look (a ZIP copy, GitHub out of reach); one look runs at a time. The version shown is
   offered (`updates.offer`) and sent back by **Update now** (`{"action": "install", "sha"}`): it installs only while
-  that is still the version offered (one offered since by the daily look or the chat is refused, its news was not
-  shown), through `update_flow.start` (one update at a time). Its steps are told in the chat as usual. The app then
+  that is still the version offered (one offered since by the daily look is refused, its news was not
+  shown), through `update_flow.start` (one update at a time). Its steps are told in Updates. The app then
   asks `{"action": "status"}` every few seconds: whether it is still installing or restarting
   (`update_flow.running`) and which version the bot started on (`update_flow.VERSION`). It reloads itself once
   another version runs (its own files are fetched fresh), says "Not updated" when the update ended on the old
-  version (the chat says why), and stops waiting after five minutes.
+  version (Updates says why), and stops waiting after five minutes.
 - **Devices** (Settings): this device first, marked; each one by what its browser says it is (an iPhone never tells
   its model; the Home Screen app is told apart from Safari) or by the name you gave it, with a bell when it gets
   notifications. Tapping one opens its sheet: when it paired and was last used, a name of your own (printable, at
@@ -1337,8 +1194,8 @@ a first visit is drawn whole. `web_smoke` checks all of this with motion on. Eac
 
 A change goes through the bot's own code (`settings_flow.switch`, `exams_watch.set_enabled`, `checks.start_check`,
 `attendance`, `gpa`, `reminders` — `web/actions.py`), only from a paired device and only as a JSON POST from the
-app's own origin (no HTML form can send one). `gpa.json` is changed under `gpa.lock` (the Midterm Watch, Slack's
-GPA screen and the app), `attendance.json` under `attendance.lock`.
+app's own origin (no HTML form can send one). `gpa.json` is changed under `gpa.lock` (the Midterm Watch, the
+transcript sync and the app), `attendance.json` under `attendance.lock`.
 
 - **Phone notifications** (`web/push.py`, Web Push). Settings → Notifications switches them on for the device
   (on an iPhone, in the app on the Home Screen). The browser subscribes at its push service (Apple, Google,
@@ -1355,37 +1212,24 @@ GPA screen and the app), `attendance.json` under `attendance.lock`.
   service refused it) is a warning and is told once through `failsafe` (`bot:push-nobody`), and the next that
   arrives says it is fixed. The key is
   `data/web_push_key.pem`, made once; the devices `data/web_push.json`. It uses the `cryptography` package
-  (PyCA). A tap opens the app on Updates. **Quiet hours** (Settings → Notifications, off until switched on,
-  23:00–07:00 until changed, kept in `web_push.json`): inside them only a reminder or a Microsoft sign-in is pushed; everything else waits
+  (PyCA). A tap opens the app on Updates. **Quiet hours** (`POST /api/push/quiet`, kept in `web_push.json`;
+  off, and the app shows no switch for them): when set, inside them only a reminder or a Microsoft sign-in is pushed; everything else waits
   and comes as one notification ("N updates while it was quiet") when they end — a single one as itself; the window
-  may cross midnight. The chat (Slack, Telegram) is not affected. **Missed while the bot was off**: the scheduled
+  may cross midnight. **Missed while the bot was off**: the scheduled
   check keeps sending (and writing the feed) while the bot, which pushes, is stopped; when the bot is back, what it
   never pushed comes too — an entry up to `MAX_AGE` (an hour) old by itself, older ones up to `MISSED_AGE` (a day)
   together as one notification ("N updates you missed", a single one as itself). Older than that: Updates only.
-  **Pause Slack notifications** (Settings → Notifications, `push.chat_paused`, kept in `web_push.json`): the bot's
-  own notifications go to the app only. They are held at the one place every message leaves (`notifier.held`, in
-  `_request`, `call_api` and `upload`): a new message (send methods only, never an edit) from the scheduled check
-  (`monitor.py` sets `notifier.ROUTINE_PROCESS`) or from one of the bot's background clocks (its thread's name in
-  `notifier.ROUTINE_THREADS`) is not sent and counts as delivered. Its words are kept in the feed right there, so
-  none is lost even when its sender keeps nothing; when the sender keeps it too (the same title within
-  `HELD_MERGE`, 30 seconds), the two become one entry with the sender's kind and link (`feed.add`, `held`); a held
-  entry does not wake the push thread, so the sender's details are usually merged before it is pushed. A long
-  message's later parts, and a file's "Description" that follows it, belong to its first. When the feed cannot keep
-  it (busy, unreadable), the message goes to the chat after all. Replies to you, a /check you asked for, error alerts
-  (the check's `alert_error`, failsafe's alerts and their "fixed" follow-ups), the Microsoft sign-in's own
-  conversation (it may carry the number, never kept in the feed; the phone gets its own push) and edits still go to
-  the chat (`notifier.always`). It holds only while the web app is on and a device gets
-  notifications; it cannot be switched on before one does. While no push service answers, or quiet hours hold
-  something, the push thread looks every five seconds instead of every second.
+  While no push service answers, or quiet hours hold something, the push thread looks every five seconds
+  instead of every second.
 - **The Updates feed** (`feed.py`, `data/web_feed.json`): every notification the scheduled check delivered
-  (`monitor/notify.deliver`, and its own messages through `alerts.send_telegram`: deadline reminders, closed
+  (`monitor/notify.deliver`, and its own messages through `alerts.send`: deadline reminders, closed
   assignments, a new course, health alerts), every Moodle message or notification the Inbox Watch forwarded, your
   reminders and lecture alerts (with the meeting link), Midterm and Finals Watch marks, the attendance question, a
   check-in's result with its link (a silent one stays silent), the open-tasks summary, Cambridge One's assignments
   and reminders, a tuition balance that changed, a timetable the portal changed, the daily news of a new version and
-  a failsafe alert (never one about the feed itself) — each kept once it went out — as plain text, its leading emoji dropped, the last 200 only, https links only. Kept only while
-  `WEB_APP=true`; both processes write it under a file lock; an unreadable feed reads as empty and is never
-  overwritten. It is also what the push notifications will be sent from.
+  a failsafe alert (never one about the feed itself) — as plain text, its leading emoji dropped, the last 200 only,
+  https links only. Both processes write it under a file lock; an unreadable feed reads as empty and is never
+  overwritten. It is also what the push notifications are sent from (see *Messages and the feed*).
 
 - **From anywhere (the tunnel).** Tailscale Funnel (free for personal use) gives this PC a fixed https name,
   `<pc>.<tailnet>.ts.net`, and relays it to `127.0.0.1:WEB_PORT`: `tailscale funnel --bg 8765` (approved once in
@@ -1394,11 +1238,9 @@ GPA screen and the app), `attendance.json` under `attendance.lock`.
   Host check and the Secure cookie work as they should. Nothing is opened on the router. The tunnel opens a dozen
   connections at once for the app's files, so the server queues 128 waiting connections (`Server.request_queue_size`;
   the base class's 5 made Windows refuse the last scripts, shown as 502 and a page stuck on its spinner).
-- **Pairing a phone.** `/app` (the word `app` on Slack) sends a 📱 Open the App button with a one-time link to
-  the tunnel's name; tapping it on the phone shows the Pair page.
 - **Only your devices.** `python -m uninotifier.web pair` prints a one-time link (10 minutes, once): this PC's
   own address until the tunnel gives the app its https name (`WEB_HOST`), then that one, drawn above it as a QR
-  code for the phone's camera (`segno`). `install.ps1` runs it at its end when the app is on. The link opens a page
+  code for the phone's camera (`segno`). `install.ps1` runs it at its end. The link opens a page
   with a Pair button, and only the press spends the code: a link preview or a scanner that fetches the link
   cannot use it up or take the session. The device then holds a long random token in an HttpOnly,
   SameSite=Strict cookie (behind https also Secure, under the `__Host-` name), renewed while it is used.
@@ -1432,8 +1274,9 @@ GPA screen and the app), `attendance.json` under `attendance.lock`.
 
 ### The bot's heartbeat, and being told when something breaks
 
-The always-on bot has two loops that must keep turning — listening to Telegram and the
-20-second clock (lecture and reminder alerts). Each stamps `data/bot_heartbeat.json`.
+The always-on bot has two loops that must keep turning — its main loop, which beats only while the app's server
+thread runs (`bot/app.alive_beat`: the app is the one way in, so a server that stopped goes quiet and is restarted),
+and the 20-second clock (lecture and reminder alerts). Each stamps `data/bot_heartbeat.json`.
 
 - **Locally**, every scheduled check reads that pulse. If a loop has been silent for
   10 minutes you get *"The bot isn't responding"* (at most every 6 hours while it lasts)
@@ -1447,7 +1290,7 @@ The always-on bot has two loops that must keep turning — listening to Telegram
 would do by hand: it ends the stuck process (only if its command line is this project's
 `bot.py`) and starts the `UniNotifier_BotListener` task — up to 3 times, 10+ minutes apart.
 You hear *"I restarted it and it is working again"* when it worked, and *"isn't responding"*
-only when it did not. A check the bot started itself (`/check`) never restarts the bot.
+only when it did not. A check the bot started itself (`POST /api/check`) never restarts the bot.
 A bot stopped on purpose (maintenance) is left alone while self-heal is paused:
 `.venv\Scripts\python.exe -m uninotifier.selfheal pause [minutes]` (30 unless asked otherwise, two hours
 at most) writes `data/selfheal_pause.json`; the checks then neither restart the bot nor tell you, and
@@ -1529,7 +1372,7 @@ baseline and says so). An *empty* `saved_items.json` is not damage — it is how
 A scheduled check is almost all waiting for the portal and now takes about 15 s (it was 29 s). Two things were
 trimmed, measured with a profiler on a real run: the **file update check** asked the portal about every archived
 file on every run (32 HEAD requests, ~10 s) — now each file is asked about **once per 2 hours**, its turn fixed by
-its id and spread evenly over the runs (a lecturer re-uploading a file is therefore noticed within two hours; `/check`
+its id and spread evenly over the runs (a lecturer re-uploading a file is therefore noticed within two hours; a manual check
 asks about all of them at once; `FILE_PROBE_SECONDS` in `monitor/config.py`) — and the two **healthchecks.io pings** are
 sent by a background worker beside the work, in order, and the process ends only after the last one is out.
 
@@ -1564,7 +1407,7 @@ accounts never opens a picker in the hidden task. Without `data/.git` nothing ha
    whether it is submitted, each open quiz's page whether you attempted it —
    also for those without any date (kept under `undated`).
 5. **Diff & notify.** Everything is compared against `saved_items.json`.
-   New courses/content trigger an immediate Telegram message; tracked
+   New courses/content are told in the app at once; tracked
    deadlines are checked against the current time and trigger a 24h and/or
    1h reminder exactly once each.
 6. **Persist.** The full current state — including which reminders have
@@ -1578,42 +1421,41 @@ UniNotifier/
 ├── src/uninotifier/          the code
 │   ├── monitor/              the scheduled check: config · state · alerts · timed · items · notify · scan · run
 │   ├── web/                  the web app: server (127.0.0.1) · auth (paired devices) · data · guest · static (the app)
-│   ├── bot/                  the bot (Slack or Telegram): chat · views · gpa_flow · reminder_flow · portal_flow ·
-│   │                         guest_flow · finals_flow · registration_flow · registration_watch_flow ·
-│   │                         exams_flow · balance_flow · attendance_flow · update_flow · checks · app
+│   ├── bot/                  the always-on bot: app (its loops) · checks · portal_flow · finals_flow ·
+│   │                         registration_watch_flow · autoregister_flow · exams_flow · balance_flow ·
+│   │                         attendance_flow · settings_flow · update_flow
 │   ├── moodle.py, httpctx.py, richtext.py, media.py, activities.py, probe.py, inbox.py   reading Moodle, wording messages
 │   ├── archive.py, grades.py                                           the archive and marks in files
 │   ├── lectures.py, lecturelinks.py, schedule.py, reminders.py, daily.py   time-based messages (daily.py: the once-only claims)
 │   ├── tasks.py              every open task: the Upcoming Tasks list and the noon digest
 │   ├── checkin.py            automatic attendance check-in for the online lectures
 │   ├── classtable.py         your weekly timetable, read from the portal (which days are online)
-│   ├── setup.py              the first-time setup: Slack or Telegram, then a few questions; .env written and proved
+│   ├── setup.py              the first-time setup: four questions, Tailscale for the phone; .env written and proved
 │   ├── autoschedule.py       the schedule built from it and Moodle's course list, when there is no schedule.json
 │   ├── timetable_image.py    the weekly timetable drawn as a picture and a PDF
-│   ├── gpa.py, gpa_ui.py, gradebook.py, transcript.py, portal.py, portal_pages.py, finals.py, guest.py   grades, GPA, the portal (portal_pages: its pages read, no browser)
+│   ├── gpa.py, gradebook.py, portal.py, portal_pages.py, finals.py, guest.py   grades, GPA, the portal (portal_pages: its pages read, no browser)
 │   ├── updates.py            a new version of the project: the daily look, NEWS.md, Update Now
 │   ├── degreeplan.py, registration.py                                  the study plan, and what to register next term
+│   ├── autoregister.py, regdriver.py, regplanner.py, regsections.py, regsim.py   Register for me (opt-in)
+│   ├── feed.py, freetime.py, profile.py                   the app's Updates feed; Free together; your name and photo
 │   ├── cambridge.py                                                    Cambridge One assignments (optional)
 │   ├── watchdog.py, maintenance.py, healthcheck.py, gitsync.py          keeping itself honest; state backup
 │   ├── failsafe.py, heartbeat.py, selfheal.py, fileio.py   fail-loud alerts, the bot's pulse, its self-restart, crash-safe writes
-│   ├── telegram.py, access.py, fileids.py                 the one door to Telegram; who may use the bot; uploaded-once files
-│   ├── slack.py, slackbot.py, slackhome.py, slackfiles.py   Slack: messages and cards; the live bot (Socket Mode),
-│   │                         its Home page; the timetable uploaded once and shown from Slack's copy
 │   ├── exams.py, exams_watch.py                           Midterm Watch: the exams site, a mark the moment it appears
 │   ├── attendance.py                                      your absences per course (asked after the day's last lecture)
 │   ├── balance_watch.py, registration_watch.py            the tuition balance and the registration period, watched
 │   ├── coursenames.py                                     a course known by its Moodle id when Moodle renames it
 │   ├── envcheck.py, doctor.py                             the settings checked before a run; the setup check
-│   ├── zuj_auth.py, mfa.py, notifier.py, paths.py                      sign-in, sending (Slack or Telegram), where files live
-│   └── tools/                login_refresh · send_test_message · showcase · record_pages ·
-│                             migrate_archive · tidy_archive · upload_benchmark   (python -m uninotifier.tools.<name>)
+│   ├── zuj_auth.py, mfa.py, notifier.py, paths.py                      sign-in, keeping messages for the app, where files live
+│   └── tools/                login_refresh · record_pages · readme_shots · register · resend_post ·
+│                             migrate_archive · tidy_archive · web_smoke   (python -m uninotifier.tools.<name>)
 ├── install.bat               the double-click installer (runs scripts/install.ps1)
 ├── backup_usb.bat            double-click: copies the whole project to a USB drive (runs scripts/backup_usb.ps1)
 ├── scripts/                  install.ps1 · backup_usb.ps1 · setup_tasks.ps1 · remove_tasks.ps1 · windows_recovery.ps1
 ├── tests/                    test_architecture.py (the runner) · support.py (the isolated home, guards,
 │                             helpers) · test_<topic>.py, one per topic; fixtures/ (a fixed tracker and timetable);
 │                             recorded/ (your real pages, kept out of Git)
-├── docs/REFERENCE.md         this file (docs/ROADMAP.md: what is planned; docs/slack-app-manifest.json: the Slack app)
+├── docs/REFERENCE.md         this file (docs/ROADMAP.md: what is planned; docs/PROJECT_MAP.md: where each feature lives)
 ├── .github/                  CI (the suite + pyflakes on Python 3.11, 3.13, 3.14 and 3.15, and the installer, on Windows),
 │                             CodeQL, dependency review on pull requests (actions pinned to commits),
 │                             Dependabot (weekly), issue forms with a privacy promise, a pull request template
@@ -1636,45 +1478,39 @@ the timetable and its pictures elsewhere — the tests use them; never set them 
 
 ## Settings check and the doctor
 
-`envcheck.py` lists every `.env` variable once: who needs it (the check needs the Moodle login and
-Telegram; the bot needs Telegram), what a valid value looks like, and where it comes from. Both
-launchers call `envcheck.require()` first: a missing value — or one still copied from `.env.example` —
-ends the run with exit code 2 and a plain list of what to fix, written to `data/logs/` and, when the
-Telegram settings themselves are fine, sent to you (once per 6 hours, through `failsafe.py`). A missing
+`envcheck.py` lists every `.env` variable once: who needs it (the check needs the Moodle login; the bot needs
+nothing more), what a valid value looks like, and where it comes from. Both launchers call `envcheck.require()`
+first: a missing value — or one still copied from `.env.example` — ends the run with exit code 2 and a plain list
+of what to fix, written to `data/logs/` and kept for the app (once per 6 hours, through `failsafe.py`). A missing
 `schedule.json` is reported the same way only when the portal login is missing too — with it, the bot
 reads the timetable itself (see *Class schedule*).
 
 **The setup** (`setup.py`, `python -m uninotifier.setup`; `install.bat` runs it for a new student) fills
-`.env` in as a conversation, so nobody edits a file. It first asks where the messages go — **the app** (Enter,
-the default: the e-mail and password, then the phone link, then the optional portal login and check-in; it writes
-`NOTIFY_VIA=app`, `WEB_APP=true` and `WEB_HOST`), **Slack** (the e-mail and password, then the Slack app made from
-the manifest with you, its two tokens checked, you found in the workspace, the optional portal login and
-check-in) or **Telegram**. The phone link (`converse_tunnel`, also alone as `setup --app`, beside Slack or
-Telegram) does Tailscale's steps itself through `web/tunnel.py`: finds `tailscale.exe` or installs it with
-`winget` (Windows asks to allow it), runs `tailscale up` when it is not signed in (a browser page; any Google,
-Microsoft or GitHub account), `tailscale funnel --bg WEB_PORT` (the first time Tailscale prints a link to enable
-HTTPS and Funnel, and waits), then reads the PC's name from `tailscale status --json` — only a `*.ts.net` name is
-taken. Every call is an argument list with fixed programs and a numeric port. A step that cannot be done leaves
-`WEB_APP=true` (the app on this PC) and says to run `setup --app` again. In Telegram's way: the university
-e-mail and its password, the bot's token — checked with Telegram at once, the bot's name shown — then *who you are on Telegram*, found by
-itself from the Start you press in your bot (`getUpdates`; typed by hand only when Telegram cannot be
-reached or the bot already runs), the optional portal login, and whether to check you in to online
-lectures. Each answer is asked again until it has the shape `envcheck` expects; a password is never
+`.env` in as a conversation, so nobody edits a file: four questions — the university e-mail and its password, the
+phone link, then the optional portal login and whether to check you in to online lectures. The phone link
+(`converse_tunnel`, also alone as `setup --app`) does Tailscale's steps itself through `web/tunnel.py`: finds
+`tailscale.exe` or installs it with `winget` (Windows asks to allow it), runs `tailscale up` when it is not signed
+in (a browser page; any Google, Microsoft or GitHub account), `tailscale funnel --bg WEB_PORT` (the first time
+Tailscale prints a link to enable HTTPS and Funnel, and waits), then reads the PC's name from
+`tailscale status --json` — only a `*.ts.net` name is taken — and writes it as `WEB_HOST`. Every call is an
+argument list with fixed programs and a numeric port. A step that cannot be done leaves the app on this PC and says
+to run `setup --app` again.
+Each answer is asked again until it has the shape `envcheck` expects; a password is never
 shown. The answers go into `.env` made from `.env.example` — every explanation stays — or into the
 `.env` already there, which keeps everything else it holds; a value with a space, `#` or a quote is
 written in single quotes. The file is then read back with the reader the program uses, and if any value
 did not come back exactly (a `${...}` in a password) it is put back as it was and you are told. Last,
 the file is limited to your own Windows account (`icacls`). Run it again at any time: Enter keeps what
 is saved. `--offline` checks nothing over the network; `--answers file.json` takes the answers from a
-file, for automated installs; `--demo` is a try-out with made-up answers — the same questions, Telegram
+file, for automated installs; `--demo` is a try-out with made-up answers — the same questions, Tailscale
 played by the setup itself, nothing contacted and nothing written — that ends by showing what `.env`
-would hold (passwords and the token only as their length). After the doctor, `install.ps1` offers to finish — the Moodle sign-in,
+would hold (passwords only as their length). After the doctor, `install.ps1` offers to finish — the Moodle sign-in,
 the first check and the scheduled tasks — so a new student's whole installation is one double-click
 and a few answers.
 
 `python -m uninotifier.doctor` checks the whole installation — Python, `.env`, `schedule.json`, the
-archive folder (written to), Chromium, the bot token and your chat (`--offline` skips Telegram, `--send`
-sends a test message), the Moodle session, the state backup and the scheduled tasks — and prints one
+archive folder (written to), Chromium, the app (its https name, the paired devices and those that get
+notifications; `--send` keeps a test message in Updates, `--offline` looks at nothing over the network), the Moodle session, the state backup and the scheduled tasks — and prints one
 `[ OK ]` / `[FAIL]` / `[WARN]` line each, with the fix under every failure. Exit code 0 means nothing
 blocks a run; `scripts/setup_tasks.ps1` runs it before registering anything. A `schedule.json` whose
 classes are all still `schedule.example.json`'s fails (it would announce lectures the student doesn't
@@ -1711,7 +1547,7 @@ above for update restarts.
 .venv\Scripts\python tests\test_architecture.py
 ```
 
-runs the whole suite offline: no portal, no Telegram. The tests are one file per topic (`tests/test_portal.py`, `test_archive.py`, `test_bot_chat.py`, …); `test_architecture.py` runs every `test_*` function of each, in order, and `support.py` holds what they share. Every state file a test writes goes
+runs the whole suite offline: no portal, no network. The tests are one file per topic (`tests/test_portal.py`, `test_archive.py`, `test_bot.py`, …); `test_architecture.py` runs every `test_*` function of each, in order, and `support.py` holds what they share. Every state file a test writes goes
 to a temporary folder and nothing reaches `data/logs/`, so running it never touches your data. The
 timetable is a fixture (`tests/fixtures/schedule.json`) and the timetable pictures are stand-ins, so a
 fresh clone with no `.env`, `schedule.json` or `assets/` passes exactly like a configured PC.
@@ -1727,34 +1563,27 @@ the code that would read your pages differently.
 
 ## Security notes
 
-`.env` (passwords, the bot token), `data/` (the Moodle and portal sessions, your grades, the tracker),
+`.env` (passwords), `data/` (the Moodle and portal sessions, your grades, the tracker),
 `schedule.json`, `assets/` and every log are git-ignored, and `test_no_personal_files_are_tracked` fails
 if any of them is ever tracked; `test_no_personal_values_in_the_code` fails if your student ID or a
 personal path appears in the code, the scripts or the docs. Every `.env` value is masked in logs and
 alerts (`notifier.redact`). Before pushing anywhere, check that `git status` lists none of them.
 
-## Interactive bot
+## The always-on bot
 
-`bot.py` is a separate long-polling process (the scheduled `monitor.py` is
-unchanged). `/start` opens a two-line dashboard — semester, monitor status (🟢 live,
-🟡 paused when the last check is over 45 min old, 🟠 last check failed) and the number of
-courses — above a four-row menu:
+`bot.py` is a separate process (the scheduled `monitor.py` is unchanged), started at logon by the
+`UniNotifier_BotListener` task without a console window (`.venv\Scripts\pythonw.exe bot.py`). It serves the app
+(*The web app* above), runs the 20-second clock (lecture alerts, reminders, the noon digest), the watches (Midterm
+and Finals Watch, the balance, the registration period, Cambridge One), automatic check-in, the 2-minute Moodle
+probe, and the phone's push thread. There is no manual-check button: the check every minute covers it, and a check
+started on request (`POST /api/check`, `checks.start_check`) launches `monitor.py`, which holds `monitor.lock`, so a
+manual check and the scheduled task never overlap.
 
-| Row | Buttons |
-|-----|---------|
-| 1 | 📚 My Courses & Schedule (📋 Course List & Details · 📅 Weekly Timetable) · ⏳ Upcoming Tasks & Reminders |
-| 2 | 📊 GPA & Grade Hub (🎯 Grade Needed — ⚙️ Course Adjustments inside it · 🏁 Finals Watch — 🔄 Check Grades Now and the background switch) · 📜 Academic Record & Balance (📜 Transcript · 💰 Balance · 🗓️ Registration Plan · 👤 Guest Look-up) |
+### Tasks & Reminders
 
-There is no manual-check button: the check every minute and the status line cover it
-(`/check` still works when typed — the Microsoft-verification alert relies on it).
-📅 Weekly Timetable sends just the PDF and the PNG preview — your own from `assets\`, or the drawn ones.
-
-### Upcoming Tasks & Reminders
-
-The planner (`/tasks`) lists every open task (`tasks.py`) — assignments not submitted,
-quizzes not attempted (with their opening and closing times), Cambridge One assignments
-with activities left, and those without a due date — each with course, countdown and a
-**🔗 Open Task** button, then your own reminders.
+The app's Tasks & Reminders (`data.tasks_screen`) lists every open task (`tasks.py`) — assignments not submitted,
+quizzes not attempted (with their opening and closing times), Cambridge One assignments with activities left, and
+those without a due date — each with its course, countdown and link, then your own reminders.
 
 **An assignment is over only when it is handed in.** One whose date has passed while Moodle still
 takes a submission (a due date left over from last year's copy of the course, or late work accepted)
@@ -1777,93 +1606,52 @@ reminders come before it opens), and a day with nothing open gets no message. Th
 it on its clock; a check that runs later that day sends it if the bot could not (a claim file
 in `data/daily_sent/` makes sure it goes out once). A day the PC was off is not caught up.
 
-* **📌 Add to Reminders** sits under every notification except assignments and quizzes
-  (those are tracked here by themselves): announcements, forum posts, course pages, files,
-  links, syllabi, Teams lectures, attendance, re-uploaded files and edited content. A forum
-  is announced itself when its own description carries an announcement (instructors write
-  them straight into a forum's intro); an empty forum stays silent and only its posts are sent. Tapping it offers **🏫 Next Campus Day** (an hour before
-  your first in-person class of the next campus day — Sunday to Wednesday only; Thursday to
-  Saturday, weekend labs included, never count), **⏰ Before Next Lecture** (30 minutes before
-  that course's next *in-person* lecture — online sessions and activity slots are ignored; an
-  online-only course uses your next class on campus) or **🗓️ Custom Date & Time**.
-* **➕ New Custom Reminder** (or `/remind`): type a short note, then pick a day (Today,
-  Tomorrow, Next Sunday, the rest of the week) or **✏️ Type a Date** (`26/11`, `26/11/2026`, `26 Nov`; without
-  a year it is the next such day) and an hour — or type a time like `18:45`.
-* At the exact minute the bot sends `⏰ Reminder` with **⏰ Snooze 1 h** and **✅ Done**
-  (and 🌐 Open on Moodle when it came from a post). A reminder pinned from a message
-  remembers that message: it is delivered as a **reply quoting it**, and in Upcoming Tasks
-  **🔗 View Original Post (n)** — n is the reminder's number in the list, renumbered as the list changes — sends a reply to it — tap the quote and Telegram jumps straight
-  to the announcement and its screenshot (private chats have no message links). If that
-  message was deleted, the Moodle link is offered instead. That reply is the menu itself: at the bottom of
-  the chat, replacing the previous menu, with ⏳ Tasks & Reminders and 🔙 Main Menu under it. The scheduled monitor sends due reminders
-  too when the bot is down; a claim file makes sure each goes out once.
-* ✏️ Manage Reminders: tap a reminder to read it whole, then **✏️ Edit Text**, **🗓️ Change Date**, **🕐 Change Time**
-  or **🗑️ Delete** (which asks first — a tap never deletes). State: `reminders.json` (bot), `reminder_sources.json`
-  (what each 📌 refers to, written by the monitor) — both git-ignored.
+**Your reminders** (`reminders.py`; `POST /api/reminders`, `actions.reminder`). A note you type, or the bell on an
+update (the update's whole wording, up to `NOTE_LIMIT`, 1500 characters), for:
 
-`/help` answers with a link to the README: the guide is the project's page (this file and the
-README), not screens in the chat. Commands are left to Telegram's own / menu.
+- **Next Campus Day** — an hour before your first in-person class of the next campus day (Sunday to Wednesday
+  only; Thursday to Saturday, weekend labs included, never count);
+- **Before Next Lecture** — 30 minutes before your next *in-person* lecture (online sessions and activity slots are
+  ignored);
+- or a day and time you pick, up to 400 days ahead.
 
-The 📜 Transcript is ONE message — the page's screenshot with an executive summary: 🎓 Cumulative GPA
-(with the portal's own rounded figure), 📌 Academic Status (the portal's "الحالة", e.g. منتظم → Regular /
-Good Standing) and the degree progress:
+At the exact minute the bot keeps `⏰ Reminder` for the app and tells the phone (a reminder comes through quiet
+hours). A note that speaks of an exam, a midterm or a quiz (`reminders.is_exam`) is told three times: 24 hours
+before, an hour before and when it starts — each notice once, a notice whose time had already passed when it was
+set never, and after a time the bot was off only the latest one that is due. In the app a reminder is changed (its
+words or its time: a new time is a new delivery, the same time keeps its notices), snoozed an hour past its own time
+or from now, whichever is later, or deleted. The scheduled monitor sends due reminders too when the bot is down; a
+claim file (`data/reminders_sent/`) makes sure each goes out once. State: `reminders.json`, git-ignored; a
+delivered reminder is forgotten after a week.
 
-```
-📊 Degree Plan: 132 hrs
-✅ Passed: 72 hrs
-⏳ This Term: 15 hrs · 5 courses (1 retake)
-❌ Failed, Must Retake: Data Structures (3h)
-🔁 Repeated Courses: 3 (2 already retaken · 1 this term)
-🏁 Remaining: 60 hrs · 45 after this term
-📝 Placement Exams: all 3 exempt — nothing added to the plan
-📚 Total Attempted Hours: 81 hrs
-```
+A forum is announced itself when its own description carries an announcement (instructors write them straight into
+a forum's intro); an empty forum stays silent and only its posts are sent.
 
-Those hours are not a setting: right after the transcript, the same portal session reads the
-student's own study plan (`/pages/student/plan/`, "جميع خطة الطالب" — `degreeplan.py`), which lists
-every requirement group of *that* student's major and plan year with its courses, each one's status
-(مجتازة / قيد الدراسة / راسب / معفاة) and the group's own totals. The degree is the sum of the groups'
-required hours. Remedial courses (استدراكية) are the placement exams' other side — Arabic, English
-and computer skills: exempted (معفاة) when the exam was passed, a course to take *on top of* the
-plan's hours when it was not. They are never part of the degree's figure, as the university counts
-it, and are said on their own: `📝 Placement Exams` in the summary (`Arabic ✅ · English ⏳ · Computer
-Skills ▫️ — +9 hrs on top of the plan (6 still to pass)` when some are owed, with `+6 remedial`
-beside the remaining hours) and each exam with its outcome in 📚 Remaining Courses. A plan course
-the portal marks exempted counts as done, as the portal's own totals have it. An elective
-registered beyond what its group still needs does not lower "after this term". If the plan page
-cannot be read, the summary falls back to the hours counted from the record — ⏱️ Passed Hours (with
-⏳ in progress · ❌ to repeat · 🔁 retaken), 📚 Total Attempted Hours, and 🏁 Remaining Hours only when
-`"degree_hours"` is set in `schedule.json`.
+### Your record and degree plan
 
-Two buttons sit under it, answered from the transcript as last read (no new portal request):
-**✅ Courses Taken** — the semester blocks: the term in progress first (⏳), then each semester with
-its average and cumulative, every course marked ✅ passed · ❌ failed · 🔁 replaced by a later retake,
-with mark and hours (`transcript.py`; an Arabic course name is Unicode-isolated so it cannot reorder
-the mark beside it) — and **📚 Remaining Courses** — what the plan still asks for, in the order a
-student plans it: first 📋 what is still to take *after this term*, group by group (❌ a failed course
-first, "must retake"; ▫️ the rest); an elective group that offers more than it requires says how many to
-pick ("pick 1 course (3 hrs) from:") and lists only the choices, and only while something is still to
-pick; then ⏳ this term's courses apart, each with its group; then ✅ the groups this term completes;
-then, when they added hours, the placement exams in words ("did not pass the exam, so took the course
-and passed it"). The summary names a failed course ("❌ Failed, Must Retake: …"). Behind it, each
-reading silently re-syncs the Grade Needed base (the record before this term: every
-attempted hour, failures at 35) and this term's **retakes**: a course already attempted
-(same code or name) is flagged with its old recorded grade, so its new mark replaces the
-old one in the weighted sum and its hours count once. A retake set by hand is left alone.
+Right after the transcript, the same portal session reads the student's own study plan
+(`/pages/student/plan/`, "جميع خطة الطالب" — `degreeplan.py`), which lists every requirement group of *that*
+student's major and plan year with its courses, each one's status (مجتازة / قيد الدراسة / راسب / معفاة) and the
+group's own totals. Those hours are not a setting: the degree is the sum of the groups' required hours. Remedial
+courses (استدراكية) are the placement exams' other side — Arabic, English and computer skills: exempted (معفاة)
+when the exam was passed, a course to take *on top of* the plan's hours when it was not. They are never part of the
+degree's figure, as the university counts it, and are shown on their own. A plan course the portal marks exempted
+counts as done, as the portal's own totals have it. An elective registered beyond what its group still needs does
+not lower "after this term".
 
-Commands: `/start`, `/help`, `/courses`, `/tasks`, `/remind`, `/schedule`, `/need`
-(Grade Needed), `/gpa` (GPA & Grade Hub), `/record`
-(Academic Record & Balance), `/grades`, `/transcript`, `/balance` (portal, on demand), `/register` (Registration Plan), `/update` (a new version),
-`/finals`, `/midterms`, `/attendance`, `/guest`. Only you are answered (*Who can use the bot*). `/check` launches `monitor.py`, which holds `monitor.lock`, so a
-manual check and the scheduled task never overlap.
-
-Start it without a console window:
-`.venv\Scripts\pythonw.exe bot.py` (the "UniNotifier_BotListener" task does it at logon).
+The app's **Degree plan** and **Transcript** (`data.degree_of`, `data.terms_of`) show the record as last read: the
+term in progress first, then each semester with its average and cumulative, every course passed, failed, or
+replaced by a later retake; and what the plan still asks for, group by group, with how many to pick where a group
+offers more than it requires. Behind it, each reading silently re-syncs the Grade Needed base (the record before
+this term: every attempted hour, failures at 35) and this term's **retakes**: a course already attempted (same code
+or name) is flagged with its old recorded grade, so its new mark replaces the old one in the weighted sum and its
+hours count once. A retake set by hand is left alone.
 
 Submitted assignments are detected from the portal's submission-status
 table; they are marked `✅ Submitted` and their 24h / 1h reminders stop.
 
 Instructor names come from each course's participants page (refreshed weekly). Courses that
 don't list a teacher can be filled in by hand in `schedule.json`:
-`"teachers": {"Numerical Analysis (1)": "Dr. Name"}`. `/schedule` sends
-`assets/Weekly_Academic_Schedule.pdf` and `assets/Weekly_Schedule.png` together as one Telegram album. Lab slots use an optional `"kind": "Lab"` field.
+`"teachers": {"Numerical Analysis (1)": "Dr. Name"}`. The app's timetable shows
+`assets/Weekly_Academic_Schedule.pdf` and `assets/Weekly_Schedule.png` when you keep them. Lab slots use an
+optional `"kind": "Lab"` field.

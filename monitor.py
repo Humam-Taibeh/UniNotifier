@@ -1,7 +1,7 @@
 """
 UniNotifier — the scheduled check.
 
-Windows Task Scheduler (task "UniNotifier") runs this file every minute, and the bot runs it for /check. The code lives in src/uninotifier/monitor; this file only
+Windows Task Scheduler (task "UniNotifier") runs this file every minute, and the bot runs it for a manual check. The code lives in src/uninotifier/monitor; this file only
 puts src/ on the import path and starts it, so the scheduled task never needs
 to change.
 """
@@ -20,9 +20,4 @@ except Exception as exc:                  # a broken edit must not make every ch
     raise
 
 if __name__ == "__main__":
-    import os                              # noqa: E402
-    from uninotifier import notifier       # noqa: E402
-    # the scheduled check's messages are notifications (the chat may be paused for the phone); a /check you asked
-    # for answers in the chat as ever
-    notifier.ROUTINE_PROCESS = os.getenv("UNINOTIFIER_MANUAL") != "1"
     main()

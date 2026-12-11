@@ -19,7 +19,7 @@ def test_cambridge_one_assignments():
     CAMBRIDGE_UNTIL and stops after it. The parser finds an assignment's fields under the usual
     names (or one level down), dates as ms / s / ISO, and falls back to a fingerprint id. The
     first feed is a baseline; a new assignment is a 🚨 alert with the screenshot and 🔗 Open in
-    Cambridge One, seen only once it reached Telegram; a moved due date and a removal (missing
+    Cambridge One, seen only once it reached you; a moved due date and a removal (missing
     twice) are told; the 24 h reminder goes once per due date and only for "not submitted". A
     refused session is renewed once in the browser, else the owner is told once to --login and
     nothing is retried until the session file changes; network blips stay quiet for an hour.
@@ -71,7 +71,7 @@ def test_cambridge_one_assignments():
     assert lines[22] == "• Writing: An article" and not any("Detected" in line for line in lines)
     for raw in ("rule_id", "sub-type", "tags", "assigned_path_id", "__analytics", "•  "):
         assert raw not in text, raw
-    assert len(text) <= notifier.CAPTION_LIMIT, "fits the screenshot's caption: one message"
+    assert len(text) <= __import__("uninotifier.feed", fromlist=["x"]).TEXT_LIMIT, "the app keeps it whole"
 
     def progressed(*done_flags):
         e = json.loads(json.dumps(entity))
@@ -105,25 +105,27 @@ def test_cambridge_one_assignments():
 
     sent: list[tuple[str, str, object]] = []
     online = [True]
+    app_feed = __import__("uninotifier.feed", fromlist=["x"])
 
-    def png_file(token, chat, png, name, caption="", url=None, rows=None):
+    def message(text, picture=None):
+        """What the app keeps: the words, the picture beside them (made only when kept), and the link its sender gives."""
         if online[0]:
-            sent.append(("png", caption, rows))
+            shot = picture() if callable(picture) else picture
+            sent.append(("png" if shot else "text", text, None))
         return online[0]
 
-    def long_message(token, chat, text, url=None, rows=None):
-        if online[0]:
-            sent.append(("text", text, rows))
-        return online[0]
+    def recorded(kind, markdown, url=None, extra=None):
+        sent[-1] = (*sent[-1][:2], url)
+        return True
 
     keep_files = (cambridge.SEEN_FILE, cambridge.FEED_FILE, cambridge.STATE_FILE)
-    keep_calls = (notifier.send_png_file, notifier.send_long_message, cambridge.fetch, cambridge.visit)
+    keep_calls = (notifier.send_message, app_feed.record, cambridge.fetch, cambridge.visit)
     keep_env = {k: os.environ.get(k) for k in (cambridge.ENV_URL, cambridge.ENV_UNTIL)}
     shots = []
     with tempfile.TemporaryDirectory() as tmp:
         cambridge.SEEN_FILE, cambridge.FEED_FILE = Path(tmp) / "cambridge.json", Path(tmp) / "cambridge_feed.json"
         cambridge.STATE_FILE = Path(tmp) / "cambridge_state.json"
-        notifier.send_png_file, notifier.send_long_message = png_file, long_message
+        notifier.send_message, app_feed.record = message, recorded
         shoot = lambda: shots.append(1) or b"png"     # noqa: E731
         _fresh_failsafe()
         try:
@@ -132,12 +134,12 @@ def test_cambridge_one_assignments():
             a4 = {"uuid": "a4", "title": "Unit 4", "due_date": ms(t + 10 * 3600), "status": "in_progress"}
             counts = cambridge.apply(feed(a1, a4), t + 60, page, shoot)
             assert counts["new"] == 1 and counts["reminded"] == 0 and shots == [1], counts
-            kind, caption, rows = sent.pop()
+            kind, caption, link = sent.pop()
             assert kind == "png" and caption.startswith("🚨 *New Assignment — Cambridge One*") and "Unit 4" in caption
             assert "📘 *Course:* English Communication Skills" in caption and "uuid" not in caption
-            assert rows == [[{"text": cambridge.BUTTON_TEXT, "url": page}]] and not sent
+            assert link == page and not sent, "Open in the app goes to the assignments page"
 
-            # Telegram unreachable: not seen, so the next check sends it
+            # the app could not keep it (its file busy): not seen, so the next check sends it
             a5 = {"uuid": "a5", "title": "Unit 5", "due_date": ms(t + 5 * 86400)}
             online[0] = False
             assert cambridge.apply(feed(a1, a4, a5), t + 120, page, shoot)["new"] == 0
@@ -153,7 +155,7 @@ def test_cambridge_one_assignments():
             assert counts["moved"] == 1 and counts["reminded"] == 1, counts
             assert "Due Date Changed" in sent[0][1] and "↩️ *Was:*" in sent[0][1]
             assert sent[1][1].startswith("🚨 *Reminder — Cambridge One*") and "not submitted yet" in sent[1][1]
-            assert sent[1][2] == [[{"text": cambridge.BUTTON_TEXT, "url": page}]]
+            assert sent[1][2] == page
             sent.clear()
             assert cambridge.apply(feed(a1_moved, a4, a5), t + 360, page, shoot)["reminded"] == 0 and not sent
 
@@ -231,7 +233,7 @@ def test_cambridge_one_assignments():
                 assert bool(OUTBOX) == (n == cambridge.FAILURES_BEFORE_ALERT - 1), (n, OUTBOX)
         finally:
             cambridge.SEEN_FILE, cambridge.FEED_FILE, cambridge.STATE_FILE = keep_files
-            notifier.send_png_file, notifier.send_long_message, cambridge.fetch, cambridge.visit = keep_calls
+            notifier.send_message, app_feed.record, cambridge.fetch, cambridge.visit = keep_calls
             for key, value in keep_env.items():
                 if value is None:
                     os.environ.pop(key, None)
@@ -496,7 +498,7 @@ def test_cambridge_stops_by_itself_when_the_class_ends():
     reads: list[int] = []
     answer: list = []
 
-    def long_message(token, chat, text, url=None, rows=None):
+    def message(text, picture=None):
         if online[0]:
             sent.append(text)
         return online[0]
@@ -510,13 +512,13 @@ def test_cambridge_stops_by_itself_when_the_class_ends():
     good = {"classDetails": {}, "assignmentsData": {"entities": []}}
     gone = cambridge.ClassUnavailable("Cambridge One has no such class (HTTP 404)")
     keep_files = (cambridge.SEEN_FILE, cambridge.FEED_FILE, cambridge.STATE_FILE, cambridge.CLASS_FILE)
-    keep_calls = (notifier.send_long_message, cambridge.fetch)
+    keep_calls = (notifier.send_message, cambridge.fetch)
     keep_env = {k: os.environ.get(k) for k in (cambridge.ENV_URL, cambridge.ENV_UNTIL)}
     with tempfile.TemporaryDirectory() as tmp:
         cambridge.SEEN_FILE, cambridge.FEED_FILE = Path(tmp) / "cambridge.json", Path(tmp) / "cambridge_feed.json"
         cambridge.STATE_FILE, cambridge.CLASS_FILE = Path(tmp) / "cambridge_state.json", Path(tmp) / "cambridge_class.json"
         cambridge.STATE_FILE.write_text(json.dumps({"cookies": []}), encoding="utf-8")
-        notifier.send_long_message, cambridge.fetch = long_message, fake_fetch
+        notifier.send_message, cambridge.fetch = message, fake_fetch
         _fresh_failsafe()
         try:
             os.environ[cambridge.ENV_URL], os.environ[cambridge.ENV_UNTIL] = page, "2027-01-31"
@@ -566,7 +568,7 @@ def test_cambridge_stops_by_itself_when_the_class_ends():
                 "watched again, without restarting the bot"
         finally:
             cambridge.SEEN_FILE, cambridge.FEED_FILE, cambridge.STATE_FILE, cambridge.CLASS_FILE = keep_files
-            notifier.send_long_message, cambridge.fetch = keep_calls
+            notifier.send_message, cambridge.fetch = keep_calls
             for key, value in keep_env.items():
                 if value is None:
                     os.environ.pop(key, None)

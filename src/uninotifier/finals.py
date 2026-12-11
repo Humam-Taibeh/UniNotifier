@@ -5,12 +5,12 @@ the semester average and your new cumulative GPA.
 
 This is the one automatic use of the portal (everything else there is
 on-demand), so it is opt-in and bounded:
-  * it runs only while "finals mode" is on — `/finals on`, or automatically
+  * it runs only while "finals mode" is on — Finals Watch on the app's Grades, or automatically
     between the dates of an optional "finals" window in schedule.json:
         "finals": {"from": "2027-01-04", "to": "2027-01-31", "interval_minutes": 30}
   * it checks every `interval_minutes` (default 15), one sign-in per check;
   * once every course has its grade it pauses itself (⏸️ Finals Watch Paused)
-    and stops contacting the portal — `/finals on` resumes it, and a new
+    and stops contacting the portal — switching it on again resumes it, and a new
     schedule.json window (a new "from" date) arms it again next season.
 
 What it reports:
@@ -36,7 +36,6 @@ from uninotifier import fileio
 from uninotifier import gpa
 from uninotifier import gradebook
 from uninotifier import paths
-from uninotifier import slack
 from uninotifier import portal
 from uninotifier import schedule
 from uninotifier.gpa import fmt
@@ -69,14 +68,14 @@ def save(state: dict) -> None:
     fileio.write_json_atomic(STATE_FILE, state)
 
 
-# finals.json is changed by a reading (10 s to minutes long), by the switch (Slack, the app) and by the code notice.
+# finals.json is changed by a reading (10 s to minutes long), by the switch (the app) and by the code notice.
 # A reading keeps what changed on disk while it read — never undoing a switch or a notice — and every change is made
 # under `lock`.
 lock = threading.RLock()
 
 
 def set_enabled(on: bool, sch: dict | None = None, now: float | None = None) -> dict:
-    """/finals on|off (and the app's switch). On: watch now, the first check at once. Off: stop — also inside the
+    """Finals Watch on or off (the app's switch). On: watch now, the first check at once. Off: stop — also inside the
     timetable's finals window, which then stays paused (as when every grade is out)."""
     now = time.time() if now is None else now
     with lock:
@@ -221,8 +220,8 @@ def paused_message(state: dict) -> dict:
         "⏸️ *Finals Watch Paused*", "",
         f"All {state['total']} grades for {escape_md(state['term'])} are published, so I've stopped "
         "checking the portal.",
-        "A late correction won't be noticed while paused — tap Resume (or send /finals on) to keep watching."]),
-        "rows": [[{"text": "▶️ Resume Finals Watch", "callback_data": "finals:on"}]]}
+        "A late correction won't be noticed while paused — switch Finals Watch on again in the app's Grades to "
+        "keep watching."])}
 
 
 def started_message(report: dict) -> str:
@@ -249,7 +248,7 @@ def marks_overlay(grades: portal.Result | None, semesters: list[dict]) -> dict[s
 
 def evaluate(state: dict, grades: portal.Result | None, transcript: portal.Result) -> list[dict]:
     """What to tell the user after one reading of the portal: a list of
-    {"text", "rows"} messages. Updates `state` (the caller saves it)."""
+    {"text"} messages. Updates `state` (the caller saves it)."""
     semesters = (transcript.data or {}).get("semesters") or []
     if not semesters or not semesters[0]["courses"]:
         raise portal.PortalError("The transcript didn't list this semester's courses.")
@@ -269,7 +268,7 @@ def evaluate(state: dict, grades: portal.Result | None, transcript: portal.Resul
     first = not state["baselined"]
     if first:
         state.update(baselined=True, seen=current, reported=report["complete"])
-        messages.append({"text": started_message(report), "rows": []})
+        messages.append({"text": started_message(report)})
         if not report["complete"]:
             return messages                                # nothing more to say until a grade appears
 
@@ -278,14 +277,13 @@ def evaluate(state: dict, grades: portal.Result | None, transcript: portal.Resul
         if mark is None or state["seen"].get(course["code"]) == mark:
             continue
         previous = state["seen"].get(course["code"])
-        messages.append({"text": _released(course, report, previous), "rows": []})
+        messages.append({"text": _released(course, report, previous)})
         state["seen"][course["code"]] = mark
         state["reported"] = False                          # a new or changed mark: summarise again
 
     if report["complete"] and (first or not state["reported"]):
         state["reported"] = True
-        rows = [[{"text": "📊 GPA & Grade Hub", "callback_data": "academic"}]]
-        messages.append({"text": results_message(report, transcript.figures.get("cgpa")), "rows": rows})
+        messages.append({"text": results_message(report, transcript.figures.get("cgpa"))})
     return messages
 
 
@@ -308,39 +306,3 @@ def check(fetch, state: dict | None = None, sch: dict | None = None) -> tuple[li
     state["failure_notice"] = 0
     save_reading(state, started, disarmed)
     return messages, state
-
-
-def grades_lines(state: dict) -> list[str]:
-    """This term's grades as the last reading found them: each course with its mark, or ⏳ while
-    it is not published."""
-    courses = state.get("courses") or []
-    if not state["term"] or not courses:
-        return ["📊 *This term's grades* — not read yet. Tap 🔄 Check Grades Now."]
-    lines = [f"📊 *This term's grades* — {state['published']} of {state['total']} published", ""]
-    released = [c for c in courses if c["mark"] is not None]          # the courses are saved in the timetable's order
-    waiting = [c for c in courses if c["mark"] is None]
-    for number, c in enumerate(released + waiting, 1):                # published ones first, then the ones still waited for
-        name = escape_md(display_name(c["code"], c["name"]))
-        if c["mark"] is None:
-            lines += [f"⏳ *{number}. {name}*", slack.small("not published yet"), ""]
-        else:
-            passed = c["mark"] >= gpa.PASS_MARK
-            lines += [f"{'✅' if passed else '❌'} *{number}. {name}*",
-                      slack.small(f"{fmt(c['mark'])} / 100 · " + ("passed" if passed else f"below the {fmt(gpa.PASS_MARK)} pass mark")), ""]
-    return lines[:-1] if lines and lines[-1] == "" else lines
-
-
-def status_text(state: dict | None = None, sch: dict | None = None) -> str:
-    state = state or load()
-    on = active(state=state, sch=sch)
-    lines = ["🏁 *Finals Watch*", DIVIDER,
-             f"{'🟢 *On*' if on else '⏸️ *Off*'} — " + (
-                 f"I check the portal every {interval_seconds(sch) // 60} min and tell you the moment a grade is published" if on else
-                 "I am not looking. The portal is only contacted when you ask")]
-    if not on and state["complete"] and state["term"]:
-        lines.append("✅ Every grade of the term is published — paused automatically")
-    w = window(sch)
-    if w.get("from") and w.get("to"):
-        lines.append(f"🗓️ Switches on by itself from {w['from']} to {w['to']}")
-    lines += ["", *grades_lines(state)]
-    return "\n".join(lines)

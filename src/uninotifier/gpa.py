@@ -25,8 +25,8 @@ grades). Each course record:
 "midterm": {"got": 24.0, "out_of": 30.0} (kept by exams_watch) lowers ceiling() — 94 at best — until a coursework
 total is entered, which then takes over (it includes the midterm).
 
-portal_grade is the official mark once the portal publishes it (/grades,
-Finals Watch): it is locked — it wins over anything typed — and plan()
+portal_grade is the official mark once the portal publishes it (Finals Watch,
+a portal read): it is locked — it wins over anything typed — and plan()
 spreads the rest of a target over the courses still without a grade.
 """
 
@@ -39,7 +39,6 @@ from uninotifier import userdata
 
 PASS_MARK = 50.0
 DEFAULT_HOURS = 3
-HOUR_CHOICES = (1, 2, 3)
 STATE_FILE = paths.DATA / "gpa.json"
 FINAL_RE = re.compile(r"final|نهائي|نهائى", re.I)
 
@@ -158,131 +157,13 @@ def cumulative(courses: dict, cgpa: float | None, passed_hours: float | None) ->
     return points / hours if hours else None
 
 
-# ------------------------------------------------------------ text parsing
-
-NUMBER = r"-?\d+(?:\.\d+)?"
-
-
-def parse_number(text: str, low: float = 0, high: float = 100, what: str = "value") -> float:
-    match = re.fullmatch(rf"\s*({NUMBER})\s*%?\s*", text or "")
-    if not match:
-        raise InputError("Send just a number, e.g. 85.")
-    value = float(match.group(1))
-    if not low <= value <= high:
-        raise InputError(f"The {what} must be between {fmt(low)} and {fmt(high)}.")
-    return value
-
-
-def parse_cgpa(text: str) -> tuple[float, float]:
-    """'71.26 72' -> (CGPA 71.26, hours in the record 72)."""
-    nums = re.findall(NUMBER, text or "")
-    if len(nums) != 2:
-        raise InputError("Send two numbers: your current CGPA, then the hours in your record — e.g. 71.26 72")
-    cgpa, hours = float(nums[0]), float(nums[1])
-    if not 0 <= cgpa <= 100:
-        raise InputError("The CGPA must be between 0 and 100.")
-    if not 0 <= hours <= 300:
-        raise InputError("The record hours must be between 0 and 300.")
-    return cgpa, hours
-
-
-def _items(text: str) -> list[str]:
-    return [part.strip() for part in re.split(r"[,;،\n]+", text or "") if part.strip()]
-
-
-def parse_syllabus(text: str) -> list[list]:
-    """'Midterm 30, Assignments 10, Final 40' -> [["Midterm", 30.0], ...].
-    The weights are out of 100 and must add up to it, with exactly one Final."""
-    components: list[list] = []
-    for item in _items(text):
-        match = re.fullmatch(rf"(.+?)\s*[:=\-]?\s*({NUMBER})\s*%?", item)
-        if not match:
-            raise InputError(f"Couldn't read “{item}”. Use: name weight, e.g. Midterm 30")
-        name, weight = match.group(1).strip(" :=-"), float(match.group(2))
-        if not name or weight <= 0:
-            raise InputError(f"Couldn't read “{item}”. Use: name weight, e.g. Midterm 30")
-        if any(n.lower() == name.lower() for n, _ in components):
-            raise InputError(f"“{name}” is listed twice.")
-        components.append([name, weight])
-    if len(components) < 2:
-        raise InputError("List at least two parts, e.g. Midterm 30, Final 40, Assignments 30")
-    total = sum(w for _, w in components)
-    if abs(total - 100) > 0.01:
-        raise InputError(f"The weights add up to {fmt(total)}, but must add up to 100.")
-    if sum(1 for n, _ in components if FINAL_RE.search(n)) != 1:
-        raise InputError("Exactly one part must be the final exam — name it “Final”.")
-    return components
-
-
 def final_part(syllabus: list[list]) -> list | None:
     return next((c for c in syllabus if FINAL_RE.search(c[0])), None)
 
 
-def parse_marks(text: str, syllabus: list[list]) -> dict[str, float]:
-    """'Midterm 24, Assignments 8' (or '24/30') -> {"Midterm": 24.0, ...}.
-    A part is matched by name (a prefix is enough); marks are points out of
-    that part's weight."""
-    marks: dict[str, float] = {}
-    for item in _items(text):
-        match = re.fullmatch(rf"(.+?)\s*[:=\-]?\s*({NUMBER})\s*(?:/\s*({NUMBER}))?", item)
-        if not match:
-            raise InputError(f"Couldn't read “{item}”. Use: name mark, e.g. Midterm 24")
-        key = re.sub(r"\W", "", match.group(1)).lower()
-        hits = [(n, w) for n, w in syllabus
-                if key and (re.sub(r"\W", "", n).lower().startswith(key)
-                            or key.startswith(re.sub(r"\W", "", n).lower()))]
-        if len(hits) != 1:
-            names = ", ".join(n for n, _ in syllabus)
-            raise InputError(f"“{match.group(1).strip()}” doesn't match one part of the syllabus ({names}).")
-        name, weight = hits[0]
-        value = float(match.group(2))
-        if match.group(3):                       # "12/15" on a part worth 30
-            out_of = float(match.group(3))
-            if out_of <= 0:
-                raise InputError(f"“{item}” is out of zero.")
-            value = value / out_of * weight
-        if not 0 <= value <= weight + 1e-9:
-            raise InputError(f"{name} is worth {fmt(weight)}, so the mark can't be {fmt(value)}.")
-        marks[name] = round(value, 2)
-    if not marks:
-        raise InputError("Send at least one mark, e.g. Midterm 24")
-    return marks
-
-
-# -------------------------------------------------------------------- /need
-
-def need_for(course: dict, target: float) -> dict | None:
-    """What one course needs on its final to end on `target`.
-    None without a syllabus. The result has: weight (of the final), earned
-    (points from the other parts), required (points on the final, may be <= 0
-    or above the weight), missing (parts with no mark yet, counted as 0)."""
-    syllabus = course.get("syllabus")
-    final = final_part(syllabus) if syllabus else None
-    if not final:
-        return None
-    marks = course.get("marks") or {}
-    others = [(n, w) for n, w in syllabus if n != final[0]]
-    earned = sum(marks.get(n, 0) for n, _ in others)
-    return {"weight": final[1], "earned": earned, "out_of": 100 - final[1],
-            "required": target - earned,
-            "missing": [n for n, _ in others if n not in marks]}
-
+# ------------------------------------------------------------ what you typed
 
 COURSEWORK = "Coursework"
-
-
-def parse_coursework(text: str) -> tuple[float, float]:
-    """ "42/60", "42 of 60", "42 من 60", "42 60" -> (42.0, 60.0): your marks before the final, and
-    what they are out of. The final is the rest of the 100."""
-    numbers = re.findall(r"\d+(?:\.\d+)?", text.translate(str.maketrans("٠١٢٣٤٥٦٧٨٩", "0123456789")))
-    if len(numbers) != 2:
-        raise InputError("Send your marks and what they are out of, e.g. 42/60")
-    got, out_of = float(numbers[0]), float(numbers[1])
-    if not 0 < out_of < 100:
-        raise InputError("The coursework is out of less than 100 (the final is the rest), e.g. 42/60")
-    if got > out_of:
-        raise InputError(f"{fmt(got)} is more than {fmt(out_of)} — send it as marks/out of, e.g. 42/60")
-    return got, out_of
 
 
 def set_coursework(course: dict, got: float, out_of: float) -> None:

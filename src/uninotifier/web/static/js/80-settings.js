@@ -142,7 +142,7 @@ async function lookForVersion() {
 }
 
 function versionRows() {
-  /* Settings → New version, as /update in the chat: look when asked; a version found can be installed, and the app
+  /* Settings → New version: look when asked; a version found can be installed, and the app
      waits for the bot to come back on it, then reloads itself. */
   const v = app.version || {};
   const install = async () => {
@@ -185,7 +185,7 @@ function reloadOnce() {
 
 function waitForNewVersion(started, before) {
   /* The bot installs, then restarts on the new version: reload once it answers running another version than before.
-     Not updating any more and still the old version: it was not updated (the chat says why). While it restarts it
+     Not updating any more and still the old version: it was not updated (Updates says why). While it restarts it
      does not answer: keep looking, five minutes at most. */
   setTimeout(async () => {
     let now = null;

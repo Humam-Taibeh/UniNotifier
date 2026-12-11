@@ -6,6 +6,33 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Removed
+- **Slack and Telegram**: UniNotifier talks to you only in its own app now. The chat bots, their setup
+  (`setup --slack`, a Telegram token and owner id), their settings (`SLACK_*`, `TELEGRAM_*`, `ADMIN_USER_ID`,
+  `BOT_POLL_TIMEOUT`, `NOTIFY_VIA`, `WEB_APP`), their caches and the `slack_sdk` package are gone, with the
+  chat-only screens and the text builders only they used (`transcript.py`, `gpa_ui.py`, the plan, registration and
+  portal text lines). Every feature stays, in the app. An older `.env` that still has those lines still starts (they are
+  ignored), but nothing reaches a chat any more: pair a phone (`setup --app`, then `python -m uninotifier.web pair`)
+  before updating.
+
+### Changed
+- **One door for every message**: `notifier.send_message(text, picture)` keeps each message for the app, with its
+  picture beside it (a screenshot is taken only for a message that is kept); the sender's `feed.record` adds its
+  kind and link, and the two become one entry that wakes the phone.
+- **Read from the portal reads your timetable too** (`classtable.update(force=True)`, after a good read only), as
+  the way to tell the bot that your courses changed.
+- **The setup asks four questions** — the university e-mail and its password, the phone link, the portal login —
+  and always sets up the app.
+- **A check-in that never opened** is kept in Updates without a phone notification (a silent feed entry).
+- **A forum post's attachment that holds your mark** gets its own line in Updates.
+- **Portal answers kept by an older version still load**, without the chat text they carried.
+- **Docs describe the app only**: the README, the reference, the privacy notice, the disclaimer, the security
+  policy and the news. The README and the disclaimer now also say that Register for me registers only when it is
+  switched on, and only the week you said yes to.
+- **The bot's pulse follows the app**: the main loop beats only while the app's server runs, so a server that
+  stopped (its port taken, a crash) is noticed and self-heal restarts the bot — the app is the one way in now.
+- **A page too tall for one picture** says so in its message: the app shows its start, and Open shows all of it.
+
 ### Fixed
 - **A Moodle read that breaks is told, a dropped connection is not**: thirteen reads in the scheduled check (submission status, grades, quiz dates and attempts, deadlines, pages, a file's new version …) caught every error and only logged it with a traceback. An evening of the university's server dropping connections wrote hundreds of tracebacks to the log, while a bug or a page that changed would have switched the feature off with only those lines to show. Moodle not answering (also with its own error object, or a blank page) is now one warning line, tried again at the next run; anything else, a link that cannot even be requested included, is logged with its traceback and told (the same error at most once in 6 hours), and the guard that finds silent catch-alls covers these files too.
 - **A week in an update fits its card**: a timetable inside an update (Register's "Your schedule is already the best one possible") kept 92 px for every day, so on a phone even two days were wider than the card and the last name was cut at its edge with nothing saying the table scrolls. Three days or fewer now fit, the names wrapping (Register's own week grids too, drawn by the same table); a longer week scrolls with a soft shade on the edge that has more beside it. The update's title no longer ends in the colon that led into the table.

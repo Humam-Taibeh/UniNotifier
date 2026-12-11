@@ -1,13 +1,11 @@
 """
-The feed: the last KEEP things the bot told you, for the web app's Inbox (and, later, its push notifications).
+The feed: the last KEEP things the bot told you, for the app's Updates and the phone's notifications (web/push.py).
 
-Only kept while the web app is on (WEB_APP=true): without it nothing new is written. Each entry is what the message
-said, as plain text — {"id", "at", "kind", "title", "text", "url"}, and for a Moodle item the app can act on, "file"
-(the saved file, relative to the archive: the app opens it) and "cmid" + "done" (its Mark as done) — never a password
-or a code (those never become
-messages in the first place). The scheduled check and the bot both add to it, so every change is one
-read-modify-write under fileio.write_lock. Adding never raises: a feed that cannot be written is logged and the
-message itself has already gone out.
+Each entry is what the message said, as plain text — {"id", "at", "kind", "title", "text", "url"}, and for a Moodle
+item the app can act on, "file" (the saved file, relative to the archive: the app opens it) and "cmid" + "done" (its
+Mark as done) — never a password or a code (those never become messages in the first place). The scheduled check and
+the bot both add to it, so every change is one read-modify-write under fileio.write_lock. Adding never raises: a feed
+that cannot be written is logged, and the sender tries again (notifier.send_message says it was not kept).
 
 State: data/web_feed.json — a list, oldest first.
 """
@@ -17,7 +15,7 @@ import re
 import secrets
 import time
 
-from uninotifier import envcheck, fileio, paths
+from uninotifier import fileio, paths
 
 log = logging.getLogger("uninotifier")
 
@@ -35,10 +33,6 @@ PICTURE_KINDS = {b"\x89PNG\r\n\x1a\n": "png", b"\xff\xd8\xff": "jpg"}
 PICTURE_NAME = re.compile(r"[0-9a-f]{16}\.(?:png|jpg)")
 ATTACH_WINDOW = 60             # seconds: a picture sent on its own belongs to the message just before it
 LEADING_SYMBOLS = re.compile(r"^[^\w؀-ۿ]+")     # "💬 New Moodle Message" -> "New Moodle Message"
-
-
-def enabled() -> bool:
-    return envcheck.value("WEB_APP").lower() == "true"
 
 
 def _load() -> list:
@@ -65,7 +59,7 @@ def clip(text: str, limit: int) -> str:
 
 
 def split(markdown: str) -> tuple[str, str]:
-    """A chat message's (title, text) as plain words: the first line, then the rest."""
+    """A message's (title, text) as plain words: the first line, then the rest."""
     from uninotifier import notifier
     lines = [line.strip() for line in notifier.plain_text(markdown or "").splitlines()]
     lines = [line for line in lines if line]
@@ -79,7 +73,7 @@ _CMID = re.compile(r"\d{1,12}")
 
 def _extra(extra: dict | None) -> dict:
     """What the app can do with an entry: open its saved file (a relative path inside the archive, never absolute or
-    climbing out) and tick its Mark as done (a Moodle id)."""
+    climbing out) and tick its Mark as done (a Moodle id). `silent`: kept in Updates, never pushed to the phone."""
     kept = {}
     path = (extra or {}).get("file")
     if isinstance(path, str) and 0 < len(path) <= 400:
@@ -91,6 +85,8 @@ def _extra(extra: dict | None) -> dict:
         kept.update(cmid=str(cmid), done=bool((extra or {}).get("done")))
     if (extra or {}).get("danger") is True:
         kept["danger"] = True
+    if (extra or {}).get("silent") is True:
+        kept["silent"] = True
     return kept
 
 
@@ -136,7 +132,7 @@ def picture_path(entry_id):
 def attach_picture(picture, now: float | None = None) -> bool:
     """A picture sent on its own (after its message): kept with the newest entry when that came in the last
     ATTACH_WINDOW seconds and has no picture yet. Never raises."""
-    if not enabled() or picture_kind(picture) is None or not FEED_FILE.exists():
+    if picture_kind(picture) is None or not FEED_FILE.exists():
         return False
     now = time.time() if now is None else now
     try:
@@ -153,15 +149,16 @@ def attach_picture(picture, now: float | None = None) -> bool:
     return True
 
 
-HELD_MERGE = 30                # seconds: a message held from the paused chat and the sender's own entry are one
+HELD_MERGE = 30                # seconds: a message kept by notifier.send_message and its sender's own entry are one
 
 
 def add(kind: str, title: str, text: str = "", url: str | None = None, now: float | None = None,
         extra: dict | None = None, held: bool = False, picture=None) -> bool:
-    """Keep one entry. Returns whether it was kept (False when the web app is off or the file is busy/unreadable).
-    `held`: a message the paused chat did not send (notifier.held keeps every one, so none is lost). When its sender
-    then keeps it too (the same title, within HELD_MERGE), the two become one entry with the sender's kind and link."""
-    if not enabled() or not (title or text):
+    """Keep one entry. Returns whether it was kept (False when the file is busy/unreadable).
+    `held`: a message notifier.send_message keeps (every one, so none is lost). When its sender then keeps it too (the
+    same title, within HELD_MERGE), the two become one entry with the sender's kind and link; one alone is pushed at the
+    push thread's next look."""
+    if not (title or text):
         return False
     from uninotifier.notifier import redact
     entry = {"id": secrets.token_hex(8), "at": time.time() if now is None else now,
@@ -218,15 +215,16 @@ def add_message(kind: str, markdown: str, url: str | None = None, extra: dict | 
 
 
 def record(kind: str, markdown: str, url: str | None = None, extra: dict | None = None) -> bool:
-    """add_message for a message that has ALREADY gone out: never raises, whatever happens, so keeping it can never
-    make a delivered message look failed (and be sent again). Anything unexpected is reported through failsafe."""
+    """add_message for a message notifier.send_message has ALREADY kept (this gives it its kind and link, and tells the
+    phone at once): never raises, whatever happens, so it can never make a kept message look failed (and be told
+    again). Anything unexpected is reported through failsafe."""
     try:
         return add_message(kind, markdown, url, extra)
     except Exception as e:
         from uninotifier import failsafe
         log.exception("Feed: keeping a message failed")
         failsafe.bug("feed:record", "The web app's Inbox could not keep a message", e,
-                     "The message itself went out; only the app's Inbox misses it.")
+                     "The message itself is kept; only its kind or link may be missing.")
         return False
 
 
@@ -238,9 +236,9 @@ def find(entry_id) -> dict | None:
 
 
 def set_done(cmid: str, done: bool) -> bool:
-    """Mark as done changed on Moodle: every entry of that activity says so. False when the web app is off or it could
-    not be written; nothing is written when no entry changes."""
-    if not enabled() or not FEED_FILE.exists():
+    """Mark as done changed on Moodle: every entry of that activity says so. False when it could not be written;
+    nothing is written when no entry changes."""
+    if not FEED_FILE.exists():
         return False
     try:
         with fileio.write_lock(FEED_FILE, wait=LOCK_WAIT):

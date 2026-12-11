@@ -9,7 +9,7 @@ import re
 
 from dotenv import load_dotenv
 
-from uninotifier import envcheck, paths
+from uninotifier import paths
 
 log = logging.getLogger("uninotifier")
 
@@ -25,13 +25,10 @@ USERNAME = os.getenv("ZUJ_USERNAME")
 PASSWORD = os.getenv("ZUJ_PASSWORD")
 
 
-BOT_TOKEN = envcheck.bot_token()    # Slack alone or the app alone: a stand-in, never contacted
-
-
-CHAT_ID = envcheck.chat_id() or None
-
-
 STUDENT_ID = os.getenv("STUDENT_ID") or os.getenv("PORTAL_USERNAME") or ""   # for finding your marks in files
+
+
+ATTACHMENT_MAX = 50 * 1024 * 1024            # bytes of a forum post's attachment read for your mark (a bigger one: skipped)
 
 
 LOCK_STALE_SECONDS = 30 * 60                 # ... or at once, when the PID in it is gone
@@ -58,7 +55,7 @@ ALERT_AFTER_FAILURES = {"network": 9, "unexpected": 6, "mfa": 1, "login": 1, "ma
 
 
 # A notification that could not be sent is tried again on the next run. One that still fails
-# after this many runs in a row (Telegram refusing it, not a blip) is reported.
+# after this many runs in a row (the app's file refusing it, not a blip) is reported.
 UNDELIVERED_ALERT_RUNS = 45
 
 
@@ -82,10 +79,10 @@ GRADE_RECHECK_SECONDS = 24 * 3600        # once there is one: has it been correc
 GRADE_WATCH_SECONDS = 45 * 24 * 3600     # how long after the due / closing time a mark is waited for
 
 
-# Microsoft verification relayed to Telegram: an unanswered attempt is
+# Microsoft verification asked in the app: an unanswered attempt is
 # retried automatically at most hourly and never at night, so an ignored
-# request can't turn into a stream of Authenticator pushes. A manual /check
-# (bot.py sets UNINOTIFIER_MANUAL=1) always tries immediately.
+# request can't turn into a stream of Authenticator pushes. A manual check
+# (the bot sets UNINOTIFIER_MANUAL=1) always tries immediately.
 MFA_RETRY_SECONDS = 3600
 
 
@@ -102,7 +99,7 @@ TEACHERS_RETRY_SECONDS = 6 * 3600            # after a refresh that could not re
 # A lecturer re-uploading a file is rare, but every run used to ask the portal about EVERY archived
 # file (one HEAD request each: ~10 s of a 29 s run). Now each file is asked about once per
 # FILE_PROBE_SECONDS, its turn spread over the runs (scan.probe_due) so no run is the heavy one.
-# A manual /check asks about all of them.
+# A manual check asks about all of them.
 SCAN_SLOT_SECONDS = 60               # the scheduler's period: a "run slot"
 FILE_PROBE_SECONDS = 15 * 60
 
@@ -117,9 +114,8 @@ HTTP_WORKERS = 4
 DEEP_CHECK_SECONDS = 6 * 3600
 
 
-# Screenshots: one long image per item, rendered at 2x and sent as a file
-# (Telegram recompresses photos, never documents), so text stays sharp when
-# zoomed. Chromium can't render an image taller than ~16k device pixels, so
+# Screenshots: one long image per item, rendered at 2x and kept as it is,
+# so text stays sharp when zoomed. Chromium can't render an image taller than ~16k device pixels, so
 # only a taller block is cut — into as few equal parts as possible.
 VIEWPORT = {"width": 1100, "height": 900}
 

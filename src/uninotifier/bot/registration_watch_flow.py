@@ -27,7 +27,7 @@ def watch_once() -> bool:
     registration_watch.keep_picture(result.png)
     if not registration_watch.observe(result.data["open"]):
         return False
-    portal_flow.send_registration_answer(result, alert=True)
+    portal_flow.send_registration_answer(result)
     return True
 
 

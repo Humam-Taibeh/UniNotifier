@@ -1,6 +1,6 @@
 """
 Moodle Inbox Watch: a doctor's private message on Moodle, or a Moodle notification (the bell), reaches
-you as a chat message — the phone's Moodle app does not always tell you.
+you in the app (and on your phone) — the phone's Moodle app does not always tell you.
 
   how it reads  inside the 2-minute probe's ONE batched request (probe.py): the latest conversations
                 (core_message_get_conversations) and the latest notifications
@@ -203,11 +203,11 @@ def skipped(item: dict) -> bool:
         or (item.get("component"), item.get("eventtype")) in SKIPPED_EVENTS
 
 
-def _send(text: str, url: str, button: str) -> bool:
+def _send(text: str, url: str) -> bool:
+    """Told in the app, where Open goes to it on Moodle."""
     from uninotifier import feed, notifier
-    from uninotifier.bot import chat                    # the bot's chat (the probe runs in the bot)
-    sent = bool(notifier.send_message(chat.BOT_TOKEN, chat.CHAT_ID, text, rows=[[{"text": button, "url": url}]]))
-    if sent:                                            # the web app's Inbox shows it too
+    sent = notifier.send_message(text)
+    if sent:                                            # kept as a message or a notification, with its link
         feed.record("message" if text.startswith("💬") else "notification", text, url)
     return sent
 
@@ -263,8 +263,7 @@ def handle(http, sesskey: str, me: int, answers: list, send=_send, now: float | 
             for item in sorted(found, key=lambda m: (m["at"], m["id"])):
                 if item["at"] < started:
                     continue                         # before the watch began: an old conversation, not news
-                if down or item["conversation"] in waiting or not send(message_text(item), message_url(item),
-                                                                        "💬 Open on Moodle"):
+                if down or item["conversation"] in waiting or not send(message_text(item), message_url(item)):
                     down = True
                     waiting.add(item["conversation"])     # told again next look, in order
                     continue
@@ -284,7 +283,7 @@ def handle(http, sesskey: str, me: int, answers: list, send=_send, now: float | 
                 if skipped(item) or _id(item.get("timecreated")) < started:
                     state["notification"] = _id(item.get("id"))
                     continue
-                if down or not send(notification_text(item), notification_url(item), "🔔 Open on Moodle"):
+                if down or not send(notification_text(item), notification_url(item)):
                     down = True
                     break                            # told again (with the ones after it) next look
                 sent += 1

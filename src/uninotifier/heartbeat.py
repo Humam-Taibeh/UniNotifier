@@ -1,6 +1,6 @@
 """
 The bot's pulse. The always-on bot has two loops that must keep turning —
-"poll" (listening to Telegram) and "ticker" (lecture and reminder clock) — and
+"poll" (the bot's main loop, while the app's server runs) and "ticker" (lecture and reminder clock) — and
 each stamps data/bot_heartbeat.json as it goes round. Two things read it:
 
   - the scheduled monitor, which tells you when the bot has gone quiet

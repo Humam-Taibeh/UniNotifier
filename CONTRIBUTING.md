@@ -39,7 +39,7 @@ tests may raise the floor; nothing lowers it.
 
 ## The rules the tests enforce
 
-1. **Tests are offline.** No test may reach Moodle, the portal, Telegram or any other host, or start a
+1. **Tests are offline.** No test may reach Moodle, the portal, a push service or any other host, or start a
    real browser: guards refuse it and fail the run. Use local fixtures (`tests/fixtures/`) and loopback
    servers. The suite runs on a made-up `.env` in a temporary folder and uses the made-up student ID
    `SID`, never a real one. A new test is a `def test_…()` in the topic file it belongs to
