@@ -625,17 +625,23 @@ university's system (`regdriver.py` is the only place that does), so it is off u
   course of yours with another open section, and a free time in your week offers moving a course of yours there.
   Under the options, *Courses on the portal* lists every course the portal shows you and, for the ones read,
   each section with its instructor, times, room and seats; the Courses tab (`91-register-courses.js`) shows your totals read back from the portal (`rows` of the look: hours, courses confirmed, days you come), filters, *Your courses*, *You can take* (open or full; *Watch* on a course whose every section is full chooses its best-fitting section) and *Can't take* with the reason, and each section as a card with its days as boxes, the seats, its `notes` (clash, broken rule, lab) and one action; the one *Check the portal now* button (always a deep look, up to 30 courses, paced,
-  read only) reads them all. Each option shows its totals (hours, days on campus, first and last lecture) for the week
-  you hold and the new one, the week as *Now*, *New* or *Changes* (a new class filled, a class that leaves struck
-  through, `now`/`new`/`changes` in the look), and each change in words: a course added, dropped, or moved to another
-  section (from, to). A course you hold that the portal's list does not show is locked: it is in both weeks and never a
+  read only) reads them all. Schedule (`94-register-schedule.js`) lists the options as one list, *Pick a week*:
+  a row each (its head a disclosure, `aria-expanded`) with its name, how many changes, the new week in a line (hours, days on campus, first to last lecture)
+  and what to know before picking it (*Waits for a seat*, *Breaks a rule*, *Add a course first*). One is picked
+  (`reg.pick`, the option's `key`, so it stays picked through a new look, and the week you build has its own even
+  when it equals an offered one; else the week you are building, else the first that changes something; a picked
+  week among the other weeks stays when they fold away) and only it is open: the totals that change (`regDeltas`: *Days on campus 2 → 1*),
+  the week as *Now*, *New* or *Changes* (a new class filled, a class that leaves struck through,
+  `now`/`new`/`changes` in the look), and each change in words: a course added, dropped, or moved to another
+  section (from, to). One bar at the foot of the screen (`regActionBar`) names the week picked and holds its one
+  button; a week that changes nothing or is short of hours has none. A course you hold that the portal's list does not show is locked: it is in both weeks and never a
   change, so an identical week reads *Same as now* with nothing to press. *Choose* turns one section into an option (`choose`: checked from the look for the seat,
   clashes and the portal's hour limit, never asking the portal); a full or closed one is *watched* and swapped to
   when a seat opens. A section that clashes with a course you hold is a question, not a refusal: the answer carries
   `clash` (the course, its open sections that fit, its hours) and the page offers *Move it* to one of those sections,
   *Drop it*, or *Cancel*, one course at a time (`resolve` in the next `choose`; only a course that really clashes, only
-  an open section of its own, a course you hold that is not in the portal's list never). *Register this one* and
-  *Watch and swap* open a sheet with every change, what happens to a full seat and how long to watch (8 hours to a
+  an open section of its own, a course you hold that is not in the portal's list never). The bar's *Register this
+  one* and *Watch and swap* open a sheet with every change, what happens to a full seat and how long to watch (8 hours to a
   week, `hours` of `use`, `until` in the goal), and Yes or Cancel: nothing reaches the portal from the button itself.
   The goal it saves allows the hours of the week you hold as well as the new ones, so while the seat is full the week
   you hold stays the best one and nothing is dropped before the new seat is yours.
@@ -675,8 +681,10 @@ university's system (`regdriver.py` is the only place that does), so it is off u
   screen with a "Checking the portal for changes" line, and only the steps that need the portal wait (`regBusy`); an
   answer that arrived by itself and changes the page eases in (`renderSoft`, a View Transition), one that changes
   nothing leaves it as it is.
-- **Edit my week** (`92-register-week.js`, actions `drop` and `clear`, `keep` on `choose`/`drop`): the Schedule tab
-  draws the week being built (the option of your choice, else what you hold) with every time any section meets; a
+- **Edit my week** (`92-register-week.js`, actions `drop` and `clear`, `keep` on `choose`/`drop`): a row on the
+  Schedule tab that opens (a `details`, open while a week is being built and again at each step of building one, `regEditFollow`; *Undo all* inside) to the week
+  being built (the option of your choice, else what you hold) with every time any section meets; each step picks that
+  week in the list, so the bar at the foot shows it at once; a
   class opens a sheet with its other sections and *Drop*, a free time one with every section of a course you may take
   that meets exactly then. With `keep` a step starts from the look's `draft` (the courses and sections of your
   choice so far, each read again from the look) instead of what you hold, so the steps make one option; `clear`
@@ -706,7 +714,8 @@ university's system (`regdriver.py` is the only place that does), so it is off u
   week and the sections can be tapped only when `editable` (a recent look, the helper off: what `choose` accepts). A
   step under the portal's least hours is kept with `short` and `use` refuses it. A draft identical to what you hold is
   no option at all. A section chosen on Courses is a step of the same draft (the page always sends `keep`): the
-  choices add up, a toast says where they went and a *Your new week* bar (changes, Undo all, Review) sits on Courses.
+  choices add up, a toast says where they went and a *Your new week* bar at the foot of Courses (changes, Undo,
+  Review) opens Schedule with it picked. A section's *Swap*, *Choose* or *Watch* sits on the line of its time.
 - **What happens at once**: an option that waits for a seat is not all-or-nothing. As the page asks (`screen`,
   `_timing`), the chooser runs with the goal `use` would switch on (`_run_goal`, the rules saved now, the portal's most
   hours applied as the run does) on the look, giving `at_once`, the changes the helper's first round makes (a plain

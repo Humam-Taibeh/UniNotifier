@@ -57,33 +57,46 @@ function regWeekEditor(d) {
     return h("td", { class: "wk-free" }, h("button", { type: "button", class: "wk-cell free", "aria-label": `${t("regFreeAt")} ${days[day]} ${regMin(b[0])}`,
       onClick: () => openSheet({ kind: "regcell", day, block: b }), text: "+" }));
   };
-  return card({ class: "card padded reg-week-edit" },
-    h("div", { class: "reg-head" }, h("strong", { class: "grow", text: draft ? t("regEditingTitle") : t("regEditTitle") }), infoButton("regEditTitle")),
-    h("p", { class: "muted small", text: t("regEditHint") }),
-    h("div", { class: "week-wrap" }, h("table", { class: "week-table compare edit" },
-      h("thead", {}, h("tr", {}, h("th", {}), cols.map((day) => h("th", { text: days[day] || day })))),
-      h("tbody", {}, blocks.map((b) => h("tr", {}, h("th", { class: "time", dir: "ltr", text: `${regMin(b[0])}–${regMin(b[1])}` }), cols.map((day) => cell(day, b))))))),
-    draft ? h("div", { class: "reg-nav" },
-      h("button", { type: "button", class: "btn", disabled: regBusy() || null, onClick: async () => { regTake(await regAct({ action: "clear" }, "clear")); render(); }, text: t("regUndoAll") }),
-      h("button", { type: "button", class: "btn primary", onClick: () => { const el = document.querySelector(".reg-option.custom"); if (el) el.scrollIntoView({ behavior: "smooth", block: "start" }); }, text: t("regReview") })) : null);
+  // folded to one row until opened (it opens by itself at each step of building a week); the week you build is picked in
+  // the list below and registered from the bar at the foot of the screen, so the editor has only Undo all
+  const n = draft ? (draft.changes || []).length : 0;
+  return h("details", { class: "card reg-week-edit", "data-key": "regEdit", open: draft ? "open" : null },
+    h("summary", {}, h("span", { class: "tile small olive", "aria-hidden": "true" }, icon("week", 16)),
+      h("span", { class: "grow reg-edit-name" }, h("strong", { text: draft ? t("regEditingTitle") : t("regEditTitle") }),
+        h("span", { class: "muted small", text: draft ? (n === 1 ? t("regOneChange") : t("regNChanges", { n })) : t("regEditSub") })),
+      icon("down", 18)),
+    h("div", { class: "reg-edit-body" },
+      h("div", { class: "reg-name" }, h("span", { class: "muted small", text: t("regEditHint") }), infoButton("regEditTitle")),
+      h("div", { class: "week-wrap" }, h("table", { class: "week-table compare edit" },
+        h("thead", {}, h("tr", {}, h("th", {}), cols.map((day) => h("th", { text: days[day] || day })))),
+        h("tbody", {}, blocks.map((b) => h("tr", {}, h("th", { class: "time", dir: "ltr", text: `${regMin(b[0])}–${regMin(b[1])}` }), cols.map((day) => cell(day, b))))))),
+      draft ? h("button", { type: "button", class: "mini-btn reg-undo", disabled: regBusy() || null,
+        onClick: async () => { const a = await regAct({ action: "clear" }, "clear"); if (a) { reg.pick = ""; listsLeft.set("register|regEdit", true); } regTake(a); render(); } }, icon("undo", 16), t("regUndoAll")) : null));
+}   // Undo all keeps the editor open under your finger, though nothing is being built any more
+
+function regEditFollow() {
+  /* Each step of building a week (a choice, a drop) lets Edit my week follow it again: open while a week is being
+     built, even when you had closed it before. Closed by you, it stays closed until the next step. */
+  listsLeft.delete("register|regEdit");
 }
 
 function regDraftBar(d) {
-  /* On Courses: the new week your choices are building (each choice adds to it), how many changes, Undo all, and
-     Review, which opens it in Schedule where it is registered. Nothing while there is no choice. */
+  /* On Courses, at the foot of the screen: the new week your choices are building (each choice adds to it), how many
+     changes, Undo all, and Review, which opens it in Schedule (picked) where it is registered. Nothing while there is
+     no choice. */
   const o = regDraftOption(d);
   if (!o || !d.editable) return null;                // switched on (or an old look): the week cannot be changed from here
   const n = (o.changes || []).length;
   const review = () => {
-    reg.tab = "schedule"; render();
-    setTimeout(() => { const el = document.querySelector(".reg-option.custom"); if (el) el.scrollIntoView({ behavior: "smooth", block: "start" }); }, 80);
+    reg.tab = "schedule"; reg.pick = ""; render();
+    whenDrawn(() => { const el = document.querySelector(".reg-option.custom"); if (el) el.scrollIntoView({ behavior: lessMotion() ? "auto" : "smooth", block: "start" }); });
   };
-  return card({ class: "card padded reg-draft", role: "status" },
-    h("div", { class: "reg-head" }, h("strong", { class: "grow", text: t("regDraftTitle") }),
-      h("span", { class: "reg-seat open", text: n === 1 ? t("regOneChange") : t("regNChanges", { n }) })),
-    h("div", { class: "reg-nav" },
-      h("button", { type: "button", class: "btn", disabled: regBusy() || null, onClick: async () => { regTake(await regAct({ action: "clear" }, "clear")); render(); }, text: t("regUndoAll") }),
-      h("button", { type: "button", class: "btn primary", onClick: review, text: t("regReview") })));
+  return h("div", { class: "reg-save reg-draft", role: "status" },
+    h("span", { class: "reg-go-what" }, h("strong", { text: t("regDraftTitle") }),
+      h("span", { class: "muted small", text: n === 1 ? t("regOneChange") : t("regNChanges", { n }) })),
+    h("button", { type: "button", class: "mini-btn reg-undo", disabled: regBusy() || null,
+      onClick: async () => { const a = await regAct({ action: "clear" }, "clear"); if (a) reg.pick = ""; regTake(a); render(); } }, icon("undo", 16), t("regUndoShort")),
+    h("button", { type: "button", class: "btn primary", onClick: review, text: t("regReviewShort") }));
 }
 
 function sheetRegCell(s) {
@@ -112,7 +125,7 @@ function sheetRegCell(s) {
       others.length ? h("span", { class: "label", text: t("regMoveTo") }) : h("p", { class: "muted small", text: c ? t("regNoOtherSection") : t("regNotOnList") }),
       others.map((x) => pickBtn(c, x, t("regSwapTo", { s: x.number }))),
       c ? h("button", { type: "button", class: "btn danger-btn", disabled: busy, text: t("regDropIt", { y: regName(e.code, e.name) }),
-        onClick: async () => { const a = await regAct({ action: "drop", code: e.code, keep: true }, "drop"); if (a) { closeSheet(); regTake(a); } render(); } }) : null,
+        onClick: async () => { const a = await regAct({ action: "drop", code: e.code, keep: true }, "drop"); if (a) { closeSheet(); reg.pick = ""; regEditFollow(); regTake(a); } render(); } }) : null,
       close) };
   }
   const inWeek = new Set(regWeekNow(d).map((x) => x.code));

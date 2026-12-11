@@ -785,8 +785,11 @@ def _walk_register_confirm(page, where: str, problems: list, shots: Path | None,
     import time
     from uninotifier import regplanner, regsections, regsim
     from uninotifier.web import register
-    option = page.locator(".reg-option.custom")
-    option.locator(".btn.primary").click()                             # Watch and swap: a sheet first, never a start
+    page.locator(".reg-option.custom .reg-pick-head").click()            # your week picked again: the bar is its
+    page.wait_for_timeout(300)
+    if page.evaluate("t('regWatchSwap')") not in page.locator(".reg-go").inner_text():
+        problems.append(f"{where}: the bar at the foot does not offer to watch the week picked")
+    page.locator(".reg-go .btn.primary").click()                       # Watch and swap: a sheet first, never a start
     page.wait_for_timeout(300)
     sheet = page.locator("#sheet .reg-confirm")
     if not sheet.count() or not sheet.locator(".reg-changes li").count() or not sheet.locator(".seg").count():
@@ -880,6 +883,11 @@ def _walk_register_week(page, where: str, problems: list, shots: Path | None, na
     page.locator(".reg-tabs [role=radio]").nth(1).click()
     page.wait_for_timeout(300)
     editor = page.locator(".reg-week-edit")
+    if editor.count() and editor.evaluate("e => e.open"):
+        problems.append(f"{where}: Edit my week is open while nothing is being built (it folds to one row)")
+    if editor.count():
+        editor.locator("summary").click()                               # open: the week as a grid
+        page.wait_for_timeout(600)
     if not editor.count() or not editor.locator(".wk-cell:not(.free)").count() or not editor.locator(".wk-cell.free").count():
         problems.append(f"{where}: Edit my week does not show the week with its classes and free times")
         return
@@ -908,14 +916,21 @@ def _walk_register_week(page, where: str, problems: list, shots: Path | None, na
     option = page.locator(".reg-option.custom")
     if page.locator("#sheet .reg-clash").count() or option.locator(".reg-changes li").count() != 2:
         problems.append(f"{where}: the two steps of Edit my week did not make one option with both changes")
+    two = page.evaluate("t('regNChanges', { n: 2 })")
+    if not page.locator(".reg-go").count() or two not in page.locator(".reg-go").inner_text():
+        problems.append(f"{where}: the week you build is not the one the bar at the foot registers")
     if page.evaluate("document.documentElement.scrollWidth - window.innerWidth") > 1:
         problems.append(f"{where}: Edit my week is wider than the screen")
     if shots:
         page.screenshot(path=str(shots / f"{name}-register-week.png"), full_page=True)
-    page.locator(".reg-week-edit .reg-nav .btn").first.click()          # Undo all
+    if not page.locator(".reg-week-edit[open]").count():
+        problems.append(f"{where}: Edit my week closed while a week was being built in it")
+    page.locator(".reg-week-edit .reg-undo").click()                     # Undo all
     page.wait_for_timeout(700)
     if page.locator(".reg-option.custom").count():
         problems.append(f"{where}: Undo all did not go back to the week you hold")
+    if not page.locator(".reg-week-edit[open]").count():
+        problems.append(f"{where}: Undo all folded Edit my week away under your finger")
 
 
 def _walk_register_states(page, where: str, problems: list, shots: Path | None, name: str, row) -> None:
@@ -941,6 +956,11 @@ def _walk_register_states(page, where: str, problems: list, shots: Path | None, 
         problems.append(f"{where}: changes not confirmed on the portal are not shown")
     if not page.locator(".reg-status.st-bad").count():
         problems.append(f"{where}: a run whose confirming failed is not shown in red")
+    page.locator(".reg-tabs [role=radio]").nth(0).click()               # the totals mark it, in a box like the others
+    page.wait_for_timeout(300)
+    boxes = page.evaluate("[...document.querySelectorAll('.reg-summary .reg-stat')].map((e) => [e.offsetHeight, e.classList.contains('warn')])")
+    if not any(warn for _, warn in boxes) or len({height for height, _ in boxes}) > 1:
+        problems.append(f"{where}: a course not confirmed is not marked among the totals, or its box is not the size of the others ({boxes})")
     page.locator(".reg-tabs [role=radio]").nth(1).click()
     page.wait_for_timeout(300)
     if page.locator(".reg-option").count():
@@ -1203,22 +1223,44 @@ def _walk_register(page, where: str, problems: list, shots: Path | None, name: s
         page.wait_for_timeout(700)
         if not page.locator(".reg-draft").count() or not page.locator(".toast").count():   # never a tap that seems to do nothing
             problems.append(f"{where}: a choice on Courses shows no new week and says nothing")
+        elif page.evaluate("""(() => { const a = document.querySelector('.toast').getBoundingClientRect(),
+                b = document.querySelector('.reg-draft').getBoundingClientRect(); return a.bottom > b.top + 1 && a.top < b.bottom; })()"""):
+            problems.append(f"{where}: the message after a choice covers the bar at the foot of the screen")
         page.locator(".reg-tabs [role=radio]").nth(1).click()
         page.wait_for_timeout(300)
         if not page.locator(".reg-option.custom .reg-waits").count():
             problems.append(f"{where}: choosing a full section did not make a watched option")
+        # one list to pick from: the week you build is picked and open, the rest are rows, one button at the foot
+        if page.locator(".reg-pick-body").count() != 1 or page.locator(".reg-pick-head[aria-expanded=true]").count() != 1 \
+                or not page.locator(".reg-option.custom.on").count():
+            problems.append(f"{where}: Schedule does not open exactly the week you are building")
+        if page.locator(".reg-pick .btn").count() or page.locator(".reg-go .btn.primary").count() != 1:
+            problems.append(f"{where}: Schedule has a button per week instead of one at the foot of the screen")
         # a section swap: one change, from and to, the old class struck (saving worked the options out again: the first
-        # option that moves one course)
-        swapped = page.locator(".reg-option:not(.custom)").filter(has=page.locator(".reg-changes li:only-child")).filter(has_text="→").first
-        if swapped.locator(".reg-changes li").count() != 1 or "→" not in swapped.locator(".reg-changes").inner_text()                 or not swapped.locator(".week-table.compare td.wk-gone s").count() or not swapped.locator(".week-table.compare td.wk-new").count():
+        # option that moves one course), found by picking the other weeks one by one
+        swapped, others = None, page.locator(".reg-option.reg-pick:not(.custom)")
+        for k in range(others.count()):
+            others.nth(k).locator(".reg-pick-head").click()
+            page.wait_for_timeout(300)
+            if others.nth(k).locator(".reg-changes li").count() == 1 and "→" in others.nth(k).locator(".reg-changes").inner_text():
+                swapped = others.nth(k)
+                break
+        if swapped is None or not swapped.locator(".week-table.compare td.wk-gone s").count() or not swapped.locator(".week-table.compare td.wk-new").count():
             problems.append(f"{where}: a section swap does not read as one change with the old class struck through")
-        if page.evaluate("[...document.querySelectorAll('.reg-stat')].some(e => e.scrollWidth > e.clientWidth + 1)"):
-            problems.append(f"{where}: a total of the option is cut off")
-        if shots:
-            swapped.screenshot(path=str(shots / f"{name}-register-swap.png"))
+        else:
+            if page.locator(".reg-pick-body").count() != 1:
+                problems.append(f"{where}: picking another week left the one before open")
+            if swapped.locator(".reg-pick-name strong").inner_text() not in page.locator(".reg-go").inner_text():
+                problems.append(f"{where}: the bar at the foot does not name the week picked")
+            if shots:
+                swapped.screenshot(path=str(shots / f"{name}-register-swap.png"))
+        if page.evaluate("[...document.querySelectorAll('.reg-delta, .reg-pick-head, .reg-go')].some(e => e.scrollWidth > e.clientWidth + 1)"):
+            problems.append(f"{where}: a week of the list or the bar at the foot is cut off")
         option = page.locator(".reg-option.custom")                    # now vs new: totals, the week with what changes, each change in words
-        if not option.locator(".reg-stats .reg-stat").count() == 4 or option.locator(".reg-changes li").count() != 1:
-            problems.append(f"{where}: the option does not show its totals and its one change")
+        option.locator(".reg-pick-head").click()
+        page.wait_for_timeout(300)
+        if not option.locator(".reg-delta").count() or option.locator(".reg-changes li").count() != 1 or "→" not in option.locator(".reg-delta").first.inner_text():
+            problems.append(f"{where}: the option does not show what it does to your totals and its one change")
         if not option.locator(".week-table.compare td.wk-new").count():
             problems.append(f"{where}: the Changes view does not mark the new class")
         option.locator(".seg [role=radio]").first.click()               # Now: the week you hold, without the new class
@@ -1227,6 +1269,11 @@ def _walk_register(page, where: str, problems: list, shots: Path | None, name: s
             problems.append(f"{where}: Now does not show the week you hold")
         if shots:
             page.screenshot(path=str(shots / f"{name}-register-schedule.png"), full_page=True)
+            page.evaluate("document.querySelectorAll('.toast').forEach((e) => e.remove())")
+            page.locator(".reg-picks").scroll_into_view_if_needed()
+            page.evaluate("document.querySelector('.reg-picks').scrollIntoView({ block: 'start' })")
+            page.wait_for_timeout(300)
+            page.screenshot(path=str(shots / f"{name}-register-pick.png"))      # the list and its bar, as a phone shows them
         wide = page.evaluate("document.documentElement.scrollWidth - window.innerWidth")
         if wide > 1:
             problems.append(f"{where}: the schedule tab is {wide}px wider than the screen")
