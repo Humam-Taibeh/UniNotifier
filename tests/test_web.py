@@ -1940,3 +1940,29 @@ def test_courses_marks_and_absences_are_one_place_and_me_has_no_duplicates():
     me = me[:me.index("\n}\n")]
     assert '"grades"' not in me and '"attendance"' not in me and '"reminders"' not in me and 'icon("settings"' not in me
     assert me.count('"settings"') == 1, "one way to Settings"
+
+
+def test_today_offers_try_now_when_microsoft_sign_in_was_missed():
+    """The scheduled check could not sign in (an approval nobody gave) and nothing waits for you now: Today says so
+    and offers Try now. Once a check signs in again (no such failure kept), or a sign-in is waiting for you right now,
+    it does not."""
+    from uninotifier import mfa
+    from uninotifier.web import data
+    keep = (data._saved_state, mfa.waiting)
+    try:
+        mfa.waiting = lambda: None
+        data._saved_state = lambda: {"failures": {"kind": "mfa", "count": 1}}
+        assert data.signin_missed() is True
+        data._saved_state = lambda: {"failures": {"kind": "network"}}
+        assert data.signin_missed() is False, "another kind of failure is not this"
+        data._saved_state = lambda: {"failures": {}}
+        assert data.signin_missed() is False, "signed in again"
+        data._saved_state = lambda: {}
+        assert data.signin_missed() is False
+        data._saved_state = lambda: {"failures": {"kind": "mfa"}}
+        mfa.waiting = lambda: {"expects": "choice", "number": True, "rejected": False, "step": 1, "since": 1.0, "until": 2.0}
+        assert data.signin_missed() is False, "a sign-in is waiting for you: answer that one"
+    finally:
+        data._saved_state, mfa.waiting = keep
+    js = (Path(data.__file__).parent / "static" / "js" / "50-today.js").read_text(encoding="utf-8")
+    assert "d.signin_missed" in js and '"/api/check"' in js and "signinTryNow" in js

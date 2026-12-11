@@ -563,6 +563,7 @@ def today(now: datetime | None = None) -> dict:
                                 if not r.get("due") or r["due"] >= end_of_day][:REMINDERS_SHOWN],
             "code": portal_code()["waiting"],
             "signin": microsoft_signin()["waiting"],
+            "signin_missed": signin_missed(),
             "registration_open": registration_is_open(now.timestamp()),
             "term_done": _term_done(),
             "generated": time.time()}
@@ -636,6 +637,14 @@ def portal_code() -> dict:
     it (portal_flow.code_waiting; a guest's code never shows here)."""
     from uninotifier.bot import portal_flow
     return {"waiting": portal_flow.code_waiting()}
+
+
+def signin_missed() -> bool:
+    """The scheduled check could not get past Microsoft's verification and nothing is waiting for you now: Moodle is not
+    looked at until a sign-in is approved. The next automatic try is at most an hour away and never at night; Today
+    offers Try now (the same manual check as /api/check). False once a check signs in again."""
+    failing = (_saved_state().get("failures") or {}).get("kind") == "mfa"
+    return failing and microsoft_signin()["waiting"] is None
 
 
 def microsoft_signin() -> dict:
