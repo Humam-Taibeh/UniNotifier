@@ -15,7 +15,6 @@ from uninotifier import envcheck
 from uninotifier import grades
 from uninotifier import media
 from uninotifier import moodle
-from uninotifier import notifier
 from uninotifier.monitor import config
 
 log = logging.getLogger("uninotifier")
@@ -106,10 +105,10 @@ def process_item(context, sesskey: str, item: dict, record: dict | None = None) 
     an artifact dict: kind, and as produced: path, size, target, grade.
 
     `record`: the item's saved "files" record, when an earlier run already saved its file. That
-    happens when the file was saved but its message never reached Telegram: the item comes round
+    happens when the file was saved but its message could not be kept: the item comes round
     again as new. Its own file is then used as it is ("kept": True) — downloading it again would
-    find the same bytes in the folder and take them for another item's copy ("not attached
-    again", about a file never sent), and a folder would be extracted a second time."""
+    find the same bytes in the folder and take them for another item's copy ("already told",
+    about a file never told), and a folder would be extracted a second time."""
     kind = media.classify(item)
     artifact = {"kind": kind}
 
@@ -247,7 +246,3 @@ def check_file_update(context, item: dict, record: dict, shared: bool = False) -
             "size": archive.path_size(new_path), "sha256": got["sha256"],
             "modified": got["modified"] or new_mod, "old_modified": old_mod,
             "old_path": str(retired) if retired else record.get("path"), "versions": versions}
-
-
-def uploadable(path: Path | None) -> bool:
-    return bool(path) and path.is_file() and path.stat().st_size <= notifier.MAX_UPLOAD_BYTES

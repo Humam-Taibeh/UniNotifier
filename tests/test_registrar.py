@@ -444,7 +444,7 @@ def test_the_bot_runs_an_armed_goal_once_tells_you_and_disarms_it():
     from uninotifier import feed, notifier, portal
     from uninotifier.bot import autoregister_flow
     keep = sandbox()
-    saved = (regdriver.Session, portal.credentials, notifier.send_long_message, feed.record, os.environ.get("AUTO_REGISTER"))
+    saved = (regdriver.Session, portal.credentials, notifier.send_message, feed.record, os.environ.get("AUTO_REGISTER"))
     sent, page = [], FakePage(term_offers())
     try:
         os.environ["AUTO_REGISTER"] = "true"
@@ -462,7 +462,7 @@ def test_the_bot_runs_an_armed_goal_once_tells_you_and_disarms_it():
                 return None
 
         regdriver.Session, portal.credentials = Fake, (lambda: ("user", "the-password"))
-        notifier.send_long_message = lambda token, chat_id, text, *a, **k: sent.append(text) or True
+        notifier.send_message = lambda text, *a, **k: sent.append(text) or True
         feed.record = lambda kind, text, *a, **k: sent.append(text) or True
         assert autoregister.armed() and autoregister_flow.run_armed() == "done"
         assert page.confirmed_with == ["the-password"] and sum(r.hours for r in page.rows) == 18
@@ -476,7 +476,7 @@ def test_the_bot_runs_an_armed_goal_once_tells_you_and_disarms_it():
         else:
             raise AssertionError("a missing goal started a run")
     finally:
-        regdriver.Session, portal.credentials, notifier.send_long_message, feed.record, env = saved
+        regdriver.Session, portal.credentials, notifier.send_message, feed.record, env = saved
         os.environ.pop("AUTO_REGISTER", None)
         if env is not None:
             os.environ["AUTO_REGISTER"] = env

@@ -6,7 +6,35 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Removed
+- **One place for everything**: UniNotifier talks to you only in its own app now. The other ways messages could be
+  delivered, with their setup, settings, caches, package, screens and the text builders only they used
+  (`transcript.py`, `gpa_ui.py`, the plan, registration and portal text lines), are gone. Every feature stays, in
+  the app. An older `.env` still starts (settings no longer used are ignored). Pair a phone before updating:
+  `setup --app`, then `python -m uninotifier.web pair`.
+
+### Changed
+- **One door for every message**: `notifier.send_message(text, picture)` keeps each message for the app, with its
+  picture beside it (a screenshot is taken only for a message that is kept); the sender's `feed.record` adds its
+  kind and link, and the two become one entry that wakes the phone.
+- **Read from the portal reads your timetable too** (`classtable.update(force=True)`, after a good read only), as
+  the way to tell the bot that your courses changed.
+- **The setup asks four questions** — the university e-mail and its password, the phone link, the portal login —
+  and always sets up the app.
+- **A check-in that never opened** is kept in Updates without a phone notification (a silent feed entry).
+- **A forum post's attachment that holds your mark** gets its own line in Updates.
+- **Portal answers kept by an older version still load**, without the chat text they carried.
+- **Docs describe the app only**: the README, the reference, the privacy notice, the disclaimer, the security
+  policy and the news. The README and the disclaimer now also say that Register for me registers only when it is
+  switched on, and only the week you said yes to.
+- **The bot's pulse follows the app**: the main loop beats only while the app's server runs, so a server that
+  stopped (its port taken, a crash) is noticed and self-heal restarts the bot — the app is the one way in now.
+- **A page too tall for one picture** says so in its message: the app shows its start, and Open shows all of it.
+
 ### Fixed
+- **A midterm typed in the app while the Midterm Watch was reading the exams site** is kept: the look no longer
+  writes back what it read before (`exams_watch.save_look`, `with_yours`), and the grade calculator gets your mark.
+  Taking one back, or switching the watch off, during a look is kept the same way.
 - **A Moodle read that breaks is told, a dropped connection is not**: thirteen reads in the scheduled check (submission status, grades, quiz dates and attempts, deadlines, pages, a file's new version …) caught every error and only logged it with a traceback. An evening of the university's server dropping connections wrote hundreds of tracebacks to the log, while a bug or a page that changed would have switched the feature off with only those lines to show. Moodle not answering (also with its own error object, or a blank page) is now one warning line, tried again at the next run; anything else, a link that cannot even be requested included, is logged with its traceback and told (the same error at most once in 6 hours), and the guard that finds silent catch-alls covers these files too.
 - **A week in an update fits its card**: a timetable inside an update (Register's "Your schedule is already the best one possible") kept 92 px for every day, so on a phone even two days were wider than the card and the last name was cut at its edge with nothing saying the table scrolls. Three days or fewer now fit, the names wrapping (Register's own week grids too, drawn by the same table); a longer week scrolls with a soft shade on the edge that has more beside it. The update's title no longer ends in the colon that led into the table.
 - **Less motion stops everything**: with less motion asked (in Settings or on the phone), the light on the tab bar's lens still faded in, because the rule covered drawn parts before an element but not after it. It covers both now.
@@ -125,7 +153,7 @@ All notable changes to this project are documented here. The format follows
 - **Register shows what the minute watch saw, with nothing to press**: the Check the portal button and the Open the registration portal button are gone; the page says whether registration is open, when the portal was last read, and shows the registration page as the last look saw it. The three tabs stay at the top, the switched-off pill is hidden, and when registration is open the courses are read once by themselves as the page opens. The Degree plan no longer repeats next term (Register has it) and shows this term first, counted as passed.
 
 ### Removed
-- **Controls that the app does by itself are gone**: Watches (midterm and final marks are watched by themselves), Quiet hours, Pause Slack, the Register for me switch, the New version Check button (the app looks once when Settings opens and shows the card only when a version is ready), the Finals Watch block and its switch, Add or change a mark yourself, the "with this term so far" GPA line and Record a whole day.
+- **Controls that the app does by itself are gone**: Watches (midterm and final marks are watched by themselves), Quiet hours, the switch that paused chat notifications, the Register for me switch, the New version Check button (the app looks once when Settings opens and shows the card only when a version is ready), the Finals Watch block and its switch, Add or change a mark yourself, the "with this term so far" GPA line and Record a whole day.
 
 ### Changed
 - **The web app is lighter and tighter after an independent review**: the bot's state files (saved items, transcript, feed) are parsed again only when they changed, wrong pairing codes are turned away after ten in a minute, at most 32 requests are handled at once, scripts and styles are always checked with the server (a new build never meets old scripts), and a phone notification never follows a redirect.
@@ -224,13 +252,12 @@ All notable changes to this project are documented here. The format follows
   another name. `python -m uninotifier.tools.register plan` shows the options without changing anything.
 - Phone notifications leave a record: one `bot.log` line each (`Push: "<title>" delivered to N device(s)`), and
   one that no device took is a warning told to the owner once, with how to pair again (`push._record`).
-- **The app alone** (`NOTIFY_VIA=app`): no Slack or Telegram to make. Every message the bot and the check send is
-  kept for the app and pushed to the phone (`notifier._for_app`; never the sign-in's number), the bot polls no chat, alerts
-  and the settings check need no chat (`envcheck.app_only`, `bot_token`, `chat_id`), and the doctor checks the
+- **The app alone**: no chat bot to make. Every message the bot and the check send is kept for the app and pushed
+  to the phone (never the sign-in's number), alerts and the settings check need no chat, and the doctor checks the
   app instead (its https name, paired devices, notifications).
-- The setup's first question has three answers: **1 = the app** (the default), 2 = Slack, 3 = Telegram. The app's
-  way asks four things and sets up Tailscale itself: installed with winget, signed in, its Funnel opened, and the
-  PC's https name written to `WEB_HOST` (`web/tunnel.py`). `setup --app` adds the app beside Slack or Telegram.
+- The app's way through the setup asks four things and sets up Tailscale itself: installed with winget, signed in,
+  its Funnel opened, and the PC's https name written to `WEB_HOST` (`web/tunnel.py`). `setup --app` runs that part
+  again.
 - `python -m uninotifier.web pair` draws the pairing link as a QR code for the phone's camera (new dependency:
   `segno`, pure Python, none of its own), and the installer pairs the phone at its end when the app is on.
 - Web app: on the Arabic app, Updates entries are titled in Arabic when the bot's heading is one of its fixed ones
@@ -239,9 +266,8 @@ All notable changes to this project are documented here. The format follows
   `bot.log` says so, numbers only (`POST /api/timing`): a slow opening on the phone is read, not guessed.
 - Web app: it behaves like an app, not a web page — no pinch or double-tap zoom (the iPhone's gesture events are
   stopped too), no sideways rubber band, no selection or long-press menu on its own words, upright and standalone.
-- Web app: **Pause Slack notifications** in Settings — the bot's own notifications reach the app only while the
-  bot still answers in Slack (error alerts still reach it), held at the one place messages leave (`notifier.held`).
-  Phone notifications go out within a second, at once for what the bot itself sends (`push.wake`).
+- Web app: a Settings switch to keep the bot's own notifications in the app only (error alerts still reached the
+  chat). Phone notifications go out within a second, at once for what the bot itself sends (`push.wake`).
 - Web app: the phone's tab bar has a **liquid glass lens** — it flows between tabs, lifts under your finger, follows
   a drag across the bar and opens the tab where you let go (`placeLens`, `lensDown`, `lensFollow`, `lensUp`).
 - Web app: **New version** in Settings — look for a new version and install it, as /update and Update Now in the
@@ -276,7 +302,7 @@ All notable changes to this project are documented here. The format follows
 - Web app on a wide screen: two columns of cards from 1280 px; one centred column on a laptop.
 - Web app: **quiet hours** for phone notifications (Settings, off by default): only reminders come in them; the
   rest comes as one notification when they end.
-- Web app: the timetable picture on Week (🖼️), the same files as Slack's Weekly Timetable button, with Save as PDF.
+- Web app: the timetable picture on Week (🖼️), the weekly timetable's files, with Save as PDF.
 - Web app: a reminder can be changed (✏️ on Reminders: its words and its time, through `reminders.update`).
 - **A friend's page is laid out as yours**: Overview (this term's marks, when they may graduate, a target GPA),
   Degree (their study plan: passed, this term, left, the Registration Plan for their next term, everything still to
@@ -309,29 +335,24 @@ All notable changes to this project are documented here. The format follows
   (from the portal answers the bot keeps) and Settings. New server data: `/api/courses`, `/api/grades`,
   `/api/record`; actions `/api/attend-day`, `/api/marks`, `/api/gpa-plan`. Nothing new is read from the
   university. Phone notifications now open Updates.
-- **Web app, first part** (`web/`, `WEB_APP=true`): UniNotifier in the browser, on the phone (Add to Home Screen)
-  and the computer, English or Arabic (right to left), light or dark. Today shows the next lecture, the open
-  tasks and the GPA; Inbox, what the bot told you lately (a feed kept only while the app is on); Degree, the plan
-  from the last transcript, laid out as Remaining Courses; Settings, with Check now and the same switches as
-  Slack (Auto Check-In, Auto Mark as done, Midterm Watch) through the bot's own code.
-  Tasks & reminders: every open task; add, snooze and delete reminders in the bot's own store. Reminder
-  changes are now serialised, so the chat and the app changing them at once cannot lose one.
-  Week & absences: the timetable and each course's absences, one more or fewer, as on Slack; attendance
-  changes are serialised the same way.
-  Finals Watch on the Grades screen and the Registration Plan on Degree, as on Slack.
-  `/app` (the word `app` on Slack) sends a one-time link that opens the app on the phone; with a Tailscale Funnel
-  name in `WEB_HOST` it opens from anywhere.
-  Phone notifications (Web Push): every message the chat gets, on the phone even with the app closed —
-  encrypted for the device, signed with this PC's key, sent only to the known push services. New package:
-  `cryptography` (PyCA). Only devices paired with a one-time link (`python -m uninotifier.web pair`) get in; it serves
-  this PC only for now; no new package, no request to the university. Reaching it from anywhere, push
-  notifications and the remaining screens follow.
+- **Web app, first part** (`web/`): UniNotifier in the browser, on the phone (Add to Home Screen) and the
+  computer, English or Arabic (right to left), light or dark. Today shows the next lecture, the open tasks and the
+  GPA; Inbox, what the bot told you lately; Degree, the plan from the last transcript, laid out as Remaining
+  Courses; Settings, with Check now and the switches (Auto Check-In, Auto Mark as done, Midterm Watch) through the
+  bot's own code.
+  Tasks & reminders: every open task; add, snooze and delete reminders in the bot's own store. Reminder changes are
+  serialised, so two at once cannot lose one.
+  Week & absences: the timetable and each course's absences, one more or fewer; attendance changes are serialised
+  the same way.
+  Finals Watch on the Grades screen and the Registration Plan on Degree.
+  A one-time link opens the app on the phone; with a Tailscale Funnel name in `WEB_HOST` it opens from anywhere.
+  Phone notifications (Web Push): every message, on the phone even with the app closed — encrypted for the device,
+  signed with this PC's key, sent only to the known push services. New package: `cryptography` (PyCA). Only devices
+  paired with a one-time link (`python -m uninotifier.web pair`) get in; no request to the university.
 - **Moodle Inbox Watch** (`inbox.py`): private and group messages on Moodle and the bell's notifications are
   forwarded to the chat within 2 minutes, with an *Open on Moodle* button. The reads ride on the 2-minute probe's
   request (no new polling); forum-post notifications (already told), your own replies and notifications already
   read are skipped; nothing from before the first look is sent; nothing is marked as read on Moodle.
-- **Slack is the way in**: the setup asks where the messages go (Enter = Slack: it works on every network) and a
-  Slack-only install needs no Telegram at all. The README is written around Slack.
 - **Midterm Watch** (`/midterms`): with the portal login, the exams site (`exams.zuj.edu.jo`, the same sign-in) is
   read every 2 minutes and each midterm mark is told as it appears or changes — with a picture, out of 100 and the
   best mark the course can still reach; marks can be typed by hand; a summary screen; on and off.
@@ -348,22 +369,9 @@ All notable changes to this project are documented here. The format follows
 - `DISCLAIMER.md` (and a Disclaimer section in the README): unofficial; it assists and never decides; your
   attendance is your instructor's; your account, your responsibility.
 - A `commit-msg` hook (`core.hooksPath .githooks`): a commit names only the person who makes it.
-- ⚙️ **Settings** (main menu, `settings`) — in Slack a window over the chat, with tick boxes, Save and a second
-  window for 🆕 updates: Auto Check-In and Auto Mark as Done on or off
-  (written to `.env`, seen at once), and 🆕 Check for Updates. `AUTO_CHECK_IN` in `.env` now wins over a
-  `schedule.json`'s `auto_check_in` (an empty value still leaves it to `schedule.json`).
-- Messages on Slack instead of Telegram (`NOTIFY_VIA=slack`), for a network that blocks Telegram:
-  `python -m uninotifier.setup --slack` makes the Slack app with you (its settings in
-  `docs/slack-app-manifest.json`, copied for pasting), checks its token, finds you and greets you there.
-  Every message, file and album then goes to Slack in Slack's format, with retries as before; the
-  Microsoft sign-in picture too.
-- The whole bot on Slack (`slackbot.py`), with the app's live connection (Socket Mode: `SLACK_APP_TOKEN`,
-  `SLACK_USER`; the setup asks for both): its screens on the app's Home page, redrawn in place at every
-  press; real buttons, side by side, the way back apart at the bottom; commands typed without the "/".
-  A notification that fits is Slack's card (title, course, details, time, up to three buttons); anything
-  longer, and every screen, sits in a box (Slack's container) — nothing folds under "Show more". A Slack
-  that refuses a layout gets the next one down (box, coloured frame, plain text): no message is lost to
-  its look. Files the bot sends land above the menu that follows them.
+- ⚙️ **Settings**: Auto Check-In and Auto Mark as Done on or off (written to `.env`, seen at once), and 🆕 Check
+  for Updates. `AUTO_CHECK_IN` in `.env` now wins over a `schedule.json`'s `auto_check_in` (an empty value still
+  leaves it to `schedule.json`).
 - **No `schedule.json` is needed any more.** With the portal login in `.env`, the bot reads the weekly
   timetable from the registration portal for every student (not only with automatic check-in on) and
   builds its own schedule from it and Moodle's course list, joined by the course code
@@ -374,14 +382,12 @@ All notable changes to this project are documented here. The format follows
   courses and credit hours in the header. 📅 Weekly Timetable sends them when `assets\` holds no
   timetable of your own, and the *Timetable read from the portal* message carries the picture. A
   `logo.png` of your own in `assets\` appears in its header; the project ships no logo.
-- **A setup that asks instead of a file to edit** (`python -m uninotifier.setup`, run by `install.bat`):
-  five short questions in the console — the university e-mail and password, the bot's token (checked
-  with Telegram at once), who you are on Telegram (found from the Start you press in your bot: no Id to
-  look up), the optional portal login and automatic check-in. It writes `.env` itself, keeps every
-  explanation and everything an existing `.env` holds, proves that every value reads back exactly, and
-  limits the file to your Windows account. The installer no longer opens Notepad or writes a
-  `schedule.json`, and after the doctor it offers to finish: the Moodle sign-in, the first check and
-  the scheduled tasks.
+- **A setup that asks instead of a file to edit** (`python -m uninotifier.setup`, run by `install.bat`): short
+  questions in the console — the university e-mail and password, the optional portal login and automatic
+  check-in. It writes `.env` itself, keeps every explanation and everything an existing `.env` holds, proves that
+  every value reads back exactly, and limits the file to your Windows account. The installer no longer opens
+  Notepad or writes a `schedule.json`, and after the doctor it offers to finish: the Moodle sign-in, the first
+  check and the scheduled tasks.
 - 🤖 Auto Check-In — Your Online Courses: one message, once the attendance pages are read, with every
   online course and whether the check-in can work for it (✅, or ⚠️/⏳ with the reason: no attendance
   activity, no online session, no session listed yet) and a button to each attendance page. Sent
@@ -409,14 +415,12 @@ All notable changes to this project are documented here. The format follows
 - **`/check` looks at everything**: besides Moodle it now reads the Cambridge One assignments, the Midterm marks, the
   timetable, the final grades, the tuition balance and registration at once, whatever their own schedules say, and
   says *Check Complete* when every part has looked. Each part speaks only when it has news.
-- **The weekly timetable on Slack is uploaded once, then shown from Slack's own copy**: one message — the picture
-  and a link to the PDF — with no upload and no waiting (measured on a real workspace: 9.5 s → 0.3 s a press). A new
-  timetable is uploaded again and the old files go (`slackfiles.py`, `data/slack_files.json`).
-- One connection pool to Slack, kept open and shared by every thread (it was one per thread, so each timetable
-  press paid fresh TLS handshakes).
+- **The weekly timetable is drawn and sent once, then reused**: no upload and no waiting until a new timetable
+  arrives.
+- Connections are pooled and shared by every thread, so a press no longer pays fresh TLS handshakes.
 - Automatic *Mark as done* is off unless `AUTO_MARK_DONE=true` (an existing install that wants it sets it).
-- Slack screens follow one layout: title, line, the whole content, line, controls, line, Back + Main Menu; a screen
-  you leave is removed; a screen too big for one box continues in the next.
+- Screens follow one layout: title, line, the whole content, line, controls, line, Back + Main Menu; a screen you
+  leave is removed.
 - Finals Watch looks like Midterm Watch; notifications no longer carry a Detected time or Status line.
 - The cumulative average the bot computes is checked against the portal on every record: it is shown,
   and feeds Grade Needed, only when the same rule gives the newest finished semester the figure the
@@ -432,18 +436,17 @@ All notable changes to this project are documented here. The format follows
 - The Arabic README (`README.ar.md`): the documentation is now in English only, in one README.
 
 ### Security
-- On Slack a guest's login (`/guest`) is typed into a private Slack form — never a chat message (Slack does not let
-  an app delete one), never on disk, in memory only for the sign-in. What you type to the app is no longer written to
-  `data/slack_messages.json`.
+- A guest's login is typed into a private form — never a chat message, never on disk, in memory only for the
+  sign-in. What you type to the app is no longer written to the message map.
 - The data backup adds its three files **by name**: an edited or deleted `data/.gitignore` can no longer let the
-  Microsoft sign-in cookies, the portal session or the Slack message map reach GitHub (anything else staged is taken
+  Microsoft sign-in cookies, the portal session or the message map reach GitHub (anything else staged is taken
   out and you are told; the `.gitignore` is put back).
 - ⬇️ Update Now installs exactly the version it was offered for — never a commit pushed after the message — and a
   refused update puts the old packages back too.
 - The portal's menu fallback never clicks a link whose words say it does something (confirm, cancel, delete, add,
   drop, pay …): the bot only opens pages.
 - The Cambridge One sign-in recorder hides logins, passwords and tokens in what it saves.
-- A link address taken from a Moodle page can no longer end a Slack link early, relabel it or add a `<!here>`.
+- A link address taken from a Moodle page can no longer end a message link early, relabel it or notify everyone.
 - ⬇️ Update Now refuses to install code from an address without encryption (`http://`, `git://`):
   anyone on the same network could have changed it on its way. https, ssh and a folder on the PC are
   accepted, so a student who keeps a copy of their own can still update from it.
@@ -460,8 +463,7 @@ All notable changes to this project are documented here. The format follows
   again at once when the app is brought back or the network returns.
 - The app showed a days-old balance: the hourly balance look updated only the watch's own note, not the saved
   copy the app reads. Every readable look now refreshes that copy too (`balance_flow.check_once`).
-- Alerts and Cambridge One notices on a Slack-only install: they needed a Telegram token, so they were only
-  written to the log.
+- Alerts and Cambridge One notices on one kind of install were only written to the log; they are sent now.
 - Phone notifications were cut at 300 characters in the middle of a word, with no sign of it; Updates at 800 and a
   forwarded Moodle message at 1,500 the same way. A notification now carries the whole message as far as one push
   may (3,800 bytes), Updates keep 2,500 characters, and anything longer is cut where a word ends, with "…".
@@ -490,8 +492,8 @@ All notable changes to this project are documented here. The format follows
 - Two tests no longer fail by chance: Record today read the clock twice (it failed between 23:59 and 00:02; the
   screen now reads it once, `attendance_flow.view_today(now)`), and the Mark as done test gave the monitor's save
   too little time under load and hid why it failed.
-- `gpa.json` is changed under one lock (`gpa.lock`) by the Midterm Watch, Slack's GPA screen and the web app: a
-  mark typed while the watch saves is no longer lost.
+- `gpa.json` is changed under one lock (`gpa.lock`) by the Midterm Watch, the GPA screen and the web app: a mark
+  typed while the watch saves is no longer lost.
 - Web app: moving to another screen could leave it on its spinner until a reload (a notice that called
   itself). `tools.web_smoke` now clicks through every screen in a real browser and fails on any page error.
 - Finals Watch: a reading no longer undoes a switch made while it read (turning it off during a check could
@@ -500,25 +502,21 @@ All notable changes to this project are documented here. The format follows
 - A server error (HTTP 5xx) on the e-learning dashboard is no longer taken for an ended session: it is retried like
   any dropped connection, so it no longer ends in a false "portal sign-in" alert.
 - The 2-minute Moodle probe no longer crashes on an answer whose data is text instead of an object.
-- A Slack-only install now starts: with no Telegram id the Slack owner gets the owner's number; a bot that cannot
-  tell who you are says so before it stops (it used to exit silently).
-- Slack removes older copies only of the answers that are one living copy (portal answers, the timetable) — never
-  last week's attendance proof or another course's file with the same name; the message file is no longer locked
-  while Slack is asked (another process could take the lock and undo a save); a message Slack took is never
+- A bot that cannot tell who you are says so before it stops (it used to exit silently).
+- Only the older copies of answers that are one living copy (portal answers, the timetable) are removed — never
+  last week's attendance proof or another course's file with the same name; a message that was taken is never
   reported unsent, so never sent twice.
 - An announcement's kept pictures go when it leaves the remembered list.
 - A guest look-up the portal refuses (a wrong ID or password) ends in one message — why, with a picture of the
   portal's page, and 🔁 Try Again — instead of an empty "Guest session finished" panel.
-- Slack: a student ID typed is read as typed (Slack had made it a link); Show Original sends its picture with its
-  words and the post's whole page.
+- A student ID typed is read as typed; Show Original sends its picture with its words and the post's whole page.
 - A message whose sender was stopped half-way (the bot restarted, an update, a power cut) is no longer
   held back for up to a week: a claim taken before a send records its process and is confirmed once the
   message is out; one left by a process that is gone is taken over and the message goes out on the next
   tick. Lecture alerts, reminders, the noon digest and the check-in messages use it, through one shared
   claim code (`daily.claim_in`) instead of three copies.
-- When Telegram cannot be reached but the internet works, the doctor now says the network blocks
-  Telegram (some providers and routers do) and what to do — a hotspot to be sure, a VPN to fix it —
-  instead of "check the internet connection" followed by "All set."
+- When the chat service cannot be reached but the internet works, the doctor says the network blocks it and what
+  to do, instead of "check the internet connection" followed by "All set."
 - A `/check` past its 15-minute limit now ends the browser the check started as well; before, Chromium
   was left running and `/check` could wait on it for ever.
 - The bot and the monitor take turns writing `failsafe.json`, so one no longer writes back a copy
@@ -532,10 +530,9 @@ All notable changes to this project are documented here. The format follows
   them — instead of a cut-off title, and follow the list when a reminder is done.
 - 🔗 View Original Post no longer leaves the menu above its reply: the reply is the bottom screen, takes the
   previous menu out and has 🔙 Main Menu under it. A test now fails when a screen is sent around the menu.
-- Upcoming Tasks & Reminders shows each reminder whole: only its first line was listed, so a note
-  of several lines (a pasted announcement with its date, time and place) looked cut off. If ten long
-  reminders would not fit in one Telegram message, whole reminders are left off the end and the
-  screen says how many.
+- Upcoming Tasks & Reminders shows each reminder whole: only its first line was listed, so a note of several
+  lines (a pasted announcement with its date, time and place) looked cut off. If ten long reminders would not fit
+  in one message, whole reminders are left off the end and the screen says how many.
 - The bot reads Moodle in English whatever language you use there: dates and attendance choices were
   only understood in English, so an Arabic Moodle would have made it miss lectures. It asks for English
   in its own session (`?lang=en`); your own Moodle language is not touched.
@@ -632,9 +629,9 @@ All notable changes to this project are documented here. The format follows
 - The date line above the first message of each day and the 11:59 PM "Daily Recap" (and the
   next-morning catch-up): they filled the chat on quiet days. Only real news, lecture alerts and
   reminders are sent now.
-- The optional morning overview (`morning_summary_hour` in `schedule.json`): it was off by default,
-  listed online lectures only and duplicated the reminder an hour before each one. A `schedule.json`
-  that still has the line is told so on Telegram — delete the line.
+- The optional morning overview (`morning_summary_hour` in `schedule.json`): it was off by default, listed online
+  lectures only and duplicated the reminder an hour before each one. A `schedule.json` that still has the line is
+  told so — delete the line.
 - The Lecture Links screen and `/setlink`: a meeting link only matters on the lecture alert, which finds
   it in the course by itself.
 
@@ -695,8 +692,8 @@ First public release.
 - Deadline reminders 24 h and 1 h ahead, online-lecture alerts with a Join button, attendance check-in,
   and personal reminders.
 - Grades and GPA: transcript and balance on demand, a "grade needed" planner, and Finals Watch.
-- Microsoft sign-in (including 2FA) relayed to Telegram, a bot that restarts itself, and alerts when
-  something needs attention.
+- Microsoft sign-in (including 2FA) relayed to your phone, a bot that restarts itself, and alerts when something
+  needs attention.
 - Optional Cambridge One watching for English courses, with automatic sign-in when credentials are set.
 - A double-click installer (`install.bat`), a USB backup helper (`backup_usb.bat`), and `doctor`, which
   checks a setup.

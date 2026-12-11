@@ -161,7 +161,7 @@ FOLDER_LABELS = {LECTURES: "Lectures & Slides", ASSIGNMENTS: "Assignments & Proj
 
 
 def destination(path: Path) -> str | None:
-    """Where a saved file was filed, for the Telegram message:
+    """Where a saved file was filed, for its message in the app:
     '`Big Data/01_Lectures` (Lectures & Slides)'. None for a path
     outside the archive."""
     try:

@@ -1,7 +1,7 @@
-"""The registration portal: transcript, balance, study plan, registration plan, finals, guest look-up."""
+"""The registration portal: transcript, balance, study plan, registration plan, finals, guest look-up, the watches."""
 
 from support import (_FakePage, _guest_sem, _legacy_markdown_ok, _package, PLAN_CATEGORIES, _plan_html, _record,
-                     REGISTRATION_PLAN, _sample_plan, _sample_transcript)
+                     REGISTRATION_PLAN, _sample_transcript)
 
 import json
 import logging
@@ -14,7 +14,6 @@ from datetime import datetime
 from pathlib import Path
 
 import playwright.sync_api as _playwright_api
-from uninotifier import gpa
 from uninotifier import notifier
 from uninotifier import portal_pages
 
@@ -48,12 +47,6 @@ def test_portal_parsers():
     assert semesters[0]["courses"][0]["passed"] is None and semesters[2]["courses"][0]["passed"] is False
     assert semesters[2]["courses"][0]["repeated"] is True and semesters[3]["courses"] == []
     assert portal_pages.passed_hours(semesters) == 3 + 3 + 2, "88 + 74 + 95 (hours 3 + 3 + 2); a failed course adds nothing"
-    lines = "\n".join(portal_pages.transcript_lines(semesters))
-    assert "In Progress" in lines and "✅ *88*" in lines and "🔁 *35*" in lines and "average 76 · cumulative 71.3" in lines
-    assert lines.index("In Progress") < lines.index("Second semester 2025/2026"), "the semester in progress comes first"
-    assert "⏳ \u2068Algebra\u2069 · 3h" in lines, "an in-progress course shows ⏳, its name isolated from its neighbours"
-    assert "in progress_" not in lines and not lines.rstrip().endswith("_"), "no legend closes the blocks"
-    assert "Second semester 2024/2025" not in lines, "an empty semester is skipped"
     assert portal_pages.english_term("الفصل الصيفي 2023/2024 20233") == "Summer semester 2023/2024"
 
     text = "الرصيد الكلي 1250 مدين"
@@ -62,19 +55,7 @@ def test_portal_parsers():
                ["", "الفصل الثاني 2025/2026", "منتظم", "12", "د.أ0"]]]
     info = portal_pages.parse_balance(text, tables)
     assert info["total"] == 1250 and info["rows"][0] == ("First semester 2026/2027", 18.0, 1250.0)
-    out = portal_pages.balance_lines(info)
-    assert out[0] == "💰 *Total balance:* 1,250 JD — owed to the university (debit)", out
-    assert out[1] == "• First semester 2026/2027 · 18h · 1,250 JD" and "All other semesters: 0 JD" in out[-1]
     assert portal_pages.parse_balance("الرصيد الكلي 40.5 دائن", [])["total"] == -40.5
-    assert "in your favour" in portal_pages.balance_lines({"total": -40.5, "rows": []})[0]
-    assert "settled" in portal_pages.balance_lines({"total": 0.0, "rows": []})[0]
-
-    empty = [[["رمز المقرر", "اسم المقرر", "العلامة"], ["لا يوجد نتائج للمساقات المسجلة حاليا"]]]
-    out = portal_pages.results_lines({"term": "الفصل الأول 2026/2027", "text": "لا يوجد نتائج"}, empty)
-    assert out[0] == "ℹ️ No results are published yet for First semester 2026/2027."
-    full = [[["رمز المقرر", "اسم المقرر", "العلامة"], ["1", "Algebra", "80"]]]
-    out = portal_pages.results_lines({"term": "الفصل الأول 2026/2027", "text": ""}, full)
-    assert out[0] == "📅 *First semester 2026/2027*" and out[1] == "*Code | Course | Mark*" and out[2] == "1 | Algebra | 80"
     assert set(portal.SECTIONS) == {"grades", "transcript", "balance", "home", "registration"}
     assert all(s["path"].startswith("/faces/ui/pages/student/") for s in portal.SECTIONS.values())
 
@@ -139,7 +120,6 @@ def test_finals_watch():
         assert "*Hours in your record:* 12  (was 9" in summary and "Marks under 35 are recorded as 35" in summary
         assert "Linear Algebra (1) 35 → 70" in summary and "Database Systems 35 → 45" in summary
         assert "the portal's own field still shows 50" in summary
-        assert msgs[2]["rows"] == [[{"text": "📊 GPA & Grade Hub", "callback_data": "academic"}]]
         assert state["base"] == [50.0, 9.0], "the record before this term: what Grade Needed builds on"
         assert finals.evaluate(state, *results({"0101221": 70, "0135220": 45, "0101272": 33})) == []
 
@@ -189,45 +169,14 @@ def test_finals_watch():
             raise AssertionError("expected PortalError")
         assert finals.load() == before
 
-        status = finals.status_text(finals.load(), sch)
-        assert "Finals Watch" in status and "2027-01-04 to 2027-01-31" in status and "1 of 3" in status
+        kept = finals.load()
+        assert (kept["published"], kept["total"]) == (1, 3), "what the app's Finals Watch shows"
 
 
-def test_finals_commands_and_file_destination():
+def test_a_new_files_message_names_where_it_was_filed():
+    """Where a new file is filed is part of its message: the course folder and what kind of folder it is; the
+    personal folder and anything outside the archive are never named."""
     from uninotifier import archive
-    bot = _package("uninotifier.bot")
-    from uninotifier import finals
-
-    with tempfile.TemporaryDirectory() as tmp:
-        finals.STATE_FILE = Path(tmp) / "finals.json"
-        replies = []
-        orig = (bot.send_view, bot.edit_view, bot.portal.credentials)
-        bot.send_view = lambda text, rows: replies.append((text, rows))
-        bot.edit_view = lambda mid, text, rows: replies.append((f"edit:{mid}", text, rows))
-        bot.portal.credentials = lambda: ("u", "p")
-        try:
-            bot.handle_command("/finals")
-            assert "Finals Watch" in replies[-1][0] and "*Off*" in replies[-1][0]
-            assert [b["callback_data"] for row in replies[-1][1] for b in row] == ["finals:check", "finals:on", "academic", "menu"]
-            assert replies[-1][1][0][0]["text"] == "🔄 Check Grades Now" and "Background Checks" in replies[-1][1][1][0]["text"]
-            bot.handle_command("/finals on")
-            assert "*On*" in replies[-1][0] and finals.load()["enabled"] and finals.load()["last_check"] == 0
-            assert replies[-1][1][1][0]["callback_data"] == "finals:off"
-            bot.handle_finals("off", 5)                                   # a button edits its message
-            assert replies[-1][0] == "edit:5" and "*Off*" in replies[-1][1] and not finals.load()["enabled"]
-            bot.portal.credentials = lambda: None
-            bot.handle_command("/finals on")
-            assert "not configured" in replies[-1][0], "turning it on without a portal login explains .env"
-            bot.handle_command("/finals check")
-            assert "not configured" in replies[-1][0]
-        finally:
-            bot.send_view, bot.edit_view, bot.portal.credentials = orig
-        assert not bot._portal_lock.locked()
-        assert "finals" in {c for c, _ in bot.COMMANDS}
-        assert "finals:status" not in [b.get("callback_data") for row in bot.view_menu()[1] for b in row]
-        assert "finals:status" in [b.get("callback_data") for row in bot.view_academic()[1] for b in row], "nested in the hub"
-
-    # where a new file is filed is part of its Telegram message
     root = archive.ARCHIVE_ROOT
     assert archive.destination(root / "Big Data" / archive.LECTURES / "Chapter 1.pdf") == \
         "`Big Data/01_Lectures` (Lectures & Slides)"
@@ -237,21 +186,21 @@ def test_finals_commands_and_file_destination():
     assert archive.destination(Path("C:/Windows/x.txt")) is None and archive.destination(root / "Big Data") is None
 
 
-def test_finals_check_ends_on_the_grades_screen():
-    """Finals Watch is the one place for this term's grades: Check Grades Now shows progress in the
-    message that was pressed (no extra message), ends on the screen listing every course with its mark
-    or ⏳, announcements land first and the screen returns under them, and /grades and the old
-    "This Term's Grades" button lead here."""
-    from uninotifier import finals, portal
-    bot = _package("uninotifier.bot")
+def test_a_finals_check_tells_each_grade_and_why_it_could_not_read():
+    """A Finals Watch reading (the app's Check grades, or its own clock): the first one says it started, each grade
+    found is told once, kept in Updates as a grade (so the phone is told), the Grade Needed base and this term's
+    marks follow, and the portal lock is always given back. A reading that fails says why: at once when you asked,
+    now and then when it was automatic. The portal busy with your own sign-in is no failure: nothing is said."""
+    from uninotifier import feed, finals, portal
+    from uninotifier.bot import finals_flow, portal_flow
 
     def results(marks):
-        sems = _record()
         grades = portal.Result("grades", True, data={"results": [
             {"code": k, "name": "", "activity": "", "status": "", "mark": v, "passed": None} for k, v in marks.items()]})
-        return {"grades": grades, "transcript": portal.Result("transcript", True, figures={"cgpa": 50.0}, data={"semesters": sems})}
+        return {"grades": grades, "transcript": portal.Result("transcript", True, figures={"cgpa": 50.0},
+                                                              data={"semesters": _record()})}
 
-    shown, announced = [], []
+    told, kept, locked = [], [], []
     reading = {"marks": {}, "error": None}
 
     def fetch_many(sections, ask, **kwargs):
@@ -260,88 +209,52 @@ def test_finals_check_ends_on_the_grades_screen():
         return results(reading["marks"])
 
     with tempfile.TemporaryDirectory() as tmp:
-        keep = (finals.STATE_FILE, bot.send_view, bot.edit_view, bot.portal.fetch_many, bot.portal.credentials,
-                notifier.send_message, bot.api)
+        keep = (finals.STATE_FILE, portal.fetch_many, notifier.send_message, feed.record, portal_flow.lock_grades,
+                portal_flow.sync_base, portal_flow.sync_retakes)
         finals.STATE_FILE = Path(tmp) / "finals.json"
-        bot.api = lambda method, **data: True                            # the chat action of the worker
-        bot.send_view = lambda text, rows: shown.append(("send", None, text, rows))
-        bot.edit_view = lambda mid, text, rows: shown.append(("edit", mid, text, rows))
-        bot.portal.fetch_many, bot.portal.credentials = fetch_many, lambda: ("u", "p")
-        notifier.send_message = lambda token, chat, text, url=None, rows=None, **kw: announced.append(text) or True
+        portal.fetch_many = fetch_many
+        notifier.send_message = lambda text, picture=None: told.append(text) or True
+        feed.record = lambda kind, text, url=None, extra=None: kept.append((kind, text)) or True
+        portal_flow.lock_grades = lambda marks: locked.append(dict(marks))
+        portal_flow.sync_base = portal_flow.sync_retakes = lambda *a: None
 
-        def check(message_id=7):
-            shown.clear()
-            announced.clear()
-            assert bot._portal_lock.acquire(blocking=False)
-            bot.run_finals_check(True, message_id)                      # the worker, run in line
-            assert not bot._portal_lock.locked()
+        def check(manual=True):
+            told.clear()
+            kept.clear()
+            assert portal_flow._portal_lock.acquire(blocking=False)
+            finals_flow.run_finals_check(manual)
+            assert not portal_flow._portal_lock.locked(), "the lock is given back"
 
         try:
-            before = bot.finals_status_view()[0]
-            assert "not read yet" in before and "Check Grades Now" in before
-
-            # first reading: the "started" announcement, then the screen at the bottom — grades listed, none published
             check()
-            assert len(announced) == 1 and "Finals Watch" in announced[0]
-            kind, mid, text, rows = shown[-1]
-            assert kind == "send" and len(shown) == 1, "announcements landed first: the screen returns under them"
-            assert "0 of 3 published" in text and "not published yet" in text and "⏳ *1. Linear Algebra (1)*" in text and "Linear Algebra (1)" in text and "Term:" not in text and "While it's on" not in text
-            assert rows[0][0]["callback_data"] == "finals:check"
+            assert len(told) == 1 and "Finals Watch" in told[0] and "0 of 3" in told[0]
+            assert kept == [("grade", told[0])], "kept as a grade: the phone is told"
 
-            # a grade appears: announced, then the screen shows the mark
             reading["marks"] = {"0101221": 70}
             check()
-            assert announced and announced[0].startswith("🎓 *Grade Released*")
-            text = shown[-1][2]
-            assert "1 of 3 published" in text and "✅ *1. Linear Algebra (1)*" in text and "70 / 100 · passed" in text and "⏳ *2. Numerical Analysis (1)*" in text
-
-            # nothing new: no announcement, the screen is updated WHERE IT IS (the pressed message), nothing else is sent
+            assert told[0].startswith("🎓 *Grade Released*") and kept[0][0] == "grade"
+            assert locked[-1] == {"0101221": 70}, "Grade Needed takes the published mark"
             check()
-            assert announced == [] and len(shown) == 1 and shown[0][:2] == ("edit", 7), shown
-            assert "1 of 3 published" in shown[0][2] and "Last check" not in shown[0][2]
-            check(None)                                                 # typed (/grades): the screen goes to the bottom
-            assert shown[0][0] == "send" and "Finals Watch" in shown[0][2]
-            assert [c["code"] for c in finals.load()["courses"]] == ["0101221", "0101272", "0135220"]
-            assert _legacy_markdown_ok(shown[0][2])
+            assert told == [] and kept == [], "nothing new: nothing told"
 
-            # a failed reading: the message that was pressed says why and offers to retry
             reading["error"] = portal.PortalError("The portal refused the sign-in: Incorrect username or password.")
-            finals_state = finals.load()
-            finals_state["failure_notice"] = 0
-            finals.save(finals_state)
             check()
-            kind, mid, text, rows = shown[-1]
-            assert (kind, mid) == ("edit", 7) and "Incorrect username" in text
-            assert "finals:check" in [b["callback_data"] for row in rows for b in row if "callback_data" in b]
-            reading["error"] = None
+            assert len(told) == 1 and "couldn't read the portal" in told[0] and "Incorrect username" in told[0]
+            assert kept == [], "a failure is said, never kept as a grade"
+            check(manual=False)
+            assert told == [], "an automatic one says so only now and then"
+            state = finals.load()
+            state["failure_notice"] = 0
+            finals.save(state)
+            check(manual=False)
+            assert len(told) == 1
 
-            # the button shows progress in its own message (no new one), and /grades + the old button lead here
-            shown.clear()
-            keep_run, keep_handle = bot.finals_flow.run_finals_check, bot.finals_flow.handle_finals
-            started = []
-            bot.finals_flow.run_finals_check = lambda manual, message_id=None: (started.append((manual, message_id)),
-                                                                                  bot._portal_lock.release())
-            try:
-                bot.handle_finals("check", 9)
-                assert [s[:3] for s in shown] == [("edit", 9, "🏁 *Finals Watch*\n\n⏳ Reading your grades from the portal… usually about 10 seconds, up to a minute if the portal is slow")] and [b["callback_data"] for r in shown[0][3] for b in r] == ["cancel:finals:status", "cancel:menu"], shown
-                for _ in range(100):
-                    if started:
-                        break
-                    time.sleep(0.01)
-                assert started == [(True, 9)]
-                calls = []
-                bot.finals_flow.handle_finals = lambda arg, message_id=None: calls.append((arg, message_id))
-                bot.handle_command("/grades")
-                bot.handle_callback({"id": "g1", "data": "portal:grades", "message": {"message_id": 11}})
-                assert calls == [("check", None), ("check", 11)], calls
-                assert "grades" not in bot.PORTAL_COMMANDS and "Check Grades Now" in dict(bot.COMMANDS)["grades"]
-            finally:
-                bot.finals_flow.run_finals_check, bot.finals_flow.handle_finals = keep_run, keep_handle
+            reading["error"] = portal.PortalBusy("You are signed in yourself.")
+            check()
+            assert told == [], "your own sign-in comes first: nothing to say"
         finally:
-            (finals.STATE_FILE, bot.send_view, bot.edit_view, bot.portal.fetch_many, bot.portal.credentials,
-             notifier.send_message, bot.api) = keep
-            bot._portal_lock.acquire(blocking=False)
-            bot._portal_lock.release()
+            (finals.STATE_FILE, portal.fetch_many, notifier.send_message, feed.record, portal_flow.lock_grades,
+             portal_flow.sync_base, portal_flow.sync_retakes) = keep
 
 
 def test_a_plan_status_the_program_does_not_know_is_never_guessed():
@@ -356,25 +269,14 @@ def test_a_plan_status_the_program_does_not_know_is_never_guessed():
     plan = degreeplan.parse(_plan_html(categories))
     course = next(c for cat in plan["categories"] for c in cat["courses"] if c["code"] == "0900331")
     assert course["status"] == "other" and course["status_text"] == "معادلة"
-    assert degreeplan.unknown_statuses(plan) == [course]
-    assert degreeplan.unknown_statuses(degreeplan.parse(_plan_html(REGISTRATION_PLAN))) == []
     known = degreeplan.progress(degreeplan.parse(_plan_html(REGISTRATION_PLAN)))
     assert degreeplan.progress(plan) == known, "the figures are the portal's totals: the unknown word changes none"
-
-    summary = degreeplan.progress_lines(plan)
-    assert summary[-1].startswith("⚠️ 1 course with a status I do not know (") and "معادلة" in summary[-1]
-    assert not any("⚠️" in line for line in degreeplan.progress_lines(degreeplan.parse(_plan_html(REGISTRATION_PLAN))))
-    listed = [line.lstrip(degreeplan.LRM) for line in degreeplan.remaining_lines(plan)]
-    assert any(line.startswith("❔") and "أمن الشبكات" in line and "معادلة" in line for line in listed), listed
 
     advice = registration.advise(plan)
     entry = next(e for e in advice["entries"] if e["course"]["code"] == "0900331")
     assert entry["state"] == "blocked" and entry["reason"] == "status" and "معادلة" in entry["why"]
     for hours, _ in registration.options(advice):
         assert "0900331" not in [e["course"]["code"] for e in registration.propose(advice, hours)["entries"]], hours
-    assert registration.check(advice, ["0900331", "0900332"])["total"] == 3, "nor taken by a choice of your own"
-    held = "\n".join(registration.blocked_lines(advice))
-    assert "A status I do not know" in held and "معادلة" in held and _legacy_markdown_ok(held)
 
 
 def test_registration_plan():
@@ -382,8 +284,7 @@ def test_registration_plan():
     as passed, a failed course comes first, a course is held back until what comes before it is
     passed, training and the project wait for the final year, and the hours follow the term."""
     import inspect
-    from uninotifier import degreeplan, portal, registration
-    from uninotifier.bot import chat, registration_flow, portal_flow
+    from uninotifier import degreeplan, registration
 
     plan = degreeplan.parse(_plan_html(REGISTRATION_PLAN))
     by_code = {c["code"]: c for cat in plan["categories"] for c in cat["courses"]}
@@ -418,32 +319,6 @@ def test_registration_plan():
     all_open = registration.propose(advice, 18)
     assert all_open["total"] == 15 and all_open["short"], "never filled with a course that is not open"
     assert sum(1 for e in all_open["entries"] if e["kind"] == "elective") == 1, "an elective only up to the category's need"
-    text = "\n".join(registration.proposal_lines(advice, 18, "Second semester 2030/2031"))
-    assert "Only 15 hrs could be filled" in text and "if you pass" in text and "⚠️ needs 0900999" in text
-    assert "excellent CGPA" not in text, "15 hrs were filled: nothing above 18 to warn about"
-    held = registration.blocked_lines(advice)
-    assert held[1] == "7 hrs towards your plan · 4 courses"
-    at = held.index("🔗 *Another course comes first*")
-    assert "الخوارزميات" in held[at + 1] and held[at + 2].lstrip(degreeplan.LRM).strip().startswith("└ first:")
-    assert "هياكل البيانات" in held[at + 2], "what comes first is named under the course"
-    assert "🎓 *After 90 hrs passed* — you have 15 after this term" in held and "🏁 *Graduation term only*" in held
-    assert "_Each needs the department head's approval._" in held
-    listed = registration.open_lines(advice)
-    assert "🔁 *Retake first*" in listed and "🎯 *Major · Elective* — choose 3 hrs" in listed
-    assert not any("elective ·" in line for line in listed), "the heading says what they are: not repeated on every line"
-    assert "⛔ *Not yet* — 7 hrs · 4 courses" in registration.overview_lines(advice, "x")
-
-    # your own choice: the hours, and what the rules say
-    mine = registration.check(advice, ["0900212", "0900331", "0900332", "0900313"])
-    assert [e["course"]["code"] for e in mine["entries"]] == ["0900212", "0900331", "0900332"], "a held course cannot be chosen"
-    assert mine["total"] == 9 and mine["counted"] == 6
-    assert any("needs only 3 more hrs: 3 of these add nothing" in n for n in mine["notes"])
-    assert any("needs at least 12 hrs" in n for n in mine["notes"])
-    assert registration.check(advice, [])["notes"] == []
-    summer_choice = registration.check(registration.advise(plan, registration.SUMMER), [e["course"]["code"] for e in advice["entries"]])
-    assert summer_choice["total"] == 18 and any("12 hrs at the very most" in n for n in summer_choice["notes"])
-    for lines in (registration.overview_lines(advice, "Second semester 2030/2031"), registration.open_lines(advice)):
-        assert _legacy_markdown_ok("\n".join(lines))
 
     # the graduation term: everything left fits and nothing waits — military science opens, the choice is "all"
     last = [list(c) for c in REGISTRATION_PLAN]
@@ -455,74 +330,28 @@ def test_registration_plan():
     assert final["left"] == 7 and not final["senior"] and final["passed"] == 27, "under 90 hours passed in this small plan"
     assert not final["graduating"], "training and the project are still held back: not the last term yet"
     assert [h for h, _ in registration.options(final)] == [12], "the least a regular term takes is still offered"
-    summer = registration.advise(degreeplan.parse(_plan_html(last)), registration.SUMMER)
-    assert "12 only in your last term" in registration.allowed_line(summer)
     # with only military science left it is the last term: it opens, and the one choice is all of it
     done = [list(c) for c in last]
     done[1] = ["متطلبات تخصص (اجبارية)", 22, 22, 0, [("مجتازة", *c[1:]) for c in REGISTRATION_PLAN[1][4]]]
     end = registration.advise(degreeplan.parse(_plan_html(done)))
     assert end["left"] == 3 and end["graduating"] and end["entries"][0]["state"] == "open"
     assert registration.options(end) == [(3, "3 hrs · all that is left")]
-    end_summer = registration.advise(degreeplan.parse(_plan_html(done)), registration.SUMMER)
-    assert "12 now, as it is your last term" in registration.allowed_line(end_summer)
 
     # the terms, in order
     assert registration.next_term("First semester 2030/2031") == ("Second semester 2030/2031", registration.REGULAR)
     assert registration.next_term("Second semester 2030/2031") == ("Summer semester 2030/2031", registration.SUMMER)
     assert registration.next_term("Summer semester 2030/2031") == ("First semester 2031/2032", registration.REGULAR)
-    assert registration.other_term("Summer semester 2030/2031", registration.SUMMER)[0] == "First semester 2031/2032"
     assert registration.latest_term([{"term": "Second semester 2029/2030"}, {"term": "First semester 2030/2031"},
                                      {"term": "Summer semester 2029/2030"}]) == "First semester 2030/2031"
 
-    # the screens: from the saved transcript, never the portal; nothing here registers anything
-    keep = portal_flow.load_cached
-    try:
-        portal_flow.load_cached = lambda section: None
-        text, rows = registration_flow.view_home()
-        assert "open 📜 Transcript once" in text and rows[0][0]["callback_data"] == "portal:transcript"
-        result = portal.Result(section="transcript", found=True,
-                               data={"plan": plan, "semesters": [{"term": "First semester 2030/2031", "courses": []}]})
-        portal_flow.load_cached = lambda section: (result, 0.0)
-        registration_flow._kind = None
-        text, rows = registration_flow.view_home()
-        assert "Registration Plan* — Second semester 2030/2031" in text and "Left to take* — 22 hrs" in text
-        assert [b["callback_data"] for b in rows[0]] == ["reg:h:12", "reg:h:15", "reg:h:18", "reg:h:21"]
-        assert rows[1][0]["callback_data"] == "reg:pick" and [b["callback_data"] for b in rows[-2]] == ["reg:open", "reg:held"] and not any(b["callback_data"] == "reg:register" for r in rows for b in r)
-        assert rows[-1] == chat.RECORD_ROW and not any("reg:k:" in b["callback_data"] or b["callback_data"] == "portal:transcript" for r in rows for b in r)
-        assert "open with the portal's registration period" not in text and "Your plan as read" not in text and "Update My Plan" not in text
-        left = next(l for l in text.splitlines() if l.startswith("🏁 *Left to take*"))
-        assert "a term takes 12–18 hrs, 21 with an excellent CGPA or in your graduation term" in left, left        # one sentence, on that line
-        assert "📏" not in text and text.splitlines()[-1].startswith("✨ *Suggest my courses*"), text            # the hours are last
-        assert text.index("Left to take") < text.index("Open to you") < text.index("Not yet*") < text.index("Suggest my courses")
-        suggested, rows = registration_flow.view_screen("h:12")
-        assert "✨ *Suggested: 12 hrs*" in suggested and "*Total:* 12 hrs" in suggested and rows[0][0]["callback_data"] == "reg:pick"
-        assert [b["callback_data"] for b in rows[0]] == ["reg:pick", "reg:register"], "Register is where the courses are fixed"
-        # ✋ starts from the suggestion; a tap takes a course out or adds one; every open course is a button
-        picked, rows = registration_flow.view_screen("pick")
-        assert "*Total:* 12 hrs · 4 courses" in picked and len([r for r in rows if r[0]["callback_data"].startswith("reg:t:")]) == 6
-        assert rows[0][0]["text"].startswith("✅") and rows[-1] == registration_flow.HOME_ROW
-        assert "*Total:* 9 hrs · 3 courses" in registration_flow.view_screen("t:0900212")[0]
-        assert "*Total:* 12 hrs · 4 courses" in registration_flow.view_screen("t:0900331")[0]
-        assert "Nothing chosen yet." in registration_flow.view_screen("clear")[0]
-        assert "Nothing chosen yet." in registration_flow.view_screen("t:0900490")[0], "a held course is never chosen"
-        assert registration_flow.view_screen("held")[1] == [registration_flow.HOME_ROW]
-        assert all(len(b["callback_data"].encode()) <= 64 for r in rows for b in r)
-        old = {"categories": [dict(cat, courses=[{k: v for k, v in c.items() if k != "prereqs"} for c in cat["courses"]])
-                              for cat in plan["categories"]]}
-        result.data["plan"] = old
-        assert "open 📜 Transcript once" in registration_flow.view_home()[0], "a plan saved before prerequisites were read"
-    finally:
-        portal_flow.load_cached = keep
-        registration_flow._kind = None
-        registration_flow._chosen.clear()
-    source = inspect.getsource(registration) + inspect.getsource(registration_flow)
+    source = inspect.getsource(registration)
     assert "fetch" not in source and "playwright" not in source, "advice only: the portal is not touched"
 
 
 def test_study_plan_from_the_portal():
     """The degree's hours come from the student's own plan on the portal — any major, any plan year —
     never from a fixed number: what is required, passed, registered this term, failed and left."""
-    from uninotifier import degreeplan, transcript
+    from uninotifier import degreeplan
 
     plan = degreeplan.parse(_plan_html())
     assert [c["name"] for c in plan["categories"]] == [name for name, *_ in PLAN_CATEGORIES], "each category once"
@@ -542,59 +371,10 @@ def test_study_plan_from_the_portal():
     crowded = degreeplan.progress(degreeplan.parse(_plan_html(extra)))
     assert crowded["term"] == 12 and crowded["after"] == 10, "three electives registered, the category needs one more"
 
-    assert degreeplan.progress_lines(plan, retakes=1, repeated=3) == [
-        "📊 *Degree Plan:* 22 hrs", "✅ *Passed:* 6 hrs", "⏳ *This Term:* 6 hrs · 2 courses (1 retake)",
-        f"❌ *Failed, Must Retake:* {degreeplan.FSI}هياكل البيانات{degreeplan.PDI} (3h)",
-        "🔁 *Repeated Courses:* 3 (2 already retaken · 1 this term)",
-        "🏁 *Remaining:* 16 hrs · 10 after this term",
-        "📝 *Placement Exams:* all 2 exempt — nothing added to the plan"]
-    done = degreeplan.parse(_plan_html([("متطلبات الكلية (اجبارية)", 3, 3, 0, [("مجتازة", "0900401", "مقدمة", 3)])]))
-    assert degreeplan.progress_lines(done) == ["📊 *Degree Plan:* 3 hrs", "✅ *Passed:* 3 hrs", "🏁 *Remaining:* 0 hrs"]
-
     assert degreeplan.english("متطلبات تخصص (اختيارية)") == "Major · Elective"
     assert degreeplan.english("م. عائلة تخصص (اجبارية)") == "Major Family · Compulsory"
     assert degreeplan.english("متطلبات الكلية (اجبارية)") == "Faculty · Compulsory"
     assert degreeplan.english("متطلبات حرة") == "Free" and degreeplan.english("مساقات متقدمة (اجبارية)") == "مساقات متقدمة (اجبارية)"
-
-    text = "\n".join(degreeplan.remaining_lines(plan))
-    lines = [line.lstrip(degreeplan.LRM) for line in text.splitlines()]
-    # first what is still to take AFTER this term, then this term apart, then what this term completes
-    assert lines[:2] == ["📚 *Remaining Courses*", "🏁 *10 hrs* left after this term — 16 now, 6 of them this term"]
-    assert lines.index("📋 *Still to take after this term — 10 hrs*") < lines.index("⏳ *This Term — 6 hrs* (they count once passed)")
-    assert "*University · Compulsory* — 3 hrs" in lines and "*Major · Compulsory* — 7 hrs" in lines
-    block = lines[lines.index("*Major · Compulsory* — 7 hrs") + 1:][:3]
-    assert block[0].endswith("· 3h — failed: must retake") and "❌" in block[0] and "هياكل البيانات" in block[0]
-    assert "▫️" in block[1] and block[2].endswith("· 1h")
-    # the elective list this term covers offers nothing more: its other choices are not listed
-    assert lines[-1] == "✅ *Complete once this term is passed:* Major · Elective"
-    assert "الحوسبة السحابية" not in text and "تطوير الألعاب" not in text, "no choices for a list this term completes"
-    assert any("أمن الشبكات" in l and l.endswith("· Major · Elective") for l in lines), "this term's course names its list"
-    assert "مهارات الدراسة" not in text, "nothing that was passed"
-    # exempt in every exam: finished — nothing about them among what is left, no legend
-    assert not any("Placement" in l or "exempt" in l or "not taken yet" in l for l in lines), lines
-    assert [l.lstrip(degreeplan.LRM) for l in degreeplan.placement_lines(plan)[2:4]] == [
-        "✅ English — exempt (passed the exam)", "✅ Computer Skills — exempt (passed the exam)"]
-
-    # an elective list with something still to pick after this term says how many, and lists only the choices
-    pick = [list(c) for c in PLAN_CATEGORIES]
-    pick[1] = ["متطلبات تخصص (اختيارية)", 9, 3, 6, [("مجتازة", "0900201", "تصميم الواجهات", 3),
-                                                   ("قيد الدراسة", "0900202", "أمن الشبكات", 3),
-                                                   ("راسب", "0900203", "الحوسبة السحابية", 3),
-                                                   ("", "0900204", "تطوير الألعاب", 3)]]
-    listed = [l.lstrip(degreeplan.LRM) for l in degreeplan.remaining_lines(degreeplan.parse(_plan_html(pick)))]
-    at = listed.index("*Major · Elective* — 3 hrs: pick 1 course (3 hrs) from:")
-    assert listed[at + 1].endswith("· 3h — failed before (you can pick it again)") and "الحوسبة السحابية" in listed[at + 1]
-    assert "تطوير الألعاب" in listed[at + 2] and "أمن الشبكات" not in listed[at + 1] + listed[at + 2]
-    assert not any(l.startswith("✅ *Complete once") for l in listed)
-    assert degreeplan._pick(4, [{"hours": 3}, {"hours": 1}]) == "pick 4 hrs"
-
-    # no course this term: the head is what is left of the plan, and no "this term" part
-    idle = [list(c) for c in PLAN_CATEGORIES]
-    idle[0][4] = [("مجتازة", "0900101", "مهارات الدراسة", 3), ("", "0900102", "الكتابة الأكاديمية", 3), ("", "0900103", "العمل التطوعي", 3)]
-    idle[1][4] = [("مجتازة", "0900201", "تصميم الواجهات", 3), ("", "0900203", "الحوسبة السحابية", 3)]
-    listed = degreeplan.remaining_lines(degreeplan.parse(_plan_html(idle)))
-    assert listed[1] == "🏁 *16 hrs* left of 22" and "📋 *Still to take — 16 hrs*" in listed
-    assert not any("This Term" in l for l in listed)
 
     # one that was not passed is a course on top of the plan: its hours are said, apart from the degree's
     owed = [list(c) for c in PLAN_CATEGORIES]
@@ -604,189 +384,35 @@ def test_study_plan_from_the_portal():
     behind = degreeplan.parse(_plan_html(owed))
     assert degreeplan.progress(behind)["degree"] == 22, "the degree's hours stay the plan's"
     assert degreeplan.placement(behind) | {"courses": None} == {"courses": None, "extra": 9, "left": 6, "term": 3}
-    tail = degreeplan.progress_lines(behind)[-2:]
-    assert tail[0] == "🏁 *Remaining:* 16 hrs · 10 after this term · +6 remedial"
-    assert tail[1] == ("📝 *Placement Exams:* English ✅ course passed +3h · Computer Skills ⏳ course this term +3h · "
-                       "Arabic ▫️ course to take +3h — "
-                       "*+9 hrs on top of the plan*")
-    assert "(+9 placement = " in degreeplan.progress_lines(behind)[0]       # the plan's total, and what it really is with them
-    listed = [l.lstrip(degreeplan.LRM) for l in degreeplan.remaining_lines(behind)]
-    assert "📝 *Placement Exams* — +9 hrs on top of the plan, 6 still to pass" in listed
-    assert "✅ English · 3h — did not pass the exam, so took the course and passed it" in listed
-    assert "▫️ Arabic · 3h — did not pass the exam: the course is still to take" in listed
-    assert degreeplan.placement(done) is None and not any("Placement" in l for l in degreeplan.remaining_lines(done))
-    assert text.index("العمل التطوعي") < text.index("الكتابة الأكاديمية"), "what is still to take first, this term's after"
-    assert _legacy_markdown_ok(text) and len(text) < notifier.MESSAGE_LIMIT
+    assert degreeplan.placement(degreeplan.parse(_plan_html())) | {"courses": None} == \
+        {"courses": None, "extra": 0, "left": 0, "term": 0}, "exempt in every exam: nothing on top"
+    done = degreeplan.parse(_plan_html([("متطلبات الكلية (اجبارية)", 3, 3, 0, [("مجتازة", "0900401", "مقدمة", 3)])]))
+    assert degreeplan.placement(done) is None and degreeplan.progress(done)["remaining"] == 0
 
-    # the transcript's summary with the plan: the plan's own hours, not a number from schedule.json
+
+def test_a_course_taken_again_marks_its_old_attempt_replaced():
+    """The app's record (web/data.terms_of): the term in progress first, then the others; a failed course taken again
+    in a newer term has its old attempt marked replaced (the portal's own "repeated" column is honoured too), one
+    failed and not taken again is not; the marks already published fill in the term in progress only."""
+    from types import SimpleNamespace
+    from uninotifier.web import data
     sems = _sample_transcript()
-    figures = {"record_cgpa": 71.26, "cgpa": 71.3, "passed_hours": 8.0, "record_hours": 14.0}
-    summary = transcript.summary_lines(sems, figures, "Regular / Good Standing", remaining=124.0, plan=plan, retakes=1)
-    assert summary[:2] == ["🎓 *Cumulative GPA:* 71.26% (Portal display: 71.3%)", "📌 *Academic Status:* Regular / Good Standing"]
-    assert summary[2] == "" and summary[3] == "📊 *Degree Plan:* 22 hrs"
-    labels = [line.split(":*")[0].split("*")[-1] for line in summary[3:] if ":*" in line]
-    assert labels[:4] == ["Degree Plan", "Remaining", "Total Attempted Hours", "Passed"], labels     # the grid, read left to right
-    assert "📚 *Total Attempted Hours:* 14 hrs" in summary
-    assert "🏁 *Remaining:* 16 hrs · 10 after this term" in summary and not any("124" in line for line in summary)
-
-
-def test_transcript_layout():
-    """The transcript reads like a report: an executive summary (GPA, passed hours with what is in
-    progress or still to repeat, attempted hours, status — and for a guest the major and the hours
-    left), then the semester in progress first and every other semester with ✅ ❌ 🔁 marks."""
-    from uninotifier import transcript
-
-    sems = _sample_transcript()
-    state = transcript.standing(sems)
-    # Linear Algebra and Databases failed once but are being taken again (in progress, not "to repeat", their old
-    # attempts replaced); Data Structures failed and has not been retaken: that is what is still "to repeat"
-    assert state == {"passed": 8.0, "in_progress": 9.0, "to_repeat": 3.0, "retaken": 2, "courses_passed": 3}, state
-    figures = {"record_cgpa": 71.26, "cgpa": 71.3, "passed_hours": 8.0, "record_hours": 14.0}
-    lines = transcript.summary_lines(sems, figures, "Regular / Good Standing")
-    assert lines == [
-        "🎓 *Cumulative GPA:* 71.26% (Portal display: 71.3%)",
-        "⏱️ *Passed Hours:* 8 hrs",
-        "      └ ⏳ 9h in progress · ❌ 3h to repeat · 🔁 2 retaken",
-        "📚 *Total Attempted Hours:* 14 hrs",
-        "📌 *Academic Status:* Regular / Good Standing"], lines
-    # something failed and not taken again shows up as "to repeat"; zero parts are not listed
-    failed_only = [{"term": "T", "average": None, "cumulative": None, "courses": [
-        {"code": "1", "name": "X", "hours": 3, "mark": 40, "passed": False, "repeated": False},
-        {"code": "2", "name": "Y", "hours": 3, "mark": 80, "passed": True, "repeated": False}]}]
-    assert "      └ ❌ 3h to repeat" in transcript.summary_lines(failed_only, {"passed_hours": 3.0})
-    assert not any("└" in l for l in transcript.summary_lines(sems[1:2], {"passed_hours": 6.0}))
-    # a guest: the major first, the hours left after the status block
-    guest = transcript.summary_lines(sems, figures, None, major="نظم المعلومات", remaining=124.0)
-    assert guest[0].startswith("📘 *Major:*") and "نظم المعلومات" in guest[0] and guest[-1] == "🏁 *Remaining Hours:* 124 hrs"
-    assert transcript.summary_lines(sems, figures, None, remaining=-5.0)[-1] == "🏁 *Remaining Hours:* 0 hrs"
-    assert transcript.summary_lines([], {}) == []
-
-    text = "\n".join(transcript.blocks(sems))
-    order = [text.index(m) for m in ("In Progress", "Second semester 2025/2026", "First semester 2024/2025")]
-    assert order == sorted(order), "the semester in progress first"
-    assert text.startswith("📅 *First semester 2026/2027* · In Progress")
-    assert "📅 *Second semester 2025/2026* · average 76 · cumulative 71.3" in text
-    for fragment in ("✅ *88* ·", "✅ *74* ·", "🔁 *35* · \u2068جبر خطي (1)\u2069 · 3h", "🔁 *35* · \u2068قواعد البيانات\u2069 · 3h",
-                     "❌ *30* · \u2068تراكيب البيانات\u2069 · 3h", "✅ *95* ·"):
-        assert fragment in text, fragment       # Databases: failed, replaced by this term's retake (the portal did not flag it)
-    assert text.count("⏳ \u2068") == 3, "the three courses of the term in progress"
-    assert text.count("🔁 *") == 2 and text.count("❌ *") == 1
-    # an Arabic name cannot reorder its neighbours: every course line starts with a left-to-right mark, the name is isolated
-    for line in text.splitlines():
-        if "· 3h" in line or "· 2h" in line:
-            assert line.startswith("\u200e") and "\u2068" in line and "\u2069" in line, repr(line)
-    assert "Big\\_Data \\*2\\*" in text and _legacy_markdown_ok(text), "Markdown characters in a name are escaped"
-    assert "in progress_" not in text and transcript.blocks([]) == []        # no legend under the lists
-    # marks the results page already shows for the term in progress
-    published = "\n".join(transcript.blocks(sems, {"0135220": 74.0, "0101221": 40.0}))
-    assert "✅ *74* · \u2068قواعد البيانات\u2069" in published and "❌ *40* · \u2068جبر خطي (1)\u2069" in published
-    assert "🔁 *35*" in published, "a replaced attempt is still marked as such"
-    # a full record fits one message
-    many = sems * 3
-    assert len("\n".join(transcript.blocks(many))) < notifier.MESSAGE_LIMIT
-
-
-def test_portal_answer_is_one_message():
-    """A portal answer is ONE message (the screenshot with its caption); a balance holds everything
-    in it, only a transcript's semesters follow as a single text. No "retrieved" status message, no
-    "details" heading, and the hub it came from returns under the answer."""
-    from uninotifier import portal, maintenance
-    bot = _package("uninotifier.bot")
-
-    sems = _sample_transcript()
-    sent_files, sent_msgs, screens, edits, api_calls = [], [], [], [], []
-    keep = (bot.notifier.send_png_file, bot.notifier.send_message, bot.notifier.send_long_message, bot.send_view,
-            bot.edit_view, bot.api, bot.portal.fetch_many, bot.sync_base, bot.sync_retakes, bot.lock_grades,
-            bot.SWR_SECTIONS)
-    bot.SWR_SECTIONS = ()          # every request here reads afresh (test_portal_answers_from_the_saved_copy has the cache)
-    bot.notifier.send_png_file = lambda tok, chat, png, name, caption="", url=None, rows=None: (
-        sent_files.append((name, caption, rows)) or True)
-    bot.notifier.send_message = lambda tok, chat, text, url=None, rows=None: sent_msgs.append(("msg", text)) or True
-    bot.notifier.send_long_message = lambda tok, chat, text, url=None, rows=None: sent_msgs.append(("long", text)) or True
-    bot.send_view = lambda text, rows: screens.append(text) or {"message_id": 1}
-    bot.edit_view = lambda mid, text, rows: edits.append((mid, text, rows))
-    bot.api = lambda method, **d: api_calls.append(method) or True
-    bot.sync_base = bot.sync_retakes = lambda *a: None
-    bot.lock_grades = lambda *a: None
-
-    def reset():
-        sent_files.clear(); sent_msgs.clear(); screens.clear(); edits.clear()
-
-    try:
-        # a transcript: the summary in the caption of the screenshot, the semesters in one text message
-        transcript_result = portal.Result("transcript", True, b"png", [], {"record_cgpa": 71.26, "cgpa": 71.3, "passed_hours": 8.0,
-                                          "record_hours": 14.0, "base_cgpa": 70.0, "base_hours": 14.0},
-                                          [], [], {"semesters": sems, "status": "منتظم", "retakes": {}})
-        bot.send_portal_result(transcript_result)
-        assert len(sent_files) == 1 and sent_msgs == [], "a transcript is one message: its courses are a button away"
-        caption, rows = sent_files[0][1], sent_files[0][2]
-        assert caption.startswith("📜 *ZUJ Portal — Transcript*") and "⏱️ *Passed Hours:* 8 hrs" in caption
-        assert "      └ ⏳ 9h in progress · ❌ 3h to repeat · 🔁 2 retaken" in caption and "Total Attempted Hours" in caption \
-            and len(caption) < 1024
-        assert rows[0] == [{"text": "✅ Courses Taken", "callback_data": "rec:taken"}], "no plan was read: no Remaining Courses"
-        taken = bot.record_text("taken", sems, None)
-        assert taken.startswith("✅ *Courses Taken*\n\n📅 *First semester 2026/2027* · In Progress")
-        assert "details" not in taken and "Retrieved" not in taken and bot.record_text("left", sems, None) == ""
-
-        # a balance: everything in the one message
-        reset()
-        info = {"total": 1250.0, "rows": [("First semester 2026/2027", 18.0, 1250.0), ("Second semester 2025/2026", 12.0, 0.0)]}
-        balance = portal.Result("balance", True, b"png", [], {"balance": 1250.0}, [], portal_pages.balance_lines(info))
-        bot.send_portal_result(balance)
-        assert len(sent_files) == 1 and sent_msgs == [], "a balance is one message"
-        assert "Total balance:* 1,250 JD" in sent_files[0][1] and "First semester 2026/2027 · 18h · 1,250 JD" in sent_files[0][1]
-        # ... unless it cannot fit a caption: the total stays there, the rest follows once
-        reset()
-        long_rows = [(f"Semester {n}", 15.0, 100.0 + n) for n in range(60)]
-        big = portal.Result("balance", True, b"png", [], {"balance": 9.0}, [], portal_pages.balance_lines({"total": 9000.0, "rows": long_rows}))
-        bot.send_portal_result(big)
-        assert len(sent_files) == 1 and len(sent_files[0][1]) <= notifier.CAPTION_LIMIT and "Total balance" in sent_files[0][1]
-        assert [k for k, _ in sent_msgs] == ["long"] and "Semester 59" in sent_msgs[0][1] and "Total balance" not in sent_msgs[0][1]
-
-        # the request: a button's own message shows progress; a typed command shows none; the hub returns under the answer
-        bot.portal.fetch_many = lambda sections, ask: {"transcript": transcript_result}
-        for message_id in (5, None):
-            reset()
-            api_calls.clear()
-            assert bot._portal_lock.acquire(blocking=False)
-            bot.run_portal("transcript", message_id)
-            assert not bot._portal_lock.locked()
-            assert screens and screens[-1].startswith("📜 *Academic Record & Balance*"), screens
-            assert not any("retrieved" in t for t in screens) and len(screens) == 1, "no status message, just the hub"
-            if message_id:
-                assert [e[0] for e in edits] == [5] and "Reading your transcript from the portal" in edits[0][1] and [b["callback_data"] for r in edits[0][2] for b in r] == ["cancel:record", "cancel:menu"]
-            else:
-                assert edits == [] and screens == [screens[-1]], "typed: nothing but the answer and the hub"
-            assert "sendChatAction" in api_calls and len(sent_files) == 1
-
-        # a failure is said in the message that was pressed, with a way to retry; typed: as the menu itself
-        for exc in (portal.PortalError("The portal refused the sign-in."), RuntimeError("boom")):
-            for message_id in (5, None):
-                reset()
-                bot.portal.fetch_many = lambda sections, ask, exc=exc: (_ for _ in ()).throw(exc)
-                assert bot._portal_lock.acquire(blocking=False)
-                bot.run_portal("balance", message_id)
-                shown = edits[-1][1:] if message_id else (screens[-1], None)
-                assert shown[0].startswith("❌ *Tuition Balance*") and "refused" in shown[0] or "couldn't be read" in shown[0]
-                rows = edits[-1][2] if message_id else None
-                if rows:
-                    assert rows[0][0] == {"text": "🔄 Try Again", "callback_data": "portal:balance"}
-                assert sent_files == [] and not bot._portal_lock.locked()
-        # maintenance: the screenshot says why, and the hub returns under it
-        reset()
-        bot.portal.fetch_many = lambda sections, ask: (_ for _ in ()).throw(maintenance.PortalUnavailable(
-            "registration portal", "the sign-in page shows a maintenance notice", "قيد الصيانة", b"PNG"))
-        assert bot._portal_lock.acquire(blocking=False)
-        bot.run_portal("transcript", None)
-        assert len(sent_files) == 1 and sent_files[0][2] == [] and screens[-1].startswith("📜 *Academic Record & Balance*")
-    finally:
-        (bot.notifier.send_png_file, bot.notifier.send_message, bot.notifier.send_long_message, bot.send_view,
-         bot.edit_view, bot.api, bot.portal.fetch_many, bot.sync_base, bot.sync_retakes, bot.lock_grades,
-         bot.SWR_SECTIONS) = keep
+    names = SimpleNamespace(en={}, ar={}, ar_by_en={})
+    terms = data.terms_of(sems, names)
+    assert [t["in_progress"] for t in terms] == [True, False, False]
+    old = {c["code"]: c for c in terms[2]["courses"]}
+    assert old["0101221"]["repeated"] is True, "flagged by the portal, and taken again this term"
+    assert old["0142251"]["repeated"] is True, "Databases: this term's attempt has another code (the portal did not flag it)"
+    assert old["0112212"]["repeated"] is False, "Data Structures: failed and not taken again"
+    assert old["0420155"]["repeated"] is False
+    published = data.terms_of(sems, names, {"0135220": 74.0, "0142251": 99.0})
+    assert {c["code"]: c["mark"] for c in published[0]["courses"]}["0135220"] == 74.0
+    assert {c["code"]: c["mark"] for c in published[2]["courses"]}["0142251"] == 35, "only the term in progress"
 
 
 def test_portal():
-    bot = _package("uninotifier.bot")
+    """The registration portal is read on demand and by the bot's own watches, never by the scheduled check; its
+    pages' tables and figures; the sign-in comes from .env; a fresh read keeps Grade Needed in step."""
     monitor = _package("uninotifier.monitor")
     from uninotifier import portal
 
@@ -799,17 +425,13 @@ def test_portal():
            [["Code", "Name", "Hours"], ["1", "Databases", "3"]]]
     tables = portal_pages.clean_tables(raw)
     assert tables == [[["Course", "Mark"], ["Big Data", "85"]], [["Code", "Name", "Hours"], ["1", "Databases", "3"]]]
-    lines = portal_pages.table_lines(tables)
-    assert lines[0] == "*Course | Mark*" and lines[1] == "Big Data | 85"
-    assert "more rows" in portal_pages.table_lines(tables, limit=2)[-1]
-
     text = "الساعات المنجزة: 33\nالمعدل التراكمي 72.5\nالرصيد: -1,250.50"
     assert portal_pages.find_figures(text) == {"passed_hours": 33.0, "cgpa": 72.5, "balance": -1250.5}
     assert portal_pages.find_figures("Passed credit hours 45 | Cumulative GPA 68.4 | Balance 120") == {
         "passed_hours": 45.0, "cgpa": 68.4, "balance": 120.0}
     assert portal_pages.find_figures("nothing useful") == {}
 
-    # credentials: from .env, never asked for in chat
+    # credentials: from .env, never asked for
     with tempfile.TemporaryDirectory() as tmp:
         portal.ENV_FILE = Path(tmp) / ".env"
         saved_env = {k: os.environ.pop(k, None) for k in ("PORTAL_USERNAME", "PORTAL_PASSWORD")}
@@ -821,98 +443,29 @@ def test_portal():
             for k, v in saved_env.items():
                 if v is not None:
                     os.environ[k] = v
-    text = bot.portal_setup_text()
-    assert "PORTAL_USERNAME" in text and "PORTAL_PASSWORD" in text and "never send" in text
-    # it says when the portal is really contacted: Finals Watch and automatic check-in read it too
-    assert "Finals Watch" in text and "check-in" in text and "only contacted when you send" not in text, text
 
-    # the code request reads as a sentence, for a guest too
-    from uninotifier.bot import chat as chat_part, guest_flow, portal_flow
-    sent, keep = [], (chat_part.send_view, guest_flow.guest_send, portal_flow.PORTAL_WAIT_FOR_CODE)
-    chat_part.send_view = lambda text, rows: sent.append(text)
-    guest_flow.guest_send = lambda text, rows=None: sent.append(text)
-    portal_flow.PORTAL_WAIT_FOR_CODE = 0.01
-    try:
-        portal_flow.ask_portal_code(0, False)
-        portal_flow.ask_portal_code(0, False, for_guest=True)
-    finally:
-        chat_part.send_view, guest_flow.guest_send, portal_flow.PORTAL_WAIT_FOR_CODE = keep
-    assert "sent you a verification code. Reply here with it." in sent[0], sent[0]
-    assert "sent the student a verification code. Ask them for it and reply here with it." in sent[1], sent[1]
-
-    # the portal's verification code is relayed through the chat
-    replies = []
-    orig = bot.send_view
-    bot.send_view = lambda text, rows: replies.append(text)
-    try:
-        assert not bot.handle_portal_code("123456"), "nothing is waiting for a code"
-        import queue
-        bot._portal_code = waiting = queue.Queue()
-        assert not bot.handle_portal_code("what is this")
-        assert bot.handle_portal_code("481 516") and waiting.get_nowait() == "481516"
-        assert "Code received" in replies[-1]
-    finally:
-        bot.send_view, bot._portal_code = orig, None
-
-    # results: screenshot + figures + the full text; the transcript offers "use in /gpa"
-    sent_files, sent_msgs = [], []
-    orig = (bot.notifier.send_png_file, bot.notifier.send_message, bot.notifier.send_long_message)
-    bot.notifier.send_png_file = lambda tok, chat, png, name, caption="", url=None, rows=None: (
-        sent_files.append((name, caption, rows)) or True)
-    bot.notifier.send_message = lambda tok, chat, text, url=None, rows=None: sent_msgs.append((text, rows)) or True
-    bot.notifier.send_long_message = lambda tok, chat, text, url=None, rows=None: sent_msgs.append((text, rows)) or True
-    try:
-        from uninotifier import gpa
+    # a fresh read, under the hood: the Grade Needed base and this term's retakes follow the portal; a record that
+    # could not be read clears nothing
+    from uninotifier import gpa
+    from uninotifier.bot import portal_flow
+    with tempfile.TemporaryDirectory() as tmp:
         keep_gpa = gpa.STATE_FILE
-        gpa_tmp = tempfile.TemporaryDirectory()
-        gpa.STATE_FILE = Path(gpa_tmp.name) / "gpa.json"
-        gpa.save({**gpa.load(), "courses": {"Linear Algebra (1)": gpa.new_course(), "Big Data": gpa.new_course()}})
-        bot.send_portal_result(portal.Result("transcript", True, b"png", tables,
-                                             {"passed_hours": 33.0, "cgpa": 72.5, "record_hours": 36.0, "record_cgpa": 71.25,
-                                              "base_cgpa": 71.25, "base_hours": 36.0}, [], [],
-                                             {"status": "منتظم", "retakes": {"0101221": 35.0}}))
-        name, caption, rows = sent_files[-1]
-        assert name == "ZUJ Portal - Transcript.png"
-        assert "🎓 *Cumulative GPA:* 71.25% (Portal display: 72.5%)" in caption, caption
-        assert "⏱️ *Passed Hours:* 33 hrs" in caption and "📌 *Academic Status:* Regular / Good Standing" in caption
-        assert "📚 *Total Attempted Hours:* 36 hrs" in caption
-        assert "🏁 *Remaining Hours:* 99 hrs" in caption, "your own transcript shows the hours left too (132 − 33 passed)"
-        body = caption.split("Retrieved")[0]        # without the clock (small print at the bottom): "6:18:35 PM" holds a 35
-        for internal in ("35", "attempted", "synced", "record"):
-            assert internal not in body, (internal, caption)
-        assert rows == [[{"text": "🏛️ Open Registration Portal ↗️", "url": portal.LOGIN_URL}], bot.RECORD_ROW],             "the portal link, and the way back on the answer itself"
-        # under the hood: the 66-hour-style base and the retake are synced silently
-        assert (gpa.load()["cgpa"], gpa.load()["passed_hours"], gpa.load()["base_source"]) == (71.25, 36.0, "portal")
-        la = gpa.load()["courses"]["Linear Algebra (1)"]
-        assert (la["retake"], la["old_grade"], la["retake_source"]) == (True, 35.0, "portal")
-        assert not gpa.load()["courses"]["Big Data"]["retake"]
-        # a transcript whose record couldn't be read leaves the retakes alone
-        bot.send_portal_result(portal.Result("transcript", True, None, [], {"passed_hours": 33.0}))
-        assert gpa.load()["courses"]["Linear Algebra (1)"]["retake"], "no retake data: nothing cleared"
-        gpa.STATE_FILE = keep_gpa
-        gpa_tmp.cleanup()
-        assert any("Big Data | 85" in m[0] for m in sent_msgs), sent_msgs
-        bot.send_portal_result(portal.Result("grades", False, b"png", [], {}, ["Home", "Student Services"]))
-        assert "couldn't find the Grades page" in sent_files[-1][1] and "Student Services" in sent_files[-1][1]
-        bot.send_portal_result(portal.Result("balance", True, None, [], {"balance": 120.0}, [],
-                                             ["💰 *Total balance:* 120 JD — owed", "• First semester 2026/2027 · 120 JD"]))
-        assert "Total balance:* 120" in sent_msgs[-1][0] and "• First semester 2026/2027 · 120 JD" in sent_msgs[-1][0],             "no screenshot: the caption, with the details in it, goes out as ONE text message"
-        bot.send_portal_result(portal.Result("transcript", True, b"png", [], {"passed_hours": 63.0, "cgpa": 71.3, "record_hours": 72.0, "record_cgpa": 71.26}, [],
-                                             ["📅 *First semester 2026/2027*"]))
-        assert "⏱️ *Passed Hours:* 63 hrs" in sent_files[-1][1], sent_files[-1][1]
-    finally:
-        bot.notifier.send_png_file, bot.notifier.send_message, bot.notifier.send_long_message = orig
-
-    # no credentials: the bot explains .env and does not start a request
-    replies = []
-    orig = (bot.send_view, portal.credentials)
-    bot.send_view = lambda text, rows: replies.append(text)
-    portal.credentials = lambda: None
-    try:
-        assert bot.start_portal("grades") and "not configured" in replies[-1]
-    finally:
-        bot.send_view, portal.credentials = orig
-    assert not bot._portal_lock.locked()
+        gpa.STATE_FILE = Path(tmp) / "gpa.json"
+        try:
+            gpa.save({**gpa.load(), "courses": {"Linear Algebra (1)": gpa.new_course(), "Big Data": gpa.new_course()}})
+            portal_flow.apply_syncs(portal.Result("transcript", True, b"png", tables,
+                                                  {"passed_hours": 33.0, "cgpa": 72.5, "record_hours": 36.0,
+                                                   "record_cgpa": 71.25, "base_cgpa": 71.25, "base_hours": 36.0},
+                                                  data={"status": "منتظم", "retakes": {"0101221": 35.0}}))
+            assert (gpa.load()["cgpa"], gpa.load()["passed_hours"], gpa.load()["base_source"]) == (71.25, 36.0, "portal")
+            la = gpa.load()["courses"]["Linear Algebra (1)"]
+            assert (la["retake"], la["old_grade"], la["retake_source"]) == (True, 35.0, "portal")
+            assert not gpa.load()["courses"]["Big Data"]["retake"]
+            portal_flow.apply_syncs(portal.Result("transcript", True, None, [], {"passed_hours": 33.0}))
+            assert gpa.load()["courses"]["Linear Algebra (1)"]["retake"], "no retake data: nothing cleared"
+        finally:
+            gpa.STATE_FILE = keep_gpa
+    assert not portal_flow._portal_lock.locked()
 
 
 def test_maintenance_and_finals_pause():
@@ -922,7 +475,6 @@ def test_maintenance_and_finals_pause():
     pauses itself once every grade is published."""
     from datetime import timedelta
 
-    bot = _package("uninotifier.bot")
     from uninotifier import finals
     from uninotifier import maintenance
     monitor = _package("uninotifier.monitor")
@@ -1014,19 +566,22 @@ def test_maintenance_and_finals_pause():
                 assert raised.site == "registration portal" and raised.phrase == "Service Unavailable"
 
             # monitor.run: maintenance ends cleanly (exit 0) with the screenshot; then "back to normal"
-            keep = {k: getattr(monitor, k) for k in ("DATA_FILE", "USERNAME", "PASSWORD", "BOT_TOKEN", "CHAT_ID",
-                                                     "run_scan", "send_schedule_messages", "mfa_allowed",
-                                                     "send_telegram", "SCAN_RETRY_SECONDS")}
-            keep_png, keep_summary = monitor.notifier.send_png_file, dict(monitor.SUMMARY)
+            keep = {k: getattr(monitor, k) for k in ("DATA_FILE", "USERNAME", "PASSWORD", "run_scan",
+                                                     "send_schedule_messages", "mfa_allowed", "send",
+                                                     "SCAN_RETRY_SECONDS")}
+            keep_summary = dict(monitor.SUMMARY)
             monitor.DATA_FILE = Path(tmp) / "saved_items.json"
-            monitor.USERNAME = monitor.PASSWORD = monitor.BOT_TOKEN = monitor.CHAT_ID = "x"
+            monitor.USERNAME = monitor.PASSWORD = "x"
             monitor.send_schedule_messages = lambda saved: None
             monitor.mfa_allowed = lambda saved: False
             monitor.SCAN_RETRY_SECONDS = (0, 0)
             pngs, texts, scans = [], [], []
-            monitor.notifier.send_png_file = lambda token, chat, png, name, caption="", url=None, rows=None: \
-                pngs.append((name, caption)) or True
-            monitor.send_telegram = lambda text, url=None, kind="other": texts.append(text) or True
+            def sent(text, url=None, kind="other", picture=None):
+                texts.append(text)
+                if picture:
+                    pngs.append((picture, text))
+                return True
+            monitor.send = sent
             course = {"1": {"name": "20261-Big Data-AllSec-3-", "url": "https://x/c"}}
             item = {"1-1": {"name": "Lecture 1", "type": "label", "course": "20261-Big Data-AllSec-3-", "cmid": "1",
                             "url": "https://x/mod/label/view.php?id=1", "hash": "h"}}
@@ -1054,7 +609,7 @@ def test_maintenance_and_finals_pause():
                 monitor.run_scan = failing(maintenance.PortalUnavailable(
                     "e-learning portal", "the session was refused", "Under Maintenance", b"PNG"))
                 assert exit_code() == 0 and len(scans) == 1, "no crash, and no pointless retries"
-                assert pngs[-1][0] == "maintenance_snapshot.png" and "Under maintenance" in pngs[-1][1]
+                assert pngs[-1][0] == b"PNG" and "Under maintenance" in pngs[-1][1]
                 assert "tell you when it's back" in pngs[-1][1] and monitor.SUMMARY["maintenance"] == "Under Maintenance"
                 after = json.loads(monitor.DATA_FILE.read_text(encoding="utf-8"))
                 assert after["content"] == before["content"] and after["courses"] == before["courses"], "state untouched"
@@ -1084,30 +639,22 @@ def test_maintenance_and_finals_pause():
             finally:
                 for k, v in keep.items():
                     setattr(monitor, k, v)
-                monitor.notifier.send_png_file = keep_png
                 monitor.SUMMARY.clear()
                 monitor.SUMMARY.update(keep_summary)
 
-            # the bot: an on-demand portal request that meets maintenance
-            sent_png, views = [], []
-            orig = (bot.portal.fetch_many, bot.notifier.send_png_file, bot.send_view, bot.edit_view, bot.load_last_run)
-            bot.portal.fetch_many = lambda sections, ask: (_ for _ in ()).throw(maintenance.PortalUnavailable(
-                "registration portal", "the sign-in page shows a maintenance notice", "قيد الصيانة", b"PNG"))
-            bot.notifier.send_png_file = lambda token, chat, png, name, caption="", url=None, rows=None: \
-                sent_png.append(caption) or True
-            bot.send_view = lambda text, rows: views.append(text) or {"message_id": 1}
-            bot.edit_view = lambda message_id, text, rows: views.append(text)
+            # the bot: a read of yours that meets maintenance says why, with the portal's own page
+            from uninotifier.bot import portal_flow
+            told, keep_send = [], notifier.send_message
+            notifier.send_message = lambda text, picture=None: told.append((text, picture)) or True
             try:
-                assert bot._portal_lock.acquire(blocking=False)
-                bot.run_portal("grades", None)
-                assert "Registration portal" in sent_png[-1] and "Under maintenance" in sent_png[-1]
-                assert sent_png[-1].startswith("⚠️ *تعذر الدخول للبوابة") and "Try again" in sent_png[-1]
-                assert views[-1].startswith("📊 *GPA & Grade Hub*") and not bot._portal_lock.locked(),                     "the screenshot says why; the hub it came from returns under it (no extra status message)"
-                assert not any("retrieved" in v or "maintenance." in v for v in views)
-                bot.load_last_run = lambda: {"finished": time.time() - 60, "ok": False, "maintenance": "Under Maintenance"}
-                assert bot.monitor_status().startswith("🛠️ *Portal under maintenance*")
+                portal_flow.send_unavailable(maintenance.PortalUnavailable(
+                    "registration portal", "the sign-in page shows a maintenance notice", "قيد الصيانة", b"PNG"),
+                    "Try again later.")
+                text, picture = told[-1]
+                assert picture == b"PNG" and "Registration portal" in text and "Under maintenance" in text
+                assert text.startswith("⚠️ *تعذر الدخول للبوابة") and "Try again" in text
             finally:
-                (bot.portal.fetch_many, bot.notifier.send_png_file, bot.send_view, bot.edit_view, bot.load_last_run) = orig
+                notifier.send_message = keep_send
         finally:
             maintenance.SNAPSHOT = keep_snapshot
             logging.disable(logging.INFO)
@@ -1121,7 +668,7 @@ def test_maintenance_and_finals_pause():
         def evaluate(state, grades, transcript):
             state.update(term="First semester 2026/2027", published=published["n"], total=3,
                          complete=published["n"] == 3)
-            return [{"text": "🎓 *Grade Released*", "rows": []}]
+            return [{"text": "🎓 *Grade Released*"}]
         finals.evaluate = evaluate
         try:
             today = date.today()
@@ -1133,12 +680,11 @@ def test_maintenance_and_finals_pause():
             published["n"] = 3
             msgs, state = finals.check(lambda sections: {"transcript": None}, state, sch)
             assert [m["text"].splitlines()[0] for m in msgs] == ["🎓 *Grade Released*", "⏸️ *Finals Watch Paused*"]
-            assert msgs[-1]["rows"][0][0]["callback_data"] == "finals:on"
             assert not finals.active(state=finals.load(), sch=sch) and not finals.due(state=finals.load(), sch=sch)
-            assert "paused automatically" in finals.status_text(finals.load(), sch)
+            assert "switch Finals Watch on again in the app" in msgs[-1]["text"]
             msgs, _ = finals.check(lambda sections: {"transcript": None}, finals.load(), sch)
             assert len(msgs) == 1, "a manual check while paused doesn't announce the pause again"
-            # /finals on resumes; the next complete reading pauses again
+            # switched on again in the app, it resumes; the next complete reading pauses again
             state = finals.load()
             state["enabled"] = True
             assert finals.active(state=state, sch=sch)
@@ -1168,7 +714,7 @@ def test_guest_lookup():
                                            ("0112220", "برمجة كينونية", 3, 75)], 43),
     ]
     result = portal.Result("transcript", True, None, [], {"passed_hours": 6.0, "cgpa": 52.0, "record_cgpa": 52.33,
-                                                          "record_hours": 15.0}, [], [],
+                                                          "record_hours": 15.0}, [],
                            {"semesters": semesters, "status": "منتظم"})
     text = guest.build_report("202400001", result)
     assert "Cumulative GPA:       52.33%  (the portal shows 52%)" in text and "Passed credit hours:  6" in text
@@ -1200,8 +746,7 @@ def test_guest_summary_and_target_math():
     """The guest's major comes from the financial page's column (nothing else of that page is used), the
     hours left from `degree_hours` when the plan is known (never invented), and the target calculator
     follows the university's rules and agrees with the existing planner for the term in progress."""
-    from uninotifier import guest, portal
-    bot = _package("uninotifier.bot")
+    from uninotifier import guest
 
     # --- the major
     table = [["", "الفصل الدراسي", "الحالة", "التخصص", "عدد الساعات", "الرصيد"],
@@ -1247,234 +792,6 @@ def test_guest_summary_and_target_math():
     assert not nothing["in_progress"] and nothing["term_hours"] == 18 and abs(nothing["rows"][0][2] - (70 * 21 - 180) / 18) < 1e-9
     assert [guest.trajectory(done, t)["rows"][0][3] for t in (5, 40, 70, 100)] == ["secured", "pass", "ok", "out"]
     assert guest.trajectory([], 80)["rows"][0][2] == 80, "no record yet: the target itself"
-
-    # --- the summary carries the hours left only when the plan's size is known
-    results = {"transcript": portal.Result("transcript", True, b"PNG", [], {"passed_hours": 33.0, "cgpa": 60.0},
-                                           [], [], {"semesters": semesters, "status": "منتظم"}),
-               "balance": portal.Result("balance", True, b"PNG", [table], {}, [], [])}
-    captions, texts = [], []
-    keep = (bot.api, bot.notifier.upload, schedule.load_schedule)
-    bot.api = lambda method, **d: texts.append(d.get("text", "")) or {"message_id": 1}
-    bot.notifier.upload = lambda token, method, data, field, name, payload: captions.append(data["caption"]) or {"message_id": 2}
-    bot._guest.clear()
-    try:
-        schedule.load_schedule = lambda: {"days": {}}
-        bot.send_guest_results("2024", results)
-        assert "Remaining Hours" not in captions[-1] and "📘 *Major:*" in captions[-1]
-        schedule.load_schedule = lambda: {"days": {}, "degree_hours": 132}
-        bot.send_guest_results("2024", results)
-        assert "🏁 *Remaining Hours:* 99 hrs" in captions[-1], captions[-1]
-        assert captions[-1].index("📘 *Major:*") < captions[-1].index("🎓 *Cumulative GPA:*") < captions[-1].index("🏁 *Remaining Hours:*")
-        assert bot._guest["record"]["figures"]["passed_hours"] == 33.0
-        # the financial page is only for the major: a page that failed to load simply leaves it out
-        results["balance"] = portal.Result("balance", False)
-        bot.send_guest_results("2024", results)
-        assert "📘 *Major:*" not in captions[-1]
-    finally:
-        bot.api, bot.notifier.upload, schedule.load_schedule = keep
-        bot._guest.clear()
-
-
-def test_a_guest_sign_in_that_fails_says_so_with_the_portals_own_page():
-    """A wrong student ID or password: ONE message says the look-up stopped and why, with a picture of the portal's
-    page (its own words), 🔁 Try Again and the way back — the "Signing in…" line goes, and no "Guest session finished"
-    panel follows (there was no session to sign out of)."""
-    import importlib
-    bot = _package("uninotifier.bot")
-    guest_flow = importlib.import_module("uninotifier.bot.guest_flow")
-    from uninotifier import portal
-    calls, pictures = [], []
-
-    def fake_api(method, **data):
-        calls.append((method, data))
-        return {"message_id": 300 + len(calls)} if method == "sendMessage" else True
-
-    def refused(sections, ask_code, creds=None, keep_debug=True):
-        error = portal.PortalError("The portal refused the sign-in: Incorrect username or password.")
-        error.png = b"PNG-LOGIN-PAGE"
-        raise error
-
-    keep = (bot.api, bot.send_view, bot.portal.fetch_many, bot.notifier.send_png_file)
-    bot.api, bot.portal.fetch_many = fake_api, refused
-    bot.send_view = lambda text, rows: calls.append(("view", {"text": text, "rows": rows})) or {"message_id": 1}
-    bot.notifier.send_png_file = lambda token, chat_id, png, name, caption="", url=None, rows=None: \
-        pictures.append((png, caption, rows)) or True
-    try:
-        assert portal.PortalError("x").png is None
-        guest_flow._guest.clear()
-        guest_flow._guest.update(step="running", user="209900002", messages=[])
-        assert bot._portal_lock.acquire(blocking=False)
-        guest_flow.run_guest("209900002", "wrong")
-        at = next(n for n, (m, d) in enumerate(calls) if m == "sendMessage" and "Signing in" in d["text"])
-        signing = calls[at][1]
-        assert ("deleteMessage", {"chat_id": bot.CHAT_ID, "message_id": 301 + at}) in calls, "the Signing in… line goes"
-        assert len(pictures) == 1 and pictures[0][0] == b"PNG-LOGIN-PAGE", pictures
-        png, caption, rows = pictures[0]
-        assert caption.startswith("❌ *Guest look-up stopped*") and "Incorrect username or password" in caption
-        assert rows[0] == [{"text": "🔁 Try Again", "callback_data": "guest:start"}] and rows[-1] == bot.RECORD_ROW
-        texts = [d.get("text", "") for m, d in calls if m in ("sendMessage", "view")]
-        assert not any("Guest session finished" in t for t in texts), "no session panel after a failed sign-in"
-        assert guest_flow._guest == {} and not bot._portal_lock.locked()
-        assert signing["text"].startswith("👤 Signing in as")
-        # no picture (the portal could not be reached at all): the same message as text
-        calls.clear()
-        pictures.clear()
-        bot.portal.fetch_many = lambda *a, **k: (_ for _ in ()).throw(portal.PortalError("No verification code arrived in time."))
-        guest_flow._guest.update(step="running", user="209900002", messages=[])
-        assert bot._portal_lock.acquire(blocking=False)
-        guest_flow.run_guest("209900002", "pw")
-        view = [d for m, d in calls if m == "view"]
-        assert pictures == [] and view and "No verification code" in view[-1]["text"] and view[-1]["rows"][0][0]["text"] == "🔁 Try Again"
-    finally:
-        bot.api, bot.send_view, bot.portal.fetch_many, bot.notifier.send_png_file = keep
-        guest_flow._guest.clear()
-        if bot._portal_lock.locked():
-            bot._portal_lock.release()
-
-
-def test_guest_lookup_in_telegram():
-    """/guest: student ID, then the password (deleted from the chat at once), their
-    verification code relayed, their record sent one message after another — and none
-    of the owner's data touched; 🚪 Sign Out removes it all from the chat."""
-    bot = _package("uninotifier.bot")
-    from uninotifier import portal
-
-    semesters = [_guest_sem("First semester 2026/2027", [("0101221", "جبر خطي (1)", 3, None)]),
-                 _guest_sem("First semester 2025/2026", [("0101221", "جبر خطي (1)", 3, 40),
-                                                          ("0135323", "تنقيب البيانات", 3, 72)], 56)]
-    results = {
-        "transcript": portal.Result("transcript", True, b"PNG", [], {"passed_hours": 3.0, "cgpa": 56.0,
-                                                                     "base_cgpa": 56.0, "base_hours": 6.0},
-                                    [], [], {"semesters": semesters, "status": "منتظم", "retakes": {"0101221": 40.0}}),
-        "grades": portal.Result("grades", True, b"PNG", [], {}, [], ["ℹ️ No results are published yet."]),
-        "balance": portal.Result("balance", True, b"PNG-FINANCE", [[
-            ["", "الفصل الدراسي", "الحالة", "التخصص", "عدد الساعات", "الرصيد"],
-            ["", "الفصل الأول 2026/2027", "منتظم", "نظم المعلومات", "18", "د.أ1250"]]],
-            {"balance": 1250.0}, [], ["💰 *Total balance:* 1,250 JD — owed to the university (debit)"]),
-    }
-    calls, files, fetched, threads, markups = [], [], [], [], []
-
-    def fake_api(method, **data):
-        calls.append((method, data))
-        return {"message_id": 100 + len(calls)} if method == "sendMessage" else True
-
-    class Inline:                                    # run the worker in this thread
-        def __init__(self, target, args=(), daemon=None):
-            self.target, self.args = target, args
-
-        def start(self):
-            threads.append(1)
-            self.target(*self.args)
-    gpa_before = gpa.STATE_FILE.read_text(encoding="utf-8") if gpa.STATE_FILE.exists() else None
-    keep = (bot.api, bot.send_view, bot.notifier.upload, bot.portal.fetch_many, bot.threading.Thread)
-    bot.api = fake_api
-    bot.send_view = lambda text, rows: calls.append(("view", {"text": text})) or {"message_id": 1}
-    bot.notifier.upload = lambda token, method, data, field, name, payload: files.append((name, data["caption"])) \
-        or markups.append(json.loads(data["reply_markup"])["inline_keyboard"]) or {"message_id": 500 + len(files)}
-
-    def fake_fetch(sections, ask_code, creds=None, keep_debug=True):
-        fetched.append((sections, creds, keep_debug))
-        return results
-    bot.portal.fetch_many = fake_fetch
-    bot.threading.Thread = Inline
-    try:
-        bot.handle_command("/guest", 10)
-        assert bot._guest["step"] == "user" and "student ID" in calls[-1][1]["text"]
-        bot.handle_command("not an id!", 11)
-        assert "doesn't look like a student ID" in calls[-1][1]["text"] and bot._guest["step"] == "user"
-        bot.handle_command("202400001", 12)
-        assert bot._guest["step"] == "password"
-        bot.handle_command("s3cret-Pass", 13)
-        assert ("deleteMessage", {"chat_id": bot.CHAT_ID, "message_id": 13}) in calls, "password deleted at once"
-        assert fetched == [(["transcript", "grades", "balance"], ("202400001", "s3cret-Pass"), False)], \
-            "the record, this term's marks, and the financial page for the major only"
-        texts = [d.get("text", "") for m, d in calls if m == "sendMessage"]
-        assert not any("s3cret" in t for t in texts + [c for _, c in files]), "the password is never echoed"
-        # the owner's transcript layout: the screenshot carries the executive summary (with the major) ...
-        assert [n for n, _ in files] == ["Guest 202400001 - Transcript.png"], "one file: no grades or finance screenshot"
-        caption = files[0][1]
-        assert caption.startswith("👤 *Guest 202400001* — 📜 Transcript") and "📘 *Major:* \u2068نظم المعلومات\u2069" in caption
-        assert "⏱️ *Passed Hours:* 3 hrs" in caption and "🎓 *Cumulative GPA:*" in caption
-        assert "📌 *Academic Status:* Regular / Good Standing" in caption
-        assert "🏁 *Remaining Hours:* 129 hrs" in caption, "the degree plan (132 h in schedule.json) minus the 3 passed"
-        # ... and the courses are a button away: no wall of text follows the transcript
-        assert not any("In Progress" in t for t in texts), texts
-        assert markups == [[[{"text": "\u2705 Courses Taken", "callback_data": "guest:taken"}]]], markups
-        assert not any("1,250" in t or "1250" in t or "debit" in t for t in texts + [c for _, c in files]), \
-            "nothing of the financial page is shown"
-        assert not any("Schedule" in t for t in texts), "no class or exam schedule"
-        assert bot._guest["step"] == "done" and not bot._portal_lock.locked()
-        assert bot._guest["record"]["semesters"] and "balance" not in bot._guest["record"]
-        final = [d for m, d in calls if m == "sendMessage"][-1]
-        assert [r[0]["callback_data"] for r in final["reply_markup"]["inline_keyboard"]] == ["guest:target", "guest:wipe", "guest:out"]
-        panel = bot._guest["panel"]
-
-        # ✅ Courses Taken: the semesters, as one message of the session (🚪 removes it too)
-        calls.clear()
-        bot.handle_callback({"id": "taken", "data": "guest:taken", "message": {"message_id": 501}})
-        taken = [d["text"] for m, d in calls if m == "sendMessage"]
-        assert len(taken) == 1 and taken[0].startswith("✅ *Courses Taken*") and "In Progress" in taken[0], taken
-        assert "🔁 *40*" in taken[0] and "✅ *72*" in taken[0] and bot._guest["messages"][-1] > 100, "kept with the session"
-        calls.clear()
-        bot.handle_callback({"id": "left", "data": "guest:left", "message": {"message_id": 501}})
-        assert [d["text"] for m, d in calls if m == "sendMessage"] == ["🚪 This guest session has ended."], \
-            "no plan was read: nothing to list (the button is not even offered)"
-
-        # 🎯 Target GPA: the panel itself becomes the picker, then the answer; typed values; a command keeps the session
-        def press(data, mid=None):
-            calls.clear()
-            bot.handle_callback({"id": f"g{len(calls)}{data}", "data": data, "message": {"message_id": mid or panel}})
-            return [d for m, d in calls if m == "editMessageText"]
-
-        edit = press("guest:target")[-1]
-        assert edit["message_id"] == panel and "Target GPA" in edit["text"]
-        picks = [b["callback_data"] for row in edit["reply_markup"]["inline_keyboard"] for b in row]
-        assert picks[:5] == [f"guest:t:{t}" for t in (70, 75, 80, 85, 90)] and picks[5:7] == ["guest:tcustom", "guest:back"]
-        edit = press("guest:t:75")[-1]
-        assert "Target GPA — Guest 202400001" in edit["text"] and "To reach *75%* cumulative" in edit["text"]
-        assert "This term (3h)" in edit["text"] and "+ the next one (6h)" in edit["text"] and "+ the next two (9h)" in edit["text"]
-        assert "🎓 *Now:* " in edit["text"] and "university's own rules" in edit["text"] and _legacy_markdown_ok(edit["text"])
-        buttons = [b["callback_data"] for row in edit["reply_markup"]["inline_keyboard"] for b in row]
-        assert buttons == ["guest:target", "guest:wipe", "guest:out"], "another target, or sign out"
-        assert press("guest:back")[-1]["text"].startswith("👤 *Guest session finished*")
-        press("guest:tcustom")
-        assert bot._guest["step"] == "target"
-        calls.clear()
-        bot.handle_command("not a number", 30)
-        assert "between 40 and 100" in calls[-1][1]["text"] and bot._guest["step"] == "target"
-        calls.clear()
-        bot.handle_command("78", 31)
-        edit = [d for m, d in calls if m == "editMessageText"][-1]
-        assert "To reach *78%* cumulative" in edit["text"] and edit["message_id"] == panel and bot._guest["step"] == "done"
-        assert 30 in bot._guest["messages"] and 31 in bot._guest["messages"], "typed answers go with the session"
-        press("guest:tcustom")
-        bot.handle_command("/start", 32)                                   # a command drops the prompt, not the session
-        assert bot._guest["step"] == "done" and bot._guest.get("record")
-        # nothing of the owner's: no GPA base, no retakes, no portal_debug dump (keep_debug=False above)
-        now = gpa.STATE_FILE.read_text(encoding="utf-8") if gpa.STATE_FILE.exists() else None
-        assert now == gpa_before
-        # 🚪 Sign Out & Delete Messages: every message of the session goes, the student ID included
-        recorded = list(bot._guest["messages"])
-        assert 12 in recorded and 13 not in recorded
-        bot.handle_callback({"id": "1", "data": "guest:wipe", "message": {"message_id": recorded[-1]}})
-        deleted = {d["message_id"] for m, d in calls if m == "deleteMessage"}
-        assert set(recorded) <= deleted and bot._guest == {}
-        assert "Signed out of the guest account" in calls[-1][1]["text"]
-        late = press("guest:t:75")[-1]                                     # a stale button after sign-out
-        assert late["text"] == "🚪 This guest session has ended." and late["reply_markup"]["inline_keyboard"] == []
-
-        # a command while it waits for the password drops the prompt; so does the timeout
-        bot.handle_command("/guest", 20)
-        bot.handle_command("202400001", 21)
-        bot.handle_command("/start", 22)
-        assert bot._guest == {}
-        bot.handle_command("/guest", 23)
-        bot._guest["at"] -= bot.GUEST_TIMEOUT + 1
-        bot.handle_command("202400001", 24)
-        assert bot._guest == {}
-    finally:
-        (bot.api, bot.send_view, bot.notifier.upload, bot.portal.fetch_many, bot.threading.Thread) = keep
-        bot._guest.clear()
 
 
 def test_portal_session_is_reused_for_15_minutes():
@@ -1604,167 +921,35 @@ def test_portal_session_is_reused_for_15_minutes():
     assert "JSESSIONID=<redacted>" in notifier.redact("Cookie: JSESSIONID=AbC123secret; Path=/")
 
 
-def test_portal_answers_from_the_saved_copy():
-    """Transcript and Balance answer at once from the last read ("As of"): younger than
-    FRESH_SECONDS, nothing is read; older, the portal is read behind it and the same message is
-    updated in place — the stamp only when nothing changed, the screenshot (and the text that
-    follows) when something did. A failed refresh leaves the saved copy, saying so. The screenshot
-    of a saved answer is sent from the file (by its file_id). Grades are never answered from it."""
-    bot = _package("uninotifier.bot")
+def test_portal_answers_are_kept_for_the_app():
+    """Transcript and Balance, as last read, are kept for the app (its Record, Degree plan and Grade Needed show that
+    copy with its age): only a page that was reached, with its screenshot. Grades are never kept. A copy kept by an
+    older version (with fields this one no longer has) still opens."""
+    from uninotifier import portal
+    from uninotifier.bot import portal_flow
+    with tempfile.TemporaryDirectory() as tmp:
+        keep = portal_flow.CACHE_DIR
+        portal_flow.CACHE_DIR = Path(tmp) / "portal_cache"
+        try:
+            sems = _sample_transcript()
+            portal_flow.save_cached(portal.Result("transcript", True, b"PNG-T", [], {"cgpa": 71.3},
+                                                  data={"semesters": sems, "status": "منتظم"}))
+            result, at = portal_flow.load_cached("transcript")
+            assert result.png == b"PNG-T" and result.figures == {"cgpa": 71.3} and result.data["status"] == "منتظم"
+            assert result.data["semesters"] == sems and time.time() - at < 60
+            portal_flow.save_cached(portal.Result("balance", False, b"PNG", [], {"balance": 1.0}))
+            portal_flow.save_cached(portal.Result("balance", True, None, [], {"balance": 1.0}))
+            assert portal_flow.load_cached("balance") is None, "not reached, or no screenshot: not kept"
+            portal_flow.save_cached(portal.Result("grades", True, b"PNG", data={"results": []}))
+            assert portal_flow.load_cached("grades") is None and not list(portal_flow.CACHE_DIR.glob("grades*"))
 
-    sent, calls, screens, reads = [], [], [], []
-    ids = iter(range(100, 1000))
-
-    def send_document(tok, chat, path, caption, url=None, rows=None, reply=None):
-        mid = next(ids)
-        sent.append(("doc", path.name, caption, mid))
-        if reply is not None:
-            reply["body"] = {"result": {"message_id": mid}}
-        return True
-
-    def send_message(tok, chat, text, url=None, rows=None, silent=False, reply_to=None, reply=None):
-        mid = next(ids)
-        sent.append(("msg", text, mid))
-        if reply is not None:
-            reply["body"] = {"result": {"message_id": mid}}
-        return True
-
-    answers = []
-
-    def fetch_many(sections, ask):
-        reads.append(sections)
-        answer = answers.pop(0)
-        if isinstance(answer, Exception):
-            raise answer
-        return {sections[0]: answer}
-
-    keep = (bot.notifier.send_png_file, bot.notifier.send_message, bot.notifier.send_long_message,
-            bot.notifier.send_document, bot.notifier.upload, bot.send_view, bot.edit_view, bot.api,
-            bot.portal.fetch_many, bot.sync_base, bot.sync_retakes, bot.lock_grades)
-    bot.notifier.send_png_file = lambda tok, chat, png, name, caption="", url=None, rows=None: (
-        sent.append(("png", name, caption)) or True)
-    bot.notifier.send_long_message = lambda tok, chat, text, url=None, rows=None: sent.append(("long", text, rows)) or True
-    bot.notifier.send_message, bot.notifier.send_document = send_message, send_document
-    bot.notifier.upload = lambda tok, method, data, field, name, payload: (
-        calls.append((method, data)) or {"message_id": 100, "document": {"file_id": "F2"}})
-    bot.send_view = lambda text, rows: screens.append(text) or {"message_id": 1}
-    bot.edit_view = lambda mid, text, rows: None
-    bot.api = lambda method, **d: calls.append((method, d)) or True
-    bot.portal.fetch_many = fetch_many
-    bot.sync_base = bot.sync_retakes = bot.lock_grades = lambda *a: None
-
-    def run(section):
-        assert bot._portal_lock.acquire(blocking=False)
-        bot.run_portal(section, None)
-        assert not bot._portal_lock.locked()
-
-    def age(section, seconds):
-        meta = bot.CACHE_DIR / f"{section}.json"
-        saved = json.loads(meta.read_text(encoding="utf-8"))
-        saved["at"] = time.time() - seconds
-        meta.write_text(json.dumps(saved), encoding="utf-8")
-
-    def reset():
-        sent.clear(); calls.clear(); screens.clear(); reads.clear()
-
-    balance = lambda total: portal_result("balance", {"balance": total}, [f"💰 *Total balance:* {total:,.0f} JD"])  # noqa: E731
-
-    def portal_result(section, figures, lines, data=None):
-        from uninotifier import portal
-        return portal.Result(section, True, b"png-" + str(figures).encode(), [], figures, [], lines, data or {})
-
-    try:
-        # no saved copy: read now (as before), and the answer is kept
-        answers[:] = [balance(1250)]
-        run("balance")
-        assert [s[0] for s in sent] == ["png"] and reads == [["balance"]]
-        assert (bot.CACHE_DIR / "balance.json").exists() and (bot.CACHE_DIR / "ZUJ Portal - Tuition Balance.png").exists()
-
-        # a fresh copy: answered from it, nothing read
-        reset()
-        run("balance")
-        assert reads == [] and sent[0][0] == "doc" and sent[0][1] == "ZUJ Portal - Tuition Balance.png"
-        assert "🕒 As of:" in sent[0][2] and bot.REFRESHING not in sent[0][2] and "1,250 JD" in sent[0][2]
-        assert screens == [], "the answer carries its own way back: no menu is repeated under it"
-
-        # an old copy, nothing changed: answered at once, then only its stamp changes
-        reset()
-        age("balance", bot.FRESH_SECONDS + 1)
-        answers[:] = [balance(1250)]
-        run("balance")
-        assert bot.REFRESHING in sent[0][2] and reads == [["balance"]]
-        assert [c[0] for c in calls] == ["editMessageCaption"], calls
-        caption = calls[0][1]["caption"]
-        assert "Retrieved" not in caption and bot.UPDATED not in caption          # read when you asked: no time to tell
-        assert calls[0][1]["message_id"] == sent[0][3], "the message that was sent is the one updated"
-        assert json.loads((bot.CACHE_DIR / "balance.json").read_text(encoding="utf-8"))["at"] > time.time() - 60
-
-        # an old copy, the balance changed: the screenshot and caption are replaced in the same message
-        reset()
-        age("balance", bot.FRESH_SECONDS + 1)
-        answers[:] = [balance(900)]
-        run("balance")
-        assert "1,250 JD" in sent[0][2], "first the saved copy"
-        assert [c[0] for c in calls] == ["editMessageMedia"], calls
-        media = json.loads(calls[0][1]["media"])
-        assert "900 JD" in media["caption"] and bot.UPDATED in media["caption"] and media["type"] == "document"
-
-        # the refresh fails: the saved copy stays, and says so
-        from uninotifier import portal
-        reset()
-        age("balance", bot.FRESH_SECONDS + 1)
-        answers[:] = [portal.PortalError("The portal refused the sign-in.")]
-        run("balance")
-        assert [c[0] for c in calls] == ["editMessageCaption"] and bot.REFRESH_FAILED in calls[0][1]["caption"]
-        assert "900 JD" in calls[0][1]["caption"]
-
-        # a transcript: one message (summary + the two buttons), replaced in place when the record changes
-        sems = _sample_transcript()
-        record = lambda cgpa: portal_result("transcript", {"cgpa": cgpa, "passed_hours": 8.0, "record_cgpa": cgpa, "record_hours": 14.0},  # noqa: E731
-                                            [], {"semesters": sems, "status": "منتظم", "retakes": {}, "plan": _sample_plan()})
-        reset()
-        answers[:] = [record(71.3)]
-        run("transcript")
-        reset()
-        age("transcript", bot.FRESH_SECONDS + 1)
-        answers[:] = [record(71.2)]
-        run("transcript")
-        assert [s[0] for s in sent] == ["doc"], sent
-        assert "📊 *Degree Plan:* 22 hrs" in sent[0][2] and "🏁 *Remaining:* 16 hrs · 10 after this term" in sent[0][2]
-        assert [c[0] for c in calls] == ["editMessageMedia"], [c[0] for c in calls]
-        assert calls[0][1]["message_id"] == sent[0][3]
-        assert "71.2" in json.loads(calls[0][1]["media"])["caption"], "the new record is in the caption"
-        buttons = json.loads(calls[0][1]["reply_markup"])["inline_keyboard"][0]
-        assert [b["callback_data"] for b in buttons] == ["rec:taken", "rec:left"]
-
-        assert json.loads(calls[0][1]["reply_markup"])["inline_keyboard"][-1] == bot.RECORD_ROW, "the way back is on the answer"
-
-        # the two buttons answer from that saved transcript — no portal read. Each list ends with the other
-        # list and the way back; no menu is repeated under it
-        for data, start, other in (("rec:taken", "✅ *Courses Taken*", "rec:left"),
-                                   ("rec:left", "📚 *Remaining Courses*", "rec:taken")):
-            reset()
-            bot.handle_callback({"id": data, "data": data, "message": {"message_id": 7}})
-            assert [s[0] for s in sent] == ["long"] and sent[0][1].startswith(start) and reads == [], sent
-            assert [b["callback_data"] for b in sent[0][2][0]] == [other] and sent[0][2][1] == bot.RECORD_ROW
-            assert screens == []
-
-        # a menu button under a file opens the menu below it; the file is never turned into a screen
-        reset()
-        bot.handle_callback({"id": "m", "data": "record", "message": {"message_id": 9, "document": {"file_id": "F"}}})
-        assert len(screens) == 1 and screens[0].startswith("📜 *Academic Record & Balance*")
-        for path in bot.CACHE_DIR.glob("transcript.*"):
-            path.unlink()
-        reset()
-        bot.handle_callback({"id": "gone", "data": "rec:left", "message": {"message_id": 8}})
-        assert sent == [] and "Open 📜 Transcript again" in calls[-1][1]["text"], "an old button says what to do"
-
-        # grades (the Finals Watch check) are never answered from a saved copy
-        assert bot.load_cached("grades") is None
-    finally:
-        (bot.notifier.send_png_file, bot.notifier.send_message, bot.notifier.send_long_message,
-         bot.notifier.send_document, bot.notifier.upload, bot.send_view, bot.edit_view, bot.api,
-         bot.portal.fetch_many, bot.sync_base, bot.sync_retakes, bot.lock_grades) = keep
+            meta = next(portal_flow.CACHE_DIR.glob("transcript*.json"))
+            saved = json.loads(meta.read_text(encoding="utf-8"))
+            saved["result"]["lines"] = ["📅 *First semester 2026/2027*"]           # as an older version kept it
+            meta.write_text(json.dumps(saved), encoding="utf-8")
+            assert portal_flow.load_cached("transcript")[0].figures == {"cgpa": 71.3}
+        finally:
+            portal_flow.CACHE_DIR = keep
 
 
 def test_the_balance_watch_tells_you_only_when_the_balance_changed():
@@ -1775,15 +960,16 @@ def test_the_balance_watch_tells_you_only_when_the_balance_changed():
     from pathlib import Path
     from uninotifier import balance_watch, maintenance, notifier, portal
     balance_flow = importlib.import_module("uninotifier.bot.balance_flow")
+    portal_flow = importlib.import_module("uninotifier.bot.portal_flow")
     sent = []
-    keep = (balance_watch.STATE_FILE, portal.fetch_many, notifier.send_png_file, notifier.send_message)
+    keep = (balance_watch.STATE_FILE, portal.fetch_many, notifier.send_message, portal_flow.CACHE_DIR)
     try:
-        balance_watch.STATE_FILE = Path(tempfile.mkdtemp()) / "balance_watch.json"
-        notifier.send_png_file = lambda token, chat_id, png, name, caption="", rows=None, **k: sent.append(("png", caption, rows)) or True
-        notifier.send_message = lambda token, chat_id, text, rows=None, **k: sent.append(("text", text, rows)) or True
+        folder = Path(tempfile.mkdtemp())
+        balance_watch.STATE_FILE, portal_flow.CACHE_DIR = folder / "balance_watch.json", folder / "cache"
+        notifier.send_message = lambda text, picture=None: sent.append(("png" if picture else "text", text)) or True
 
         def reads(total, png=b"PNG"):
-            portal.fetch_many = lambda sections, ask, unattended: {"balance": portal.Result("balance", True, png, [], {"balance": total}, [], [])}
+            portal.fetch_many = lambda sections, ask, unattended: {"balance": portal.Result("balance", True, png, [], {"balance": total}, [])}
 
         assert balance_watch.due(now=1e9) and balance_watch.load() == {}
         reads(1700.0)
@@ -1792,9 +978,9 @@ def test_the_balance_watch_tells_you_only_when_the_balance_changed():
         assert balance_flow.check_once() is False and sent == []                                             # unchanged: silence
         reads(1500.0)
         assert balance_flow.check_once() is True and len(sent) == 1
-        kind, text, rows = sent[0]
+        kind, text = sent[0]
         assert kind == "png" and "*Before:* 1,700 JD" in text and "*Now:* 1,500 JD" in text and "Down by 200 JD" in text
-        assert [b["callback_data"] for r in rows for b in r][0] == "portal:balance" and balance_watch.load()["total"] == 1500.0
+        assert balance_watch.load()["total"] == 1500.0
         sent.clear()
         reads(1900.0)
         assert balance_flow.check_once() is True and "Up by 400 JD" in sent[0][1] and "new fee" in sent[0][1]
@@ -1804,8 +990,7 @@ def test_the_balance_watch_tells_you_only_when_the_balance_changed():
         reads(1850.0, png=None)
         assert balance_flow.check_once() is True and sent[0][0] == "text"
         reads(1850.0)                                                                                        # what you read yourself is not news
-        portal_flow = importlib.import_module("uninotifier.bot.portal_flow")
-        portal_flow.apply_syncs(portal.Result("balance", True, b"P", [], {"balance": 1800.0}, [], []))
+        portal_flow.apply_syncs(portal.Result("balance", True, b"P", [], {"balance": 1800.0}, []))
         sent.clear()
         reads(1800.0)
         assert balance_flow.check_once() is False and sent == [] and balance_watch.load()["total"] == 1800.0
@@ -1817,7 +1002,7 @@ def test_the_balance_watch_tells_you_only_when_the_balance_changed():
         assert balance_flow.check_once() is False and sent == [] and balance_watch.load()["total"] == 1800.0
         assert balance_watch.load()["checked"] >= before
     finally:
-        balance_watch.STATE_FILE, portal.fetch_many, notifier.send_png_file, notifier.send_message = keep
+        balance_watch.STATE_FILE, portal.fetch_many, notifier.send_message, portal_flow.CACHE_DIR = keep
 
 
 def test_an_unattended_balance_look_also_refreshes_the_copy_the_app_shows():
@@ -1829,15 +1014,14 @@ def test_an_unattended_balance_look_also_refreshes_the_copy_the_app_shows():
     from uninotifier import balance_watch, notifier, portal
     balance_flow = importlib.import_module("uninotifier.bot.balance_flow")
     portal_flow = importlib.import_module("uninotifier.bot.portal_flow")
-    keep = (balance_watch.STATE_FILE, portal_flow.CACHE_DIR, portal.fetch_many, notifier.send_png_file, notifier.send_message)
+    keep = (balance_watch.STATE_FILE, portal_flow.CACHE_DIR, portal.fetch_many, notifier.send_message)
     try:
         folder = Path(tempfile.mkdtemp())
         balance_watch.STATE_FILE, portal_flow.CACHE_DIR = folder / "balance_watch.json", folder / "cache"
-        notifier.send_png_file = lambda *a, **k: True
-        notifier.send_message = lambda *a, **k: True
+        notifier.send_message = lambda text, picture=None: True
 
         def reads(total):
-            portal.fetch_many = lambda sections, ask, unattended: {"balance": portal.Result("balance", True, b"PNG", [], {"balance": total}, [], [])}
+            portal.fetch_many = lambda sections, ask, unattended: {"balance": portal.Result("balance", True, b"PNG", [], {"balance": total}, [])}
 
         reads(1227.5)
         balance_flow.check_once()
@@ -1845,22 +1029,20 @@ def test_an_unattended_balance_look_also_refreshes_the_copy_the_app_shows():
         reads(0.0)                                                                       # paid: the app must say 0 at once
         assert balance_flow.check_once() is True
         assert portal_flow.load_cached("balance")[0].figures["balance"] == 0.0
-        portal.fetch_many = lambda sections, ask, unattended: {"balance": portal.Result("balance", False, None, [], {}, [], [])}
+        portal.fetch_many = lambda sections, ask, unattended: {"balance": portal.Result("balance", False, None, [], {}, [])}
         balance_flow.check_once()                                                        # an unreadable look keeps the last copy
         assert portal_flow.load_cached("balance")[0].figures["balance"] == 0.0
     finally:
-        balance_watch.STATE_FILE, portal_flow.CACHE_DIR, portal.fetch_many, notifier.send_png_file, notifier.send_message = keep
+        balance_watch.STATE_FILE, portal_flow.CACHE_DIR, portal.fetch_many, notifier.send_message = keep
 
 
-def test_the_registration_page_is_read_said_and_watched():
-    """The portal's e-registration page says 'غير مسموح التسجيل بهذه الفترة' while it is closed. The Register button reads it and says
-    so (its sentence, the screenshot); the watch tells you ONCE when that sentence is gone; a first look that finds it closed is silent."""
+def test_the_registration_page_is_read_and_watched():
+    """The portal's e-registration page says 'غير مسموح التسجيل بهذه الفترة' while it is closed. The watch tells you ONCE,
+    with the screenshot and the portal's link, when that sentence is gone; a first look that finds it closed is silent."""
     import importlib
     import tempfile
     from pathlib import Path
-    from uninotifier import notifier, portal, registration_watch
-    portal_flow = importlib.import_module("uninotifier.bot.portal_flow")
-    registration_flow = importlib.import_module("uninotifier.bot.registration_flow")
+    from uninotifier import feed, notifier, portal, registration_watch
     registration_watch_flow = importlib.import_module("uninotifier.bot.registration_watch_flow")
     closed = portal.Result("registration", True, b"PNG")
     portal._interpret(None, closed, "التسجيل الالكتروني\nغير مسموح التسجيل بهذه الفترة\nجامعة الزيتونة")
@@ -1868,30 +1050,21 @@ def test_the_registration_page_is_read_said_and_watched():
     opened = portal.Result("registration", True, b"PNG")
     portal._interpret(None, opened, "التسجيل الالكتروني\nاختر الشعب\nجامعة الزيتونة")
     assert opened.data["open"] is True
-    sent = []
-    keep = (registration_watch.STATE_FILE, portal.fetch_many, notifier.send_png_file, notifier.send_message)
+    sent, kept = [], []
+    keep = (registration_watch.STATE_FILE, portal.fetch_many, notifier.send_message, feed.record)
     try:
         registration_watch.STATE_FILE = Path(tempfile.mkdtemp()) / "registration_watch.json"
-        notifier.send_png_file = lambda token, chat_id, png, name, caption="", rows=None, **k: sent.append(("png", caption, rows)) or True
-        notifier.send_message = lambda token, chat_id, text, rows=None, **k: sent.append(("text", text, rows)) or True
-        portal_flow.send_registration_answer(closed)
-        kind, text, rows = sent[-1]
-        assert kind == "png" and "not open right now" in text and "غير مسموح التسجيل بهذه الفترة" in text and "every minute" in text
-        assert [b.get("callback_data") for r in rows for b in r][-2:] == ["reg:home", "menu"]
-        portal_flow.send_registration_answer(opened, alert=True)
-        assert sent[-1][1].startswith("🚨 *Registration is open!*")
-        sent.clear()
+        notifier.send_message = lambda text, picture=None: sent.append((text, picture)) or True
+        feed.record = lambda kind, text, url=None, extra=None: kept.append(url) or True
         portal.fetch_many = lambda sections, ask, unattended: {"registration": closed}
         assert registration_watch_flow.watch_once() is False and sent == [] and registration_watch.load()["open"] is False   # closed: silent
         assert registration_watch.due(now=registration_watch.load()["checked"] + 61) and not registration_watch.due(now=registration_watch.load()["checked"] + 30)
         portal.fetch_many = lambda sections, ask, unattended: {"registration": opened}
-        assert registration_watch_flow.watch_once() is True and len(sent) == 1 and "Registration is open" in sent[0][1]     # opened: told
+        assert registration_watch_flow.watch_once() is True and len(sent) == 1                                          # opened: told
+        assert sent[0][0].startswith("🚨 *Registration is open!*") and sent[0][1] == b"PNG" and kept == [portal.LOGIN_URL]
         assert registration_watch_flow.watch_once() is False and len(sent) == 1                                          # ... once
-        # the Register button is on the plan screen, and its press is routed
-        rows = registration_flow.view_home()[1] if registration_flow.saved_plan() else None
-        assert rows is None or any(b["callback_data"] == "reg:register" for r in rows for b in r)
     finally:
-        registration_watch.STATE_FILE, portal.fetch_many, notifier.send_png_file, notifier.send_message = keep
+        registration_watch.STATE_FILE, portal.fetch_many, notifier.send_message, feed.record = keep
 
 
 def test_the_portal_menu_fallback_never_presses_an_action():
@@ -1950,28 +1123,21 @@ def test_the_portal_menu_fallback_never_presses_an_action():
 def test_exempt_courses_count_as_passed_whichever_way_the_portal_totals_them():
     """A placement exam above 80% exempts you from the COURSE itself. Its hours count as PASSED: the portal does so in its own totals
     (the remedial category: 9 required, 9 passed, all exempt); if a category's passed total leaves them out, they are added and the hours
-    left lowered — what is required of you is never over-stated. The plan's total stays; a line names the courses; a remedial
-    exemption adds nothing and says no percentage."""
+    left lowered — what is required of you is never over-stated. The plan's total stays; a remedial exemption adds nothing."""
     from support import PLAN_CATEGORIES, _plan_html
-    from uninotifier import degreeplan, transcript
+    from uninotifier import degreeplan
     normal = degreeplan.parse(_plan_html())
-    assert degreeplan.exempted(normal) is None
-    assert degreeplan.progress_lines(normal)[0] == "📊 *Degree Plan:* 22 hrs"
-    assert "all 2 exempt — nothing added to the plan" in degreeplan.placement_line(normal) and "80" not in degreeplan.placement_line(normal)
+    assert degreeplan.progress(normal)["degree"] == 22 and degreeplan.placement(normal)["extra"] == 0
     exempt_course = [("معفاة", "0900101", "مهارات الدراسة", 3), ("قيد الدراسة", "0900102", "الكتابة الأكاديمية", 3), ("", "0900103", "العمل التطوعي", 3)]
     # the portal counted it: the category says 3 passed, 6 left — nothing is added twice
     cats = [list(c) for c in PLAN_CATEGORIES]
     cats[0][4] = exempt_course
     counted = degreeplan.parse(_plan_html(cats))
-    assert degreeplan.exempted(counted)["hours"] == 3
+    assert counted["categories"][0]["courses"][0]["status"] == "exempt"
     assert [counted["categories"][0][k] for k in ("passed", "remaining")] == [3, 6] and "exempt_added" not in counted["categories"][0]
     # the portal left it out: 0 passed, 9 left — the exempt 3 hours are passed now, 6 left
     cats[0][2], cats[0][3] = 0, 9
     left_out = degreeplan.parse(_plan_html(cats))
     assert [left_out["categories"][0][k] for k in ("passed", "remaining")] == [3, 6] and left_out["categories"][0]["exempt_added"] == 3
     assert degreeplan.progress(left_out)["passed"] == degreeplan.progress(counted)["passed"] == 6      # the same answer either way
-    lines = degreeplan.progress_lines(left_out)
-    assert lines[0] == "📊 *Degree Plan:* 22 hrs"                                    # the plan's total stays
-    assert any(l.startswith("🎓 *Exempt Courses:*") and "3 hrs counted as passed" in l for l in lines)
-    ordered = transcript._in_grid_order(lines)
-    assert ordered[-1].startswith("🎓 *Exempt Courses:*")                              # in the summary's grid, after the placement exams
+    assert degreeplan.progress(left_out)["degree"] == 22                                              # the plan's total stays

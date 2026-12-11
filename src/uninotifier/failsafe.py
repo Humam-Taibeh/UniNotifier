@@ -1,6 +1,7 @@
 """
 The fail-loud layer: a crash, a bug or a broken settings file ends in a
-Telegram message to you, not in one line of a log nobody reads.
+message in the app (and a notification on your phone), not in one line of a
+log nobody reads.
 
   report()               tell you about a problem — each kind of problem at most
                          once per COOLDOWN (a bug that fires every 20 s must not
@@ -17,6 +18,7 @@ restarts.
 """
 
 import contextlib
+import json
 import logging
 import sys
 import threading
@@ -37,21 +39,30 @@ STATE_FILE = paths.DATA / "failsafe.json"
 COOLDOWN = 6 * 3600               # seconds before the same kind of problem is reported again
 DETAIL_LIMIT = 400
 
-send = notifier.send_message      # the only door out (tests replace it)
+send = notifier.send_message      # the way out: kept for the app, the phone told (tests replace it)
+
+
+def _push_straight(text: str) -> bool:
+    """When the app's feed cannot keep an alert (its file broken or busy): straight to the phone, encrypted, so a
+    problem is never told nowhere. True when a device took it. Never raises."""
+    try:
+        from uninotifier import feed
+        from uninotifier.web import push
+        if not push.devices():
+            return False
+        title, body = feed.split(text)
+        payload = json.dumps({"title": title or "UniNotifier needs attention", "body": body[:300], "url": "/#updates",
+                              "tag": "failsafe"}, ensure_ascii=False).encode("utf-8")
+        return push.send_all(payload, urgent=True, budget=20)[0] > 0
+    except Exception:
+        log.exception("failsafe: the alert could not be pushed straight to the phone either")
+        return False
+
+
+fallback = _push_straight         # the second way out (tests replace it)
 
 _lock = threading.Lock()
 _inflight: set[str] = set()       # kinds being delivered right now
-
-
-def where() -> tuple[str, str]:
-    """Where an alert goes: Telegram's bot and chat; on Slack alone or the app alone their stand-ins (the notifier
-    sends to Slack, or keeps it for the app). Empty: nowhere to send."""
-    from uninotifier import envcheck
-    return envcheck.bot_token() or "", str(envcheck.chat_id() or "")
-
-
-def _credentials() -> tuple[str, str]:
-    return where()                   # the tests replace this one, so no alert of theirs is ever sent
 
 
 def _load() -> dict:
@@ -124,12 +135,7 @@ def _text(headline: str, detail: str, exc: BaseException | None, held_back: int)
 
 def _deliver(kind: str, text: str, fingerprint: str) -> bool:
     try:
-        token, chat = _credentials()
-        if not (token and chat):
-            log.warning("failsafe: no Telegram credentials — could not report %s", kind)
-            return False
-        with notifier.always():                      # an alert reaches the chat even while it is paused for the phone
-            ok = bool(send(token, chat, text))
+        ok = bool(send(text)) or bool(fallback(text))
         if ok:
             with _state():
                 state = _load()
@@ -152,7 +158,7 @@ def report(kind: str, headline: str, detail: str = "", exc: BaseException | None
     """Tell the owner about a problem. `kind` names the problem (the hold-back
     key); `fingerprint` changes when it becomes a different instance of the same
     kind (another broken file content). wait=False sends from a background thread,
-    for callers that must not stop (the bot's polling loop). Returns True when a
+    for callers that must not stop (the bot's clocks). Returns True when a
     message went out (or is on its way). `cooldown` overrides COOLDOWN for this kind."""
     try:
         with _state():
@@ -182,20 +188,16 @@ def bug(area: str, headline: str, exc: BaseException, detail: str = "") -> bool:
     """report() for an exception a catch-all swallows so the program keeps going: the log line
     alone would leave a feature switched off without anyone knowing. One kind per bug (area +
     signature, so two different bugs in one place are both told), sent from a background thread
-    (safe on the bot's polling and clock threads; the monitor waits for it before it exits)."""
+    (safe on the bot's clock threads; the monitor waits for it before it exits)."""
     return report(f"{area}:{signature(exc)}", headline, detail=detail, exc=exc, wait=False)
 
 
 def _announce(what: str, text: str, wait: bool) -> bool:
-    """Send a follow-up message; False when there is nowhere to send it."""
-    token, chat = _credentials()
-    if not (token and chat):
-        return False
+    """Send a follow-up message."""
 
     def job():
         try:
-            with notifier.always():                  # "fixed" follows its alert to the chat, even paused for the phone
-                send(token, chat, text)
+            send(text)
         except Exception:
             log.exception("failsafe: could not send the follow-up for %s", what)
 
@@ -241,26 +243,6 @@ def resolve_matching(prefix: str, text: str, wait: bool = True) -> bool:
     except Exception:
         log.exception("failsafe: could not resolve %s*", prefix)
         return False
-
-
-def forget(prefix: str, older_than: float, now: float | None = None) -> int:
-    """Drop the hold-back records of kinds starting with `prefix` whose last alert is older than
-    `older_than` seconds (e.g. one per stranger's id, which would otherwise pile up). Returns how
-    many went. Never raises."""
-    try:
-        now = time.time() if now is None else now
-        with _state():
-            state = _load()
-            old = [k for k, e in state.items() if k.startswith(prefix) and now - (e or {}).get("at", 0) >= older_than]
-            for kind in old:
-                del state[kind]
-            if old:
-                _save(state)
-        return len(old)
-    except Exception:
-        log.exception("failsafe: could not forget %s*", prefix)
-        return 0
-
 
 def wait_idle(timeout: float = 10.0) -> None:
     """Block until the background deliveries have finished (tests; a clean exit)."""

@@ -1,4 +1,4 @@
-"""The whole suite, offline: no portal, no Telegram, nothing of yours read or written.
+"""The whole suite, offline: no Moodle, no portal, no push service, nothing of yours read or written.
 
 Run:  .venv\\Scripts\\python tests\\test_architecture.py
 
@@ -20,9 +20,7 @@ TOPICS = ("test_cambridge",
           "test_security_and_privacy",
           "test_project",
           "test_reliability",
-          "test_telegram_transport",
-          "test_bot_chat",
-          "test_slack",
+          "test_bot",
           "test_lectures_and_schedule",
           "test_tasks_and_reminders",
           "test_grades_and_gpa",
@@ -51,21 +49,12 @@ def collect() -> list:
 
 if __name__ == "__main__":
     _HEARTBEAT = heartbeat.FILE
-    _CHAT_ORIGINALS = {n: getattr(_package("uninotifier.bot"), n) for n in ("send_view", "edit_view", "api")}
     for fn in collect():
-        _chat = _package("uninotifier.bot")
-        for _name, _original in _CHAT_ORIGINALS.items():      # a test that forgets to restore a stub cannot leak it into the next
-            setattr(_chat, _name, _original)
-        _chat._answered.clear()           # the tests reuse made-up button ids; Telegram's are unique
-        _chat._last_press.clear()
-        _chat.UI_FILE = _REMINDER_TMP / "ui_state.json"       # which message is the menu: never the real file
-        _chat.reset_menu()
-        _chat.MONITOR = _REMINDER_TMP / "never-run-the-real-monitor.py"     # /check in a test must not start a real check
-        shutil.rmtree(_chat.CACHE_DIR, ignore_errors=True)    # a portal answer saved by one test is not the next one's
+        _bot = _package("uninotifier.bot")
+        _bot.MONITOR = _REMINDER_TMP / "never-run-the-real-monitor.py"     # Check now in a test must not start a real check
+        shutil.rmtree(_bot.CACHE_DIR, ignore_errors=True)    # a portal answer saved by one test is not the next one's
         importlib.import_module("uninotifier.portal").drop_session()   # ... nor its portal session
-        _chat.ANSWER_ASYNC = False          # answers are sent in line, so a test can read them at once (test_buttons_are_answered_first covers the worker)
         _HEARTBEAT.unlink(missing_ok=True)   # a bot pulse left by one test would look like a dead bot to the next one's check
-        _chat.DEBOUNCE_SECONDS = 0          # tests press the same button back to back; test_buttons_are_answered_first checks the debounce
         fn()
         if GUARD_HITS:                     # caught even when the code under test swallowed the refusal
             raise SystemExit(f"FAIL {fn.__name__} tried to reach the outside world: {GUARD_HITS}")

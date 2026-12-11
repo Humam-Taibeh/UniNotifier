@@ -1,7 +1,6 @@
 """Staying up and saying so: failures, self-heal, heartbeat, backups, logs, new versions."""
 
-from support import (_as_owner, _failure_policy_checks, _fresh_failsafe, _legacy_markdown_ok, OUTBOX, _package,
-                     _tg)
+from support import _failure_policy_checks, _fresh_failsafe, _legacy_markdown_ok, OUTBOX, _package
 
 import importlib
 import json
@@ -14,8 +13,8 @@ import tempfile
 import time
 from pathlib import Path
 
-from uninotifier import access
 from uninotifier import failsafe
+from uninotifier import feed
 from uninotifier import gpa
 from uninotifier import heartbeat
 from uninotifier import lectures
@@ -27,11 +26,11 @@ from uninotifier import schedule
 
 def test_failure_policy():
     monitor = _package("uninotifier.monitor")
-    orig = monitor.send_telegram, monitor.save_data      # restored below: other tests rely on the real ones
+    orig = monitor.send, monitor.save_data      # restored below: other tests rely on the real ones
     try:
         _failure_policy_checks(monitor)
     finally:
-        monitor.send_telegram, monitor.save_data = orig
+        monitor.send, monitor.save_data = orig
 
 
 def test_healthcheck():
@@ -115,7 +114,7 @@ def test_new_versions_and_news():
     assert "• a new screen" in plain and "wording" not in plain
     assert "under the hood" in updates.message({"news": [], "subjects": ["docs: wording"], "behind": 1, "sha": "a" * 40})
     for text in (told, plain):
-        assert _legacy_markdown_ok(text) and len(text) < notifier.MESSAGE_LIMIT
+        assert _legacy_markdown_ok(text) and len(text) < feed.TEXT_LIMIT
     assert updates.due(now=100000.0, state={}) and not updates.due(now=100000.0, state={"checked": 99000.0})
 
     def git(where, *args):
@@ -141,16 +140,16 @@ def test_new_versions_and_news():
             assert updates.look(Path(tmp)) is None, "not a clone: not checked"
             assert updates.look(copy)["behind"] == 0
             sent = []
-            assert updates.check(lambda text, rows: sent.append(text) or True, root=copy)["behind"] == 0 and not sent
+            assert updates.check(lambda text: sent.append(text) or True, root=copy)["behind"] == 0 and not sent
 
             (origin / "bot.py").write_text("print('two')\n", encoding="utf-8")
             (origin / "NEWS.md").write_text("## 2030-02-01 — Second\nNew things.\n\n## 2030-01-10 — First\nHello.\n",
                                             encoding="utf-8")
             git(origin, "add", "-A"); git(origin, "commit", "--quiet", "-m", "feat: the second version")
-            found = updates.check(lambda text, rows: sent.append(text) or True, root=copy)
+            found = updates.check(lambda text: sent.append(text) or True, root=copy)
             assert found["behind"] == 1 and [e["title"] for e in found["news"]] == ["2030-02-01 — Second"]
             assert len(sent) == 1 and "New things." in sent[0]
-            updates.check(lambda text, rows: sent.append(text) or True, root=copy)
+            updates.check(lambda text: sent.append(text) or True, root=copy)
             assert len(sent) == 1, "one message per new version"
             assert (copy / "bot.py").read_text(encoding="utf-8") == "print('one')\n", "nothing is installed without the press"
 
@@ -253,11 +252,11 @@ def test_alerts_are_recorded_as_they_are_sent():
         pass
 
     with tempfile.TemporaryDirectory() as tmp:
-        keep = {k: getattr(monitor, k) for k in ("DATA_FILE", "USERNAME", "PASSWORD", "BOT_TOKEN", "CHAT_ID",
+        keep = {k: getattr(monitor, k) for k in ("DATA_FILE", "USERNAME", "PASSWORD",
                                                  "run_scan", "notify_new_item", "notify_forum_post",
                                                  "send_schedule_messages", "mfa_allowed", "notify_new_course")}
         monitor.DATA_FILE = Path(tmp) / "saved_items.json"
-        monitor.USERNAME = monitor.PASSWORD = monitor.BOT_TOKEN = monitor.CHAT_ID = "x"
+        monitor.USERNAME = monitor.PASSWORD = "x"
         monitor.send_schedule_messages = lambda saved: None
         monitor.mfa_allowed = lambda saved: False
         monitor.notify_new_course = lambda course: True
@@ -320,7 +319,7 @@ def test_alerts_are_recorded_as_they_are_sent():
             monitor.run()
             assert sent_posts == ["101", "102", "103"], sent_posts
 
-            # Telegram refusing one item run after run: it is owed every run, and reported once it is stuck
+            # a message refused for one item run after run: it is owed every run, and reported once it is stuck
             _fresh_failsafe()
             monitor.save_data({**monitor.load_saved_data(),
                                "content": {k: v for k, v in monitor.load_saved_data()["content"].items() if k != "1-12"},
@@ -342,14 +341,14 @@ def test_alerts_are_recorded_as_they_are_sent():
 
     # a reminder is saved the moment it is sent, and writing state keeps the run lock alive
     flags = []
-    orig = monitor.send_telegram
-    monitor.send_telegram = lambda text, url=None, kind="other": True
+    orig = monitor.send
+    monitor.send = lambda text, url=None, kind="other", picture=None: True
     try:
         due = {"assign-1": {"type": "assign", "course": course, "name": "HW", "url": "u",
                             "timestamp": time.time() + 1800}}
         monitor.send_deadline_reminders(due, on_sent=lambda: flags.append(dict(due["assign-1"])))
     finally:
-        monitor.send_telegram = orig
+        monitor.send = orig
     assert len(flags) == 1 and flags[0].get("reminded_24h") and flags[0].get("reminded_1h"), flags
     with tempfile.TemporaryDirectory() as tmp:
         lock = Path(tmp) / "monitor.lock"
@@ -414,15 +413,15 @@ def test_a_crashed_check_is_told_to_be_over():
 def test_failsafe_reports_once_and_resolves():
     """A problem reaches you once, not once per occurrence; a different problem, or
     the same one after the cool-down, reaches you again; "fine again" follows once;
-    nothing in it can raise, leak the token or break Markdown."""
+    nothing in it can raise, leak a secret or break Markdown."""
     _fresh_failsafe()
     try:
-        raise ValueError("a_b *c* `d` 123456789:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA")
+        raise ValueError("a_b *c* `d` not-a-real-password")
     except ValueError as e:
         exc = e
     assert failsafe.report("k", "Something *broke*", detail="Fix _this_", exc=exc) is True
     assert len(OUTBOX) == 1 and "needs attention" in OUTBOX[0] and "ValueError" in OUTBOX[0]
-    assert "AAAAAAAAAAAAAAAAAAAA" not in OUTBOX[0] and _legacy_markdown_ok(OUTBOX[0]), OUTBOX[0]
+    assert "not-a-real-password" not in OUTBOX[0] and _legacy_markdown_ok(OUTBOX[0]), OUTBOX[0]
     assert not failsafe.report("k", "Something broke", exc=exc) and not failsafe.report("k", "Something broke")
     assert len(OUTBOX) == 1, "held back during the cool-down"
     assert failsafe.report("k", "Something broke", fingerprint="other") and len(OUTBOX) == 2, "a different instance"
@@ -495,44 +494,9 @@ def test_failsafe_reports_once_and_resolves():
         sys.excepthook, threading.excepthook = hooks
     assert "background thread" in OUTBOX[-1] and "worker" in OUTBOX[-1] and "ZeroDivisionError" in OUTBOX[-1]
 
-
-def test_bot_contains_and_reports_failures():
-    """One failing button or message neither stops the bot nor goes unseen: the
-    person is answered, the bug is reported (once), and what they typed is not logged."""
-    _fresh_failsafe()
-    bot = _package("uninotifier.bot")
-    keep_owner = _as_owner(bot)
-    api_calls, records = [], []
-    orig = (bot.handle_command, bot.handle_callback, bot.api)
-    bot.api = lambda method, **data: api_calls.append((method, data))
-    bot.handle_command = lambda text, message_id=None: 1 / 0
-    bot.handle_callback = lambda cb: {}["missing"]
-    handler = logging.Handler()
-    handler.emit = lambda record: records.append(record.getMessage())
-    logging.getLogger("uninotifier").addHandler(handler)
-    try:
-        bot.dispatch({**_tg(text="hunter2-secret"), "update_id": 7})
-        bot.dispatch({**_tg(data="x"), "update_id": 8, "callback_query": {**_tg(data="x")["callback_query"], "id": "cb1"}})
-        bot.dispatch({**_tg(user_id="999", chat_id="999", text="hi"), "update_id": 9})   # a stranger: dropped before any handler
-        failsafe.wait_idle()
-    finally:
-        logging.getLogger("uninotifier").removeHandler(handler)
-        bot.handle_command, bot.handle_callback, bot.api = orig
-        bot.CHAT_ID, access.ADMIN_USER_ID = keep_owner
-    methods = [m for m, _ in api_calls]
-    assert methods == ["sendMessage", "answerCallbackQuery"], methods
-    assert "Something went wrong" in api_calls[0][1]["text"] and api_calls[1][1]["callback_query_id"] == "cb1"
-    failures = [t for t in OUTBOX if "failed to handle" in t]
-    assert len(failures) == 2 and "message" in failures[0] and "button press" in failures[1], OUTBOX
-    assert len([t for t in OUTBOX if "not you" in t]) == 1, "the stranger was dropped, and the owner told once"
-    assert not any("hunter2" in r for r in records), "the update's text must not be logged"
-    assert all(_legacy_markdown_ok(t) for t in OUTBOX)
-
-
-def test_the_bot_refuses_to_start_without_an_owner_and_its_clocks_report_failures():
-    """The bot never starts serving when it cannot tell who its owner is: it says why (to the owner's alerts, and as
-    its exit message) and stops. Its clocks keep turning when one job fails — the failure is told, the heartbeat still
-    beats; the pulse pings healthchecks.io only while the bot is alive; the "/" command list is retried, then left."""
+def test_the_bots_clocks_keep_turning_and_report_failures():
+    """The bot's clocks keep turning when one job fails — the failure is told, the heartbeat still beats; the pulse
+    pings healthchecks.io only while the bot is alive."""
     import importlib
     app = importlib.import_module("uninotifier.bot.app")
 
@@ -543,22 +507,11 @@ def test_the_bot_refuses_to_start_without_an_owner_and_its_clocks_report_failure
         raise Stop
     from types import SimpleNamespace
     told, beats, pings, calls = [], [], [], []
-    keep = (app.notifier.setup_logging, app.failsafe.install_excepthooks, app.envcheck.require, app.access.problems,
-            app.failsafe.report, app.time, app.lectures.send_due, app.reminders.send_due, app.tasks.send_digest,
-            app.heartbeat.beat, app.heartbeat.fresh_in_memory, app.healthcheck.ping_bot, app.chat.api)
+    keep = (app.failsafe.report, app.time, app.lectures.send_due, app.reminders.send_due, app.tasks.send_digest,
+            app.heartbeat.beat, app.heartbeat.fresh_in_memory, app.healthcheck.ping_bot)
     clock = SimpleNamespace(time=time.time, sleep=one_round)   # the module's own clock: never the process-wide time.sleep
-    app.notifier.setup_logging = app.failsafe.install_excepthooks = app.envcheck.require = lambda *a, **k: None
     app.failsafe.report = lambda kind, headline, detail="", **k: told.append((kind, headline, detail)) or True
     try:
-        app.access.problems = lambda chat_id: ["ADMIN_USER_ID in .env is missing or is not a Telegram user id (digits only)"]
-        try:
-            app.main()
-            raise AssertionError("the bot started without an owner")
-        except SystemExit as stop:
-            assert "ADMIN_USER_ID" in str(stop.code)
-        assert told[0][0] == "config:bot-owner" and "uninotifier.setup" in told[0][2]
-
-        told.clear()
         app.time = clock
         app.lectures.send_due = lambda *a: 1 / 0
         app.reminders.send_due = lambda *a: calls.append("reminders")
@@ -584,16 +537,9 @@ def test_the_bot_refuses_to_start_without_an_owner_and_its_clocks_report_failure
         except Stop:
             pass
         assert pings == [], "a hung bot stops pinging, so healthchecks.io alerts"
-
-        clock.sleep = lambda seconds: None
-        app.chat.api = lambda method, **data: calls.append(method) or {"ok": True}
-        assert app.register_commands() is True and calls[-2:] == ["setMyCommands", "setChatMenuButton"]
-        app.chat.api = lambda method, **data: None
-        assert app.register_commands(attempts=3) is False
     finally:
-        (app.notifier.setup_logging, app.failsafe.install_excepthooks, app.envcheck.require, app.access.problems,
-         app.failsafe.report, app.time, app.lectures.send_due, app.reminders.send_due, app.tasks.send_digest,
-         app.heartbeat.beat, app.heartbeat.fresh_in_memory, app.healthcheck.ping_bot, app.chat.api) = keep
+        (app.failsafe.report, app.time, app.lectures.send_due, app.reminders.send_due, app.tasks.send_digest,
+         app.heartbeat.beat, app.heartbeat.fresh_in_memory, app.healthcheck.ping_bot) = keep
 
 
 def test_bot_heartbeat_and_monitor_watch():
@@ -617,8 +563,8 @@ def test_bot_heartbeat_and_monitor_watch():
     assert heartbeat.stale_parts(heartbeat.read(), now=1000 + heartbeat.STALE_SECONDS + 5) == ["poll", "ticker"]
 
     sent = []
-    keep = (alerts.send_telegram, mstate.DATA_FILE, mstate.LOCK_FILE, alerts.selfheal.restart_bot)
-    alerts.send_telegram = lambda text, url=None, kind="other": sent.append(text) or True
+    keep = (alerts.send, mstate.DATA_FILE, mstate.LOCK_FILE, alerts.selfheal.restart_bot)
+    alerts.send = lambda text, url=None, kind="other", picture=None: sent.append(text) or True
     alerts.selfheal.restart_bot = lambda pid: False          # this test is about the alerts: a restart that cannot happen
     tmp = Path(tempfile.mkdtemp(prefix="uninotifier-watch-"))
     mstate.DATA_FILE, mstate.LOCK_FILE = tmp / "saved_items.json", tmp / "monitor.lock"
@@ -645,7 +591,7 @@ def test_bot_heartbeat_and_monitor_watch():
         alerts.check_bot(saved, now + 1020, long_up)
         assert len(sent) == 2, "back is said once"
     finally:
-        alerts.send_telegram, mstate.DATA_FILE, mstate.LOCK_FILE, alerts.selfheal.restart_bot = keep
+        alerts.send, mstate.DATA_FILE, mstate.LOCK_FILE, alerts.selfheal.restart_bot = keep
         heartbeat.FILE.unlink(missing_ok=True)
 
     # the bot's own healthchecks.io check, independent of the monitor's
@@ -711,8 +657,8 @@ def test_bot_self_heal():
 
     # the policy in the scheduled check
     sent, restarts = [], []
-    keep = (alerts.send_telegram, mstate.DATA_FILE, mstate.LOCK_FILE, alerts.selfheal.restart_bot)
-    alerts.send_telegram = lambda text, url=None, kind="other": sent.append(text) or True
+    keep = (alerts.send, mstate.DATA_FILE, mstate.LOCK_FILE, alerts.selfheal.restart_bot)
+    alerts.send = lambda text, url=None, kind="other", picture=None: sent.append(text) or True
     alerts.selfheal.restart_bot = lambda pid: restarts.append(pid) or True
     tmp = Path(tempfile.mkdtemp(prefix="uninotifier-heal-"))
     mstate.DATA_FILE, mstate.LOCK_FILE = tmp / "saved_items.json", tmp / "monitor.lock"
@@ -757,7 +703,7 @@ def test_bot_self_heal():
             mconfig.MANUAL_RUN = False
         assert restarts == [] and len(sent) == 1 and "isn't responding" in sent[0]
     finally:
-        alerts.send_telegram, mstate.DATA_FILE, mstate.LOCK_FILE, alerts.selfheal.restart_bot = keep
+        alerts.send, mstate.DATA_FILE, mstate.LOCK_FILE, alerts.selfheal.restart_bot = keep
         heartbeat.FILE.unlink(missing_ok=True)
 
 
@@ -769,8 +715,8 @@ def test_a_bot_stopped_on_purpose_is_left_alone_for_a_while_and_never_for_good()
     from uninotifier import selfheal
     from uninotifier.monitor import alerts, state as mstate
     sent, restarts = [], []
-    keep = (alerts.send_telegram, mstate.DATA_FILE, mstate.LOCK_FILE, alerts.selfheal.restart_bot)
-    alerts.send_telegram = lambda text, url=None, kind="other": sent.append(text) or True
+    keep = (alerts.send, mstate.DATA_FILE, mstate.LOCK_FILE, alerts.selfheal.restart_bot)
+    alerts.send = lambda text, url=None, kind="other", picture=None: sent.append(text) or True
     alerts.selfheal.restart_bot = lambda pid: restarts.append(pid) or True
     tmp = Path(tempfile.mkdtemp(prefix="uninotifier-pause-"))
     mstate.DATA_FILE, mstate.LOCK_FILE = tmp / "saved_items.json", tmp / "monitor.lock"
@@ -823,9 +769,9 @@ def test_a_bot_stopped_on_purpose_is_left_alone_for_a_while_and_never_for_good()
         # the bot's own start ends a pause
         app_src = (Path(__file__).resolve().parents[1] / "src" / "uninotifier" / "bot" / "app.py").read_text(encoding="utf-8")
         start = app_src[app_src.index("def main() -> None:"):]
-        assert "selfheal.resume()" in start[:start.index("\ndef ")]
+        assert "selfheal.resume()" in start.split("\ndef ", 1)[0]
     finally:
-        alerts.send_telegram, mstate.DATA_FILE, mstate.LOCK_FILE, alerts.selfheal.restart_bot = keep
+        alerts.send, mstate.DATA_FILE, mstate.LOCK_FILE, alerts.selfheal.restart_bot = keep
         heartbeat.FILE.unlink(missing_ok=True)
         selfheal.PAUSE_FILE.unlink(missing_ok=True)
 
@@ -856,8 +802,8 @@ def test_a_broken_file_is_told_before_it_stops_the_bot():
         assert not list(root.rglob("*.pyc")) and not list(root.rglob("__pycache__")), "nothing is written"
 
     sent, problems = [], {"now": None}
-    keep = (alerts.send_telegram, mstate.DATA_FILE, mstate.LOCK_FILE, selfheal.code_problem)
-    alerts.send_telegram = lambda text, url=None, kind="other": sent.append(text) or True
+    keep = (alerts.send, mstate.DATA_FILE, mstate.LOCK_FILE, selfheal.code_problem)
+    alerts.send = lambda text, url=None, kind="other", picture=None: sent.append(text) or True
     selfheal.code_problem = lambda root=None: problems["now"]
     tmp = Path(tempfile.mkdtemp(prefix="uninotifier-code-"))
     mstate.DATA_FILE, mstate.LOCK_FILE = tmp / "saved_items.json", tmp / "monitor.lock"
@@ -896,7 +842,7 @@ def test_a_broken_file_is_told_before_it_stops_the_bot():
         alerts.check_bot(saved, t0 + 100, uptime=99999)
         assert len(sent) == 1 and "sign out and back in" in sent[0], "no cause found: the general advice"
     finally:
-        alerts.send_telegram, mstate.DATA_FILE, mstate.LOCK_FILE, selfheal.code_problem = keep
+        alerts.send, mstate.DATA_FILE, mstate.LOCK_FILE, selfheal.code_problem = keep
         heartbeat.FILE.unlink(missing_ok=True)
 
 
@@ -1195,43 +1141,40 @@ def test_your_own_data_survives_a_damaged_file():
 def test_catch_alls_tell_the_owner():
     """A catch-all keeps the bot and the check running — but a bug it swallows must not leave a
     feature switched off with only a log line to show for it: the owner is told (failsafe.bug,
-    once per bug). /check never stays on "Checking the portal…". And no new silent catch-all can
+    once per bug). A manual check never stays "Checking now…". And no new silent catch-all can
     slip into the modules that run unattended."""
     import ast
     from uninotifier import gitsync
 
-    bot = _package("uninotifier.bot")
     checks = importlib.import_module("uninotifier.bot.checks")
 
     def boom(*a, **k):
         raise KeyError("text")
 
-    keep = (schedule.due_messages, notifier.send_message, gitsync.run_bounded, bot.edit_view)
+    keep = (schedule.due_messages, notifier.send_message, gitsync.run_bounded, checks._read_the_rest)
     _fresh_failsafe()
     try:
         # a lecture alert whose sending crashes
         schedule.due_messages = lambda sched, now: [("2099-01-01-test-before", "before", "⏰ text", "Big Data")]
         notifier.send_message = boom
-        assert lectures.send_due("T", "42") == 0
+        assert lectures.send_due() == 0
         lectures.release("2099-01-01-test-before")
         # a reminder whose sending crashes
         reminders.add("Lab report", time.time() - 60)
-        assert reminders.send_due("T", "42") == 0
+        assert reminders.send_due() == 0
         failsafe.wait_idle()
         assert any("lecture alert could not be sent" in t for t in OUTBOX), OUTBOX
         assert any("reminder could not be sent" in t for t in OUTBOX), OUTBOX
 
-        # /check crashing: reported, and the screen says so instead of "Checking…" forever
-        screens = []
-        bot.edit_view = lambda message_id, text, rows: screens.append(text)
+        # a manual check crashing: reported, and it does not stay "Checking now…" for ever
         gitsync.run_bounded = boom
-        checks.run_check(7)
+        checks._read_the_rest = lambda: None
+        checks.run_check()
         failsafe.wait_idle()
-        assert screens[0].startswith("🔄") and "Check Failed" in screens[-1], screens
-        assert any("/check failed" in t for t in OUTBOX), OUTBOX
-        assert not checks._check_lock.locked()
+        assert any("manual check failed" in t for t in OUTBOX), OUTBOX
+        assert not checks._check_lock.locked() and not checks.running()
     finally:
-        schedule.due_messages, notifier.send_message, gitsync.run_bounded, bot.edit_view = keep
+        schedule.due_messages, notifier.send_message, gitsync.run_bounded, checks._read_the_rest = keep
         reminders.STATE_FILE.unlink(missing_ok=True)
 
     # the guard: in the unattended code, a handler that logs an exception also tells the owner —
@@ -1254,7 +1197,7 @@ def test_catch_alls_tell_the_owner():
     root = Path(lectures.__file__).parent
     guarded = ["monitor/run.py", "monitor/scan.py", "monitor/notify.py", "monitor/alerts.py", "monitor/state.py",
                "lectures.py", "reminders.py", "userdata.py", "gitsync.py", "bot/checks.py", "bot/finals_flow.py",
-               "bot/portal_flow.py", "bot/guest_flow.py", "probe.py", "cambridge.py", "moodle.py", "archive.py"]
+               "bot/portal_flow.py", "web/guest.py", "probe.py", "cambridge.py", "moodle.py", "archive.py"]
     silent = []
     for name in guarded:
         for handler in ast.walk(ast.parse((root / name).read_text(encoding="utf-8"))):
@@ -1391,7 +1334,7 @@ def test_state_files_are_written_through_fileio():
 
 
 def test_two_writers_of_one_file_do_not_share_a_temporary_file():
-    """The bot and a check write some of the same files (the alert record, the Telegram statistics,
+    """The bot and a check write some of the same files (the alert record, the phone's devices,
     the check-in cache). With one shared "<name>.tmp" each could cut short the other's half-written
     copy, or find it already moved away. Every writer has a temporary file of its own, and a write
     that fails leaves none behind."""
@@ -1509,7 +1452,7 @@ def test_state_backup_lives_in_its_own_repository():
         # data/.gitignore edited away, a session file even staged by hand: the backup still uploads only the tracker files
         (repo / ".gitignore").unlink()
         (repo / "portal_session.json").write_text('{"JSESSIONID": "secret"}', encoding="utf-8")
-        (repo / "slack_messages.json").write_text('{"messages": {}}', encoding="utf-8")
+        (repo / "chat_cache.json").write_text('{"messages": {}}', encoding="utf-8")
         subprocess.run(["git", "add", "-f", "auth_state.json"], cwd=repo, capture_output=True)
         (repo / "gpa.json").write_text('{"base": 1}', encoding="utf-8")
         reported = []
@@ -1523,7 +1466,7 @@ def test_state_backup_lives_in_its_own_repository():
                                    text=True).stdout.split()
         assert committed == ["gpa.json"], committed
         assert (repo / ".gitignore").read_text(encoding="utf-8") == gitsync.STATE_GITIGNORE, "put back as --init wrote it"
-        assert not {"auth_state.json", "portal_session.json", "slack_messages.json"} & set(tracked()), tracked()
+        assert not {"auth_state.json", "portal_session.json", "chat_cache.json"} & set(tracked()), tracked()
         assert reported and reported[0][0] == "gitsync:stray" and "auth_state.json" in reported[0][1], reported
     finally:
         gitsync.STATE_REPO = keep

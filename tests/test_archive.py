@@ -12,6 +12,13 @@ from uninotifier import archive
 from uninotifier import media
 
 
+def _archive_root() -> Path:
+    """The throw-away home's archive folder (made when missing): a file the app may open lives inside it."""
+    root = Path(archive.ARCHIVE_ROOT)
+    root.mkdir(parents=True, exist_ok=True)
+    return root
+
+
 def test_archive():
     assert archive.course_folder_name("20261-Big Data-AllSec-3-") == "Big Data"
     assert archive.course_folder_name("20261-Linear Algebra (1)-AllSec-3-F") == "Linear Algebra (1)"
@@ -281,11 +288,11 @@ def test_announce_first_run_and_duplicate_files():
                 "browser_used": False}
 
     with tempfile.TemporaryDirectory() as tmp:
-        keep = {k: getattr(monitor, k) for k in ("DATA_FILE", "USERNAME", "PASSWORD", "BOT_TOKEN", "CHAT_ID",
+        keep = {k: getattr(monitor, k) for k in ("DATA_FILE", "USERNAME", "PASSWORD",
                                                  "run_scan", "notify_new_item", "send_schedule_messages",
                                                  "mfa_allowed", "notify_new_course")}
         monitor.DATA_FILE = Path(tmp) / "saved_items.json"
-        monitor.USERNAME = monitor.PASSWORD = monitor.BOT_TOKEN = monitor.CHAT_ID = "x"
+        monitor.USERNAME = monitor.PASSWORD = "x"
         monitor.send_schedule_messages = lambda saved: None
         monitor.mfa_allowed = lambda saved: False
         monitor.notify_new_course = lambda course: True
@@ -306,10 +313,9 @@ def test_announce_first_run_and_duplicate_files():
 
     docs = []
     orig = monitor.deliver
-    monitor.deliver = lambda header, body="", url=None, rows=None, shots=(), shot_name="", document=None, app=None: \
-        docs.append((header, document)) or True
+    monitor.deliver = lambda header, body="", url=None, shots=(), app=None: docs.append((header, app)) or True
     try:
-        with tempfile.TemporaryDirectory() as tmp:
+        with tempfile.TemporaryDirectory(dir=_archive_root()) as tmp:
             pdf = Path(tmp) / "Lecture 1.pdf"
             pdf.write_bytes(b"%PDF")
             item = items["1-1"]
@@ -317,7 +323,8 @@ def test_announce_first_run_and_duplicate_files():
             monitor.notify_new_item(item, None, {"kind": "file", "path": str(pdf), "size": 4, "duplicate": True})
     finally:
         monitor.deliver = orig
-    assert docs[0][1] == pdf and docs[1][1] is None and "not attached again" in docs[1][0]
+    assert docs[0][1]["file"].endswith("/Lecture 1.pdf") and "Same file" not in docs[0][0], docs
+    assert "Same file as an item already told" in docs[1][0], "the second item says it is the same file"
 
 
 def test_a_file_whose_message_failed_is_sent_with_the_file_next_time():
@@ -340,7 +347,7 @@ def test_a_file_whose_message_failed_is_sent_with_the_file_next_time():
 
         head = post = get
 
-    with tempfile.TemporaryDirectory() as tmp:
+    with tempfile.TemporaryDirectory(dir=_archive_root()) as tmp:
         pdf = Path(tmp) / "Lecture 1.pdf"
         pdf.write_bytes(b"%PDF-1.4 lecture")
         folder = Path(tmp) / "Sheets"
@@ -356,11 +363,10 @@ def test_a_file_whose_message_failed_is_sent_with_the_file_next_time():
             assert (art["sha256"], art["modified"]) == ("abc", 5.0)
         assert sorted(p.name for p in Path(tmp).iterdir()) == ["Lecture 1.pdf", "Sheets"], "nothing was saved twice"
 
-        # the message now carries the file
+        # the update now opens the file in the app
         monitor = _package("uninotifier.monitor")
         docs, orig = [], monitor.deliver
-        monitor.deliver = lambda header, body="", url=None, rows=None, shots=(), shot_name="", document=None, app=None: \
-            docs.append((header, document)) or True
+        monitor.deliver = lambda header, body="", url=None, shots=(), app=None: docs.append((header, app)) or True
         try:
             item = {"name": "Lecture 1", "type": "resource", "course": course, "cmid": "1",
                     "url": "https://x/mod/resource/view.php?id=1"}
@@ -368,7 +374,7 @@ def test_a_file_whose_message_failed_is_sent_with_the_file_next_time():
             monitor.notify_new_item(item, None, art)
         finally:
             monitor.deliver = orig
-        assert docs[0][1] == pdf and "not attached again" not in docs[0][0], docs
+        assert docs[0][1]["file"].endswith("/Lecture 1.pdf") and "Same file" not in docs[0][0], docs
 
         # a record whose file is gone from the disk is downloaded as before
         asked = []
@@ -401,11 +407,11 @@ def test_an_announced_item_is_never_announced_again():
                 "submissions": {}, "link_changes": [], "seconds": 1.0, "browser_used": False}
 
     with tempfile.TemporaryDirectory() as tmp:
-        keep = {k: getattr(monitor, k) for k in ("DATA_FILE", "USERNAME", "PASSWORD", "BOT_TOKEN", "CHAT_ID",
+        keep = {k: getattr(monitor, k) for k in ("DATA_FILE", "USERNAME", "PASSWORD",
                                                  "run_scan", "notify_new_item", "send_schedule_messages",
                                                  "mfa_allowed", "notify_new_course")}
         monitor.DATA_FILE = Path(tmp) / "saved_items.json"
-        monitor.USERNAME = monitor.PASSWORD = monitor.BOT_TOKEN = monitor.CHAT_ID = "x"
+        monitor.USERNAME = monitor.PASSWORD = "x"
         monitor.send_schedule_messages = lambda saved: None
         monitor.mfa_allowed = lambda saved: False
         monitor.notify_new_course = lambda course: True
@@ -746,12 +752,12 @@ def test_what_failed_to_send_is_sent_by_the_next_run_and_only_then_remembered():
     def notifier_of(kind):
         return lambda *a, **k: sent.append(kind) or delivered["ok"]
     with tempfile.TemporaryDirectory() as tmp:
-        names = ("DATA_FILE", "USERNAME", "PASSWORD", "BOT_TOKEN", "CHAT_ID", "run_scan", "notify_new_item",
+        names = ("DATA_FILE", "USERNAME", "PASSWORD", "run_scan", "notify_new_item",
                  "send_schedule_messages", "mfa_allowed", "notify_new_course", "notify_file_update",
                  "notify_content_update", "notify_grade", "notify_forum_post")
         keep = {k: getattr(monitor, k) for k in names}
         monitor.DATA_FILE = Path(tmp) / "saved_items.json"
-        monitor.USERNAME = monitor.PASSWORD = monitor.BOT_TOKEN = monitor.CHAT_ID = "x"
+        monitor.USERNAME = monitor.PASSWORD = "x"
         monitor.send_schedule_messages = lambda saved: None
         monitor.mfa_allowed = lambda saved: False
         monitor.notify_new_course = monitor.notify_new_item = lambda *a, **k: True

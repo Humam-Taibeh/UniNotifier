@@ -4,6 +4,17 @@ What is new, in plain words, for the people who use UniNotifier. The bot shows t
 does not have yet when it tells its owner that a new version is ready (newest first; one entry is
 `## YYYY-MM-DD — Title`, then the text). The full list of changes is in [CHANGELOG.md](CHANGELOG.md).
 
+## 2026-12-11 — Only the app
+- **Everything in one place**: UniNotifier now talks to you only in its app, on your phone and on your PC. The setup
+  asks four short questions and opens the app to your phone by itself.
+- **Reading this in a chat app?** Put the app on your phone before you update, or you will hear nothing after it:
+  on the PC run `.venv\Scripts\python -m uninotifier.setup --app`, then `.venv\Scripts\python -m uninotifier.web pair`
+  and open the link on your phone.
+- **Your timetable, read again when you ask**: *Read from the portal* (in your record) now reads your timetable
+  too, so a change in your courses shows up at once.
+- **Quieter Updates**: a lecture whose check-in never opened is noted in Updates without a phone notification.
+- **Attachments told**: a forum post's attachment that holds your mark gets its own line in Updates.
+
 ## 2026-12-11 — Register, calmer
 - **Pick a week, one button**: Schedule lists the weeks that fit as short rows. Tap one to open it (its week, what changes, what it does to your days and times); the one button at the bottom registers the week you picked, after the same question as before.
 - **Less to scroll**: Edit my week folds to one line and opens by itself while you build a week, each section's button sits beside its time (after what to know about it), and the "registration is open" card is a single line with a Portal page button that shows the portal's picture.
@@ -155,23 +166,21 @@ does not have yet when it tells its owner that a new version is ready (newest fi
 - 💰 **The balance in the app is always current**: the hourly look now refreshes the amount the app shows.
 
 ## 2026-12-04 — The app is all you need
-- 📱 **No Slack or Telegram needed any more**: a new install chooses the UniNotifier app by default, and every
-  message reaches your phone as a notification.
+- 📱 **The app by default**: a new install chooses the UniNotifier app, and every message reaches your phone as
+  a notification.
 - 🪄 **The setup does the hard part**: it installs Tailscale, signs it in and opens the app to your phone by
-  itself, then shows a code to scan with your phone's camera. Already on Slack or Telegram? Add the app with
-  `.venv\Scripts\python -m uninotifier.setup --app`.
+  itself, then shows a code to scan with your phone's camera.
 
 ## 2026-12-02 — UniNotifier as an app on your phone
-- 📱 **An app of its own**, beside Slack: on your phone's Home Screen and on the computer, in English or Arabic,
-  light or dark. Turn it on with `WEB_APP=true` in `.env`, then send `app` to the bot for a one-time link.
+- 📱 **An app of its own**: on your phone's Home Screen and on the computer, in English or Arabic, light or
+  dark.
 - 🗓️ **Today** shows your day as a timeline with the next lecture on top, and asks *Did you attend today?* —
   one tap for the whole day.
 - 📚 **Each course has its own page**: the next lecture, your absences, your marks and the best you can still
   reach, and what is due.
 - 🎯 **What do I need?** works out the final mark you need in a course, or what a target GPA needs this term.
 - 🔔 **Phone notifications** even when the app is closed, and new Moodle messages from your doctors.
-- 🔐 **The portal's code in the app**: when the portal sends you a verification code, the app asks for it — no
-  need to open Slack.
+- 🔐 **The portal's code in the app**: when the portal sends you a verification code, the app asks for it.
 - 🗓️ **Plan your terms**: split the hours you have left over the coming terms and see when you graduate.
 - 🌙 **Quiet hours** for phone notifications: your reminders still come; everything else waits and comes as one
   notification in the morning. Also new: change a reminder, and save your timetable as a picture or PDF.
@@ -185,9 +194,9 @@ does not have yet when it tells its owner that a new version is ready (newest fi
   no longer use — for good, notifications included.
 - 🔔 **Every notification on your phone**: reminders, lecture alerts with the Join link, deadlines, midterm and
   final marks, the attendance question, Microsoft sign-in requests, Cambridge One, balance and timetable changes,
-  and new versions now reach the app too, not only Slack.
+  and new versions reach the app too.
 - 🔐 **Microsoft sign-in in the app**: the notification shows the number to type in Authenticator, and you can ask
-  for a text message and type its code in the app — no need to open Slack.
+  for a text message and type its code in the app.
 - 📂 **Lecture files in the app**: open a file the bot saved straight from Updates, and tick *Mark as done* there.
 - ⚡ **Opens at once**: the app shows your screens straight away and updates them a moment later; moving between
   screens is instant. On a computer, the columns line up. It no longer waits for the internet to open: the app
@@ -199,34 +208,21 @@ does not have yet when it tells its owner that a new version is ready (newest fi
   transcript read in Arabic.
 - 📱 **Feels like a real app**: no more zooming by mistake, no page bouncing sideways, no text getting selected
   when you hold a button.
-- 🔕 **Pause Slack notifications** from the app's Settings: everything comes to the app, faster, and the bot
-  still answers you in Slack.
 - 🆕 **Update from the app**: Settings → New version shows what is new and installs it with one tap.
 - 🪟 **A glass tab bar** on the phone, like the phone's own apps, that gets out of the way while you read. Hold it
   and slide your finger: a drop of glass follows you and opens the tab where you let go.
 
 ## 2026-11-21 — A faster timetable, midterm marks, absences — and more privacy
-- 📅 **The weekly timetable opens at once on Slack**: it is uploaded the first time only, then shown from
-  Slack's own copy — about a third of a second instead of several seconds.
 - 📝 **Midterm Watch** (`midterms`): each midterm mark the moment it appears on the exams site, with a picture.
 - 🎒 **Absences** (`attendance`): after your last lecture the bot asks whether you went, and warns you before a
   course's absence limit. It also tells you when your balance changes and when registration opens.
-- 🔒 **More private**: a friend's login for `guest` is typed into a private Slack form — never a chat message, never
-  saved. What you type to the bot is no longer kept on your PC.
+- 🔒 **More private**: a friend's login for a guest look-up is never saved.
 - ✅ **Your choice**: ticking *Mark as done* on Moodle by itself is now off unless you set `AUTO_MARK_DONE=true` in
   `.env` (or ⚙️ Settings) — your instructor sees those ticks. Automatic check-in marks you Present whether or not you attend: switch
   it off for a lecture you will miss. Read [DISCLAIMER.md](DISCLAIMER.md).
 - ⚙️ **Settings** in the menu opens a window: tick Auto Check-In and Auto Mark as Done on or off and Save,
   and 🆕 Check for Updates.
 - A guest look-up with a wrong ID or password now shows the portal's own page and a 🔁 Try Again button.
-
-## 2026-11-16 — Your messages on Slack, when Telegram is blocked
-- Telegram is blocked on some networks in Jordan. Your messages can now come on Slack instead —
-  free, on your phone, the moment anything changes: run `.venv\Scripts\python -m uninotifier.setup --slack`
-  and it walks you through it in five minutes.
-- The whole bot comes with it: open the app's **Home** page for every menu (it changes in place as
-  you tap), real buttons, and each alert as a neat card. Type `menu`, `tasks` or `check` to it.
-- The doctor now says plainly when your network blocks Telegram, instead of "check the internet".
 
 ## 2026-11-15 — Your timetable, read and drawn for you
 - With `PORTAL_USERNAME` and `PORTAL_PASSWORD` in `.env`, the bot reads your weekly timetable from the

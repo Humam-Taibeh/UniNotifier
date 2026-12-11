@@ -1,5 +1,5 @@
 """
-UniNotifier — the always-on bot (in Slack or Telegram).
+UniNotifier — the always-on bot: the app's server and every clock that watches for you.
 
 Windows Task Scheduler (task "UniNotifier_BotListener") starts this file at logon. The code lives in src/uninotifier/bot; this file only
 puts src/ on the import path and starts it, so the scheduled task never needs

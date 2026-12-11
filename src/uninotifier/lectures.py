@@ -2,9 +2,9 @@
 Sends the lecture messages that schedule.due_messages says are due.
 
 Each online lecture produces two messages:
-  ⏰ one hour before — plain text, no buttons;
-  🎥 at the start    — the actionable alert: 🎥 Join Meeting, 🌐 Open Course Page
-                       and a screenshot of the post that published the link
+  ⏰ one hour before — plain text;
+  🎥 at the start    — the actionable alert: Join opens its meeting in the app, with
+                       a screenshot of the post that published the link beside it
                        (or a note that no link has been posted yet).
 
 Two processes can send these — the always-running bot, which checks every
@@ -22,7 +22,6 @@ import time
 from datetime import datetime
 from pathlib import Path
 
-from uninotifier import archive
 from uninotifier import checkin
 from uninotifier import daily
 from uninotifier import failsafe
@@ -66,52 +65,34 @@ def prune() -> None:
             pass
 
 
-def attendance_rows(course: str) -> list[list[dict]]:
-    """✍️ Check In for every attendance activity the course has on Moodle —
-    whichever online course it is; several activities each get a button."""
+def has_attendance(course: str) -> bool:
+    """Whether the course has an attendance activity on Moodle (whichever online course it is)."""
     try:
         content = json.loads(STATE_FILE.read_text(encoding="utf-8")).get("content", {})
     except (OSError, ValueError):
-        return []
-    found = [it for it in content.values() if it.get("type") in media.ATTENDANCE_TYPES
-             and media.clean_course_name(it.get("course", "")) == course]
-    many = len(found) > 1
-    return [[{"text": media.CHECK_IN_BUTTON + (f" · {it['name']}" if many else ""), "url": it["url"]}]
-            for it in found]
+        return False
+    return any(it.get("type") in media.ATTENDANCE_TYPES and media.clean_course_name(it.get("course", "")) == course
+               for it in content.values())
 
 
-def send_with_link(token: str, chat_id: str, text: str, course: str, hint: bool = True,
-                   check_in: bool = False) -> bool:
-    """A lecture message with its meeting buttons (🎥 Join Meeting, 🌐 Open
-    Course Page) and, when the link came from the portal, the screenshot of the
-    post or section that published it; check_in adds the course's ✍️ Check In
-    (and, when checkin.py checks that course in by itself, a line saying so).
-    Text and attendance only when there is no link; text only if the image
-    can't be sent."""
+def send_with_link(text: str, course: str, hint: bool = True, check_in: bool = False) -> bool:
+    """A lecture message for the app, where Join opens its meeting; when the link came from the portal, the screenshot
+    of the post or section that published it is kept beside it. check_in adds, when checkin.py checks that course in
+    by itself, a line saying so. Without a link yet, a line saying it comes."""
     link = lecturelinks.entry(course)
-    attendance = attendance_rows(course) if check_in else []
     done = bool(check_in) and checkin.recorded_today(course)        # already checked in: it was told, with its proof
-    if attendance and checkin.covers(course) and not done:
+    if check_in and has_attendance(course) and checkin.covers(course) and not done:
         text += f"\n\n{checkin.LECTURE_NOTE}"
     if not link.get("url"):
-        return notifier.send_message(token, chat_id, f"{text}\n\n{NO_LINK_NOTE}", rows=attendance or None)
-    rows = lecturelinks.join_rows(link) + attendance
+        return notifier.send_message(f"{text}\n\n{NO_LINK_NOTE}")
     if hint and not done:
-        text += "\n\nTap *Join Meeting* below."
-    png = lecturelinks.shot_bytes(course)
-    if png:
-        if not done:
-            text += "\n📸 The post that published the link is attached."
-        if len(text) <= notifier.CAPTION_LIMIT and notifier.send_png_file(
-                token, chat_id, png, f"{archive.safe_name(course, 'lecture')} - link source.png",
-                text, rows=rows):
-            return True
-    return notifier.send_message(token, chat_id, text, rows=rows)
+        text += "\n\nJoin, below, opens the meeting."
+    return notifier.send_message(text, lambda: lecturelinks.shot_bytes(course))
 
 
 def _to_app(text: str, course: str | None) -> None:
-    """A lecture alert that went out reaches the phone too (web app feed), with its meeting link when it starts.
-    Never raises: the alert itself is already out."""
+    """A lecture alert, kept as one (the phone told now), with its meeting link when it starts. Never raises: the
+    alert itself is already kept."""
     from uninotifier import feed
     try:
         url = lecturelinks.entry(course).get("url") if course else None
@@ -122,7 +103,7 @@ def _to_app(text: str, course: str | None) -> None:
     feed.record("lecture", text, url)
 
 
-def send_due(token: str, chat_id: str, now: datetime | None = None) -> int:
+def send_due(now: datetime | None = None) -> int:
     """Send every lecture message that is due and not yet sent; returns how
     many went out."""
     sent = 0
@@ -130,8 +111,8 @@ def send_due(token: str, chat_id: str, now: datetime | None = None) -> int:
         if not claim(key, pending=True):
             continue
         try:
-            ok = (send_with_link(token, chat_id, text, course, check_in=True) if kind == "start"
-                  else notifier.send_message(token, chat_id, text))
+            ok = (send_with_link(text, course, check_in=True) if kind == "start"
+                  else notifier.send_message(text))
         except Exception as e:
             log.exception("Lecture message %s failed", key)
             failsafe.bug("lectures", "A lecture alert could not be sent", e)

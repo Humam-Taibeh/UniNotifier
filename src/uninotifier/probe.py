@@ -15,8 +15,8 @@ at once instead of leaving it to the next scheduled run.
 It never signs in: without a valid saved session it waits (SESSION_RETRY) and leaves the sign-in
 — and any Microsoft verification — to the monitor. The session key is kept between looks (the
 dashboard that carries it is ~330 KB); it is fetched again only when Moodle refuses it.
-A check it starts is an ordinary one (not /check): the verification policy applies. It starts
-none while a check is running (the monitor's lock, /check), at most one per MIN_TRIGGER_GAP,
+A check it starts is an ordinary one (not a manual one): the verification policy applies. It starts
+none while a check is running (the monitor's lock, a manual check), at most one per MIN_TRIGGER_GAP,
 and never a second while its own is still running. Never raises.
 """
 
@@ -151,7 +151,7 @@ def look(probe: Probe, now: float) -> bool:
 
 
 def check_running(probe: Probe) -> bool:
-    from uninotifier.bot import checks                  # the bot's /check (bot imports this module)
+    from uninotifier.bot import checks                  # a manual check (bot imports this module)
     own = probe.process is not None and probe.process.poll() is None
     return own or MONITOR_LOCK.exists() or checks._check_lock.locked()
 

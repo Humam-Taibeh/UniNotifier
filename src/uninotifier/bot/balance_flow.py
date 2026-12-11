@@ -8,7 +8,7 @@ import threading
 import time
 
 from uninotifier import balance_watch, failsafe, maintenance, notifier, portal
-from uninotifier.bot import chat, portal_flow
+from uninotifier.bot import portal_flow
 
 log = logging.getLogger("uninotifier")
 
@@ -32,14 +32,9 @@ def check_once() -> bool:
     if not balance_watch.changed(before, total):
         return False
     text = balance_watch.message(before, total)
-    rows = [[{"text": "💰 Balance", "callback_data": "portal:balance"}], chat.BACK_ROW]
-    sent = bool(result.png and notifier.send_png_file(chat.BOT_TOKEN, chat.CHAT_ID, result.png,
-                                                      "ZUJ Portal - Tuition Balance.png", text, rows=rows))
-    if not sent:
-        sent = notifier.send_message(chat.BOT_TOKEN, chat.CHAT_ID, text, rows=rows)
-    if sent:
+    if notifier.send_message(text, result.png):
         from uninotifier import feed
-        feed.record("other", text)                      # the phone too (web app)
+        feed.record("other", text)                      # kept at once, and the phone told now
     return True
 
 

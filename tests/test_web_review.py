@@ -64,7 +64,7 @@ def test_pages_are_always_checked_with_the_server_and_pushes_never_follow_redire
 
 
 def test_settings_and_screens_are_without_the_removed_controls():
-    """Everything is watched by itself: no Watches group, Quiet hours, Pause Slack, Register for me switch, version Check
+    """Everything is watched by itself: no Watches group, Quiet hours, Register for me switch, version Check
     button, finals block or Record a whole day card; the app looks for a new version once by itself."""
     script = app_js()
     for gone in ("watchesTitle", "quietRows", "chatRows", "finalsTitle", "addMark", "gpaWith", "checkGrades",
@@ -602,6 +602,9 @@ def test_the_marks_sheet_never_offers_the_midterm_as_the_coursework():
     # half a coursework is asked again, and an unchanged one is not sent (quizzes alone keep a detailed syllabus)
     assert "empty(s.got) !== empty(s.out_of)" in sheet and "String(s.got) !== String(s.got0)" in sheet and "got0:" in opener
     assert "const base = c.coursework;" in js and "const base = c && c.coursework;" in js
+    # the midterm you type has fields of its own, sent as "midterm" and never as the coursework
+    assert "...midtermFields(c)" in opener and "Object.assign(s, midtermFields(c));" in sheet
+    assert "payload.midterm = " in sheet and "got: Number(s.mid)" in sheet and "s.got = s.mid" not in sheet
 
 
 def test_every_text_the_app_asks_for_exists_in_both_languages():

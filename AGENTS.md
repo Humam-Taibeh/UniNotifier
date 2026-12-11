@@ -1,8 +1,8 @@
 # UniNotifier — working rules for anyone changing this code
 
-A Slack (or Telegram) assistant for students of Al-Zaytoonah University: Moodle monitoring, reminders, grades,
-GPA, attendance. Python 3.11+, Windows. Read `docs/PROJECT_MAP.md` to find the code and tests of a feature, and
-`docs/REFERENCE.md` for how each part works. Open only the files you need.
+An app for students of Al-Zaytoonah University, served from their own Windows PC: Moodle updates, course files,
+reminders, grades, GPA, attendance. Python 3.11+, Windows. Read `docs/PROJECT_MAP.md` to find the code and tests of a
+feature, and `docs/REFERENCE.md` for how each part works. Open only the files you need.
 
 ## Commands
 - Run every check: `.venv\Scripts\python.exe tests\test_architecture.py` (offline, no network, nothing of yours
@@ -18,26 +18,26 @@ GPA, attendance. Python 3.11+, Windows. Read `docs/PROJECT_MAP.md` to find the c
   `.venv\Scripts\python.exe -m uninotifier.selfheal pause [minutes]` (ends by itself, or when the bot starts).
 
 ## Layout
-`src/uninotifier/` (the package: `src/uninotifier/monitor/` is the scheduled check, `src/uninotifier/bot/` the chat
-flows), `tests/` (one file per topic, listed in `tests/test_architecture.py`), `docs/`, `scripts/` (Windows install
-and tasks), `.github/`.
+`src/uninotifier/` (the package: `src/uninotifier/monitor/` is the scheduled check, `src/uninotifier/bot/` the
+always-on bot, `src/uninotifier/web/` the app it serves), `tests/` (one file per topic, listed in
+`tests/test_architecture.py`), `docs/`, `scripts/` (Windows install and tasks), `.github/`.
 
 ## Invariants (a test or a review enforces each)
-- Every subprocess call takes an argument list; never `shell=True`; nothing from Moodle, Slack, the portal or
+- Every subprocess call takes an argument list; never `shell=True`; nothing from Moodle, the app, the portal or
   `.env` goes onto a command line.
 - A file name from remote content goes through `archive.safe_name` and stays inside the archive.
-- Only the owner is served (`access.py`, the Slack owner check). Strangers are dropped and reported.
-- Passwords and codes are never written to disk or logs and never become chat messages (Slack: a private form;
-  Telegram: the message is deleted at once).
+- Only the owner is served (`src/uninotifier/web/auth.py`: the devices the owner paired with a one-time link).
+  Anything else is refused.
+- Passwords and codes are never written to disk or logs and never become messages: a code typed in the app goes
+  straight to the sign-in waiting for it, and a Microsoft sign-in number reaches the phone only by encrypted push.
 - Every log line and alert goes through `notifier.redact`. Every `requests` call has a timeout. Every catch-all
   reports through `failsafe`.
 - Actions that change something on university systems (attendance check-in, Mark as done) are opt-in settings,
   off by default, and never touch assignments, quizzes or registration.
 - Portal and Moodle reads keep their documented intervals; no new polling without the owner's approval.
-- Caching: a file is uploaded once while its content is unchanged (`fileids.py`, the Slack file cache); a drawn
-  timetable is redrawn only when `timetable_image.signature()` changes; portal answers use the stale-while-
-  revalidate cache (`portal_flow`, 15 min); HTTP sessions are pooled; a state file is re-read only when its
-  modification time changed.
+- Caching: a drawn timetable is redrawn only when `timetable_image.signature()` changes; portal answers are kept
+  for the app (`portal_flow`) and read again when you ask; HTTP sessions are pooled; a state file is re-read only
+  when its modification time changed.
 
 ## Authorship
 - A commit names only the person who makes it, with the owner's GitHub noreply address; a personal e-mail never
@@ -50,8 +50,8 @@ and tasks), `.github/`.
 ## Conventions
 - One concern per commit, Conventional Commits, a body that says why.
 - Nothing personal in the repository: fixtures, tests, examples and docs use invented names, ids and figures.
-- Bot screens are English: title, line, content, line, controls, line, Back + Main Menu; a test for every layout fix.
-  No new routine or summary messages.
+- App screens come in English and Arabic (`src/uninotifier/web/static/js/10-strings.js`, the same keys in both);
+  a test for every layout fix. No new routine or summary messages.
 - Patch files with an editor, not shell heredocs (they halve backslashes on Windows).
 - No formatter, ruff or mypy: the owner declined them.
 - Docs change with the code: README (its section order is test-guarded), `docs/REFERENCE.md`, `CHANGELOG.md`
@@ -66,8 +66,8 @@ Start of every task
 
 While working
 4. Every change ships with its tests; a bug gets a failing test first. Never skip, delete or weaken a check.
-5. A bot screen change follows the screen layout above, on Slack and Telegram, with its loading, empty and error
-   states.
+5. An app screen change keeps its loading, empty and error states, in English and Arabic, on a phone and a desktop
+   (the browser check shows them).
 6. Login, data, input, files, network or a new package: think how it could be abused and test that.
 7. Never expose secrets or personal data. No tool or assistant signatures in commits or files.
 8. Push, force-push, merge, delete, deploy or change settings only after the owner says yes. The owner pushes.

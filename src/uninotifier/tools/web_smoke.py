@@ -68,7 +68,7 @@ def _guest_portal() -> None:
                      {"code": "0900102", "name": "مادة ثانية", "section": "3", "time": "[ 11:00_12:30 ] ح (و) ث (ك)"},
                      {"code": "0900105", "name": "مادة خامسة", "section": "1", "time": "[ 14:00_15:30 ] ن (ك)"}]
         return {"transcript": portal.Result("transcript", True, None, [], {"passed_hours": 51.0, "cgpa": 64.2},
-                                            [], [], {"semesters": semesters, "status": "منتظم", "plan": plan}),
+                                            [], {"semesters": semesters, "status": "منتظم", "plan": plan}),
                 "grades": portal.Result("grades", True, data={"results": [{"code": "0900101", "mark": 73.0}]}),
                 "home": portal.Result("home", True, data={"timetable": timetable}),
                 "extra": portal.Result("extra", True, data={
@@ -81,11 +81,9 @@ def _guest_portal() -> None:
 
 
 def _walk_code(page, where: str, problems: list, shots: Path | None, name: str) -> None:
-    """Your sign-in waits for its code: the sheet opens by itself, the code typed there reaches the sign-in. The chat
-    is silenced here (nothing is sent anywhere)."""
+    """Your sign-in waits for its code: the sheet opens by itself, the code typed there reaches the sign-in (no phone
+    is paired in the throw-away home, so nothing is sent anywhere)."""
     from uninotifier.bot import portal_flow
-    keep = portal_flow.chat.send_view
-    portal_flow.chat.send_view = lambda *a, **k: None
     got = []
     asker = threading.Thread(target=lambda: got.append(portal_flow.ask_portal_code(1, False)), daemon=True)
     try:
@@ -109,7 +107,7 @@ def _walk_code(page, where: str, problems: list, shots: Path | None, name: str) 
         if page.locator("#sheet .code-field").count():
             problems.append(f"{where}: the code sheet stayed open after the code was sent")
     finally:
-        portal_flow.chat.send_view = keep
+        portal_flow.submit_code("000000")                 # a wait still open ends here (nothing waits once answered)
 
 
 def _walk_signin(page, where: str, problems: list, shots: Path | None, name: str) -> None:
@@ -308,7 +306,7 @@ def _walk_version(page, where: str, problems: list, shots: Path | None, name: st
                                                 "text": "- 📂 **Something new** to try."}]}
     updates.offer = lambda sha: offered.append(sha)
     updates.offered = lambda: offered[-1] if offered else None
-    update_flow.start = lambda message_id=None: started.append(message_id) or True
+    update_flow.start = lambda: started.append(None) or True
     try:
         page.evaluate("location.hash = '#settings'")
         page.reload()
@@ -1391,7 +1389,7 @@ def _home() -> Path:
     home = Path(tempfile.mkdtemp(prefix="uninotifier-web-smoke-"))
     data = home / "data"
     data.mkdir()
-    (home / ".env").write_text("WEB_APP=true\n", encoding="utf-8")
+    (home / ".env").write_text("", encoding="utf-8")
     os.environ.update(UNINOTIFIER_ENV=str(home / ".env"), UNINOTIFIER_DATA=str(data),
                       UNINOTIFIER_SCHEDULE=str(home / "schedule.json"),
                       UNINOTIFIER_ASSETS=str(home / "assets"))          # never your own timetable pictures or logo

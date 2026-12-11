@@ -289,9 +289,8 @@ function gradPlanner(gr, key) {
     h("p", { class: "muted small", text: t("plannerHint") }));
 }
 
-/* The bot's own fixed headings, as an entry in Updates is titled on the Arabic app. The bot writes them in English
-   (they go to the chat too); what follows a colon (a course, a mark) is kept as it is. A heading not listed here
-   shows as the bot wrote it. */
+/* The bot's own fixed headings, as an entry in Updates is titled on the Arabic app. The bot writes them in English;
+   what follows a colon (a course, a mark) is kept as it is. A heading not listed here shows as the bot wrote it. */
 const TITLES_AR = {
   "New Assignment": "واجب جديد", "New File": "ملف جديد", "New Quiz / Exam": "اختبار جديد",
   "New Announcement": "إعلان جديد", "New Page": "صفحة جديدة", "New Course Info": "معلومة جديدة عن المادة",
@@ -531,8 +530,17 @@ function localStamp(ts) {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 }
 
+function recordReadButton(r) {
+  /* Read from the portal: the transcript and the balance, read now (the portal may ask for a code: its sheet comes). */
+  const busy = !!(app.busy.recordRead || (r.reading && r.reading.since));
+  return h("button", { type: "button", class: "mini-btn strong", disabled: busy || null, onClick: readRecord },
+    icon("refresh", 15), busy ? t("recordReading") : t("recordRead"));
+}
+
 function viewRecord(r) {
-  const parts = [pageHead(t("record"), t("recordSub"))];
+  const parts = [pageHead(t("record"), t("recordSub"), recordReadButton(r))];
+  const read = r.reading || {};
+  if (read.error && !read.since) parts.push(h("div", { class: "note amber", dir: "auto", text: t("recordReadFailed", { x: read.error }) }));
   if (!r.transcript && !r.balance) return h("div", { class: "page narrow single" }, parts, emptyCard(t("recordMissing")));
   let i = 1;
   if (r.balance) {

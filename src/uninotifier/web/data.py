@@ -91,7 +91,7 @@ def _me() -> dict:
 
 def tasks_screen(now: datetime | None = None) -> dict:
     """Tasks & Reminders: every open task (closest first), the reminders still to come, and the two quick times a
-    new reminder can take — the next campus day, the next lecture — as on Slack."""
+    new reminder can take — the next campus day, the next lecture."""
     now = now or datetime.now()
     saved = _saved_state()
     names = Names(_transcript_plan()[0], saved)
@@ -169,7 +169,7 @@ WEEK = ("sun", "mon", "tue", "wed", "thu", "fri", "sat")
 
 
 def week(now: datetime | None = None) -> dict:
-    """The weekly timetable (Sunday first) and the absences counted per course, as 🎒 Attendance shows them on Slack:
+    """The weekly timetable (Sunday first) and the absences counted per course:
     used, allowed (the rule's number or the one you set), left, and the state (ok, last, limit, deprived)."""
     now = now or datetime.now()
     sched = schedule.load_schedule()
@@ -262,7 +262,7 @@ def _subject(course: dict) -> str:
 
 
 def degree() -> dict:
-    """The degree plan the way a student plans it (as 📚 Remaining Courses on Slack): what is still to take after
+    """The degree plan the way a student plans it: what is still to take after
     this term group by group (a failed course first; an elective group says how many to pick), this term's
     courses, the groups this term completes, the placement exams when they added hours, and when you may graduate."""
     plan, read_at = _transcript_plan()
@@ -452,7 +452,7 @@ def degree_of(plan: dict, semesters: list, names: Names, registered: dict | None
 
 def _join_links() -> dict:
     """Each online course's meeting link as the bot saved it from Moodle (lecturelinks.py, the link the lecture
-    reminder's 🎥 Join Meeting opens): https only. Nothing is read from Moodle here."""
+    alert opens): https only. Nothing is read from Moodle here."""
     from uninotifier import lecturelinks
     found, saved_links = {}, lecturelinks.load()
     for course, saved in (saved_links.items() if isinstance(saved_links, dict) else []):
@@ -462,7 +462,7 @@ def _join_links() -> dict:
     return found
 
 
-ATTEND_LOOKBACK_DAYS = 3         # "Did you attend?" waits on Today this long for an answer (Slack asks twice, then stops)
+ATTEND_LOOKBACK_DAYS = 3         # "Did you attend?" waits on Today this long for an answer (the bot asks twice, then stops)
 RECORD_DAYS = 14                  # a whole day's attendance can be recorded (or corrected) this far back
 
 
@@ -475,7 +475,7 @@ def _attend_day(day, sched: dict, record: dict, names: Names) -> dict:
 
 def attend_question(now: datetime, sched: dict, record: dict, names: Names) -> dict | None:
     """The latest day whose counted lectures are over and that has no answer yet (today first, then up to
-    ATTEND_LOOKBACK_DAYS back): what Today asks — "Did you attend?" — as Slack's 🎒 question does."""
+    ATTEND_LOOKBACK_DAYS back): what Today asks — "Did you attend?" — as the bot's attendance question does."""
     for back in range(ATTEND_LOOKBACK_DAYS):
         day = (now - timedelta(days=back)).date()
         over = attendance.day_over_at(day, sched)
@@ -705,9 +705,33 @@ def moodle_cmid(url: str) -> str:
     return moodle.extract_cmid(url) or ""
 
 
-def _marks(course: dict | None, online: list[dict] | None = None) -> dict | None:
+def _follow_moodle_courses(saved: dict) -> None:
+    """This term's courses in the grade calculator (gpa.json) follow your courses on Moodle: one added there
+    appears, one you dropped goes, and what you typed for the rest stays (gpa.sync_courses). Saved only when the
+    list changed; with no courses read yet, it is kept."""
+    from uninotifier import media
+    names = [media.clean_course_name(c["name"]) for c in (saved.get("courses") or {}).values()
+             if isinstance(c, dict) and isinstance(c.get("name"), str) and c["name"].strip()]
+    if not names:
+        return
+    with gpa.lock:
+        state = gpa.load()
+        before = list(state["courses"])
+        if gpa.sync_courses(state, names) != before:
+            gpa.save(state)
+
+
+def _typed_midterms() -> dict:
+    """The midterm marks you typed yourself, by course (exams_watch "manual")."""
+    from uninotifier import exams_watch
+    mine = exams_watch.load().get("manual")
+    return mine if isinstance(mine, dict) else {}
+
+
+def _marks(course: dict | None, online: list[dict] | None = None, mine: dict | None = None) -> dict | None:
     """One course of gpa.json as the app shows it: the official mark (portal) or the one typed, the midterm the
-    Midterm Watch read, the coursework before the final, and the best the course can still end on."""
+    Midterm Watch read (or `mine`, the one you typed), the coursework before the final, and the best the course can
+    still end on."""
     if not course:
         return None
     work = gpa.coursework(course)
@@ -716,6 +740,7 @@ def _marks(course: dict | None, online: list[dict] | None = None) -> dict | None
             "official": course.get("portal_grade") is not None,
             "typed": course.get("portal_grade") is None and course.get("grade") is not None,     # a final mark typed by hand
             "midterm": {"got": mid.get("got"), "out_of": mid.get("out_of")} if mid else None,
+            "typed_midterm": {"got": mine.get("got"), "out_of": mine.get("out_of")} if isinstance(mine, dict) else None,
             "coursework": {"got": work[0], "out_of": work[1]} if work else None,
             "ceiling": gpa.ceiling(course, online), "retake": bool(course.get("retake")),
             "parts": gpa.breakdown(course, online)}                          # midterm or quizzes, participation, final
@@ -761,7 +786,7 @@ def _same(a: str, b: str) -> bool:
 
 
 def _teachers(name: str, slots: list[dict], by_course: dict, courses: dict) -> list[str]:
-    """The instructors of one course (the user's section when the portal tags them), as the chat's course list shows."""
+    """The instructors of one course (the user's section when the portal tags them), as the app's course page shows."""
     section = next((s["section"] for s in slots if s.get("section")), None)
     try:
         return schedule.teachers_for(name, section, by_course, courses)
@@ -776,8 +801,10 @@ def courses_screen(now: datetime | None = None) -> dict:
     sched = schedule.load_schedule()
     days = sched.get("days") or {}
     saved = _saved_state()
+    _follow_moodle_courses(saved)
     names = Names(_transcript_plan()[0], saved)
     marks = gpa.load().get("courses") or {}
+    typed = _typed_midterms()
     kinds = attendance.kinds(sched)
     record = attendance.load()
     open_now = tasks.open_tasks(saved, now.timestamp())
@@ -807,7 +834,7 @@ def courses_screen(now: datetime | None = None) -> dict:
             "teachers": _teachers(name, week_slots, by_course, moodle_courses),
             "absences": {**attendance.status(name, kinds[name], record), "kind": kinds[name], "rule": attendance.ALLOWED[kinds[name]]}
             if name in kinds else None,
-            "marks": {**_marks(marks[key], online_quizzes(saved, key)), "key": key}
+            "marks": {**_marks(marks[key], online_quizzes(saved, key), typed.get(key)), "key": key}
             if (key := _marks_key(name, marks)) else None,
             "quizzes": course_quizzes(saved, name),
             "tasks": [{**_task(t), "course_ar": names.ar_by_en.get(name, "")} for t in open_now if _course_matches(str(t["course"]), name)],
@@ -818,17 +845,20 @@ def courses_screen(now: datetime | None = None) -> dict:
 def grades_screen() -> dict:
     """Grades: the GPA now and with this term, each course's marks (gpa.json, kept by the Midterm Watch, the Finals
     Watch and what you typed), and Finals Watch as finals_screen() has it."""
+    saved = _saved_state()
+    _follow_moodle_courses(saved)
     state = gpa.load()
     courses = state.get("courses") or {}
-    saved = _saved_state()
     names = Names(_transcript_plan()[0], saved)
     found = _timetable_names(schedule.load_schedule())
+    typed = _typed_midterms()
     return {"cumulative": state.get("cgpa"), "passed_hours": state.get("passed_hours"),
             "semester": gpa.semester_average(courses),
             "projected": gpa.cumulative(courses, state.get("cgpa"), state.get("passed_hours")),
             "pass_mark": gpa.PASS_MARK,
             "courses": [{"name": name, "page": (page := _page_name(name, found)),
-                         "name_ar": names.ar_by_en.get(name) or names.ar_by_en.get(page, ""), **_marks(c, online_quizzes(saved, name))}
+                         "name_ar": names.ar_by_en.get(name) or names.ar_by_en.get(page, ""),
+                         **_marks(c, online_quizzes(saved, name), typed.get(name))}
                         for name, c in courses.items()],
             "finals": finals_screen()}
 
@@ -844,11 +874,18 @@ def _cached(section: str) -> tuple[dict, float] | None:
         return None
 
 
+def _replaced(semesters: list[dict], index: int, course: dict) -> bool:
+    """Whether a NEWER term holds another attempt of the course (the portal's own "repeated" column is honoured
+    too)."""
+    from uninotifier import gradebook
+    return bool(course.get("repeated")) or any(gradebook._same_course(course, other)
+                                               for term in semesters[:index] for other in term["courses"])
+
+
 def terms_of(semesters, names: Names, overlay: dict | None = None) -> list[dict]:
     """A transcript's terms for the app, newest first as the portal lists them: each course with its mark and
-    whether a newer term holds another attempt (as Slack's 📜 Transcript says). `overlay`: this term's published
+    whether a newer term holds another attempt. `overlay`: this term's published
     marks ({code: mark}, finals.marks_overlay), shown on the term in progress."""
-    from uninotifier import transcript as transcript_text
     semesters = [{**term, "courses": [c for c in term.get("courses") or [] if isinstance(c, dict)]}
                  for term in semesters or [] if isinstance(term, dict)]
     terms = []
@@ -862,13 +899,13 @@ def terms_of(semesters, names: Names, overlay: dict | None = None) -> list[dict]
                                    "name_en": names.en.get(code), "hours": c.get("hours"),
                                    "mark": (overlay or {}).get(code, c.get("mark")) if current else c.get("mark"),
                                    "passed": c.get("passed"),
-                                   "repeated": transcript_text._replaced(semesters, index, c)["repeated"]}
+                                   "repeated": _replaced(semesters, index, c)}
                                   for c in term["courses"]]})
     return terms
 
 
 def timetable_file(kind: str):
-    """The weekly timetable as the Weekly Timetable button sends it: your own file in assets/ when you keep one,
+    """The weekly timetable as the app's Timetable picture shows it: your own file in assets/ when you keep one,
     else the one the bot draws from the schedule in force (timetable_image.ensure: drawn again only when the schedule
     changed). kind: "png" | "pdf". None when there is none."""
     from uninotifier import paths
@@ -896,13 +933,15 @@ def guest() -> dict:
 
 def record() -> dict:
     """Transcript & balance from the last portal answers the bot keeps (portal_flow's cache): every term with its
-    courses and averages, and the tuition balance. Nothing is read from the portal here."""
+    courses and averages, and the tuition balance, and how the last Read from the portal went ("reading"). Nothing is
+    read from the portal here."""
     names = Names(_transcript_plan()[0], _saved_state())
     transcript, balance = _cached("transcript"), _cached("balance")
     terms = terms_of((transcript[0].get("data") or {}).get("semesters"), names) if transcript else []
     total = ((balance[0].get("figures") or {}).get("balance") if balance else None)
     figures = (transcript[0].get("figures") or {}) if transcript else {}
+    from uninotifier.bot import portal_flow
     return {"transcript": {"at": transcript[1], "terms": terms, "cgpa": figures.get("cgpa"),
                            "passed_hours": figures.get("passed_hours")} if transcript else None,
             "balance": {"at": balance[1], "total": total} if balance and total is not None else None,
-            "pass_mark": gpa.PASS_MARK}
+            "pass_mark": gpa.PASS_MARK, "reading": portal_flow.record_reading()}

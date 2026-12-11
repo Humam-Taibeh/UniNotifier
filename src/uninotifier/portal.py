@@ -2,19 +2,19 @@
 On-demand access to the ZUJ registration portal (https://portal.zuj.edu.jo):
 official grades, the transcript (passed hours) and the financial balance.
 
-Run by a command from the user (/grades, /transcript, /balance) — nothing here is scheduled
+Run when you ask in the app (Read from the portal, the guest look-up) — nothing here is scheduled
 or polled, and monitor.py does not import it — and, for the two features the user switches on
 themselves, by the bot: Finals Watch (finals.py) and the one look at the home page's
-timetable for automatic check-in (classtable.py: once, and again on /check).
+timetable for automatic check-in (classtable.py: once, and again on Read from the portal).
 
-Credentials come from .env, never from the chat:
+Credentials come from .env, never from the app:
     PORTAL_USERNAME=...
     PORTAL_PASSWORD=...
 (.env is re-read on every request, so editing it needs no restart.)
 
 The portal asks for an emailed/texted verification code after the password
 ("التحقق من الأمان"). fetch() relays it through the `ask_code` callback — the
-bot asks in Telegram and waits for the reply.
+bot asks in the app and waits for the answer.
 
 The pages behind the login were written without access to them, so the
 navigation is defensive: the section is found by its menu text (Arabic or
@@ -47,10 +47,10 @@ from uninotifier import gradebook
 from uninotifier import maintenance
 from uninotifier import paths
 
-# The page readers (pure: HTML and tables in, data and message lines out) are in portal_pages.
+# The page readers (pure: HTML and tables in, data out) are in portal_pages.
 from uninotifier.portal_pages import (
-    STATUS_RE, balance_lines, clean_tables, english_term, find_figures, parse_balance, parse_results,
-    parse_transcript, passed_hours, results_lines, split_ahead, timetable_rows, transcript_lines)
+    STATUS_RE, clean_tables, english_term, find_figures, parse_balance, parse_results,
+    parse_transcript, passed_hours, split_ahead, timetable_rows)
 
 log = logging.getLogger("uninotifier")
 
@@ -119,7 +119,7 @@ TIMETABLE_PAGES = 6                  # pages followed when the rows-per-page cho
 
 
 class PortalError(Exception):
-    """Something the user should read (the message is shown in chat). `png`: the portal page as it was
+    """Something the user should read (the message is shown in the app). `png`: the portal page as it was
     when it happened (a refused sign-in shows the portal's own words), when there was a page."""
 
     png: bytes | None = None
@@ -138,7 +138,6 @@ class Result:
     tables: list[list[list[str]]] = field(default_factory=list)
     figures: dict[str, float] = field(default_factory=dict)
     menu: list[str] = field(default_factory=list)   # menu texts seen, when the section wasn't found
-    lines: list[str] = field(default_factory=list)  # the page's content as Markdown, in English
     data: dict = field(default_factory=dict)        # structured content: "semesters" / "results" / "term"
 
 
@@ -415,12 +414,10 @@ def _interpret(page, result: Result, text: str) -> None:
                 if status:
                     result.data["status"] = status.group(1)
                 result.data.update(semesters=semesters)
-                result.lines = transcript_lines(semesters)
         elif result.section == "balance":
             info = parse_balance(text, result.tables)
             if info["total"] is not None:
                 result.figures = {"balance": info["total"]}
-                result.lines = balance_lines(info)
         elif result.section == "registration":
             result.data["open"] = not re.search(r"غير\s*مسموح|not\s*allowed", text or "", re.I)
             result.data["said"] = re.sub(r"\s+", " ", next((ln for ln in (text or "").splitlines()
@@ -431,7 +428,6 @@ def _interpret(page, result: Result, text: str) -> None:
             raw = _read(page, _RESULTS_JS, {})
             rows = parse_results(_read(page, _GRID_JS, []))
             result.data = {"results": rows, "term": english_term(raw.get("term", "")) if raw.get("term") else ""}
-            result.lines = results_lines(raw, result.tables, rows)
     except Exception as e:
         log.exception("Portal: could not interpret the %s page", result.section)
         failsafe.bug(f"portal:parse:{result.section}", f"The portal's {result.section} page could not be read", e,

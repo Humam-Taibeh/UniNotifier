@@ -37,7 +37,7 @@ def send_deadline_reminders(deadlines: dict, on_sent=None) -> None:
             # due gets the final reminder, not that and a "24 hours" one in the same minute. The
             # wider windows it has already passed are settled with it.
             flag = min(due, key=lambda entry: entry[1])[0]
-            sent = alerts.send_telegram(media.build_reminder_message(d, flag), d.get("url"), kind="reminder")
+            sent = alerts.send(media.build_reminder_message(d, flag), d.get("url"), kind="reminder")
             if sent:  # an undelivered reminder is retried on the next run
                 for settled, _ in due:
                     d[f"reminded_{settled}"] = True
@@ -56,8 +56,8 @@ def send_assignment_notices(deadlines: dict, on_sent=None) -> None:
         if kind not in ("closed", "removed"):
             continue
         try:
-            sent = alerts.send_telegram(media.build_assignment_notice(d, kind),
-                                        d.get("url") if kind == "closed" else None, kind="moodle")
+            sent = alerts.send(media.build_assignment_notice(d, kind), d.get("url") if kind == "closed" else None,
+                               kind="moodle")
         except Exception:
             log.exception("Could not tell that %s was %s", d.get("name"), kind)
             continue
@@ -72,9 +72,9 @@ def send_assignment_notices(deadlines: dict, on_sent=None) -> None:
 
 
 def send_schedule_messages(saved: dict) -> None:
-    """Lecture messages (an hour before: text only; at the start: Join Meeting,
-    Course Page and the link's screenshot). The bot sends them on the minute;
-    this is the fallback for when it isn't running — lectures.py makes sure each
-    goes out once. Personal reminders too (the bot's fallback). Needs no portal access."""
-    lectures.send_due(config.BOT_TOKEN, config.CHAT_ID)
-    reminders.send_due(config.BOT_TOKEN, config.CHAT_ID)
+    """Lecture messages (an hour before: text only; at the start: its meeting link and
+    the link's screenshot). The bot sends them on the minute; this is the fallback for
+    when it isn't running — lectures.py makes sure each goes out once. Personal
+    reminders too (the bot's fallback). Needs no portal access."""
+    lectures.send_due()
+    reminders.send_due()

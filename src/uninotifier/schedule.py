@@ -186,7 +186,7 @@ def load_schedule() -> dict:
     """The schedule in force: your own schedule.json — or, when there is none, the timetable the
     bot built from the portal (AUTO_FILE). A schedule.json that is not valid JSON or fails
     validate() does NOT switch the reminders off: the last good copy stays in force
-    and you are told on Telegram what to fix (once per version of the broken file —
+    and you are told in the app what to fix (once per version of the broken file —
     and again when it is valid). Only with no earlier copy at all is the schedule
     empty. With no schedule.json and nothing built yet you are told what to do — unless the
     portal login is set, when the bot is about to read the timetable itself. Reading is by
@@ -373,16 +373,6 @@ def teachers_for(course_en: str, section: str | None, by_course: dict, courses: 
             for g in t.get("groups", "").split(","))]
         return [t["name"].title() if t["name"].islower() else t["name"] for t in (mine or listed)]
     return []
-
-
-def section_of(course_en: str) -> str | None:
-    """The user's section number for a course (schedule.json is per-section)."""
-    for day in load_schedule().get("days", {}).values():
-        for lec in day:
-            if lec["course"] == course_en:
-                return lec["section"]
-    return None
-
 
 DAY_ABBR = {"sun": "Sun", "mon": "Mon", "tue": "Tue", "wed": "Wed", "thu": "Thu", "fri": "Fri", "sat": "Sat"}
 

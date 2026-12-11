@@ -8,11 +8,12 @@ Push notifications for the web app (Web Push): what the bot tells you reaches th
                  subscription can never make the bot send requests anywhere else.
   each push      encrypted for that device alone (RFC 8291, aes128gcm): the push service carries it but cannot read it.
                  A device the service says is gone (404, 410) is forgotten.
-  what is sent   every entry of the feed (feed.py) — what the chat got — sent by the bot's push thread a few seconds
-                 later, oldest first; the first look only remembers where the feed is (no flood of old messages).
+  what is sent   every entry of the feed (feed.py) — everything the bot tells you — sent by the bot's push thread
+                 within a second or two, oldest first; the first look only remembers where the feed is (no flood of old messages).
+                 A silent entry (a lecture whose check-in never opened) stays in Updates and is never pushed.
   quiet hours    off until switched on (Settings; 23:00–07:00 by default). Inside them only a reminder, or a Microsoft
                  sign-in that waits for you, is pushed; the rest waits and comes as ONE notification when they end (a
-                 single one as itself). The chat is unchanged.
+                 single one as itself). Updates in the app always has everything.
 
 The private key never leaves data/, never reaches a log or a message. Requests have a timeout. Never raises out of loop().
 """
@@ -265,29 +266,6 @@ def set_quiet(on, start, end) -> str:
     _seen_files["retry"] = True                         # looked at again at once: what waited may go now
     return ""
 
-
-def chat_paused() -> bool:
-    """Settings → Pause Slack notifications: the bot's own notifications reach the app only (notifier.held). Only
-    while the web app is on and a device gets notifications — never a pause that leaves you told nothing."""
-    if envcheck.value("WEB_APP").lower() != "true":
-        return False
-    state = _load()
-    return bool(state.get("chat_paused")) and bool(state.get("subs"))
-
-
-def set_chat_paused(on) -> str:
-    """Pause the chat's notifications for the phone, or bring them back: "" when kept, else why not."""
-    if not isinstance(on, bool):
-        return "Choose on or off."
-    with _lock:
-        state = _load()
-        if on and not state.get("subs"):
-            return "Turn on notifications on this device first, so nothing is missed."
-        state["chat_paused"] = on
-        _save(state)
-    return ""
-
-
 _wake = threading.Event()
 
 
@@ -457,12 +435,13 @@ def tick(now: float | None = None) -> int:
         return 0
     pushed = set(state.get("pushed") or [])
     since = float(state["since"])
+    kept = [e for e in feed.recent(feed.KEEP) if not e.get("silent")]   # a silent one is never pushed
     q = quiet(state)
     start, end, inside = last_window(q, now) if q["on"] else (0.0, 0.0, False)
     _seen_files["retry"] = False
     floor = max(since, now - MAX_AGE)
     if q["on"] and not inside and now - end < MAX_AGE:  # quiet hours just ended: what waited comes now, as one
-        held = [e for e in feed.recent(feed.KEEP) if e.get("id") not in pushed and e.get("kind") not in QUIET_BYPASS
+        held = [e for e in kept if e.get("id") not in pushed and e.get("kind") not in QUIET_BYPASS
                 and max(since, start) <= feed._when(e) < end]
         if len(held) > 1:
             took, unreachable = send_all(summary(held))
@@ -474,7 +453,7 @@ def tick(now: float | None = None) -> int:
             return len(held)
         floor = max(since, min(floor, start))           # a single one that waited goes as itself
     if not inside:                                      # the bot was off a while: what it never pushed comes now, as one
-        missed = [e for e in feed.recent(feed.KEEP) if e.get("id") not in pushed
+        missed = [e for e in kept if e.get("id") not in pushed
                   and max(since, now - MISSED_AGE) <= feed._when(e) < floor]
         if missed:
             took, unreachable = send_all(summary(missed, "{n} updates you missed") if len(missed) > 1
@@ -485,12 +464,12 @@ def tick(now: float | None = None) -> int:
                 return 0
             _remember([e.get("id") for e in missed])
             return len(missed)
-    fresh = sorted((e for e in feed.recent(feed.KEEP) if e.get("id") not in pushed and feed._when(e) >= floor),
+    fresh = sorted((e for e in kept if e.get("id") not in pushed and feed._when(e) >= floor),
                    key=feed._when)
     if inside:                                          # quiet: only a reminder goes now, the rest waits
         fresh = [e for e in fresh if e.get("kind") in QUIET_BYPASS]
         if any(e.get("id") not in pushed and e.get("kind") not in QUIET_BYPASS and feed._when(e) >= max(since, start)
-               for e in feed.recent(feed.KEEP)):
+               for e in kept):
             _seen_files["retry"] = _seen_files["slow"] = True   # looked at again until the window ends (sent as one)
     fresh = fresh[:PER_TICK]
     done = 0
@@ -521,13 +500,11 @@ def loop() -> None:
             tick()
         except Exception as e:
             log.exception("Push notifications failed")
-            failsafe.bug("bot:push", "Phone notifications are failing", e, "Slack still gets every message.")
+            failsafe.bug("bot:push", "Phone notifications are failing", e, "Updates in the app still has every message.")
         _wake.wait(SLOW_TICK if _seen_files.pop("slow", False) else TICK)   # offline, or quiet: no need to hurry
         _wake.clear()
 
 
 def start() -> bool:
-    if envcheck.value("WEB_APP").lower() != "true":
-        return False
     threading.Thread(target=loop, name="push", daemon=True).start()
     return True

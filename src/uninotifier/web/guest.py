@@ -1,5 +1,5 @@
 """
-Guest look-up in the web app: another student's record, once, as /guest does on Slack (the same pages and the same
+Guest look-up in the web app: another student's record, once (the same pages and the same
 summary and target rules of guest.py), plus their timetable for Free together (freetime.py) — on the owner's paired
 device.
 
@@ -11,9 +11,9 @@ device.
   end     {"action": "end"}: sign out — everything of the guest is forgotten at once (a waiting sign-in stops).
 
 The record lives in this process's memory only and is forgotten FORGET_AFTER seconds after it was read, at sign-out,
-or when the bot stops. Nothing goes to the chat, the feed, a notification, gpa.json or portal_debug/.
+or when the bot stops. Nothing goes to the feed, a notification, gpa.json or portal_debug/.
 Threat model: only a paired device reaches this (server.py: session cookie, the app's own origin, JSON only); the
-look-up is one at a time; a student ID is checked against the same pattern as Slack's; a password or a code has a
+look-up is one at a time; a student ID is checked against USER_RE; a password or a code has a
 length limit; the portal's own errors are redacted before they reach the app.
 """
 
@@ -28,13 +28,18 @@ from uninotifier import failsafe, notifier
 log = logging.getLogger("uninotifier")
 
 FORGET_AFTER = 15 * 60          # a guest's record is forgotten this long after it was read
-# /guest's pages (guest_flow.GUEST_SECTIONS), and their home page for their timetable: Free together compares it with
-# yours. The same one sign-in the owner asked for; nothing is read again later.
+# The pages a guest look-up reads: their transcript, this term's marks (grades), the financial page ONLY for their
+# major, and their home page for their timetable: Free together compares it with yours. The one sign-in the owner
+# asked for; nothing is read again later.
+GUEST_SECTIONS = ["transcript", "grades", "balance", "home"]
+
+
 def _sections() -> list[str]:
-    from uninotifier.bot import guest_flow
-    return [*guest_flow.GUEST_SECTIONS, "home"]
-CODE_WAIT = 5 * 60              # how long a sign-in waits for the verification code (as on Slack)
-USER_RE = re.compile(r"\w{4,20}")          # a student ID, as guest_flow accepts it
+    return list(GUEST_SECTIONS)
+
+
+CODE_WAIT = 5 * 60              # how long a sign-in waits for the verification code
+USER_RE = re.compile(r"\w{4,20}")          # a student ID
 PASSWORD_MAX = 128
 TARGET_RANGE = (40, 100)
 
@@ -214,13 +219,13 @@ def _fetch(run, user: str, password: str) -> dict:
                 "detail": notifier.redact(str(e).replace(password, "•••"))[:300]}
     except Exception as e:
         log.exception("Web app: a guest look-up crashed")
-        failsafe.bug("bot:web-guest", "A guest look-up in the web app crashed", e, "Slack's /guest still works.")
+        failsafe.bug("bot:web-guest", "A guest look-up in the web app crashed", e, "Try it again in a moment.")
         return {"state": "failed", "error": "crashed", "detail": ""}
     try:
         view, semesters = _view(results)
     except Exception as e:                               # an odd page must not leave the app spinning
         log.exception("Web app: a guest record could not be shown")
-        failsafe.bug("bot:web-guest", "A guest record could not be shown in the web app", e, "Slack's /guest still works.")
+        failsafe.bug("bot:web-guest", "A guest record could not be shown in the web app", e, "Try it again in a moment.")
         return {"state": "failed", "error": "unreadable", "detail": ""}
     if view is None:
         return {"state": "failed", "error": "unreadable", "detail": ""}

@@ -4,9 +4,8 @@ Online-lecture meeting links (Teams / Zoom / Google Meet).
 A course with an "Online" slot in schedule.json gets one meeting link for
 the semester. It is found automatically in whatever the instructor posts
 (labels, section summaries, descriptions, pages, URL activities, forum
-posts), and rides on every lecture reminder as
-a "🎥 Join Meeting" button, next to a "🌐 Open Course Page" button and a
-screenshot of the post or section the link was published in.
+posts), and rides on every lecture reminder in the app (Join opens it),
+with a screenshot of the post or section the link was published in.
 
 Rule: the newest link wins. Every link ever seen for a course is
 remembered, so a link counts as new only the first time it appears; an
@@ -37,8 +36,6 @@ from uninotifier import paths
 log = logging.getLogger("uninotifier")
 
 LINKS_FILE = paths.DATA / "lecture_links.json"
-JOIN_BUTTON = "🎥 Join Meeting"
-PAGE_BUTTON = "🌐 Open Course Page"
 
 MEETING_RE = re.compile(
     r"https?://(?:[\w-]+\.)*(?:teams\.microsoft\.com/(?:l/meetup-join|meet)/|teams\.live\.com/meet/|"
@@ -208,12 +205,3 @@ def update_from_portal(content: dict, forum_posts: dict) -> list[dict]:
     if dirty:
         _save(links)
     return changes
-
-
-def join_rows(course_entry: dict) -> list[list[dict]]:
-    """The reminder's buttons: join the meeting, and open the portal page
-    where the link was published (when that is known)."""
-    rows = [[{"text": JOIN_BUTTON, "url": course_entry["url"]}]]
-    if course_entry.get("portal_url"):
-        rows.append([{"text": PAGE_BUTTON, "url": course_entry["portal_url"]}])
-    return rows

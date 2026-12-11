@@ -10,7 +10,7 @@ interact in ways that make the community open, welcoming and respectful.
 
 Behaviour that makes the community better:
 
-- Being kind and patient, especially with people who are new to Python, Git or Telegram bots.
+- Being kind and patient, especially with people who are new to Python, Git or web apps.
 - Respecting different opinions and experiences, and giving and accepting feedback gracefully.
 - Owning your mistakes and learning from them.
 - Keeping other people's privacy: never post someone else's student ID, password, token, timetable or

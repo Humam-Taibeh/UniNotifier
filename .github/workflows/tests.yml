@@ -1,5 +1,5 @@
 # The whole test suite and pyflakes on a clean Windows machine, for every push and pull request.
-# The suite is offline by design (no Moodle, no portal, no Telegram; any outside connection fails it)
+# The suite is offline by design (no Moodle, no portal, no push service; any outside connection fails it)
 # and runs on a made-up .env, so it needs no secrets.
 name: Tests
 
@@ -94,7 +94,7 @@ jobs:
 
       - name: The setup writes a student's answers (made-up ones; nothing is contacted) and the doctor accepts them
         run: |
-          '{"ZUJ_USERNAME": "209900001@std-zuj.edu.jo", "ZUJ_PASSWORD": "made up p#ss", "TELEGRAM_BOT_TOKEN": "123456789:made-up-token-for-ci", "TELEGRAM_CHAT_ID": "555", "ADMIN_USER_ID": "555", "PORTAL_USERNAME": "209900001", "PORTAL_PASSWORD": "made up", "AUTO_CHECK_IN": "true"}' | Set-Content -Encoding utf8 answers.json
+          '{"ZUJ_USERNAME": "209900001@std-zuj.edu.jo", "ZUJ_PASSWORD": "made up p#ss", "PORTAL_USERNAME": "209900001", "PORTAL_PASSWORD": "made up", "AUTO_CHECK_IN": "true"}' | Set-Content -Encoding utf8 answers.json
           .venv\Scripts\python -m uninotifier.setup --answers answers.json
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           .venv\Scripts\python -m uninotifier.doctor --offline

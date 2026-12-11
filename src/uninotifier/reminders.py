@@ -1,23 +1,10 @@
 """
-Personal reminders: notes the user schedules from the chat, delivered as a
-push notification at the exact minute.
+Personal reminders: notes you set in the app (Reminders, or the bell on an update), told in the app and on your
+phone at the exact minute.
 
-Where they come from:
-  ➕ New Custom Reminder   (Upcoming Tasks & Reminders, /remind) — a typed note
-  📌 Add to Reminders      under an announcement, forum post or course page;
-                           the monitor files what the button refers to in
-                           reminder_sources.json, since a button carries only
-                           a short key ("p<post id>" / "i<cmid>")
-
-When: 🏫 Next Campus Day (an hour before the first in-person class of the next
-campus day — Sunday to Wednesday, the university's regular days), ⏰ Before
-Next Lecture (30 min before the course's next in-person lecture on those days;
-online sessions, activity slots and weekend labs don't count), or 🗓️ a day and
-time picked with buttons.
-
-A reminder pinned from a message remembers that message's Telegram id: it is
-delivered as a reply to it (the announcement is quoted right in the
-notification), and 🔗 View Original Post in Upcoming Tasks jumps back to it.
+When: Next Campus Day (an hour before the first in-person class of the next campus day — Sunday to Wednesday, the
+university's regular days), Before Next Lecture (30 min before the course's next in-person lecture on those days;
+online sessions, activity slots and weekend labs don't count), or a day and time you pick.
 
 Delivery: the bot's 20-second clock sends what is due; the scheduled monitor
 does the same as a fallback when the bot is down. A delivered reminder is an
@@ -26,7 +13,6 @@ with both running. reminders.json is written only by the bot.
 """
 
 import functools
-import json
 import logging
 import re
 import threading
@@ -35,7 +21,6 @@ from datetime import date, datetime, timedelta
 
 from uninotifier import daily
 from uninotifier import failsafe
-from uninotifier import fileio
 from uninotifier import notifier
 from uninotifier import schedule
 from uninotifier import userdata
@@ -45,19 +30,14 @@ from uninotifier import paths
 log = logging.getLogger("uninotifier")
 
 STATE_FILE = paths.DATA / "reminders.json"
-SOURCES_FILE = paths.DATA / "reminder_sources.json"
 CLAIM_DIR = paths.DATA / "reminders_sent"
-KEEP_SOURCES = 300
 KEEP_DELIVERED_SECONDS = 7 * 86400
 CAMPUS_LEAD = timedelta(hours=1)          # before the first in-person class of the day
 LECTURE_LEAD = timedelta(minutes=30)      # before the next class
 CAMPUS_DAYS = ("sun", "mon", "tue", "wed")   # the regular university days; Thu–Sat never count
 CAMPUS_MODE = "In-Person"                    # online sessions and activity slots are not on campus
-HOURS = ("08:00", "09:00", "10:00", "12:00", "14:00", "16:00", "18:00", "20:00", "22:00")
 SNOOZE = timedelta(hours=1)
-NOTE_LIMIT = 1500                        # a pinned post keeps its whole wording
-SHOTS_DIR = paths.DATA / "reminder_shots"   # the pictures of a pinned post, kept so it can be shown again
-
+NOTE_LIMIT = 1500                        # a note made from an update keeps its whole wording
 # An exam-like reminder is kept once but tells you three times: 24 hours before, 1 hour before, and when it starts.
 # What counts as an exam: the note says exam / midterm / quiz in English, or امتحان / اختبار / ميد / كويز in Arabic
 # ("ميد" only as a word of its own — not ميدان or ميديا — with the usual prefixes ال بال وال لل).
@@ -66,14 +46,10 @@ EXAM_RE = re.compile(r"امتحان|اختبار|كويز|(?<![؀-ۿ])(?:ال|ب
 EXAM_LEADS = (timedelta(hours=24), timedelta(hours=1))
 LEAD_TITLES = {24: "⏳ *Reminder — 24 hours to go*", 1: "⏰ *Reminder — 1 hour to go*", 0: "🚨 *Reminder — starting now*"}
 
-PIN_BUTTON = "📌 Add to Reminders"
-TIME_RE = re.compile(r"\s*(\d{1,2})(?:[:.](\d{2}))?\s*(am|pm|ص|م)?\s*", re.I)
-
-
 # ------------------------------------------------------------------- store
 #
-# reminders.json is written only by the bot, but by more than one of its threads (the chat's answer workers, the
-# web app's server): each change is one read-modify-write under _lock, so two at once cannot lose one.
+# reminders.json is written only by the bot, but by more than one of its threads (the web app's server answers each
+# request on its own): each change is one read-modify-write under _lock, so two at once cannot lose one.
 
 _lock = threading.RLock()
 
@@ -98,16 +74,10 @@ def save(state: dict) -> None:
 
 
 @_locked
-def add(note: str, due: float, course: str | None = None, url: str | None = None,
-        message_id: int | None = None, key: str | None = None) -> dict:
-    """message_id: the chat message the 📌 was tapped on (None for a typed note). key: what the 📌 referred to —
-    its pictures are copied to the reminder, which then keeps them until it is deleted."""
+def add(note: str, due: float, course: str | None = None, url: str | None = None) -> dict:
     state = load()
     item = {"id": state["next_id"], "note": note.strip()[:NOTE_LIMIT], "due": due,
-            "course": course, "url": url, "message_id": message_id, "created": time.time()}
-    kept = _copy_source_shots(key, item["id"]) if key else 0
-    if kept:
-        item["shots"] = kept
+            "course": course, "url": url, "created": time.time()}
     state["next_id"] += 1
     state["items"].append(item)
     prune(state)
@@ -126,7 +96,6 @@ def remove(reminder_id: int) -> dict | None:
     if found:
         state["items"].remove(found)
         save(state)
-        _drop_shots(found["id"])
     return found
 
 
@@ -164,110 +133,11 @@ def prune(state: dict, now: float | None = None) -> None:
     cutoff = (now or time.time()) - KEEP_DELIVERED_SECONDS
     gone = [r for r in state["items"] if delivered(r) and r["due"] < cutoff]
     state["items"] = [r for r in state["items"] if r not in gone]
-    for r in gone:
-        _drop_shots(r["id"])
-
-
-def _safe_key(key: str) -> str:
-    return re.sub(r"[^A-Za-z0-9_-]", "", key)[:60] or "x"
-
-
-def _copy_source_shots(key: str, reminder_id: int) -> int:
-    """The pictures filed with a 📌 -> the reminder's own folder. Returns how many."""
-    import shutil
-    src = SHOTS_DIR / f"src-{_safe_key(key)}"
-    files = sorted(src.glob("*.png"), key=lambda f: int(f.stem)) if src.is_dir() else []
-    if not files:
-        return 0
-    dest = SHOTS_DIR / f"r{reminder_id}"
-    try:
-        dest.mkdir(parents=True, exist_ok=True)
-        for n, f in enumerate(files, 1):
-            shutil.copyfile(f, dest / f"{n}.png")
-    except OSError as e:
-        log.exception("Could not keep the pictures of reminder %s", reminder_id)
-        failsafe.bug("reminders", "A reminder's picture could not be kept", e, "The reminder works; 🖼️ Show Original is missing.")
-        return 0
-    return len(files)
-
-
-def _drop_shots(reminder_id: int) -> None:
-    import shutil
-    shutil.rmtree(SHOTS_DIR / f"r{reminder_id}", ignore_errors=True)
-
-
-@_locked
-def keep_shots(reminder_id: int, pngs: list[bytes]) -> None:
-    """Keep pictures with a reminder that has none yet (taken from its page again)."""
-    state = load()
-    found = next((r for r in state["items"] if r["id"] == reminder_id), None)
-    if not found or not pngs:
-        return
-    folder = SHOTS_DIR / f"r{reminder_id}"
-    try:
-        folder.mkdir(parents=True, exist_ok=True)
-        for n, png in enumerate(pngs, 1):
-            (folder / f"{n}.png").write_bytes(png)
-    except OSError as e:
-        log.exception("Could not keep the pictures of reminder %s", reminder_id)
-        failsafe.bug("reminders", "A reminder's picture could not be kept", e, "The picture is taken again next time.")
-        return
-    found["shots"] = len(pngs)
-    save(state)
-
-
-def shots_of(reminder_id: int) -> list[bytes]:
-    """The pictures kept with a reminder (an announcement's screenshot), in order."""
-    folder = SHOTS_DIR / f"r{reminder_id}"
-    try:
-        return [f.read_bytes() for f in sorted(folder.glob("*.png"), key=lambda f: int(f.stem))] if folder.is_dir() else []
-    except (OSError, ValueError):
-        return []
 
 
 def pending(now: float | None = None) -> list[dict]:
     """Reminders still to come (or due and not yet sent), soonest first."""
     return sorted((r for r in load()["items"] if not delivered(r)), key=lambda r: r["due"])
-
-
-# ----------------------------------------------------------------- sources
-
-def remember_source(key: str, note: str, course: str | None, url: str | None, shots=()) -> None:
-    """What a 📌 button refers to (written by the monitor when it sends one). Its pictures are kept too:
-    a reminder made from it can show the original again."""
-    if shots:
-        import shutil
-        folder = SHOTS_DIR / f"src-{_safe_key(key)}"
-        shutil.rmtree(folder, ignore_errors=True)
-        try:
-            folder.mkdir(parents=True, exist_ok=True)
-            for n, png in enumerate(shots, 1):
-                (folder / f"{n}.png").write_bytes(png)
-        except OSError as e:
-            log.exception("Could not keep the pictures of %s", key)
-            failsafe.bug("reminders", "An announcement's picture could not be kept", e, "📌 still works; 🖼️ Show Original will be missing.")
-    try:
-        sources = json.loads(SOURCES_FILE.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        sources = {}
-    sources[key] = {"note": note.strip()[:NOTE_LIMIT], "course": course, "url": url, "at": time.time()}
-    if len(sources) > KEEP_SOURCES:
-        import shutil
-        for old in sorted(sources, key=lambda k: sources[k]["at"])[:len(sources) - KEEP_SOURCES]:
-            del sources[old]
-            shutil.rmtree(SHOTS_DIR / f"src-{_safe_key(old)}", ignore_errors=True)    # its pictures go with it
-    fileio.write_json_atomic(SOURCES_FILE, sources)
-
-
-def source(key: str) -> dict | None:
-    try:
-        return json.loads(SOURCES_FILE.read_text(encoding="utf-8")).get(key)
-    except (OSError, ValueError):
-        return None
-
-
-def pin_row(key: str) -> list[dict]:
-    return [{"text": PIN_BUTTON, "callback_data": f"rem:s:{key}"}]
 
 
 # ------------------------------------------------------------------ timing
@@ -309,69 +179,6 @@ def before_next_lecture(course: str | None, now: datetime | None = None,
     return (own or slots or [None])[0]
 
 
-def parse_time(text: str) -> tuple[int, int]:
-    """'18:45', '6:45 pm', '6pm', '9' -> (hour, minute). Raises ValueError."""
-    match = TIME_RE.fullmatch(text or "")
-    if not match:
-        raise ValueError("Send a time like 18:45 or 6:45 PM.")
-    hour, minute, half = int(match.group(1)), int(match.group(2) or 0), (match.group(3) or "").lower()
-    if half in ("pm", "م") and hour < 12:
-        hour += 12
-    elif half in ("am", "ص") and hour == 12:
-        hour = 0
-    if not (0 <= hour <= 23 and 0 <= minute <= 59):
-        raise ValueError("That isn't a time of day — e.g. 18:45 or 6:45 PM.")
-    return hour, minute
-
-
-_ARABIC_DIGITS = str.maketrans("٠١٢٣٤٥٦٧٨٩", "0123456789")
-_NUMERIC_DATE = re.compile(r"(\d{1,2})\s*[/\-.]\s*(\d{1,2})(?:\s*[/\-.]\s*(\d{2,4}))?")
-_NAMED_DATE = re.compile(r"(\d{1,2})\s*([a-z]{3,9})(?:\s+(\d{4}))?|([a-z]{3,9})\s*(\d{1,2})(?:\s*,?\s*(\d{4}))?")
-_DATE_HELP = "Send a date like 26/11, 26/11/2026 or 26 Nov."
-
-
-def _safe_date(year: int, month: int, day: int) -> date | None:
-    try:
-        return date(year, month, day)
-    except ValueError:
-        return None
-
-
-def parse_date(text: str, today: date | None = None) -> date:
-    """'26/11', '26-11-2026', '26.11', '26 Nov', 'Nov 26', '26 November 2026' -> a date, day first
-    (Arabic digits too). Without a year it is the next such day: this year, or next year when this
-    year's has passed. Raises ValueError with what to send instead."""
-    today = today or date.today()
-    raw = (text or "").translate(_ARABIC_DIGITS).strip().lower()
-    day = month = year = None
-    numeric = _NUMERIC_DATE.fullmatch(raw)
-    named = _NAMED_DATE.fullmatch(raw)
-    if numeric:
-        day, month, year = int(numeric.group(1)), int(numeric.group(2)), numeric.group(3)
-    elif named:
-        first, word, y1, word2, second, y2 = named.groups()
-        name = word or word2
-        number = first or second
-        month = next((i + 1 for i, m in enumerate(daily.MONTHS) if name[:3] == m.lower()), None)
-        if month is None:
-            raise ValueError(f"I don't know the month “{name}”. {_DATE_HELP}")
-        day, year = int(number), y1 or y2
-    else:
-        raise ValueError(_DATE_HELP)
-    if year:
-        year = int(year)
-        year += 2000 if year < 100 else 0
-    try:
-        date(2024, month, day)                       # does the day exist at all (29 Feb does, in a leap year)
-        found = date(year, month, day) if year else next(
-            d for d in (_safe_date(y, month, day) for y in range(today.year, today.year + 5)) if d and d >= today)
-    except (ValueError, StopIteration):
-        raise ValueError(f"There is no such date. {_DATE_HELP}") from None
-    if found < today:
-        raise ValueError("That day has already passed — send a later date.")
-    return found
-
-
 def when_text(ts: float) -> str:
     """'Wed 14 Oct · 6:00 PM'."""
     dt = datetime.fromtimestamp(ts)
@@ -381,32 +188,6 @@ def when_text(ts: float) -> str:
 def short_day(day: date) -> str:
     """'Wed 14' (English whatever the system locale)."""
     return f"{daily.WEEKDAYS[day.weekday()][:3]} {day.day}"
-
-
-def day_choices(now: datetime | None = None) -> list[tuple[str, date]]:
-    """(button label, day) for the day picker: Today (while hours remain),
-    Tomorrow, Next Sunday, then the rest of the coming week."""
-    now = now or datetime.now()
-    today = now.date()
-    picks: list[tuple[str, date]] = []
-    if now.hour < 22:
-        picks.append(("Today", today))
-    picks.append(("Tomorrow", today + timedelta(days=1)))
-    sunday = today + timedelta(days=(6 - today.weekday()) % 7 or 7)
-    picks.append(("Next Sunday", sunday))
-    seen = {d for _, d in picks}
-    for offset in range(2, 9):
-        day = today + timedelta(days=offset)
-        if day not in seen:
-            picks.append((short_day(day), day))
-    return picks
-
-
-def hour_choices(day: date, now: datetime | None = None) -> list[str]:
-    now = now or datetime.now()
-    return [h for h in HOURS
-            if datetime.combine(day, datetime.min.time()).replace(hour=int(h[:2])) > now]
-
 
 # ---------------------------------------------------------------- delivery
 
@@ -461,20 +242,16 @@ def _release(item: dict, lead: timedelta = timedelta(0)) -> None:
     daily.release_in(CLAIM_DIR, _stage_key(item, lead))
 
 
-def message(item: dict, lead: timedelta = timedelta(0)) -> tuple[str, list]:
+def message(item: dict, lead: timedelta = timedelta(0)) -> str:
     title = LEAD_TITLES[_hours(lead)] if is_exam(item) else "⏰ *Reminder*"
     lines = [title, "", f"📝 {escape_md(item['note'])}"]
     if item.get("course"):
         lines.append(f"📘 *Course:* {escape_md(item['course'])}")
     lines.append(f"🕐 *Set for:* {when_text(item['due'])}")
-    rows = [[{"text": "🌐 Open on Moodle", "url": item["url"]}]] if item.get("url") else []
-    if not lead:                       # an early notice has no Snooze / Done: tapping Done would end the notices to come
-        rows.append([{"text": "⏰ Snooze 1 h", "callback_data": f"rem:z:{item['id']}"},
-                     {"text": "✅ Done", "callback_data": f"rem:done:{item['id']}"}])
-    return "\n".join(lines), rows
+    return "\n".join(lines)
 
 
-def send_due(token: str, chat_id: str, now: float | None = None) -> int:
+def send_due(now: float | None = None) -> int:
     """Send every notice whose time has come; returns how many went out. Of the notices of one reminder that are
     due together (the bot was off) only the latest is sent — "24 hours to go" is not told 10 minutes before."""
     now = now or time.time()
@@ -491,9 +268,9 @@ def send_due(token: str, chat_id: str, now: float | None = None) -> int:
         lead = due_now[-1][0]
         if not _claim(item, lead):
             continue
-        text, rows = message(item, lead)
+        text = message(item, lead)
         try:
-            ok = notifier.send_message(token, chat_id, text, rows=rows, reply_to=item.get("message_id"))
+            ok = notifier.send_message(text)
         except Exception as e:
             log.exception("Reminder %s failed", item["id"])
             failsafe.bug("reminders", "A reminder could not be sent", e, "It is tried again on the next tick.")
@@ -501,7 +278,7 @@ def send_due(token: str, chat_id: str, now: float | None = None) -> int:
         if ok:
             _confirm(item, lead)
             from uninotifier import feed
-            feed.record("reminder", text)               # the phone too (web app); never raises
+            feed.record("reminder", text, item.get("url"))   # the phone told now; Open: its Moodle page; never raises
             sent += 1
             log.info("Sent reminder %s (%s h before)", item["id"], _hours(lead))
         else:

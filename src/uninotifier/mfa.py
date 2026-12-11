@@ -1,27 +1,26 @@
 """
-Microsoft second-factor sign-in, completed from Telegram.
+Microsoft second-factor sign-in, completed from the app.
 
 When the saved session expires, Microsoft shows a verification page
 (PageID "ConvergedTFA"). Instead of failing, the monitor hands that page to
-TelegramMFA, which reacts to whatever sub-screen is showing:
+SignIn, which reacts to whatever sub-screen is showing:
 
-  number      Authenticator push with number matching -> sends the number
-              (and a screenshot of the sign-in box) to Telegram; the user
-              types it into Authenticator and the page moves on by itself
+  number      Authenticator push with number matching -> the phone is told the
+              number; you type it into Authenticator and the page moves on by
+              itself
   push        a plain "approve the request" push -> same, without a number
-  code        an SMS / app code is expected -> asks for it on Telegram and
-              types the reply in
-  proofs      the "verify your identity" method picker -> picks SMS when the
-              user asked for it, otherwise the Authenticator app
+  code        an SMS / app code is expected -> the app's sign-in sheet asks for
+              it and the monitor types it in
+  proofs      the "verify your identity" method picker -> picks SMS when you
+              asked for it, otherwise the Authenticator app
   timeout     "we didn't hear from you" -> sends one fresh request
-  denied      the user denied the request -> stops
+  denied      you denied the request -> stops
 
-The monitor never reads Telegram itself (bot.py owns getUpdates). The two
-processes meet in two small files: the monitor writes MFA_REQUEST while it
-waits (what it expects, never the number); bot.py writes the user's code /
-choice to MFA_RESPONSE, from the chat or from the web app's sign-in sheet.
-With the web app on, the phone is told at once (_tell_app), the number
-included: an encrypted push, never kept.
+The monitor and the bot (which serves the app) meet in two small files: the
+monitor writes MFA_REQUEST while it waits (what it expects, never the number);
+the bot writes your code / choice from the app's sign-in sheet to MFA_RESPONSE.
+The phone is told at once (_tell_app), the number included: an encrypted push,
+never kept.
 """
 
 import json
@@ -34,9 +33,6 @@ from pathlib import Path
 
 from uninotifier import fileio
 from uninotifier import notifier
-from uninotifier import slack
-from uninotifier import slackbot
-from uninotifier.notifier import escape_md
 from uninotifier.zuj_auth import MFARequiredError
 from uninotifier import paths
 
@@ -48,11 +44,7 @@ DEBUG_DIR = paths.DATA / "mfa_debug"
 
 WAIT_SECONDS = 5 * 60          # how long one sign-in attempt waits for the user
 UNKNOWN_SCREEN_SECONDS = 10    # an unrecognised screen this long is reported
-REQUEST_TTL = 10 * 60          # bot.py ignores a request file older than this
-
-SMS_CALLBACK = "mfa:sms"
-SMS_BUTTON = "📱 Text me a code instead"
-RETRY_BUTTON = "🔄 Try again now"
+REQUEST_TTL = 10 * 60          # the bot ignores a request file older than this
 
 # Microsoft's sign-in markup; several selectors each, as ids differ between
 # page versions.
@@ -61,7 +53,6 @@ PUSH = "#idDiv_SAOTCAS_Title, #idDiv_SAOTCAS_Description"
 CODE_INPUT = "#idTxtBx_SAOTCC_OTC, input[name='otc'], input[autocomplete='one-time-code']"
 CODE_SUBMIT = "#idSubmit_SAOTCC_Continue"
 CODE_ERROR = "#idSpan_SAOTCC_Error_OTC"
-CODE_DESCRIPTION = "#idDiv_SAOTCC_Description"
 PROOFS = "#idDiv_SAOTCS_Proofs [data-value], div[role='button'][data-value]"
 SMS_PROOF = "[data-value='OneWaySMS']"
 APP_PROOFS = ("[data-value='PhoneAppNotification']", "[data-value='PhoneAppOTP']")
@@ -72,40 +63,6 @@ REMEMBER = "#idChkBx_SAOTCAS_TD, #idChkBx_SAOTCC_TD, input[name='rememberMFA']"
 ANOTHER_WAY = "#signInAnotherWay"
 ANOTHER_WAY_TEXT = re.compile(r"can.t use my Microsoft Authenticator|sign in another way|"
                               r"different verification option|other ways to sign in", re.I)
-SIGN_IN_BOX = "#lightbox, .sign-in-box, [data-viewid]"
-
-KEYCAPS = {str(d): f"{d}️⃣" for d in range(10)}
-
-
-def keycaps(number: str) -> str:
-    """'47' -> 4️⃣7️⃣ — reads like the number on the sign-in screen."""
-    return "".join(KEYCAPS.get(ch, ch) for ch in number)
-
-
-SMS_ROWS = [[{"text": SMS_BUTTON, "callback_data": SMS_CALLBACK}]]
-
-
-def approval_text(number: str | None, remaining: str) -> str:
-    """The Authenticator request: the number to type in, or just "Approve"."""
-    if number:
-        lines = ["🔐 *Microsoft Sign-in Approval*", "",
-                 "Your portal session expired. Open *Microsoft Authenticator* on your phone "
-                 "and enter this number:", "", f"{keycaps(number)}   (*{number}*)"]
-    else:
-        lines = ["🔐 *Microsoft Sign-in Approval*", "",
-                 "Your portal session expired. Open *Microsoft Authenticator* on your phone "
-                 "and tap *Approve*."]
-    lines += ["", f"⏱️ Expires in {remaining}. Checks continue by themselves once approved."]
-    return "\n".join(lines)
-
-
-def code_text(where: str, remaining: str) -> str:
-    """The request for an SMS / app code; `where` is Microsoft's own wording."""
-    return "\n".join([
-        "📱 *Verification Code Needed*", "",
-        escape_md(where) if where else "Microsoft sent you a verification code.",
-        "", "Reply to this chat with the code (digits only).",
-        f"⏱️ Expires in {remaining}."])
 
 
 def _visible(page, selector: str) -> bool:
@@ -142,12 +99,12 @@ def read_number(page) -> str | None:
 
 
 def _tell_app(title: str, body: str):
-    """The phone's notification that the sign-in waits (web app, only when it is on): pushed straight to the paired
-    devices, encrypted for them, through quiet hours, and never kept in the feed, so the number to type can travel in
-    it without being written down. A tap opens the app's sign-in sheet. Returns the sending thread (None when off)."""
+    """The phone's notification that the sign-in waits: pushed straight to the paired devices, encrypted for them,
+    through quiet hours, and never kept in the feed, so the number to type can travel in it without being written
+    down. A tap opens the app's sign-in sheet. Returns the sending thread (None when no device gets notifications)."""
     try:
-        from uninotifier.web import push, server
-        if not (server.enabled() and push.devices()):
+        from uninotifier.web import push
+        if not push.devices():
             return None
         payload = json.dumps({"title": title, "body": body, "url": "/#signin", "tag": "signin"},
                              ensure_ascii=False).encode("utf-8")
@@ -156,7 +113,8 @@ def _tell_app(title: str, body: str):
         return thread
     except Exception as e:
         from uninotifier import failsafe
-        failsafe.bug("bot:push-signin", "The phone could not be told about a Microsoft sign-in", e, "The chat still asks.")
+        failsafe.bug("bot:push-signin", "The phone could not be told about a Microsoft sign-in", e,
+                     "Open the app: its sign-in sheet still asks.")
         return None
 
 
@@ -165,7 +123,8 @@ def _push(push, payload: bytes) -> None:
         push.send_all(payload, urgent=True, budget=20)
     except Exception as e:
         from uninotifier import failsafe
-        failsafe.bug("bot:push-signin", "The phone could not be told about a Microsoft sign-in", e, "The chat still asks.")
+        failsafe.bug("bot:push-signin", "The phone could not be told about a Microsoft sign-in", e,
+                     "Open the app: its sign-in sheet still asks.")
 
 
 def waiting() -> dict | None:
@@ -184,7 +143,7 @@ CODE_RE = re.compile(r"\d{4,8}")
 
 
 def submit_code(text) -> bool:
-    """A verification code for the sign-in waiting for one, from the chat or the web app ("123456", "123 456").
+    """A verification code for the sign-in waiting for one, from the app's sign-in sheet ("123456", "123 456").
     False when nothing waits for a code or it is no code. Handed to the monitor, never logged."""
     if not isinstance(text, str) or len(text) > 20:
         return False
@@ -196,7 +155,7 @@ def submit_code(text) -> bool:
 
 
 def ask_for_sms() -> bool:
-    """"Text me a code instead", from the chat's button or the web app; False when no sign-in waits."""
+    """"Text me a code instead", from the app's sign-in sheet; False when no sign-in waits."""
     req = read_request()
     return bool(req and req.get("expects") == "choice") and answer_request(choice="sms")
 
@@ -206,7 +165,7 @@ def _write_json(path: Path, data: dict) -> None:
 
 
 def read_request() -> dict | None:
-    """The monitor's pending request, if fresh (used by bot.py)."""
+    """The monitor's pending request, if fresh (read by the bot for the app)."""
     try:
         req = json.loads(MFA_REQUEST.read_text(encoding="utf-8"))
     except (OSError, ValueError):
@@ -215,7 +174,7 @@ def read_request() -> dict | None:
 
 
 def answer_request(**response) -> bool:
-    """bot.py: hand the user's code / choice to the waiting monitor."""
+    """The bot: hand your code / choice from the app to the waiting monitor."""
     req = read_request()
     if not req:
         return False
@@ -223,13 +182,11 @@ def answer_request(**response) -> bool:
     return True
 
 
-class TelegramMFA:
-    def __init__(self, token: str, chat_id: str, wait_seconds: int = WAIT_SECONDS):
-        self.token, self.chat_id = token, chat_id
+class SignIn:
+    def __init__(self, wait_seconds: int = WAIT_SECONDS):
         self.request_id = uuid.uuid4().hex
         self.started: float | None = None
         self.deadline = 0.0
-        self.message_id: int | None = None   # the photo/message that carries the buttons
         self.shown: tuple | None = None       # (screen, number) last reported
         self.want_sms = False
         self.awaiting_code = False
@@ -238,58 +195,6 @@ class TelegramMFA:
         self.unknown_since: float | None = None
         self.steps = 0                        # each new question to the user (the app's sheet comes back for each)
         self.wait_seconds = wait_seconds
-
-    # ----------------------------------------------------------- telegram
-
-    def _send_screen(self, page, caption: str, rows: list) -> None:
-        """A screenshot of the sign-in box with the instructions as caption;
-        plain text when the screenshot fails. Always to the chat, even paused for the phone: it may carry the number,
-        which must never be kept in the app's feed (the phone has its own push, _tell_app; with the app alone it goes
-        nowhere else)."""
-        with notifier.private():
-            self._send_screen_now(page, caption, rows)
-
-    def _send_screen_now(self, page, caption: str, rows: list) -> None:
-        self._clear_buttons()
-        png = None
-        try:
-            box = page.locator(SIGN_IN_BOX).first
-            png = box.screenshot() if box.count() and box.is_visible() else page.screenshot()
-        except Exception:
-            log.exception("Could not screenshot the sign-in page")
-        if slack.active() and not slackbot.interactive():   # Slack without the bot: the picture and the words
-            if not (png and notifier.send_png_file(self.token, self.chat_id, png, "sign-in.png", caption)):
-                notifier.send_message(self.token, self.chat_id, caption)
-            self.message_id = None
-            return
-        markup = json.dumps({"inline_keyboard": rows})
-        result = None
-        if png:
-            result = notifier.upload(self.token, "sendPhoto",
-                                     {"chat_id": self.chat_id, "caption": caption,
-                                      "parse_mode": "Markdown", "reply_markup": markup},
-                                     "photo", "sign-in.png", png)
-        if result is None:
-            result = notifier.call_api(self.token, "sendMessage", {
-                "chat_id": self.chat_id, "text": caption, "parse_mode": "Markdown",
-                "reply_markup": {"inline_keyboard": rows}})
-        self.message_id = result.get("message_id") if isinstance(result, dict) else None
-
-    def _say(self, text: str, rows: list | None = None) -> None:
-        with notifier.private():             # the sign-in's own conversation stays in the chat (see _send_screen)
-            notifier.send_message(self.token, self.chat_id, text, rows=rows)
-
-    def _clear_buttons(self) -> None:
-        """Remove the buttons of the previous instruction message: they no
-        longer apply once the screen has moved on."""
-        if self.message_id:
-            notifier.call_api(self.token, "editMessageReplyMarkup", {
-                "chat_id": self.chat_id, "message_id": self.message_id,
-                "reply_markup": {"inline_keyboard": []}})
-            self.message_id = None
-
-    def _remaining(self) -> str:
-        return f"{max(0, int(self.deadline - time.monotonic())) // 60 + 1} min"
 
     # ------------------------------------------------------- coordination
 
@@ -322,16 +227,15 @@ class TelegramMFA:
         now = time.monotonic()
         if self.started is None:
             self.started, self.deadline = time.time(), now + self.wait_seconds
-            log.info("Microsoft verification requested — handing it to Telegram")
+            log.info("Microsoft verification requested — handing it to the app")
         if now > self.deadline:
             self._fail("⌛ *Sign-in request expired*\n\nNo answer within "
                        f"{self.wait_seconds // 60} minutes. I'll try again automatically later, "
-                       "or tap below to try now.", "verification timed out")
+                       "at most once an hour and never at night.", "verification timed out")
 
         response = self._take_response()
         if response and response.get("choice") == "sms":
             self.want_sms = True
-            self._say("📱 *Switching to SMS…* a code will be texted to your phone.")
         screen = detect(page)
         if screen != "other":
             self.unknown_since = None
@@ -347,11 +251,11 @@ class TelegramMFA:
         elif screen == "timeout":
             if self.resent or not _visible(page, RESEND):
                 self._fail("⌛ *No response to the Authenticator request.*\n\n"
-                           "I'll try again automatically later, or tap below to try now.",
+                           "I'll try again automatically later, at most once an hour and never at night.",
                            "push request timed out")
             page.locator(RESEND).first.click()
             self.resent, self.shown = True, None
-            self._say("🔁 *No response yet — sent a fresh request to Authenticator.*")
+            log.info("No answer in Authenticator yet: sent a fresh request")
         elif screen == "denied":
             self._fail("🚫 *Sign-in request denied* in Authenticator.\n\n"
                        "If that wasn't you, change your university password.", "request denied")
@@ -365,11 +269,10 @@ class TelegramMFA:
         self.shown = (screen, number)
         self._check_remember(page)
         self._expect("choice", number=bool(number))
-        self._send_screen(page, approval_text(number, self._remaining()), SMS_ROWS)
         _tell_app(f"🔐 Type {number} in Microsoft Authenticator" if number else "🔐 Approve the Microsoft sign-in",
                   "Your portal session expired. Open Microsoft Authenticator"
                   + (f" and type {number}." if number else " and tap Approve."))
-        log.info("Sent the sign-in %s to Telegram", "number" if number else "approval request")
+        log.info("Told the phone about the sign-in %s", "number" if number else "approval request")
 
     def _handle_code(self, page, response: dict | None) -> None:
         code = (response or {}).get("code")
@@ -383,21 +286,14 @@ class TelegramMFA:
                 page.locator(CODE_INPUT).first.press("Enter")
             self.submitted_code = code
             self._expect("checking")             # no code is asked while this one is checked; a refusal asks anew
-            self._say("🔑 *Code received — verifying…*")
-            log.info("Submitted the verification code from Telegram")
+            log.info("Submitted the verification code from the app")
             return
         rejected = self.submitted_code and _visible(page, CODE_ERROR)
         if self.awaiting_code and not rejected:
             return
         if rejected:
-            self.submitted_code = None
-            self._say("❌ *Microsoft rejected that code.* Check the latest SMS and send it again.")
+            self.submitted_code = None               # the app's sheet says it was refused and asks again
         else:
-            where = ""
-            if _visible(page, CODE_DESCRIPTION):
-                where = page.locator(CODE_DESCRIPTION).first.inner_text().strip()
-            self._clear_buttons()
-            self._say(code_text(where, self._remaining()))
             _tell_app("🔐 Microsoft sign-in needs a code",
                       "Microsoft sent you a verification code. Tap to type it in the app.")
         self.awaiting_code = True
@@ -411,8 +307,8 @@ class TelegramMFA:
             link.first.click()
         else:
             self.want_sms = False
-            self._say("⚠️ Microsoft didn't offer another method on this screen — "
-                      "please use the Authenticator number above.")
+            _tell_app("🔐 Approve the Microsoft sign-in in Authenticator",
+                      "Microsoft didn't offer a text message on this screen. Open Microsoft Authenticator instead.")
 
     def _choose_method(self, page) -> None:
         options = (SMS_PROOF, *APP_PROOFS) if self.want_sms else (*APP_PROOFS, SMS_PROOF)
@@ -434,8 +330,7 @@ class TelegramMFA:
 
     def _report_unknown(self, page, now: float) -> None:
         """A verification screen this module doesn't recognise: keep its
-        HTML for diagnosis and show the user what's on it (it may still
-        contain a number to type)."""
+        HTML for diagnosis, and tell the phone that Microsoft is asking."""
         if self.unknown_since is None:
             self.unknown_since = now
             return
@@ -451,16 +346,14 @@ class TelegramMFA:
             log.exception("Could not save the unrecognised sign-in page")
         log.warning("Unrecognised Microsoft verification screen (saved to %s)", DEBUG_DIR.name)
         self._expect("choice")
-        self._send_screen(page, "🔐 *Microsoft Sign-in Approval*\n\nMicrosoft is asking for "
-                          "verification on an unfamiliar screen — here it is. If it shows a "
-                          "number, enter it in Authenticator.",
-                          [[{"text": SMS_BUTTON, "callback_data": SMS_CALLBACK}]])
+        _tell_app("🔐 Approve the Microsoft sign-in",
+                  "Microsoft is asking for verification on an unfamiliar screen. Open Microsoft Authenticator.")
 
     # ----------------------------------------------------------- outcome
 
     def _fail(self, text: str, reason: str):
-        self._clear_buttons()
-        self._say(text, [[{"text": RETRY_BUTTON, "callback_data": "check"}]])
+        """Told in the app (no number in it): the monitor then says nothing more about this sign-in."""
+        notifier.send_message(text)
         self.close()
         err = MFARequiredError(f"Microsoft verification not completed: {reason}")
         err.notified = True
@@ -470,7 +363,5 @@ class TelegramMFA:
         """The portal was reached after verification."""
         if self.started is None:
             return
-        self._clear_buttons()
-        self._say("✅ *Signed in* — the session is renewed and checks continue automatically.")
-        log.info("Microsoft verification completed from Telegram")
+        log.info("Microsoft verification completed from the app")
         self.close()

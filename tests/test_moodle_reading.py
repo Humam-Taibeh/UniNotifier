@@ -71,12 +71,6 @@ def test_display_names_and_completion_policy():
     assert moodle._display_name(item, "") == "مقدمة المادة"
     assert moodle._display_name({**item, "type": "label", "name": "x ..."}, "<p>Office hours</p>") == "Office hours"
     assert moodle._display_name({**item, "name": "Week 1"}, "") == "Week 1"
-    assert media.completion_rows({"type": "assign", "manual": True, "cmid": "5"}) == []
-    assert media.completion_rows({"type": "forum", "manual": False, "cmid": "5"}) == []
-    assert media.completion_rows({"type": "forum", "manual": True, "cmid": "5"}) == [
-        [{"text": "✅ Mark as Done", "callback_data": "done:5:1"}]]
-    assert media.completion_rows({"type": "page", "manual": True, "done": True, "cmid": "5"}) == [
-        [{"text": "↩️ Undo Done", "callback_data": "done:5:0"}]]
     assert "quiz" in media.NEVER_DONE_TYPES and "assign" not in media.AUTO_DONE_TYPES
     msg = media.build_item_message({"name": "n", "type": "page", "course": "c", "url": "u",
                                     "manual": True, "done": True}, None)
@@ -110,72 +104,76 @@ def test_edit_detection():
 
 
 def test_mfa_flow():
+    """The Microsoft sign-in, screen by screen, answered from the app: the phone is pushed what to do (the number to
+    type travels only in that push, never in a kept message or a file); "text me a code instead" walks to the SMS
+    code; a wrong code is asked for again, the right one gets through; a second timeout, a denial or no answer in
+    time end the attempt, told in the app once."""
     from uninotifier import mfa
     from uninotifier.zuj_auth import MFARequiredError
     sync_playwright = _REAL_SYNC_PLAYWRIGHT            # a local page, on purpose: the guard is for accidents
 
-    sent = []
+    told, pushed = [], []
     with tempfile.TemporaryDirectory() as tmp:
+        keep = (mfa.MFA_REQUEST, mfa.MFA_RESPONSE, mfa._tell_app, notifier.send_message)
         mfa.MFA_REQUEST, mfa.MFA_RESPONSE = Path(tmp) / "req.json", Path(tmp) / "resp.json"
-        notifier_upload, notifier_call, notifier_send = notifier.upload, notifier.call_api, notifier.send_message
-        notifier.upload = lambda token, method, data, *a: sent.append(("photo", data["caption"], data["reply_markup"])) or {"message_id": len(sent)}
-        notifier.call_api = lambda token, method, data=None, timeout=20: sent.append((method, data)) or {"message_id": len(sent)}
-        notifier.send_message = lambda token, chat, text, url=None, rows=None: sent.append(("text", text, rows)) or True
+        mfa._tell_app = lambda title, body: pushed.append((title, body))
+        notifier.send_message = lambda text, picture=None: told.append(text) or True
         try:
             with sync_playwright() as pw:
                 browser = pw.chromium.launch(headless=True)
                 page = browser.new_page()
                 page.set_content(FAKE_MICROSOFT)
 
-                # 1. number matching -> the number goes to Telegram, once
+                # 1. number matching -> the number goes to the phone's push alone, once
                 page.evaluate("show('number')")
-                handler = mfa.TelegramMFA("t", "c")
+                handler = mfa.SignIn()
                 handler.step(page)
                 handler.step(page)
-                photos = [s for s in sent if s[0] == "photo"]
-                assert len(photos) == 1, sent
-                assert "4️⃣7️⃣" in photos[0][1] and "(*47*)" in photos[0][1], photos
-                assert mfa.SMS_CALLBACK in photos[0][2]
+                assert len(pushed) == 1 and "47" in pushed[0][0] and "type 47" in pushed[0][1], pushed
                 assert page.is_checked("#idChkBx_SAOTCAS_TD"), "'don't ask again' should be ticked"
-                assert mfa.read_request()["expects"] == "choice"
+                assert mfa.read_request()["expects"] == "choice" and mfa.read_request()["number"] is True
+                # the file holds a random id, times, and whether a number shows: a "47" in the id or a time is chance
+                kept = json.loads(mfa.MFA_REQUEST.read_text(encoding="utf-8"))
+                assert set(kept) == {"id", "created", "expects", "number", "rejected", "step", "since", "until"}, kept
+                assert all(isinstance(kept[k], float) for k in ("created", "since", "until")) \
+                    and kept["number"] is True and told == [], "the number is never written down, nor kept as a message"
 
-                # 2. user taps "Text me a code instead" -> another way -> SMS -> code screen
-                assert mfa.answer_request(choice="sms")
+                # 2. "Text me a code instead" -> another way -> SMS -> code screen
+                assert mfa.ask_for_sms()
                 handler.step(page)                       # clicks "I can't use my Authenticator"
                 assert mfa.detect(page) == "proofs"
                 handler.step(page)                       # chooses OneWaySMS
                 assert mfa.detect(page) == "code"
-                handler.step(page)                       # asks for the code on Telegram
-                assert any("Verification Code Needed" in s[1] and "XXXXXXX12" in s[1]
-                           for s in sent if s[0] == "text"), sent
-                assert mfa.read_request()["expects"] == "code"
+                handler.step(page)                       # asks for the code in the app
+                assert "needs a code" in pushed[-1][0] and mfa.read_request()["expects"] == "code"
 
-                # 3. a wrong code is reported, the right one gets through
-                mfa.answer_request(code="000000")
+                # 3. a wrong code is asked for again, the right one gets through
+                assert mfa.submit_code("000 000")
                 handler.step(page)
+                assert mfa.read_request()["expects"] == "checking" and not mfa.submit_code("111111"), "nothing asked meanwhile"
                 handler.step(page)
-                assert any("rejected that code" in s[1] for s in sent if s[0] == "text"), sent
-                mfa.answer_request(code="123456")
+                assert mfa.read_request()["expects"] == "code" and mfa.read_request()["rejected"] is True
+                assert mfa.submit_code("123456")
                 handler.step(page)
                 assert page.locator("#finished").count() == 1
                 handler.succeeded()
-                assert "Signed in" in sent[-1][1] and not mfa.MFA_REQUEST.exists()
+                assert not mfa.MFA_REQUEST.exists() and told == []
 
-                # 4. timeout: one fresh request, then give up (already notified)
-                handler = mfa.TelegramMFA("t", "c")
+                # 4. timeout: one fresh request, then give up (told once)
+                handler = mfa.SignIn()
                 page.evaluate("show('timeout')")
                 handler.step(page)
-                assert mfa.detect(page) == "number" and "fresh request" in sent[-1][1]
+                assert mfa.detect(page) == "number", "a fresh request was sent"
                 page.evaluate("show('timeout')")
                 try:
                     handler.step(page)
                     raise AssertionError("second timeout should give up")
                 except MFARequiredError as e:
-                    assert e.notified and "No response" in sent[-1][1]
+                    assert e.notified and "No response" in told[-1] and "once an hour" in told[-1], told
 
                 # 5. denied, and 6. nobody answers before the deadline
                 for screen, expected in (("denied", "denied"), ("number", "expired")):
-                    handler = mfa.TelegramMFA("t", "c", wait_seconds=0 if screen == "number" else 300)
+                    handler = mfa.SignIn(wait_seconds=0 if screen == "number" else 300)
                     page.evaluate(f"show('{screen}')")
                     if screen == "number":
                         handler.started, handler.deadline = time.time(), time.monotonic() - 1
@@ -183,13 +181,11 @@ def test_mfa_flow():
                         handler.step(page)
                         raise AssertionError(f"{screen} should end the attempt")
                     except MFARequiredError as e:
-                        assert e.notified and expected in sent[-1][1].lower(), sent[-1]
-                        buttons = [b["callback_data"] for row in sent[-1][2] for b in row]
-                        assert buttons == ["check"], sent[-1]   # "🔄 Try again now"
+                        assert e.notified and expected in told[-1].lower() and not mfa.MFA_REQUEST.exists(), told[-1]
+                assert not any("47" in text for text in told), "no kept message carries the number"
                 browser.close()
         finally:
-            notifier.upload, notifier.call_api, notifier.send_message = notifier_upload, notifier_call, notifier_send
-    assert mfa.keycaps("05") == "0️⃣5️⃣"
+            mfa.MFA_REQUEST, mfa.MFA_RESPONSE, mfa._tell_app, notifier.send_message = keep
 
 
 class _MicrosoftPage:
@@ -416,8 +412,9 @@ def test_the_browser_fallback_reads_a_course_and_its_activity_index():
             browser.close()
 
 
-def test_mfa_policy_and_bot_relay():
-    bot = _package("uninotifier.bot")
+def test_mfa_policy_and_the_code_from_the_app():
+    """Microsoft verification is tried at most hourly and never at night, a manual check always; a code from the
+    app reaches only a fresh request that asks for one."""
     from uninotifier import mfa
     monitor = _package("uninotifier.monitor")
     saved = {"mfa": {}}
@@ -428,21 +425,22 @@ def test_mfa_policy_and_bot_relay():
     assert not monitor.mfa_allowed(saved, datetime(2026, 10, 12, 14, 0)), "hourly retry"
     assert monitor.mfa_allowed(saved, datetime(2026, 10, 12, 14, 31))
     monitor.MANUAL_RUN = True
-    assert monitor.mfa_allowed(saved, datetime(2026, 10, 12, 3, 0)), "/check always may"
+    assert monitor.mfa_allowed(saved, datetime(2026, 10, 12, 3, 0)), "a manual check always may"
     monitor.MANUAL_RUN = False
 
-    replies = []
-    bot.send_view = lambda text, rows: replies.append(text)
+    keep = (mfa.MFA_REQUEST, mfa.MFA_RESPONSE)
     with tempfile.TemporaryDirectory() as tmp:
         mfa.MFA_REQUEST, mfa.MFA_RESPONSE = Path(tmp) / "req.json", Path(tmp) / "resp.json"
-        assert not bot.handle_mfa_code("123456"), "no pending request: not a code"
-        mfa._write_json(mfa.MFA_REQUEST, {"id": "r1", "created": time.time(), "expects": "code"})
-        assert not bot.handle_mfa_code("hello")
-        assert bot.handle_mfa_code("123 456")
-        assert json.loads(mfa.MFA_RESPONSE.read_text()) == {"id": "r1", "code": "123456"}
-        assert "Code received" in replies[-1]
-        mfa._write_json(mfa.MFA_REQUEST, {"id": "r2", "created": time.time() - 3600, "expects": "code"})
-        assert not bot.handle_mfa_code("654321"), "a stale request is ignored"
+        try:
+            assert not mfa.submit_code("123456"), "no pending request: not a code"
+            mfa._write_json(mfa.MFA_REQUEST, {"id": "r1", "created": time.time(), "expects": "code"})
+            assert not mfa.submit_code("hello") and not mfa.submit_code(123456)
+            assert mfa.submit_code("123 456")
+            assert json.loads(mfa.MFA_RESPONSE.read_text()) == {"id": "r1", "code": "123456"}
+            mfa._write_json(mfa.MFA_REQUEST, {"id": "r2", "created": time.time() - 3600, "expects": "code"})
+            assert not mfa.submit_code("654321"), "a stale request is ignored"
+        finally:
+            mfa.MFA_REQUEST, mfa.MFA_RESPONSE = keep
 
 
 def test_http_layer():
@@ -765,11 +763,11 @@ def test_layout_watchdog():
     assert _legacy_markdown_ok(watchdog.alert_text(findings))
 
     with tempfile.TemporaryDirectory() as tmp:
-        keep = {k: getattr(monitor, k) for k in ("DATA_FILE", "USERNAME", "PASSWORD", "BOT_TOKEN", "CHAT_ID",
+        keep = {k: getattr(monitor, k) for k in ("DATA_FILE", "USERNAME", "PASSWORD",
                                                  "run_scan", "notify_new_item", "send_schedule_messages",
-                                                 "mfa_allowed", "notify_new_course", "send_telegram")}
+                                                 "mfa_allowed", "notify_new_course", "send")}
         monitor.DATA_FILE = Path(tmp) / "saved_items.json"
-        monitor.USERNAME = monitor.PASSWORD = monitor.BOT_TOKEN = monitor.CHAT_ID = "x"
+        monitor.USERNAME = monitor.PASSWORD = "x"
         monitor.send_schedule_messages = lambda saved: None
         monitor.mfa_allowed = lambda saved: False
         monitor.notify_new_course = lambda c: True
@@ -779,7 +777,7 @@ def test_layout_watchdog():
         heartbeat.FILE.unlink(missing_ok=True)
         announced, said = [], []
         monitor.notify_new_item = lambda it, deadline, art, submitted=None: announced.append(it["name"]) or True
-        monitor.send_telegram = lambda text, url=None, kind="other": said.append(text) or True
+        monitor.send = lambda text, url=None, kind="other", picture=None: said.append(text) or True
         reading = {"courses": dict(courses), "content": items(2)}
 
         def fake_scan(saved, notify_new, mfa_handler=None):
@@ -1016,10 +1014,10 @@ def test_the_moodle_inbox_watch():
 
     sent, outcome, extra = [], [], []
 
-    def send(text, url, button):
+    def send(text, url):
         ok = outcome.pop(0) if outcome else True
         if ok:
-            sent.append((text, url, button))
+            sent.append((text, url))
         return ok
 
     keep = (inbox.STATE_FILE, moodle.ajax_batch)
@@ -1046,7 +1044,7 @@ def test_the_moodle_inbox_watch():
             assert "first" in sent[0][0] and "second" in sent[1][0] and "my reply" not in "".join(s[0] for s in sent)
             assert "Dr. Invented Person" in sent[0][0] and sent[0][1].endswith("/message/index.php?convid=1")
             assert inbox.load()["conversations"]["1"] == 14
-            for text, _, _ in sent:
+            for text, _ in sent:
                 assert _legacy_markdown_ok(text), text
             sent.clear()
             assert inbox.handle(None, "k", ME, look, send=send) == 0, "told once"
@@ -1445,79 +1443,53 @@ def test_one_check_reads_a_whole_course_from_moodle():
 
 
 def test_each_notification_goes_out_in_the_clearest_shape():
-    """deliver() picks the shape of a notification: a file captioned with the whole message when it
-    fits (else the file with its header, then the text), one picture captioned likewise, several
-    pictures as an album followed by the text — and plain text when a file or picture could not be
-    sent, so the words always arrive. A forum post's attachments follow it as files (your mark found
-    in one is said in its caption) and leave no copy behind."""
+    """deliver() keeps one notification for the app: its words, its first screenshot beside them, its link (Open) and
+    what the app can do with it; one that could not be kept is not recorded, so the next run tries again. A forum
+    post's attachments are read for your mark, said in a line of its own when found, and leave no copy behind."""
     from uninotifier.monitor import config, notify
 
-    out = []
-    keep = (notify.notifier.send_document, notify.notifier.send_png_file, notify.notifier.send_png_files,
-            notify.notifier.send_long_message, config.STUDENT_ID)
-    ok = {"document": True, "png": True}
+    told, kept = [], []
+    ok = {"send": True}
+    keep = (notify.notifier.send_message, notify.feed.record, config.STUDENT_ID)
     try:
-        notify.notifier.send_document = lambda token, chat, path, caption, url=None, rows=None, reply=None: \
-            out.append(("document", Path(path).name, caption, rows)) or ok["document"]
-        notify.notifier.send_png_file = lambda token, chat, png, name, caption="", url=None, rows=None: \
-            out.append(("png", name, caption, rows)) or ok["png"]
-        notify.notifier.send_png_files = lambda token, chat, pngs, name: out.append(("album", len(pngs))) or True
-        notify.notifier.send_long_message = lambda token, chat, text, url=None, rows=None: \
-            out.append(("text", text, rows)) or True
-        rows = [[{"text": "x", "callback_data": "y"}]]
-        with tempfile.TemporaryDirectory() as tmp:
-            pdf = Path(tmp) / "Lecture 1.pdf"
-            pdf.write_bytes(b"%PDF")
+        notify.notifier.send_message = lambda text, picture=None: told.append((text, picture)) or ok["send"]
+        notify.feed.record = lambda kind, text, url=None, extra=None: kept.append((kind, text, url, extra)) or True
+        assert notify.deliver("📁 *New File*", "short", "https://x/u", app={"cmid": "5"})
+        assert told == [(media.compose("📁 *New File*", "short"), None)] and "short" in told[0][0]
+        assert kept == [("moodle", told[0][0], "https://x/u", {"cmid": "5"})]
+        told.clear()
+        kept.clear()
+        assert notify.deliver("🏷️ *New Course Info*", "", "https://x/u", shots=[b"1"])
+        assert told == [("🏷️ *New Course Info*", b"1")], "the screenshot beside the words"
+        told.clear()
+        assert notify.deliver("🏷️ *New Course Info*", "", "https://x/u", shots=[b"1", b"2"])
+        assert told == [(f"🏷️ *New Course Info*\n{notify.LONG_PAGE}", b"1")], "a long page: its start, and Open for all"
+        told.clear()
+        kept.clear()
+        ok["send"] = False
+        assert not notify.deliver("🏷️ *New Course Info*", "", "https://x/u") and kept == [], "not kept: tried again"
+        ok["send"] = True
+        told.clear()
 
-            assert notify.deliver("📁 *New File*", "short", "u", rows, document=pdf)
-            assert out == [("document", "Lecture 1.pdf", "📁 *New File*\n" + media.DIVIDER + "\nshort", rows)]
-            out.clear()
-            long_body = "word " * 400
-            assert notify.deliver("📁 *New File*", long_body, "u", rows, document=pdf)
-            assert out[0] == ("document", "Lecture 1.pdf", "📁 *New File*", None), "the file with its header"
-            assert out[1][0] == "text" and out[1][1].startswith("📝 *Description*") and out[1][2] == rows
-            out.clear()
-            ok["document"] = False                       # the file could not go: the words still do
-            assert notify.deliver("📁 *New File*", "short", "u", rows, document=pdf)
-            assert [o[0] for o in out] == ["document", "text"] and out[1][1].startswith("📁 *New File*")
-            out.clear()
-
-            assert notify.deliver("🏷️ *New Course Info*", "", "u", rows, shots=[b"PNG"], shot_name="a.png")
-            assert out == [("png", "a.png", "🏷️ *New Course Info*", rows)]
-            out.clear()
-            assert notify.deliver("🏷️ *New Course Info*", "", "u", rows, shots=[b"1", b"2"], shot_name="a.png")
-            assert out[0] == ("album", 2) and out[1][0] == "text", "an album cannot carry the buttons: the text does"
-            out.clear()
-            ok["png"] = False
-            assert notify.deliver("🏷️ *New Course Info*", "", "u", rows, shots=[b"PNG"])
-            assert [o[0] for o in out] == ["png", "text"]
-            out.clear()
-
-            # a forum post's attachments: each a file, your mark found in it said in its caption
-            config.STUDENT_ID = "209911111"
-            post = {"id": "77", "subject": "Quiz 1 marks", "url": "https://x/p77", "attachments": [("a", "b")],
-                    "html": "<p>Marks</p>", "author": "Dr. Invented", "time": 1_800_000_000, "is_reply": False,
-                    "_shots": [b"PNG"],
-                    "_files": [("Quiz 1.csv", "ID,Name,Mark (/10)\n209911111,Invented Student,9\n".encode()),
-                               ("Notes.txt", b"nothing about marks")]}
-            forum = {"name": "Announcements", "course": "20261-Big Data-AllSec-3-", "cmid": "5", "url": "https://x/f"}
-            keep_rem = notify.reminders.SOURCES_FILE
-            notify.reminders.SOURCES_FILE = Path(tmp) / "sources.json"
-            ok["png"] = ok["document"] = True
-            try:
-                assert notify.notify_forum_post(forum, post)
-            finally:
-                notify.reminders.SOURCES_FILE = keep_rem
-            assert out[0][0] == "png" and "Quiz 1 marks" in out[0][2]
-            files = [o for o in out if o[0] == "document"]
-            assert [f[1].endswith("Quiz 1.csv") for f in files] == [True, False], files
-            assert files[0][2].startswith("🎉 *Marks Detected:* *9/10*"), files[0][2]
-            assert not list(notify.paths.DATA.glob("_attachment_77_*")), "no copy of an attachment stays in data/"
+        # a forum post's attachments: read for your mark, said in a line of its own when found
+        config.STUDENT_ID = "209911111"
+        post = {"id": "77", "subject": "Quiz 1 marks", "url": "https://x/p77", "attachments": [("a", "b"), ("c", "d")],
+                "html": "<p>Marks</p>", "author": "Dr. Invented", "time": 1_800_000_000, "is_reply": False,
+                "_shots": [b"PNG"],
+                "_files": [("Quiz 1.csv", "ID,Name,Mark (/10)\n209911111,Invented Student,9\n".encode()),
+                           ("Notes.txt", b"nothing about marks")]}
+        forum = {"name": "Announcements", "course": "20261-Big Data-AllSec-3-", "cmid": "5", "url": "https://x/f"}
+        assert notify.notify_forum_post(forum, post)
+        assert told[0][1] == b"PNG" and "Quiz 1 marks" in told[0][0]
+        lines = [text for text, _ in told[1:]]
+        assert len(lines) == 2 and lines[0].startswith("🎉 *Marks Detected:* *9/10*") and "Quiz 1.csv" in lines[0], lines
+        assert lines[1].startswith("📎 Notes.txt") and "could not find your mark" in lines[1], "a marks list without you"
+        assert [k[1] for k in kept[-2:]] == lines and kept[-1][2] == "https://x/p77", "Open: the post"
+        assert not list(notify.paths.DATA.glob("_attachment_77_*")), "no copy of an attachment stays in data/"
     finally:
-        (notify.notifier.send_document, notify.notifier.send_png_file, notify.notifier.send_png_files,
-         notify.notifier.send_long_message, config.STUDENT_ID) = keep
+        notify.notifier.send_message, notify.feed.record, config.STUDENT_ID = keep
 
-    # downloading them: what Moodle sends, small enough for Telegram, and a failure costs only that file
+    # downloading them: what Moodle sends, small enough to read, and a failure costs only that file
     class Response:
         def __init__(self, ok, body):
             self.ok, self._body = ok, body
@@ -1533,10 +1505,14 @@ def test_each_notification_goes_out_in_the_clearest_shape():
             if url == "boom":
                 raise OSError("connection reset")
             return {"good": Response(True, b"data"), "gone": Response(False, b""),
-                    "huge": Response(True, b"x" * (notify.notifier.MAX_UPLOAD_BYTES + 1))}[url]
+                    "huge": Response(True, b"x" * (config.ATTACHMENT_MAX + 1))}[url]
 
     post = {"attachments": [("a.pdf", "good"), ("b.pdf", "gone"), ("c.pdf", "huge"), ("d.pdf", "boom")]}
-    notify.download_attachments(Moodle(), post)
+    keep_max, config.ATTACHMENT_MAX = config.ATTACHMENT_MAX, 10
+    try:
+        notify.download_attachments(Moodle(), post)
+    finally:
+        config.ATTACHMENT_MAX = keep_max
     assert post["_files"] == [("a.pdf", b"data")], post["_files"]
 
 
@@ -1624,68 +1600,63 @@ def test_the_readers_a_decision_hangs_on():
 
 
 def test_the_second_factor_relay_handles_screens_it_does_not_know():
-    """mfa.TelegramMFA on Microsoft screens the main flow never meets: an unfamiliar screen is kept for diagnosis and
-    shown to you (once, after a few seconds), a list of methods without the app or SMS is treated the same way, a
-    wish for SMS on a screen with no other method says so, a code screen without a button submits with Enter, and on
-    Slack without the bot the picture and words go out plainly. A real headless Chromium shows pages from memory."""
-    from uninotifier import mfa, slack, slackbot
-    sent = []
-    keep = (notifier.upload, notifier.call_api, notifier.send_message, notifier.send_png_file, mfa.MFA_REQUEST,
-            mfa.MFA_RESPONSE, mfa.DEBUG_DIR, slack.active, slackbot.interactive)
+    """mfa.SignIn on Microsoft screens the main flow never meets: an unfamiliar screen is kept for diagnosis and the
+    phone is told (once, after a few seconds), a list of methods without the app or SMS is treated the same way, a
+    wish for SMS on a screen with no other method says so, a code screen without a button submits with Enter, and an
+    approval with no number asks to tap Approve. A real headless Chromium shows pages from memory."""
+    from uninotifier import mfa
+    pushed = []
+    keep = (mfa._tell_app, mfa.MFA_REQUEST, mfa.MFA_RESPONSE, mfa.DEBUG_DIR)
     with tempfile.TemporaryDirectory() as tmp:
         mfa.MFA_REQUEST, mfa.MFA_RESPONSE, mfa.DEBUG_DIR = Path(tmp) / "req.json", Path(tmp) / "resp.json", Path(tmp) / "mfa_debug"
-        notifier.upload = lambda token, method, data, *a: sent.append(("photo", data["caption"])) or {"message_id": 1}
-        notifier.call_api = lambda token, method, data=None, timeout=20: sent.append((method, data)) or {"message_id": 2}
-        notifier.send_message = lambda token, chat, text, url=None, rows=None: sent.append(("text", text)) or True
-        notifier.send_png_file = lambda *a, **k: False
+        mfa._tell_app = lambda title, body: pushed.append((title, body))
         try:
             with _REAL_SYNC_PLAYWRIGHT() as pw:              # a local page, on purpose: the guard is for accidents
                 browser = pw.chromium.launch(headless=True)
                 try:
                     page = browser.new_page()
                     page.set_content("<div>A screen Microsoft added last week</div>")
-                    handler = mfa.TelegramMFA("t", "c")
+                    handler = mfa.SignIn()
                     handler.step(page)
-                    assert sent == [] and handler.unknown_since is not None, "a moment to settle first"
+                    assert pushed == [] and handler.unknown_since is not None, "a moment to settle first"
                     handler.unknown_since -= mfa.UNKNOWN_SCREEN_SECONDS + 1
                     handler.step(page)
-                    assert sent[-1][0] == "photo" and "unfamiliar screen" in sent[-1][1]
+                    assert "unfamiliar screen" in pushed[-1][1]
                     assert {p.suffix for p in mfa.DEBUG_DIR.iterdir()} == {".html", ".png"}
                     assert mfa.read_request()["expects"] == "choice"
-                    count = len(sent)
+                    count = len(pushed)
                     handler.unknown_since -= mfa.UNKNOWN_SCREEN_SECONDS + 1
                     handler.step(page)
-                    assert len(sent) == count, "shown once"
+                    assert len(pushed) == count, "told once"
 
                     page.set_content('<div id="idDiv_SAOTCS_Proofs"><div data-value="FIDO">A security key</div></div>')
-                    handler = mfa.TelegramMFA("t", "c")
+                    handler = mfa.SignIn()
                     handler.step(page)
                     assert mfa.detect(page) == "proofs" and handler.unknown_since is not None
 
                     page.set_content('<div id="idRichContext_DisplaySign">47</div>')
-                    handler = mfa.TelegramMFA("t", "c")
+                    handler = mfa.SignIn()
                     handler.want_sms = True
                     handler.step(page)
-                    assert handler.want_sms is False and "didn't offer another method" in sent[-1][1]
+                    assert handler.want_sms is False and "didn't offer a text message" in pushed[-1][1]
 
                     page.set_content('<input id="idTxtBx_SAOTCC_OTC"><script>document.querySelector("input")'
                                      '.addEventListener("keydown", e => { if (e.key === "Enter") document.body.dataset.sent = "1"; })</script>')
-                    handler = mfa.TelegramMFA("t", "c")
+                    handler = mfa.SignIn()
                     handler._expect("code")
-                    assert mfa.answer_request(code="424242")
+                    assert mfa.submit_code("424242")
                     handler.step(page)
-                    assert page.evaluate("document.body.dataset.sent") == "1" and "Code received" in sent[-1][1]
+                    assert page.evaluate("document.body.dataset.sent") == "1" and mfa.read_request()["expects"] == "checking"
 
-                    slack.active, slackbot.interactive = (lambda: True), (lambda: False)
                     page.set_content('<div id="idDiv_SAOTCAS_Title">Approve sign in request</div>')
-                    handler = mfa.TelegramMFA("t", "c")
+                    handler = mfa.SignIn()
                     handler.step(page)
-                    assert sent[-1][0] == "text" and "tap *Approve*" in sent[-1][1] and handler.message_id is None
+                    assert pushed[-1] == ("🔐 Approve the Microsoft sign-in",
+                                          "Your portal session expired. Open Microsoft Authenticator and tap Approve.")
                 finally:
                     browser.close()
         finally:
-            (notifier.upload, notifier.call_api, notifier.send_message, notifier.send_png_file, mfa.MFA_REQUEST,
-             mfa.MFA_RESPONSE, mfa.DEBUG_DIR, slack.active, slackbot.interactive) = keep
+            mfa._tell_app, mfa.MFA_REQUEST, mfa.MFA_RESPONSE, mfa.DEBUG_DIR = keep
 
 
 def test_mark_as_done_and_the_readers_fail_safely():

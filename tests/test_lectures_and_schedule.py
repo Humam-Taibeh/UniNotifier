@@ -68,9 +68,9 @@ def test_the_timetable_picture_is_built_from_the_schedule():
 def test_a_student_without_a_schedule_file_gets_the_timetable_from_the_portal():
     """autoschedule: the portal's table and Moodle's course list, joined by the course code, give a
     schedule of schedule.json's own shape. It is in force only when there is no schedule.json; the
-    Weekly Timetable button then sends the timetable drawn from it; a file of your own always wins."""
+    app's Timetable picture is then the timetable drawn from it; a file of your own always wins."""
     from uninotifier import autoschedule, classtable, portal_pages, timetable
-    from uninotifier.bot import views
+    from uninotifier.web import data
 
     slots = classtable.slots_from_rows(portal_pages.timetable_rows(_portal_home(PORTAL_ROWS)))
     courses = {"8801": {"name": "20261-Calculus(1)-AllSec-3-F", "url": "u", "code": "0900111"},
@@ -104,14 +104,13 @@ def test_a_student_without_a_schedule_file_gets_the_timetable_from_the_portal():
     keep = (autoschedule.TABLE_FILE, autoschedule.STATE_FILE, schedule.AUTO_FILE, schedule.SCHEDULE_FILE, schedule.LAST_GOOD_FILE,
             schedule._good, schedule._broken, dict(schedule._read), schedule._portal_will_build, schedule.failsafe.report,
             timetable_image.render, timetable_image.OUT_DIR, timetable_image.PNG_FILE, timetable_image.PDF_FILE,
-            timetable_image.SIGNATURE_FILE, timetable_image.LOGO_FILE, views.SCHEDULE_PDF, views.SCHEDULE_IMAGE,
-            notifier.send_document_group, views.chat.reanchor, views.chat.send_view, notifier.send_document,
+            timetable_image.SIGNATURE_FILE, timetable_image.LOGO_FILE, paths.SCHEDULE_PDF, paths.SCHEDULE_IMAGE,
             schedule.failsafe.resolve)
     autoschedule.TABLE_FILE, autoschedule.STATE_FILE = tmp / "class_table.json", tmp / "saved_items.json"
     schedule.AUTO_FILE, schedule.SCHEDULE_FILE, schedule.LAST_GOOD_FILE = tmp / "auto.json", tmp / "schedule.json", tmp / "good.json"
     schedule._good, schedule._broken = None, False
     schedule._read.update(path=None, text=None, data=None)
-    reports, drawn, sent, views_sent = [], [], [], []
+    reports, drawn = [], []
     schedule.failsafe.report = lambda kind, headline, **kw: reports.append(kw.get("detail", "")) or True
 
     def fake_render(page_html, png, pdf, width=None):
@@ -123,18 +122,13 @@ def test_a_student_without_a_schedule_file_gets_the_timetable_from_the_portal():
     timetable_image.OUT_DIR = tmp / "timetable"
     timetable_image.PNG_FILE, timetable_image.PDF_FILE = tmp / "timetable" / "t.png", tmp / "timetable" / "t.pdf"
     timetable_image.SIGNATURE_FILE, timetable_image.LOGO_FILE = tmp / "timetable" / "drawn.json", tmp / "no-logo.png"
-    views.SCHEDULE_PDF, views.SCHEDULE_IMAGE = tmp / "mine.pdf", tmp / "mine.png"
-    notifier.send_document_group = lambda token, chat, items: sent.append([(p.name, c) for p, c in items]) or True
-    notifier.send_document = lambda token, chat, path, caption, **kw: sent.append([(path.name, caption)]) or True
+    paths.SCHEDULE_PDF, paths.SCHEDULE_IMAGE = tmp / "mine.pdf", tmp / "mine.png"
     schedule.failsafe.resolve = lambda *a, **kw: True
-    views.chat.reanchor = lambda: None
-    views.chat.send_view = lambda text, rows=None, **kw: views_sent.append(text)
     try:
-        # nothing read yet, the portal login set: an empty schedule, and nothing to fix is reported
+        # nothing read yet, the portal login set: an empty schedule, nothing to fix is reported, nothing to draw
         schedule._portal_will_build = lambda: True
         assert schedule.load_schedule() == {"days": {}} and reports == []
-        views.send_schedule_files()
-        assert sent == [] and "PORTAL_USERNAME" in views_sent[-1] and "/check" in views_sent[-1], views_sent
+        assert data.timetable_file("png") is None and data.timetable_file("pdf") is None and drawn == []
         # no login either: told what to do — the portal login first, the file by hand second
         schedule._portal_will_build = lambda: False
         schedule._read.update(path=None, text=None, data=None)
@@ -146,46 +140,40 @@ def test_a_student_without_a_schedule_file_gets_the_timetable_from_the_portal():
         assert schedule.load_schedule() == built, "in force without a schedule.json"
         assert autoschedule.hours_for(built) == {"Calculus (1)": 3.0, "Web Design": 3.0, "مادة إلكترونية": 2.0}
 
-        # the Weekly Timetable button: the drawn files, drawn once
-        views.send_schedule_files()
-        views.send_schedule_files()
-        assert sent[-1] == [("t.pdf", "📎 High-Resolution PDF"), ("t.png", "🖼️ Quick PNG Preview")] and len(sent) == 2
+        # the app's Timetable picture: the drawn files, drawn once
+        assert data.timetable_file("pdf") == timetable_image.PDF_FILE
+        assert data.timetable_file("png") == timetable_image.PNG_FILE
         assert len(drawn) == 1 and "Calculus (1)" in drawn[0] and "Lab · Room 60" in drawn[0], "not drawn again when nothing changed"
         assert "3 Courses" not in drawn[0] and "4 Courses" in drawn[0] and "Credit Hours" not in drawn[0], \
             "the lab's course has no hours on Moodle: the total is not shown rather than wrong"
         # the timetable changed on the portal: built again, drawn again
         autoschedule.TABLE_FILE.write_text(json.dumps({"read": 2.0, "slots": slots[:6]}), encoding="utf-8")
         assert autoschedule.refresh() and "sat" not in schedule.load_schedule()["days"]
-        views.send_schedule_files()
+        assert data.timetable_file("png") == timetable_image.PNG_FILE
         assert len(drawn) == 2 and "Saturday" not in drawn[1] and "3 Courses · 8 Credit Hours" in drawn[1]
 
         # the message that says what was read carries the drawn timetable — not when you keep one of your own
-        keep_paths = (paths.SCHEDULE_PDF, paths.SCHEDULE_IMAGE)
-        paths.SCHEDULE_PDF, paths.SCHEDULE_IMAGE = views.SCHEDULE_PDF, views.SCHEDULE_IMAGE
-        try:
-            assert classtable.send_picture("t", "c") and sent[-1] == [("t.png", "🗓️ Your weekly timetable")]
-            views.SCHEDULE_PDF.write_bytes(b"my own pdf")
-            assert not classtable.send_picture("t", "c") and len(drawn) == 2
-            views.SCHEDULE_PDF.unlink()
-        finally:
-            paths.SCHEDULE_PDF, paths.SCHEDULE_IMAGE = keep_paths
+        assert classtable.drawn_picture() == b"png"
+        paths.SCHEDULE_PDF.write_bytes(b"my own pdf")
+        assert classtable.drawn_picture() is None and len(drawn) == 2
+        assert data.timetable_file("pdf") == paths.SCHEDULE_PDF
+        assert data.timetable_file("png") is None, "you keep a PDF only: the drawn picture is not mixed in"
+        paths.SCHEDULE_PDF.unlink()
 
         # a schedule.json of your own always wins, and so do timetable files of your own
         own = {"semester": "Mine", "days": {"sun": [dict(first, course="My Own Course")]}}
         schedule.SCHEDULE_FILE.write_text(json.dumps(own), encoding="utf-8")
         assert schedule.load_schedule() == own
-        views.SCHEDULE_IMAGE.write_bytes(b"my own picture")
-        views.send_schedule_files()
-        assert sent[-1] == [("mine.png", "🖼️ Quick PNG Preview")], sent[-1]
-        assert len(drawn) == 2, "your own file is sent: nothing is drawn"
+        paths.SCHEDULE_IMAGE.write_bytes(b"my own picture")
+        assert data.timetable_file("png") == paths.SCHEDULE_IMAGE
+        assert len(drawn) == 2, "your own file is shown: nothing is drawn"
     finally:
         (autoschedule.TABLE_FILE, autoschedule.STATE_FILE, schedule.AUTO_FILE, schedule.SCHEDULE_FILE, schedule.LAST_GOOD_FILE,
          schedule._good, schedule._broken) = keep[:7]
         schedule._read.update(keep[7])
         (schedule._portal_will_build, schedule.failsafe.report, timetable_image.render, timetable_image.OUT_DIR,
          timetable_image.PNG_FILE, timetable_image.PDF_FILE, timetable_image.SIGNATURE_FILE, timetable_image.LOGO_FILE,
-         views.SCHEDULE_PDF, views.SCHEDULE_IMAGE, notifier.send_document_group, views.chat.reanchor,
-         views.chat.send_view, notifier.send_document, schedule.failsafe.resolve) = keep[8:]
+         paths.SCHEDULE_PDF, paths.SCHEDULE_IMAGE, schedule.failsafe.resolve) = keep[8:]
         schedule._arabic_to_english.cache_clear()
 
 
@@ -218,7 +206,6 @@ def test_schedule():
 
 
 def test_lecture_links():
-    bot = _package("uninotifier.bot")
     from uninotifier import lecturelinks as ll
     monitor = _package("uninotifier.monitor")
 
@@ -268,12 +255,11 @@ def test_lecture_links():
         ll.save_shot("Arabic Communication Skills", b"PNG-fake")
         assert ll.shot_bytes("Arabic Communication Skills") == b"PNG-fake"
         assert ll.entry("Arabic Communication Skills")["portal_url"] == "u3"
-        assert ll.join_rows(ll.entry("Arabic Communication Skills")) == [
-            [{"text": "🎥 Join Meeting", "url": zoom}], [{"text": "🌐 Open Course Page", "url": "u3"}]]
+        assert (ll.entry("Arabic Communication Skills")["url"], ll.entry("Arabic Communication Skills")["portal_url"]) == (zoom, "u3")
         ll.set_link("Arabic Communication Skills", zoom, "manual")
         assert "portal_url" not in ll.entry("Arabic Communication Skills"), "a hand-set link has no source post"
         assert ll.shot_bytes("Arabic Communication Skills") is None
-        assert ll.join_rows(ll.entry("Arabic Communication Skills")) == [[{"text": "🎥 Join Meeting", "url": zoom}]]
+        assert ll.entry("Arabic Communication Skills")["url"] == zoom
 
         # a URL activity's card is shot on the course page (its own page would redirect away)
         act = {"type": "url", "cmid": "55", "course_id": "8805", "url": "https://x/mod/url/view.php?id=55"}
@@ -287,50 +273,52 @@ def test_lecture_links():
         ll._save(links)
         ll.save_shot("Arabic Communication Skills", b"PNG-fake")
 
-        # lecture messages: text-only heads-up, then the actionable alert with buttons + screenshot
-        from uninotifier import lectures
-        orig = (lectures.notifier.send_message, lectures.notifier.send_png_file, lectures.CLAIM_DIR)
+        # lecture messages: a text-only heads-up, then the alert with its screenshot; the app keeps it with Join
+        from uninotifier import feed, lectures
+        orig = (lectures.notifier.send_message, lectures.CLAIM_DIR, feed.record)
         lectures.CLAIM_DIR = Path(tmp) / "claims"
-        sent, files = [], []
-        lectures.notifier.send_message = lambda token, chat, text, url=None, rows=None: sent.append((text, rows)) or True
-        lectures.notifier.send_png_file = lambda token, chat, png, name, caption="", url=None, rows=None: (
-            files.append((png, caption, rows)) or True)
+        sent, kept = [], []
+
+        def send(text, picture=None):
+            sent.append((text, picture() if callable(picture) else picture))
+            return True
+        lectures.notifier.send_message = send
+        feed.record = lambda kind, text, url=None, extra=None: kept.append((kind, url))
         try:
-            assert lectures.send_due("t", "c", datetime(2026, 10, 14, 17, 59)) == 0
-            assert lectures.send_due("t", "c", datetime(2026, 10, 14, 18, 0)) == 1
-            assert lectures.send_due("t", "c", datetime(2026, 10, 14, 18, 0)) == 0, "claimed: not sent twice"
-            assert lectures.send_due("t", "c", datetime(2026, 10, 14, 18, 20)) == 0
-            assert len(sent) == 1 and sent[0][1] is None and files == []
+            assert lectures.send_due(datetime(2026, 10, 14, 17, 59)) == 0
+            assert lectures.send_due(datetime(2026, 10, 14, 18, 0)) == 1
+            assert lectures.send_due(datetime(2026, 10, 14, 18, 0)) == 0, "claimed: not sent twice"
+            assert lectures.send_due(datetime(2026, 10, 14, 18, 20)) == 0
+            assert len(sent) == 1 and sent[0][1] is None and kept == [("lecture", None)], "the heads-up has no link"
             assert sent[0][0].startswith("⏰ *Reminder:* Arabic Communication Skills starts in 1 hour")
 
-            assert lectures.send_due("t", "c", datetime(2026, 10, 14, 19, 0)) == 1
-            assert lectures.send_due("t", "c", datetime(2026, 10, 14, 19, 5)) == 0
-            assert len(sent) == 1 and len(files) == 1, "the alert is the image + caption, not a second text"
-            png, caption, rows = files[0]
-            assert png == b"PNG-fake" and caption.startswith("🎥 *Lecture starting now:*")
-            assert "Tap *Join Meeting*" in caption and "attached" in caption
-            assert rows == [[{"text": "🎥 Join Meeting", "url": zoom}],
-                            [{"text": "🌐 Open Course Page", "url": "u3"}]], rows
+            assert lectures.send_due(datetime(2026, 10, 14, 19, 0)) == 1
+            assert lectures.send_due(datetime(2026, 10, 14, 19, 5)) == 0
+            assert len(sent) == 2, "the alert is one message, its picture beside it"
+            text, picture = sent[1]
+            assert picture == b"PNG-fake" and text.startswith("🎥 *Lecture starting now:*")
+            assert "Join, below, opens the meeting." in text
+            assert kept[-1] == ("lecture", zoom), "the app's Join opens the meeting"
 
-            # no link yet: the start alert says so and has no buttons
+            # no link yet: the start alert says so, with no picture and nothing to join
             ll.set_link("Arabic Communication Skills", None, "manual")
             lectures.CLAIM_DIR = Path(tmp) / "claims2"
-            assert lectures.send_due("t", "c", datetime(2026, 10, 14, 19, 0)) == 1
-            assert "No meeting link has been posted yet" in sent[-1][0] and sent[-1][1] is None
+            assert lectures.send_due(datetime(2026, 10, 14, 19, 0)) == 1
+            assert "No meeting link has been posted yet" in sent[-1][0] and sent[-1][1] is None and kept[-1] == ("lecture", None)
 
             # a failed send releases its claim and is retried on the next tick
             lectures.CLAIM_DIR = Path(tmp) / "claims3"
             ok = {"v": False}
-            lectures.notifier.send_message = lambda token, chat, text, url=None, rows=None: ok["v"]
-            assert lectures.send_due("t", "c", datetime(2026, 10, 14, 18, 0)) == 0
+            lectures.notifier.send_message = lambda text, picture=None: ok["v"]
+            assert lectures.send_due(datetime(2026, 10, 14, 18, 0)) == 0
             ok["v"] = True
-            assert lectures.send_due("t", "c", datetime(2026, 10, 14, 18, 0)) == 1
+            assert lectures.send_due(datetime(2026, 10, 14, 18, 0)) == 1
         finally:
-            lectures.notifier.send_message, lectures.notifier.send_png_file, lectures.CLAIM_DIR = orig
+            lectures.notifier.send_message, lectures.CLAIM_DIR, feed.record = orig
         # the monitor's fallback goes through the same claims
         calls = []
         orig_due = lectures.send_due
-        lectures.send_due = lambda token, chat, now=None: calls.append((token, chat))
+        lectures.send_due = lambda now=None: calls.append(now)
         try:
             monitor.send_schedule_messages({})
         finally:
@@ -338,12 +326,7 @@ def test_lecture_links():
         assert len(calls) == 1
         ll.set_link("Arabic Communication Skills", zoom, "manual")
 
-        # /setlink is gone: links come from the portal and ride on the lecture reminder
-        replies = []
-        bot.send_view = lambda text, rows: replies.append((text, rows))
-        bot.handle_command("/setlink https://teams.microsoft.com/l/meetup-join/19%3amine")
-        assert replies[-1][0].startswith("❓ Unknown command")
-        assert ll.load()["Arabic Communication Skills"]["url"] == zoom, "nothing changed"
+        # links come from the portal and ride on the lecture alert: nothing asks you to set one
         assert "/setlink" not in lectures.NO_LINK_NOTE
 
 
@@ -394,7 +377,7 @@ def test_portal_timetable():
         portal.credentials = lambda: ("student", "secret")
         portal.fetch_many = fake_fetch
         failsafe.report = lambda kind, headline, **kw: reports.append((kind, headline, kw.get("detail", ""))) or True
-        notifier.send_message = lambda token, chat, text, **kw: told.append(text) or True
+        notifier.send_message = lambda text, picture=None: told.append(text) or True
         try:
             now = 1_800_000_000.0
             assert classtable.mode_at(at(4, 19, 0), now) is None and not classtable.known(now), "no table yet"
@@ -402,18 +385,18 @@ def test_portal_timetable():
             # no portal login: the portal is never opened. With one, every student's timetable is
             # read — automatic check-in on or off (the schedule and the drawn timetable need it too)
             portal.credentials = lambda: None
-            assert not classtable.wanted() and not classtable.update("t", "c", now=now, force=True) and calls == []
+            assert not classtable.wanted() and not classtable.update(now=now, force=True) and calls == []
             portal.credentials = lambda: ("student", "secret")
             sched["auto_check_in"] = False
             assert classtable.wanted() and not classtable.checks_in()
             sched["auto_check_in"] = True
             lock = threading.Lock()
             lock.acquire()
-            assert not classtable.update("t", "c", lock, now) and calls == [], "a command of yours is using the portal"
+            assert not classtable.update(lock, now) and calls == [], "a command of yours is using the portal"
             lock.release()
 
             # no table yet: read at once, with nobody to type a verification code — and told what it found
-            assert classtable.update("t", "c", lock, now) and calls == [(["home"], None)] and not lock.locked()
+            assert classtable.update(lock, now) and calls == [(["home"], None)] and not lock.locked()
             assert unattended_reads == [True], "the bot's own look never signs you out of the portal"
             assert classtable.known(now) and len(classtable.load()["slots"]) == 7
             assert classtable.mode_at(at(4, 19, 5), now) == "Online" and classtable.mode_at(at(2, 19, 0), now) == "Activity"
@@ -423,23 +406,23 @@ def test_portal_timetable():
             assert classtable.mode_at(at(4, 15, 0), now) is None, "no class then"
             assert classtable.mode_at(at(4, 19, 40), now) is None, "too far from the start of a class"
             assert len(told) == 1 and told[0].startswith("🗓️ *Timetable read from the portal*"), told
-            assert "• Wed · 7:00 PM – 8:30 PM" in told[0] and "Mon" not in told[0] and "/check" in told[0], told[0]
+            assert "• Wed · 7:00 PM – 8:30 PM" in told[0] and "Mon" not in told[0] and "Read from the portal" in told[0], told[0]
             assert "🏫 4 in-person day(s) · 🧩 2 activity day(s) — I leave those alone." in told[0], told[0]
             assert "(I check you in to these)" in told[0] and _legacy_markdown_ok(told[0]), told[0]
             plain = classtable.summary(classtable.load()["slots"], first=True, check_in=False)
             assert "💻 *Online lectures*:" in plain and "check you in" not in plain and "leave those alone" not in plain, plain
             assert "💻 No online lectures." in classtable.summary([], first=True, check_in=False)
 
-            # once is enough: not weeks later; /check reads it again — and says nothing when nothing changed
-            assert not classtable.update("t", "c", now=now + 70 * 86400) and len(calls) == 1
-            assert classtable.update("t", "c", force=True, now=now + 100) and len(calls) == 2 and len(told) == 1
-            assert unattended_reads[-1] is False, "your /check signs in as you asked"
+            # once is enough: not weeks later; Read from the portal reads it again — and says nothing when nothing changed
+            assert not classtable.update(now=now + 70 * 86400) and len(calls) == 1
+            assert classtable.update(force=True, now=now + 100) and len(calls) == 2 and len(told) == 1
+            assert unattended_reads[-1] is False, "a read you asked for signs in as you asked"
 
             # a timetable that changed is told (the Wednesday lecture became an activity)
             moved = [(*PORTAL_ROWS[2][:5], "[ 19:00_20:30 ] ن (ن) ر (ن)") if row[0] == "0900333" else row for row in PORTAL_ROWS]
             answers["home"] = [{"home": portal.Result(section="home", found=True, data={
                 "timetable": portal_pages.timetable_rows(_portal_home(moved))})}]
-            assert classtable.update("t", "c", force=True, now=now + 200) and len(told) == 2
+            assert classtable.update(force=True, now=now + 200) and len(told) == 2
             assert told[1].startswith("🗓️ *Your timetable on the portal changed*") and "No online lectures" in told[1], told[1]
             assert classtable.mode_at(at(4, 19, 5), now) == "Activity"
 
@@ -447,37 +430,38 @@ def test_portal_timetable():
             later = now + 200 + classtable.STALE_AFTER + 10
             assert not classtable.known(later) and classtable.mode_at(at(4, 19, 0), later) is None
             answers["home"] = [maintenance.PortalUnavailable("registration portal", "maintenance")]
-            assert not classtable.update("t", "c", now=later) and len(calls) == 4 and reports == []
-            assert not classtable.update("t", "c", now=later + classtable.RETRY_AFTER - 60) and len(calls) == 4
+            assert not classtable.update(now=later) and len(calls) == 4 and reports == []
+            assert not classtable.update(now=later + classtable.RETRY_AFTER - 60) and len(calls) == 4
             answers["home"] = [portal.PortalError("No verification code arrived in time — try the command again.")]
             retry = later + classtable.RETRY_AFTER
-            assert not classtable.update("t", "c", now=retry) and len(calls) == 5
-            assert len(reports) == 1 and reports[0][0] == "classtable:portal" and "/check" in reports[0][2], reports
+            assert not classtable.update(now=retry) and len(calls) == 5
+            assert len(reports) == 1 and reports[0][0] == "classtable:portal" and "Read from the portal" in reports[0][2], reports
             # an error nobody expected (the browser missing, a page that changed) is not retried every
             # 10 minutes — each try is a sign-in to the portal — but after RETRY_AFTER like the others
             answers["home"] = [RuntimeError("Executable doesn't exist at chrome.exe")]
             odd = retry + classtable.RETRY_AFTER
             try:
-                classtable.update("t", "c", now=odd)
+                classtable.update(now=odd)
                 raise AssertionError("the bot's loop reports it (failsafe.bug)")
             except RuntimeError:
                 pass
-            assert len(calls) == 6 and not classtable.update("t", "c", now=odd + classtable.TICK) and len(calls) == 6
+            assert len(calls) == 6 and not classtable.update(now=odd + classtable.TICK) and len(calls) == 6
             answers["home"] = [{"home": portal.Result(section="home", found=True, data={"timetable": []})}]
-            assert not classtable.update("t", "c", now=odd + classtable.RETRY_AFTER) and len(calls) == 7
+            assert not classtable.update(now=odd + classtable.RETRY_AFTER) and len(calls) == 7
             assert len(classtable.load()["slots"]) == 7, "a home page without a timetable keeps the old one"
             answers["home"] = [{"home": portal.Result(section="home", found=True, data={"timetable": rows})}]
-            assert classtable.update("t", "c", now=odd + 2 * classtable.RETRY_AFTER) and classtable.known(odd + 2 * classtable.RETRY_AFTER)
+            assert classtable.update(now=odd + 2 * classtable.RETRY_AFTER) and classtable.known(odd + 2 * classtable.RETRY_AFTER)
 
-            # /check reads it again, behind the portal lock, and says so only when something changed
+            # a manual check reads it again, behind the portal lock; Read from the portal too, inside the lock it holds
             from uninotifier.bot import checks, portal_flow
             forced, real_update = [], classtable.update
-            classtable.update = lambda token, chat, lock=None, now=None, force=False:                 forced.append((lock is portal_flow._portal_lock, force)) or True
+            classtable.update = lambda lock=None, now=None, force=False: forced.append((lock, force)) or True
             try:
                 checks._read_timetable()
+                portal_flow._read_timetable()
             finally:
                 classtable.update = real_update
-            assert forced == [(True, True)], forced
+            assert forced == [(portal_flow._portal_lock, True), (None, True)], forced
 
             # the check-in uses it before anything else, whatever the course is called
             classtable.CACHE_FILE.write_text(json.dumps({"read": now, "tried": now, "slots": slots}), encoding="utf-8")
@@ -658,12 +642,10 @@ def test_a_renamed_course_is_still_that_course():
         coursenames.STATE_FILE.unlink(missing_ok=True)
 
 
-def test_course_list_is_a_timetable():
-    """The course list is ordered like the week: grouped by the days a course meets (Sun · Tue together,
-    Mon · Wed together), each group by the time of its lectures, a course that meets at the same time on
-    both days says it once and only spells out what differs, and the rest stays short."""
+def test_a_lecture_is_laid_out_the_same_in_every_alert():
+    """A lecture alert's lines: the hour (its AM/PM said once when both ends share it), the kind of session, and
+    its room hanging from it — none for an online session. A course the portal words differently is still found."""
     from uninotifier import timetable
-    bot = _package("uninotifier.bot")
 
     def lec(course, start, end, mode="In-Person", label="In-Person Lecture", place=None):
         d = {"start": start, "end": end, "course": course, "course_ar": course, "section": "01", "mode": mode, "label": label}
@@ -671,81 +653,29 @@ def test_course_list_is_a_timetable():
             d["place"] = place
         return d
 
-    days = {
-        "sat": [lec("Big Data", "08:00", "10:00", label="Lab")],
-        "sun": [lec("Late Course", "15:30", "17:00", place="Room 5"), lec("Early Course", "09:30", "11:00", place="Room 1"),
-                lec("Big Data", "11:00", "12:30", place="Room 60"), lec("Same Time Other Room", "13:00", "14:00", place="A")],
-        "mon": [lec("Evening", "19:00", "20:30", mode="Activity", label="Activity / Assignment")],
-        "tue": [lec("Early Course", "09:30", "11:00", place="Room 1"), lec("Late Course", "15:30", "17:00", place="Room 5"),
-                lec("Big Data", "11:00", "12:30", mode="Activity", label="Activity / Self-Study"),
-                lec("Same Time Other Room", "13:00", "14:00", place="B")],
-        "wed": [lec("Evening", "19:00", "20:30", mode="Online", label="Online Lecture"),
-                lec("Odd Times", "08:00", "09:00")],
-        "thu": [lec("Odd Times", "10:00", "11:00", place="Hall")],
-    }
-    names = ["Late Course", "Early Course", "Big Data", "Same Time Other Room", "Evening", "Odd Times", "No Timetable"]
-    state = {"courses": {str(n): {"name": f"20261-{name}-AllSec-3-", "url": f"https://x/c{n}"} for n, name in enumerate(names)},
-             "teachers": {}}
-    keep = (schedule.load_schedule, bot.load_state)
+    days = {"sun": [lec("Early Course", "09:30", "11:00", place="Room 1")],
+            "wed": [lec("Odd Times", "08:00", "09:00")]}
+    keep = schedule.load_schedule
     schedule.load_schedule = lambda: {"days": days, "semester": "S"}
     schedule._arabic_to_english.cache_clear()
-    bot.load_state = lambda: state
     try:
         # the portal words a name differently from the timetable: the same words in another order are the same course
         assert schedule.canonical_course("Course Early") == "Early Course"
         assert schedule.canonical_course("The Times of Odd") == "Odd Times"
         assert schedule.canonical_course("Course") == "Course", "some of the words is not the course"
-        text = bot.view_course_list()[0]
-        titles = [l for l in text.splitlines() if l.startswith("📅")]
-        assert titles == ["📅 *Sun · Tue*", "📅 *Mon · Wed*", "📅 *Wed · Thu*", "📅 *No timetable entry*"], titles
-        listed = [l.split("[")[1].split("]")[0] for l in text.splitlines() if l[:2].rstrip(".").isdigit() or l[:3].rstrip(".").isdigit()]
-        # Sun · Tue: by the time of the lectures, earliest first (9:30, 11:00, 13:00, 15:30); then the other patterns
-        assert listed[:4] == ["Early Course", "Big Data", "Same Time Other Room", "Late Course"], listed
-        assert listed.index("Evening") > listed.index("Late Course") and listed[-1] == "No Timetable"
-        assert [l for l in text.splitlines() if l.startswith("📅")][0] == "📅 *Sun · Tue*"
-        N = "\u00a0"                       # every indent is a non-breaking space: it cannot be trimmed
-        assert not any(l.startswith(" ") for l in text.splitlines()), "no ordinary leading spaces"
-        # a course block: name, instructor, section, the hour right under it; the kind of session and its room
-        # on lines of their own, the room hanging from the kind
-        assert ("1. 📘 [Early Course](https://x/c1)\n" + N * 4 + "🔢 Section 01\n" + N * 4 + "🕘 Sun · Tue · 9:30–11:00 AM\n"
-                + N * 7 + "└ 🏫 In-Person\n" + N * 9 + "└ 📍 Room 1") in text
-        assert "\n\n" + N * 4 + "🕘" not in text, "no blank line between the section and the hour"
-        assert text.count("9:30–11:00 AM") == 1, "the same hour on both days is said once, alike days once"
-        assert not any("In-Person · 📍" in line or "Activity · 📍" in line for line in text.splitlines())
-        # the same hour but another kind of session / another room: the hour once, a branch per day
-        assert (N * 4 + "🕘 Sun · Tue · 11:00 AM–12:30 PM\n" + N * 7 + "├ Sun — 🏫 In-Person\n" + N * 7 + "│" + N * 2 + "└ 📍 Room 60\n"
-                + N * 7 + "└ Tue — 🧩 Activity") in text
-        assert (N * 4 + "🕘 Sun · Tue · 1:00–2:00 PM\n" + N * 7 + "├ Sun — 🏫 In-Person\n" + N * 7 + "│" + N * 2 + "└ 📍 A\n"
-                + N * 7 + "└ Tue — 🏫 In-Person\n" + N * 10 + "└ 📍 B") in text
-        assert N * 4 + "🕘 Mon · Wed · 7:00–8:30 PM\n" + N * 7 + "├ Mon — 🧩 Activity\n" + N * 7 + "└ Wed — 💻 Online" in text
-        # short words only; a day outside the campus days is its own entry when there is one; different hours: an entry each
-        assert not any(w in text for w in ("In-Person Lecture", "Online Lecture", "Self-Study", "Assignment"))
-        assert N * 4 + "🕘 Wed · 8:00–9:00 AM\n" + N * 7 + "└ 🏫 In-Person\n" in text
-        assert N * 4 + "🕘 Thu · 10:00–11:00 AM\n" + N * 7 + "└ 🏫 In-Person\n" + N * 9 + "└ 📍 Hall" in text
-        assert N * 4 + "🕘 Sat · 8:00–10:00 AM\n" + N * 7 + "└ 🏫 Lab" in text, "a day outside Sun–Thu is shown when the schedule has one"
-        assert "──" not in text and _legacy_markdown_ok(text) and len(text) < notifier.MESSAGE_LIMIT
     finally:
-        schedule.load_schedule, bot.load_state = keep
+        schedule.load_schedule = keep
         schedule._arabic_to_english.cache_clear()
 
-    # the pure helpers
-    slots = [("sun", lec("A", "09:00", "10:00")), ("tue", lec("A", "09:00", "10:00"))]
-    assert timetable.pattern(slots) == ("sun", "tue") and timetable.group_title(("sun", "tue")) == "Sun · Tue"
-    assert timetable.group_title(()) == "Other days"
     N = "\u00a0"
-    assert timetable.describe(slots) == ["🕘 Sun · Tue · 9:00–10:00 AM", N * 3 + "└ 🏫 In-Person"]
     assert timetable.time_range({"start": "09:30", "end": "11:00"}) == "9:30–11:00 AM"
     assert timetable.time_range({"start": "11:00", "end": "12:30"}) == "11:00 AM–12:30 PM"
     assert timetable.time_range({"start": "12:30", "end": "14:00"}) == "12:30–2:00 PM"
-    two_a_day = [("sun", lec("A", "09:00", "10:00")), ("sun", lec("A", "12:00", "13:00"))]
-    assert timetable.describe(two_a_day) == ["🕘 Sun · 9:00–10:00 AM", N * 3 + "└ 🏫 In-Person", "🕘 Sun · 12:00–1:00 PM", N * 3 + "└ 🏫 In-Person"], "two sessions on one day: an entry each"
-    assert timetable.order_key([]) > timetable.order_key([("sat", lec("A", "08:00", "09:00"))]) > timetable.order_key(slots)
-
-    # the same hierarchy in the lecture alerts
     one = lec("Arabic Communication Skills", "19:00", "20:30", mode="Online", label="Online Lecture", place="Hall 3")
     assert timetable.lecture_lines(one) == ["🕘 7:00–8:30 PM", N * 3 + "└ 💻 Online"], "online: no room, even if one is listed"
     live = lec("Big Data", "09:00", "10:00", place="Building 5, Room 2147")
     assert timetable.lecture_lines(live) == ["🕘 9:00–10:00 AM", N * 3 + "└ 🏫 In-Person", N * 5 + "└ 📍 Room 2147"]
+    assert timetable.lecture_lines(lec("Big Data", "08:00", "10:00", label="Lab")) == ["🕘 8:00–10:00 AM", N * 3 + "└ 🏫 Lab"]
     sched = {"lecture_reminder_minutes": 60, "remind_modes": ["Online"], "days": {"wed": [{**one, "section": "31"}]}}
     wed = datetime(2026, 10, 21, 18, 30)                      # a Wednesday, half an hour before the hour
     by_kind = {kind: text for _, kind, text, _ in schedule.due_messages(sched, wed)}
@@ -753,6 +683,7 @@ def test_course_list_is_a_timetable():
     assert schedule.due_messages(sched, datetime(2026, 10, 21, 8, 0)) == [], "nothing is sent in the morning: only the lecture's own reminders"
     start = {kind: text for _, kind, text, _ in schedule.due_messages(sched, datetime(2026, 10, 21, 19, 2))}["start"]
     assert start.startswith("🎥 *Lecture starting now:*") and "\n🕘 7:00–8:30 PM\n" in start
+    assert "──" not in start and _legacy_markdown_ok(start)
 
 
 def test_rooms_are_always_short():
@@ -772,14 +703,13 @@ def test_rooms_are_always_short():
         return {"start": "09:30", "end": "11:00", "course": "X", "course_ar": "x", "section": "01", "mode": mode,
                 "label": mode, "place": place}
     for mode in ("Activity", "Online"):
-        lines = timetable.describe([("sun", lec(mode, "Building 5, Room 2147")), ("tue", lec(mode, "Room 60-2104"))])
+        lines = timetable.lecture_lines(lec(mode, "Building 5, Room 2147")) + timetable.lecture_lines(lec(mode, "Room 60-2104"))
         assert not any("📍" in line for line in lines), (mode, lines)
-    # two days, one in a room and one remote: the room only under its day, in the one format
-    lines = timetable.describe([("sun", lec("In-Person", "Room 60-2104")), ("tue", lec("Activity", "Room 60-2104"))])
-    assert lines == ["🕘 Sun · Tue · 9:30–11:00 AM", N * 3 + "├ Sun — 🏫 In-Person", N * 3 + "│" + N * 2 + "└ 📍 Room 2104",
-                     N * 3 + "└ Tue — 🧩 Activity"], lines
+    # in a room: the room hangs from the kind of session, in the one format
+    lines = timetable.lecture_lines(lec("In-Person", "Room 60-2104"))
+    assert lines == ["🕘 9:30–11:00 AM", N * 3 + "└ 🏫 In-Person", N * 5 + "└ 📍 Room 2104"], lines
 
-    # the real schedule: every room is already in that form, nothing remote has one, and the course list shows
+    # the schedule: every room is already in that form, nothing remote has one, and a lecture alert shows
     # nothing but "📍 Room <number>"
     import json
     schedule_data = json.loads(paths.SCHEDULE_FILE.read_text(encoding="utf-8"))
@@ -787,18 +717,18 @@ def test_rooms_are_always_short():
         for item in entries:
             assert timetable.room(item.get("place")) == item.get("place", ""), (day, item["course"], item.get("place"))
             assert not (item["mode"] in timetable.REMOTE_MODES and item.get("place")), (day, item["course"])
-    bot = _package("uninotifier.bot")
-    text = bot.view_course_list()[0]
+    text = "\n".join(line for entries in schedule_data["days"].values() for item in entries
+                     for line in timetable.lecture_lines(item))
     places = [line.strip(N + " ") for line in text.splitlines() if "📍" in line]
-    assert places and all(re.fullmatch("(│\u00a0*)?└ 📍 Room \\d+", p) for p in places), places
+    assert places and all(re.fullmatch("└ 📍 Room \\d+", p) for p in places), places
     assert "Building" not in text and "College" not in text and "60-2104" not in text and max(len(p) for p in places) <= 16
 
 
 def test_teams_meeting_and_attendance_items():
     """teamscheduler and attendance are no longer "Unclassified": a Teams meeting comes
-    with its details and a 🔗 Join Teams Lecture button (its link also feeds the lecture
-    reminders); attendance with the next session and ✍️ Check In. A dry-run check-in
-    finds the open session and plans the POST without sending it."""
+    with its details, and Open joins it (its link also feeds the lecture reminders);
+    attendance with the next session, and Open is its page, to check in. A dry-run
+    check-in finds the open session and plans the POST without sending it."""
     from uninotifier import activities
     monitor = _package("uninotifier.monitor")
 
@@ -823,16 +753,13 @@ def test_teams_meeting_and_attendance_items():
     assert activities.next_session(sessions, datetime(2026, 10, 14, 20, 0))["date"] == "Wed 14 Oct 2026", "in progress"
     assert activities.open_session(sessions)["submit_url"].endswith("sessid=55&sesskey=SECRET")
 
-    # the messages: no raw URL, a button instead; nothing leaks the session key
+    # the messages: no raw URL (Open carries it); nothing leaks the session key
     text = media.build_meeting_message(teams, meeting)
     assert text.startswith("💻 *New Online Lecture*") and "Microsoft Teams Meeting" in text
     assert "📆 *Repeat on:* Monday, Wednesday" in text and "teams.microsoft.com" not in text
-    assert media.meeting_rows(teams, meeting) == [[{"text": "🔗 Join Teams Lecture", "url": meeting["url"]}]]
-    assert media.meeting_rows(teams, None)[0][0]["url"] == teams["url"], "no link read: the portal page"
     text = media.build_attendance_message(attend, sessions, datetime(2026, 10, 13, 9, 0))
     assert text.startswith("📝 *Attendance Check-in*") and "⏱️ *Type:* Attendance Check-in" in text
     assert "Next session:* Wed 14 Oct 2026 · 7PM - 8:30PM" in text and "SECRET" not in text
-    assert media.attendance_rows(attend) == [[{"text": "✍️ Check In / تأكيد الحضور", "url": attend["url"]}]]
     for t in (text, media.build_meeting_message(teams, meeting), media.build_meeting_message(teams, None)):
         assert _legacy_markdown_ok(t), t
 
@@ -854,14 +781,15 @@ def test_teams_meeting_and_attendance_items():
     assert art2["kind"] == "attendance" and len(art2["sessions"]) == 3 and not monitor.needs_screenshot(art2)
     sent = []
     orig = monitor.deliver
-    monitor.deliver = lambda header, body="", url=None, rows=None, shots=(), shot_name="", document=None, app=None: \
-        sent.append((header, body, rows)) or True
+    monitor.deliver = lambda header, body="", url=None, shots=(), app=None: sent.append((header, body, url)) or True
     try:
         assert monitor.notify_new_item(teams, None, art) and monitor.notify_new_item(attend, None, art2)
+        assert monitor.notify_new_item(teams, None, {**art, "meeting": None})
     finally:
         monitor.deliver = orig
-    assert sent[0][0].startswith("💻") and sent[0][2][0][0]["text"] == "🔗 Join Teams Lecture"
-    assert sent[1][0].startswith("📝") and sent[1][2][0][0]["text"].startswith("✍️ Check In")
+    assert sent[0][0].startswith("💻") and sent[0][2] == meeting["url"], "Open: the meeting itself"
+    assert sent[1][0].startswith("📝") and sent[1][2] == attend["url"], "Open: the attendance page, to check in"
+    assert sent[2][2] == teams["url"], "no link read: Open is the activity's page"
     assert "الرجاء تأكيد الحضور" in sent[1][1], "the instructor's note follows as the body"
 
     # a dry-run check-in plans the POST for "Present" and sends nothing (the real one: test_automatic_check_in)
@@ -891,7 +819,7 @@ def test_teams_meeting_and_attendance_items():
 def test_which_online_course_can_be_checked_in_is_said_up_front():
     """Before a lecture is missed, the student learns for every online course whether the check-in can work:
     ✅ online sessions listed; ⚠️ no attendance activity (attendance is taken another way); ⚠️ an attendance
-    activity without one online session; ⏳ no session listed yet — each with a button to its attendance page."""
+    activity without one online session; ⏳ no session listed yet."""
     from datetime import datetime
     from uninotifier import checkin
 
@@ -911,14 +839,13 @@ def test_which_online_course_can_be_checked_in_is_said_up_front():
         ("Arabic", "ready", 1), ("Ethics", "no_activity", 0), ("History", "no_online", 0), ("Statistics", "no_sessions", 0)]
     late = checkin.readiness(cache, sched, {}, datetime(2026, 12, 30, 12, 0))
     assert late[0]["state"] == "ready" and late[0]["sessions"] == 0, "the end of a term is no news: the state stays"
-    text, rows = checkin.readiness_message(states)
+    text = checkin.readiness_message(states)
     for line in ("✅ *Arabic* — I check you in to its online sessions (1 ahead).",
                  "⚠️ *Ethics* — no attendance activity on Moodle", "⚠️ *History* — its attendance page has no online session",
                  "⏳ *Statistics* — its attendance page lists no session yet", "password or a QR code"):
         assert line in text, line
-    assert [r[0]["text"] for r in rows] == ["📝 Arabic", "📝 History", "📝 Statistics"] and _legacy_markdown_ok(text)
-    assert rows[0][0]["url"] == url.format(1) + "&view=5", "the page that lists every session"
-    none, _ = checkin.readiness_message([])
+    assert _legacy_markdown_ok(text)
+    none = checkin.readiness_message([])
     assert "no online course this term" in none and "QR" not in none
 
     # told once per change of a state, after the pages were read, by one process only
@@ -926,14 +853,14 @@ def test_which_online_course_can_be_checked_in_is_said_up_front():
     tmp = Path(tempfile.mkdtemp(prefix="uninotifier-ready-"))
     keep = (checkin.TOLD_FILE, checkin._load_content, notifier.send_message, daily.CLAIM_DIR)
     checkin.TOLD_FILE, checkin._load_content, daily.CLAIM_DIR = tmp / "told.json", lambda: {}, tmp / "claims"
-    notifier.send_message = lambda token, chat, text, rows=None, **kw: sent.append(text) or True
+    notifier.send_message = lambda text, picture=None: sent.append(text) or True
     try:
         now = datetime(2026, 11, 10, 12, 0)
-        assert not checkin.tell_readiness("t", "c", {"read": 0, "activities": []}, sched, now), "nothing read yet: nothing guessed"
-        assert checkin.tell_readiness("t", "c", cache, sched, now) and len(sent) == 1
-        assert not checkin.tell_readiness("t", "c", cache, sched, now) and len(sent) == 1
+        assert not checkin.tell_readiness({"read": 0, "activities": []}, sched, now), "nothing read yet: nothing guessed"
+        assert checkin.tell_readiness(cache, sched, now) and len(sent) == 1
+        assert not checkin.tell_readiness(cache, sched, now) and len(sent) == 1
         cache["activities"][2]["sessions"] = [{"start": "2026-11-11T19:00:00", "end": None}]    # sessions were added
-        assert checkin.tell_readiness("t", "c", cache, sched, now) and len(sent) == 2 and "✅ *Statistics*" in sent[-1]
+        assert checkin.tell_readiness(cache, sched, now) and len(sent) == 2 and "✅ *Statistics*" in sent[-1]
     finally:
         checkin.TOLD_FILE, checkin._load_content, notifier.send_message, daily.CLAIM_DIR = keep
         shutil.rmtree(tmp, ignore_errors=True)
@@ -944,11 +871,11 @@ def test_automatic_check_in():
     every minute; when check-in opens, Present + Save changes; then Moodle itself must show it
     — ✅ with a screenshot of your row. When it cannot be done (a password, no Present choice,
     Moodle does not record it, the session cannot be read for 10 minutes) — 🚨 check in by
-    hand, why, the page, a button; and ✅ follows once you did. A lecture whose check-in never
-    opened ends with a silent ℹ️. Only online days (ك) — never in person (و, م) nor an activity
+    hand, why, the page, its link; and ✅ follows once you did. A lecture whose check-in never
+    opened ends with a silent ℹ️ (in Updates, the phone not told). Only online days (ك) — never in person (و, م) nor an activity
     day (ن), whatever opens there. Off unless "auto_check_in" is true."""
     from datetime import datetime
-    from uninotifier import activities, checkin, probe, schedule
+    from uninotifier import activities, checkin, feed, probe, schedule
 
     # the form: the right one of two, Present even with its time limit, never Cancel
     form = activities.read_form(_check_in_form(), "https://elearning.zuj.edu.jo/mod/attendance/attendance.php?sessid=55")
@@ -1060,11 +987,11 @@ def test_automatic_check_in():
             return R(page(), view)
 
     current = {"day": None}
-    sent, shots, launched = [], [], []
+    sent, told, shots, launched = [], [], [], []
     with tempfile.TemporaryDirectory() as tmp:
         tmp = Path(tmp)
         keep = (checkin.STATE_FILE, checkin.CACHE_FILE, checkin.PAGES_DIR, checkin._http, checkin.screenshot,
-                daily.CLAIM_DIR, schedule.load_schedule, notifier.send_message, notifier.send_png_file,
+                daily.CLAIM_DIR, schedule.load_schedule, notifier.send_message, feed.record,
                 probe.launch_check, probe.MONITOR_LOCK)
         checkin.STATE_FILE, checkin.CACHE_FILE, checkin.PAGES_DIR = tmp / "saved.json", tmp / "checkin.json", tmp / "pages"
         checkin.STATE_FILE.write_text(json.dumps({"content": content}), encoding="utf-8")
@@ -1072,17 +999,20 @@ def test_automatic_check_in():
         checkin.screenshot = lambda url, want=None: shots.append((url, want)) or b"PNG"
         daily.CLAIM_DIR, probe.MONITOR_LOCK = tmp / "claims", tmp / "monitor.lock"
         schedule.load_schedule = lambda: sched
-        notifier.send_message = lambda token, chat, text, url=None, rows=None, silent=False, **kw: \
-            sent.append(("text", text, rows, silent)) or True
-        notifier.send_png_file = lambda token, chat, png, name, caption="", url=None, rows=None: \
-            sent.append(("png", caption, rows, False)) or True
+        notifier.send_message = lambda text, picture=None: told.append((text, picture)) or True
+
+        def record(kind, text, url=None, extra=None):       # a check-in message, as the app keeps it: (picture?, words, Open, silent)
+            picture = next((p for t, p in reversed(told) if t == text), None)
+            sent.append(("png" if picture else "text", text, url, bool((extra or {}).get("silent"))))
+            return True
+        feed.record = record
         probe.launch_check = lambda: launched.append(1)
         try:
             watch = checkin.Watch()
 
             def tick(day, hh, mm, ss=0):
                 current["day"] = day
-                checkin.tick("t", "c", watch, datetime.strptime(f"{day} {hh}:{mm}:{ss}", "%a %d %b %Y %H:%M:%S"))
+                checkin.tick(watch, datetime.strptime(f"{day} {hh}:{mm}:{ss}", "%a %d %b %Y %H:%M:%S"))
 
             # off: nothing is read at all
             schedule.load_schedule = lambda: {**sched, "auto_check_in": False}
@@ -1096,11 +1026,11 @@ def test_automatic_check_in():
             assert [a["cmid"] for a in cache["activities"]] == ["4242"] and len(cache["activities"][0]["sessions"]) == 6
             assert cache["activities"][0]["sessions"][0] == {"start": "2026-11-04T19:00:00", "end": "2026-11-04T20:30:00"}
             # said up front, once the attendance page was read: which online course is checked in, and why not
-            assert len(sent) == 1 and sent[0][1].startswith("🤖 *Auto Check-In — Your Online Courses*"), sent
-            assert "✅ *Big Data* — I check you in to its online sessions (" in sent[0][1], sent[0][1]
-            assert sent[0][2] == [[{"text": "📝 Big Data", "url": view + "&view=5"}]] and _legacy_markdown_ok(sent[0][1])
+            assert len(told) == 1 and told[0][0].startswith("🤖 *Auto Check-In — Your Online Courses*"), told
+            assert "✅ *Big Data* — I check you in to its online sessions (" in told[0][0], told[0][0]
+            assert _legacy_markdown_ok(told[0][0])
             tick("Wed 4 Nov 2026", 18, 41)
-            assert len(sent) == 1, "nothing changed: not told again"
+            assert len(told) == 1, "nothing changed: not told again"
             sent.clear()
             assert len(moodle["gets"]) == 1 and sent == [], "18:40 is before the watch (10 min early)"
 
@@ -1113,11 +1043,11 @@ def test_automatic_check_in():
             assert moodle["posts"] == [{"sessid": "55", "sesskey": "SECRETKEY1", "_qf__mod_attendance\\form\\studentattendance": "1",
                                         "mform_isexpanded_id_session": "1", "submitbutton": "Save changes",
                                         "status": "101"}], moodle["posts"]
-            kind, text, rows, _ = sent[-1]
+            kind, text, url, _ = sent[-1]
             assert kind == "png" and text.startswith("✅ *Checked In — Attendance Recorded*"), text
             assert "📘 *Course:* Big Data" in text and "Wed 4 Nov 2026 · 7PM - 8:30PM" in text
             assert "*Status:* Present · Self-recorded" in text and "🤖 I checked you in at" in text and _legacy_markdown_ok(text)
-            assert rows == [[{"text": "📝 Open Attendance", "url": view}]] and "SECRETKEY1" not in text
+            assert url == view and "SECRETKEY1" not in text, "Open: the attendance page"
             assert shots == [(view + "&view=5", "Wed 4 Nov 2026 7PM - 8:30PM")], "a screenshot of your row"
             kept = list(checkin.PAGES_DIR.glob("*.html"))
             assert len(kept) == 1 and "SECRETKEY1" not in kept[0].read_text(encoding="utf-8"), "kept, without the key"
@@ -1128,9 +1058,9 @@ def test_automatic_check_in():
             # 🚨 a password: never submitted, told at once with the page; ✅ once you checked in yourself
             open_check_in("Wed 11 Nov 2026")
             tick("Wed 11 Nov 2026", 19, 1)
-            kind, text, rows, _ = sent[-1]
+            kind, text, url, _ = sent[-1]
             assert text.startswith("🚨 *Check In by Hand — Auto Check-in Failed*") and "password or a QR code" in text, text
-            assert rows == [[{"text": "✍️ Check In by Hand", "url": view}]] and _legacy_markdown_ok(text)
+            assert url == view and _legacy_markdown_ok(text), "Open: the attendance page, to check in by hand"
             assert shots[-1] == (days["Wed 11 Nov 2026"][0].split('"')[1].replace("&amp;", "&"), None), "the form it saw"
             assert len(moodle["posts"]) == 1, "nothing was posted"
             tick("Wed 11 Nov 2026", 19, 3)
@@ -1157,9 +1087,10 @@ def test_automatic_check_in():
             # ℹ️ an online lecture whose check-in never opened: silently, once
             tick("Wed 25 Nov 2026", 21, 5)
             tick("Wed 25 Nov 2026", 21, 30)
-            kind, text, rows, silent = sent[-1]
+            kind, text, url, silent = sent[-1]
             assert len(sent) == before + 1 and text.startswith("ℹ️ *No Check-in Opened*") and silent, sent[-1]
-            assert _legacy_markdown_ok(text)
+            assert _legacy_markdown_ok(text) and url == view and not any(t == text for t, _ in told), \
+                "kept in Updates only: never handed on to the phone"
 
             # 🚨 the saved session has expired: a check signs in again; told after 10 minutes, once
             moodle["expired"] = True
@@ -1168,59 +1099,54 @@ def test_automatic_check_in():
             tick("Wed 2 Dec 2026", 19, 0)
             assert launched == [1] and len(sent) == before, "one sign-in started; not told yet"
             tick("Wed 2 Dec 2026", 19, 5)
-            kind, text, rows, _ = sent[-1]
+            kind, text, url, _ = sent[-1]
             assert kind == "text" and "*Why:* My saved Moodle session has expired." in text and "Session:" not in text, text
             tick("Wed 2 Dec 2026", 19, 6)
             assert len(sent) == before + 1, "told once"
             moodle["expired"] = False
         finally:
             (checkin.STATE_FILE, checkin.CACHE_FILE, checkin.PAGES_DIR, checkin._http, checkin.screenshot,
-             daily.CLAIM_DIR, schedule.load_schedule, notifier.send_message, notifier.send_png_file,
+             daily.CLAIM_DIR, schedule.load_schedule, notifier.send_message, feed.record,
              probe.launch_check, probe.MONITOR_LOCK) = keep
 
 
 def test_attendance_on_online_lecture_alert():
-    """✍️ Check In rides on an online lecture's start alert — for whichever course it is,
-    one button per attendance activity — and never on the hour-before heads-up."""
+    """An online lecture's start alert says the check-in is done for you — only for a course with an attendance
+    activity of its own that the check-in covers — and the hour-before heads-up never does."""
     import json as _json
+    from uninotifier import checkin, feed
 
     course = "Arabic Communication Skills"
     portal_name = "20261-الاتصال والتواصل باللغة العربية-ش31-3-ك"
     with tempfile.TemporaryDirectory() as tmp:
-        keep = (lectures.STATE_FILE, lectures.CLAIM_DIR, lectures.notifier.send_message,
-                lectures.notifier.send_png_file, lecturelinks.LINKS_FILE)
+        keep = (lectures.STATE_FILE, lectures.CLAIM_DIR, lectures.notifier.send_message, lecturelinks.LINKS_FILE,
+                checkin.covers, checkin.recorded_today, feed.record)
         lectures.STATE_FILE = Path(tmp) / "saved_items.json"
         lectures.CLAIM_DIR = Path(tmp) / "claims"
         lecturelinks.LINKS_FILE = Path(tmp) / "links.json"
         sent = []
-        lectures.notifier.send_message = lambda token, chat, text, url=None, rows=None, **kw: sent.append(rows) or True
-        lectures.notifier.send_png_file = lambda token, chat, png, name, caption="", url=None, rows=None: \
-            sent.append(rows) or True
+        lectures.notifier.send_message = lambda text, picture=None: sent.append(text) or True
+        checkin.covers, checkin.recorded_today = (lambda course, *a, **k: True), (lambda course, now=None: False)
+        feed.record = lambda kind, text, url=None, extra=None: True
         try:
             def state(*cmids):
                 lectures.STATE_FILE.write_text(_json.dumps({"content": {
                     f"8805-{c}": {"name": f"الحضور {c}", "type": "attendance", "course": portal_name, "cmid": str(c),
                                   "url": f"https://x/mod/attendance/view.php?id={c}"} for c in cmids}}), encoding="utf-8")
             state(75482)
-            assert lectures.attendance_rows(course) == [[{"text": "✍️ Check In / تأكيد الحضور",
-                                                          "url": "https://x/mod/attendance/view.php?id=75482"}]]
-            assert lectures.attendance_rows("Big Data") == [], "only the course's own activities"
-            # no meeting link yet: the alert still carries Check In
-            assert lectures.send_due("t", "c", datetime(2026, 10, 14, 19, 0)) == 1
-            assert sent[-1] == lectures.attendance_rows(course)
-            # with a link: Join Meeting first, then Check In; the heads-up an hour before has neither
+            assert lectures.has_attendance(course) and not lectures.has_attendance("Big Data"), "only the course's own activities"
+            # no meeting link yet: the alert still says the check-in is done for you
+            assert lectures.send_due(datetime(2026, 10, 14, 19, 0)) == 1 and checkin.LECTURE_NOTE in sent[-1]
+            # with a link: the same; the heads-up an hour before has no such line
             lecturelinks.set_link(course, "https://teams.microsoft.com/l/meetup-join/19%3ax", "portal", "post")
             state(75482, 70299)
-            assert lectures.send_due("t", "c", datetime(2026, 10, 21, 18, 0)) == 1 and sent[-1] is None
-            assert lectures.send_due("t", "c", datetime(2026, 10, 21, 19, 0)) == 1
-            texts = [b["text"] for row in sent[-1] for b in row]
-            assert texts[0] == "🎥 Join Meeting" and [t for t in texts if t.startswith("✍️")] == [
-                "✍️ Check In / تأكيد الحضور · الحضور 75482", "✍️ Check In / تأكيد الحضور · الحضور 70299"], texts
+            assert lectures.send_due(datetime(2026, 10, 21, 18, 0)) == 1 and checkin.LECTURE_NOTE not in sent[-1]
+            assert lectures.send_due(datetime(2026, 10, 21, 19, 0)) == 1 and sent[-1].count(checkin.LECTURE_NOTE) == 1
             lectures.STATE_FILE.unlink()
-            assert lectures.attendance_rows(course) == [], "no saved state: no button, no crash"
+            assert not lectures.has_attendance(course), "no saved state: no promise, no crash"
         finally:
-            (lectures.STATE_FILE, lectures.CLAIM_DIR, lectures.notifier.send_message,
-             lectures.notifier.send_png_file, lecturelinks.LINKS_FILE) = keep
+            (lectures.STATE_FILE, lectures.CLAIM_DIR, lectures.notifier.send_message, lecturelinks.LINKS_FILE,
+             checkin.covers, checkin.recorded_today, feed.record) = keep
 
 
 def test_attendance_counts_absences_by_the_rules():
@@ -1273,96 +1199,50 @@ def test_attendance_earlier_absences_can_be_entered():
     assert attendance.count("Algebra") == 2
     assert attendance.adjust("Algebra", -1) == 1 and attendance.adjust("Algebra", -1) == 0
     assert attendance.adjust("Algebra", -1) == 0 and "Algebra" not in attendance.load()["absences"]
-    import importlib
-    flow = importlib.import_module("uninotifier.bot.attendance_flow")
-    text, rows = flow.view_set()
-    assert "earlier absences" in text and rows[-1][0]["callback_data"] == "att:home" and len(rows[0]) == len(rows[1])
 
 
-def test_attendance_buttons_record_the_day_and_change_the_counts():
-    """The attendance buttons, pressed in order: the question for a day with several lectures, 🎯 Missed some with a
-    course switched on, off and on again, ✅ Save (counted once), ✅ Attended all (the absence taken back), ❌ Missed all;
-    a limit set and set back to auto; earlier absences set and nudged. A broken or unknown button opens the home
-    screen and changes nothing. The clock asks once after the last lecture, and not again at once; nothing is
-    recorded without an answer."""
+def test_a_days_attendance_is_recorded_once_and_asked_after_the_last_lecture():
+    """A day's answer settles that day: some courses missed (counted once, however often it is told), all attended
+    (the absence taken back), all missed; a limit set and set back to the rule's own. The clock asks once after the
+    last lecture, in the app, and not again at once; nothing is recorded without an answer."""
     import importlib
     from datetime import date, timedelta
-    from uninotifier import attendance, slack
+    from uninotifier import attendance, feed
     flow = importlib.import_module("uninotifier.bot.attendance_flow")
-    chat = flow.chat
     keep_file = attendance.FILE
     attendance.FILE = Path(tempfile.mkdtemp()) / "attendance.json"
     day = next(d for d in (date(2026, 11, 29) + timedelta(days=n) for n in range(7)) if len(attendance.courses_on(d)) >= 2)
     stamp, courses = day.isoformat(), attendance.courses_on(day)
     first = courses[0]
-    shown = []
-    keep = (chat.answer, chat.edit_view, chat.send_view)
-    chat.answer = lambda *a, **k: None
-    chat.edit_view = lambda message_id, text, rows: shown.append(("edit", text, rows))
-    chat.send_view = lambda text, rows: shown.append(("send", text, rows))
-
-    def press(action, message=None):
-        flow.handle_callback({"id": "cb1", "message": message or {"message_id": 7}}, action, 7)
-        return shown[-1]
-
-    def buttons(view):
-        return [b["callback_data"] for row in view[2] for b in row]
-
+    told, kept = [], []
+    keep = (flow.notifier.send_message, feed.record)
+    flow.notifier.send_message = lambda text, picture=None: told.append(text) or True
+    feed.record = lambda kind, text, url=None, extra=None: kept.append(text) or True
     try:
-        asked = press(f"att:ask:{stamp}")
-        assert asked[0] == "edit" and {f"att:all:{stamp}", f"att:pick:{stamp}", f"att:none:{stamp}"} <= set(buttons(asked))
-        assert buttons(asked)[-1] == "menu"
-        press(f"att:pick:{stamp}")
-        for _ in range(3):                                           # on, off, on
-            picked = press(f"att:t:{stamp}:0")
-        assert attendance.load()["pick"][stamp] == [first] and f"❌ {first}" in [b["text"] for row in picked[2] for b in row]
-        saved = press(f"att:save:{stamp}")
-        assert f"absent from {first}" in saved[1] and attendance.count(first) == 1
-        assert attendance.load()["answered"][stamp] == "some" and stamp not in attendance.load()["pick"]
-        assert "present in everything" in press(f"att:all:{stamp}")[1] and attendance.count(first) == 0
-        press(f"att:none:{stamp}")
+        assert attendance.record_day(day, [first]) == [first] and attendance.record_day(day, [first]) == []
+        assert attendance.count(first) == 1 and attendance.load()["answered"][stamp] == "some"
+        assert attendance.record_day(day, []) == [] and attendance.count(first) == 0
+        assert attendance.load()["answered"][stamp] == "all"
+        attendance.record_day(day, courses)
         assert all(attendance.count(c) == 1 for c in courses) and attendance.load()["answered"][stamp] == "none"
-        assert "Already recorded" in flow.view_recorded(day)[0]
-
-        before = attendance.load()
-        for broken in (f"att:t:{stamp}:99", "att:ask:not-a-date", "att:lim:0:many", "att:to:99:3", "att:adj:0:sideways"):
-            press(broken)
-            assert attendance.load()["absences"] == before["absences"] and attendance.load()["limits"] == before["limits"], broken
-        assert "Attendance & Absences" in press("att:zzz")[1] and "Attendance & Absences" in press("att:home")[1]
 
         name = attendance.ordered()[0]
-        assert "Absences allowed" in press("att:lim:0:3")[1] and attendance.load()["limits"][name] == 3
-        keep_mode = slack.mode
-        try:
-            slack.mode = lambda: "slack"
-            limits = flow.view_limits()
-            assert limits[1][0][0]["line"]["initial"] == "att:lim:0:3" and "set by you" in limits[1][0][0]["line"]["text"]
-            assert flow.view_pick(day)[1][0][0]["line"]["text"].startswith(f"*1. {first}*")
-        finally:
-            slack.mode = keep_mode
-        press("att:lim:0:auto")
-        assert name not in attendance.load()["limits"]
-        press("att:to:0:2")
-        assert attendance.count(name) == 2
-        press("att:adj:0:up")
-        assert attendance.count(name) == 3
-        press("att:adj:0:down")
-        assert attendance.count(name) == 2
-        assert "earlier absences" in press("att:set")[1] and press("att:today")[0] == "edit"
-        assert press("att:home", message={"message_id": 7, "photo": [{}]})[0] == "send", "a picture cannot become a screen"
-        flow.start()
-        assert shown[-1][0] == "send" and "Attendance" in shown[-1][1]
+        kind = attendance.kinds()[name]
+        attendance.set_limit(name, 3)
+        assert attendance.load()["limits"][name] == 3 and attendance.status(name, kind)["allowed"] == 3
+        attendance.set_limit(name, None)
+        assert name not in attendance.load()["limits"] and attendance.status(name, kind)["allowed"] == attendance.ALLOWED[kind]
 
         # the clock: nothing before the last lecture is over; asked once after it, not again at once
         attendance.FILE = Path(tempfile.mkdtemp()) / "attendance.json"
         over = attendance.day_over_at(day)
-        assert flow.tick(over - timedelta(minutes=1)) is False
-        sent = len(shown)
-        assert flow.tick(over + timedelta(minutes=1)) is True and len(shown) == sent + 1
-        assert "?" in shown[-1][1] and attendance.load()["asked"][stamp]["times"] == 1
+        assert flow.tick(over - timedelta(minutes=1)) is False and told == []
+        assert flow.tick(over + timedelta(minutes=1)) is True and len(told) == 1 and kept == told, "kept, and the phone told"
+        assert "?" in told[-1] and "Answer it on Today in the app." in told[-1], told[-1]
+        assert attendance.load()["asked"][stamp]["times"] == 1
         assert flow.tick(over + timedelta(minutes=2)) is False and attendance.load()["absences"] == {}
     finally:
-        chat.answer, chat.edit_view, chat.send_view = keep
+        flow.notifier.send_message, feed.record = keep
         attendance.FILE = keep_file
 
 
@@ -1387,52 +1267,34 @@ def test_attendance_blended_mark_and_free_electives():
         attendance.free_codes = keep
 
 
-def test_attendance_courses_follow_the_week_and_slack_draws_cards():
-    """Courses are listed first-lecture-first (Sunday morning on top), never alphabetically; in Slack each is a card."""
-    import importlib
-    from uninotifier import attendance, slack
+def test_attendance_courses_follow_the_week():
+    """Courses are listed first-lecture-first (Sunday morning on top), never alphabetically."""
+    from uninotifier import attendance
     sched = {"days": {
         "tue": [{"start": "08:00", "end": "09:00", "course": "Alpha", "mode": "In-Person"}],
         "sun": [{"start": "11:00", "end": "12:00", "course": "Zulu", "mode": "In-Person"},
                 {"start": "09:00", "end": "10:00", "course": "Mike", "mode": "In-Person"}]}}
     assert attendance.ordered(sched) == ["Mike", "Zulu", "Alpha"]
     assert attendance.bar(2, 5) == "▰▰▱▱▱" and attendance.bar(6, 5) == "▰▰▰▰▰▰"
-    flow = importlib.import_module("uninotifier.bot.attendance_flow")
-    keep = slack.mode
-    try:
-        slack.mode = lambda: "slack"
-        _, rows = flow.view_set()
-    finally:
-        slack.mode = keep
-    blocks = slack.buttons({"inline_keyboard": rows})
-    lines = [b for b in blocks if b["type"] == "section"]
-    assert len(lines) == len(attendance.ordered()) and all(b["accessory"]["type"] == "static_select" for b in lines)    # one line per course, all shown
-    assert lines[0]["accessory"]["initial_option"]["value"].startswith("att:to:0:")
-    assert blocks[-1]["block_id"] == "nav" and [e["text"]["text"] for e in blocks[-1]["elements"]] == ["🔙 Attendance", "🏠 Main Menu"]
-
 
 
 def test_attendance_once_a_week_course_and_wording():
     """A course attended one day a week (an online course with an Activity day) has 2 absences, like a blended one;
-    over the limit the screen says deprivation, with a way back."""
-    import importlib
+    over the limit it says deprivation."""
     from uninotifier import attendance
     attendance.FILE = Path(tempfile.mkdtemp()) / "attendance.json"
     sched = {"days": {"mon": [{"start": "19:00", "end": "20:30", "course": "Arabic", "mode": "Activity"}],
                       "wed": [{"start": "19:00", "end": "20:30", "course": "Arabic", "mode": "Online"}]}}
     assert attendance.kinds(sched) == {"Arabic": "once"} and attendance.ALLOWED["once"] == 2
-    assert attendance.set_count("Arabic", 3) == 3 and attendance.status("Arabic", "once")["state"] == "deprived"
-    assert attendance.set_count("Arabic", 1) == 1
+    assert [attendance.adjust("Arabic", 1) for _ in range(3)] == [1, 2, 3]
+    assert attendance.status("Arabic", "once")["state"] == "deprived"
+    assert [attendance.adjust("Arabic", -1) for _ in range(2)] == [2, 1]
     assert "deprivation" in attendance.state_text(attendance.status("Arabic", "once", {"absences": {"Arabic": ["a", "b"]}}))
-    flow = importlib.import_module("uninotifier.bot.attendance_flow")
-    for view in (flow.view_home(), flow.view_set(), flow.view_ask(__import__('datetime').date(2026, 11, 18)), flow.view_pick(__import__('datetime').date(2026, 11, 18))):
-        labels = [b["text"] for row in view[1] for b in row]
-        assert any(l.startswith("🏠") for l in labels) or view is None, labels
 
 
 def test_course_order_is_the_timetables_everywhere():
     """One order for every list of courses — the timetable's (first lecture of the week first, Sunday on top) —
-    never alphabetical here and different there. Only Finals Watch lifts a published grade to the top."""
+    never alphabetical here and different there."""
     from uninotifier import attendance, finals, gpa, schedule
     sched = {"course_codes": {"1": "Zulu", "2": "Mike", "3": "Alpha"}, "days": {
         "tue": [{"start": "08:00", "end": "09:00", "course": "Alpha", "course_ar": "ar-Alpha", "mode": "In-Person"}],
@@ -1449,38 +1311,10 @@ def test_course_order_is_the_timetables_everywhere():
         finals_state = {"term": "T", "published": 1, "total": 3, "courses": [
             {"code": "2", "name": "m", "hours": 3, "mark": None}, {"code": "1", "name": "z", "hours": 3, "mark": None},
             {"code": "3", "name": "a", "hours": 3, "mark": 80}]}
-        shown = finals.grades_lines(finals_state)
-        assert shown[2:] == ["✅ *1. Alpha*", "80 / 100 · passed", "", "⏳ *2. Mike*", "not published yet", "",
-                             "⏳ *3. Zulu*", "not published yet"], shown
         released = finals.in_timetable_order(finals_state["courses"])
         assert [c["code"] for c in released] == ["2", "1", "3"]
     finally:
         schedule.load_schedule = keep
-
-
-def test_slack_button_groups_never_run_into_each_other():
-    """A list of courses, then the controls, then the way back: three groups with a light line between them
-    (the controls were glued to the course buttons). The course count carries its credit hours."""
-    from uninotifier import gpa, gpa_ui, slack
-    from uninotifier.bot import views
-    gpa.STATE_FILE = Path(tempfile.mkdtemp()) / "gpa.json"          # an earlier test leaves its own gone
-    keep = slack.mode
-    try:
-        slack.mode = lambda: "slack"
-        text, rows = gpa_ui.view_home(["Alpha", "Mike", "Zulu"])
-        blocks = slack.buttons({"inline_keyboard": rows})
-        kinds = [b["type"] for b in blocks]
-        assert kinds == ["actions"] * 3 + ["divider", "actions", "divider", "actions"], kinds   # the courses one under the other, a line, the tools, a line, the way back
-        *courses, tools, back = (b["elements"] for b in blocks if b["type"] == "actions")
-        assert [e["text"]["text"] for e in back] == ["🔙 GPA & Grade Hub", "🏠 Main Menu"]       # Back and Main Menu, always both
-        assert [len(c) for c in courses] == [1, 1, 1], "a course on a line of its own"
-        assert [e["text"]["text"] for e in tools] == ["⚙️ CGPA & Record Hours", "🎯 Grade Needed"]
-        slack.mode = lambda: "telegram"
-        assert [len(r) for r in gpa_ui.view_home(["Alpha", "Mike", "Zulu"])[1]] == [1, 1, 1, 2, 2]     # Telegram: the same rows, the way back now Back + Main Menu
-    finally:
-        slack.mode = keep
-    assert "credit hours" in views.view_course_list()[0] or "credit hours" in views.view_courses()[0]
-
 
 def test_attendance_asks_an_hour_after_the_day_and_again_at_ten():
     """The question comes an hour after the day's last counted lecture (the moment it ends when it is an online one); if it is not
@@ -1515,11 +1349,9 @@ def test_attendance_asks_an_hour_after_the_day_and_again_at_ten():
     assert attendance.due(datetime(2026, 11, 18, 22, 30), late) is None           # answered: never again
 
 
-
-
 def test_a_lecture_alert_does_not_repeat_what_a_recorded_check_in_already_told_and_never_sends_an_empty_picture():
-    """Once the check-in is recorded (its proof was sent), the lecture alert no longer promises 'Auto check-in is on…', says 'Tap Join
-    Meeting' or 'the post is attached'; and a blank white screenshot (a page that had not drawn) is never sent."""
+    """Once the check-in is recorded (its proof was sent), the lecture alert no longer promises 'Auto check-in is on…' or
+    says 'Join, below, opens the meeting'; and a blank white screenshot (a page that had not drawn) is never kept."""
     import importlib
     import json
     import struct
@@ -1541,8 +1373,8 @@ def test_a_lecture_alert_does_not_repeat_what_a_recorded_check_in_already_told_a
     assert lecturelinks.image_is_blank(white) and not lecturelinks.image_is_blank(page) and not lecturelinks.image_is_blank(b"not a png")
     sent = []
     tmp = Path(tempfile.mkdtemp())
-    keep = (lectures.STATE_FILE, checkin.STATE_FILE, daily.CLAIM_DIR, lecturelinks.entry, lecturelinks.shot_bytes, lecturelinks.join_rows,
-            checkin.covers, notifier.send_png_file, notifier.send_message)
+    keep = (lectures.STATE_FILE, checkin.STATE_FILE, daily.CLAIM_DIR, lecturelinks.entry, lecturelinks.shot_bytes,
+            checkin.covers, notifier.send_message)
     try:
         state = tmp / "saved_items.json"
         state.write_text(json.dumps({"content": {"1": {"cmid": "70280", "type": "attendance", "course": "20261-Arabic-AllSec-3",
@@ -1551,71 +1383,25 @@ def test_a_lecture_alert_does_not_repeat_what_a_recorded_check_in_already_told_a
         daily.CLAIM_DIR = tmp / "claims"
         daily.CLAIM_DIR.mkdir()
         lecturelinks.entry = lambda course: {"url": "https://teams/x"}
-        lecturelinks.join_rows = lambda link: [[{"text": "🎥 Join Meeting", "url": link["url"]}]]
         checkin.covers = lambda course, *a, **k: True
-        notifier.send_png_file = lambda token, chat, png_, name, text, rows=None: sent.append(("png", text)) or True
-        notifier.send_message = lambda token, chat, text, rows=None, **k: sent.append(("text", text)) or True
+        notifier.send_message = lambda text, picture=None: sent.append((picture() if callable(picture) else picture, text)) or True
         lecturelinks.shot_bytes = lambda course: page
         assert checkin.recorded_today("Arabic") is False
-        lectures.send_with_link("t", "c", "🎥 *Lecture starting now:* Arabic", "Arabic", check_in=True)
-        assert "Auto check-in is on" in sent[-1][1] and "Tap *Join Meeting*" in sent[-1][1] and "attached" in sent[-1][1]
+        lectures.send_with_link("🎥 *Lecture starting now:* Arabic", "Arabic", check_in=True)
+        assert "Auto check-in is on" in sent[-1][1] and "Join, below, opens the meeting." in sent[-1][1] and sent[-1][0] == page
         (daily.CLAIM_DIR / f"checkin-70280-{datetime.now():%Y%m%d}-1900-done.sent").write_text("")        # checked in: the proof was sent
         assert checkin.recorded_today("Arabic") is True and checkin.recorded_today("Other") is False
         sent.clear()
-        lectures.send_with_link("t", "c", "🎥 *Lecture starting now:* Arabic", "Arabic", check_in=True)
+        lectures.send_with_link("🎥 *Lecture starting now:* Arabic", "Arabic", check_in=True)
         text = sent[-1][1]
-        assert "Auto check-in" not in text and "Tap *Join Meeting*" not in text and "attached" not in text, text
+        assert "Auto check-in" not in text and "Join, below" not in text, text
         sent.clear()
         lecturelinks.shot_bytes = lambda course: None if lecturelinks.image_is_blank(white) else white
-        lectures.send_with_link("t", "c", "🎥 *Lecture starting now:* Arabic", "Arabic", check_in=True)
-        assert sent[-1][0] == "text" and "attached" not in sent[-1][1]                                   # no empty picture, no word of one
+        lectures.send_with_link("🎥 *Lecture starting now:* Arabic", "Arabic", check_in=True)
+        assert sent[-1][0] is None and sent[-1][1].startswith("🎥"), "no empty picture; the words all the same"
     finally:
-        (lectures.STATE_FILE, checkin.STATE_FILE, daily.CLAIM_DIR, lecturelinks.entry, lecturelinks.shot_bytes, lecturelinks.join_rows,
-         checkin.covers, notifier.send_png_file, notifier.send_message) = keep
-
-
-def test_record_today_says_what_was_already_recorded_and_waits_for_the_day_to_end():
-    """Record today (Attendance): before the last lecture ends it says when the question comes (and offers to record now);
-    once answered it says what was recorded and when and asks if you want to change it; after the day the question itself."""
-    import importlib
-    from datetime import datetime
-    from uninotifier import attendance, schedule
-    flow = importlib.import_module("uninotifier.bot.attendance_flow")
-    attendance.FILE = Path(tempfile.mkdtemp()) / "attendance.json"
-    noon = datetime(2026, 11, 30, 12, 0)                  # one fixed moment: never the real clock (it failed near midnight)
-    key = schedule.DAY_KEYS[noon.weekday()]
-    keep = schedule.load_schedule
-    try:
-        def day_with(start, end):
-            schedule.load_schedule = lambda: {"days": {key: [{"start": start, "end": end, "course": "Arabic", "course_ar": "ع", "mode": "Online"}]}}
-
-        schedule.load_schedule = lambda: {"days": {}}
-        assert "no lectures today" in flow.view_today(noon)[0]
-        day_with("23:00", "23:59")                                                       # not over yet
-        text, rows = flow.view_today(noon)
-        assert "ends at 11:59 PM" in text and "I'll ask you then" in text and rows[0][0]["text"] == "✅ Record now"
-        day_with("00:00", "00:01")                                                       # over: the question itself
-        text, rows = flow.view_today(noon)
-        assert "Did you attend your online lecture?" in text
-        attendance.record_day(noon.date(), [])
-        text, rows = flow.view_today(noon)
-        assert "Already recorded at" in text and "present in everything" in text and "Do you want to change it?" in text
-        assert rows[0][0]["text"] == "✏️ Change it" and rows[0][0]["callback_data"].startswith("att:ask:") and rows[-1][-1]["text"] == "🏠 Main Menu"
-        attendance.record_day(noon.date(), ["Arabic"])
-        assert "absent from Arabic" in flow.view_today(noon)[0]                          # a changed answer is said as it is now
-    finally:
-        schedule.load_schedule = keep
-
-
-def test_attendance_lines_do_not_name_the_kind_of_course():
-    """A course line says its absences and what is left — not 'blended' or 'once a week': the limit already says it."""
-    import importlib
-    from uninotifier import attendance
-    flow = importlib.import_module("uninotifier.bot.attendance_flow")
-    for kind in ("normal", "blended", "once"):
-        text = flow._course_text(0, "Big Data", kind, attendance.status("Big Data", kind, {"absences": {}, "limits": {}}))
-        assert "blended" not in text and "once a week" not in text and text.startswith("🟢 *1. Big Data*")
-
+        (lectures.STATE_FILE, checkin.STATE_FILE, daily.CLAIM_DIR, lecturelinks.entry, lecturelinks.shot_bytes,
+         checkin.covers, notifier.send_message) = keep
 
 def test_a_check_in_that_goes_wrong_is_said_once_and_its_page_keeps_no_session_key():
     """The automatic check-in when things go wrong: Moodle unreachable while submitting (watched again, told only
@@ -1624,19 +1410,25 @@ def test_a_check_in_that_goes_wrong_is_said_once_and_its_page_keeps_no_session_k
     (sent on the next look). A kept page never keeps the session key, and only the newest pages are kept."""
     from datetime import datetime
     import requests
-    from uninotifier import activities, checkin, daily
+    from uninotifier import activities, checkin, daily, feed
     start = datetime(2026, 11, 18, 19, 0)
     activity = {"course": "Made Up Course", "url": "https://elearning.example/mod/attendance/view.php?id=5", "id": "5"}
     row = {"date": "Wed 18 Nov 2026", "time": "7PM - 8:30PM", "start": start, "status": "?", "remarks": "",
            "submit_url": "https://elearning.example/mod/attendance/attendance.php?sessid=9"}
     pages, sent, shots, launched = {"rows": [row]}, [], [], []
     keep = (checkin.read_sessions, checkin._http, activities.check_in, checkin.screenshot, checkin.notifier.send_message,
-            checkin.notifier.send_png_file, checkin.PAGES_DIR, checkin.probe.launch_check, checkin.KEEP_PAGES)
+            feed.record, checkin.PAGES_DIR, checkin.probe.launch_check, checkin.KEEP_PAGES)
     checkin.read_sessions = lambda http, act: list(pages["rows"])
     checkin._http = lambda: "http"
     checkin.screenshot = lambda url, want=None: shots.append((url, want)) or b"PNG"
-    checkin.notifier.send_message = lambda token, chat_id, text, rows=None, silent=False: sent.append((text, silent)) or pages.get("send_ok", True)
-    checkin.notifier.send_png_file = lambda token, chat_id, png, name, text, rows=None: sent.append((text, False)) or pages.get("send_ok", True)
+    checkin.notifier.send_message = lambda text, picture=None: sent.append((text, False)) or pages.get("send_ok", True)
+
+    def record(kind, text, url=None, extra=None):            # a silent one is kept here only (never handed to the phone)
+        if (extra or {}).get("silent"):
+            sent.append((text, True))
+            return pages.get("send_ok", True)
+        return True
+    feed.record = record
     checkin.probe.launch_check = lambda: launched.append(1)
     checkin.PAGES_DIR = Path(tempfile.mkdtemp()) / "checkin_pages"
     try:
@@ -1649,16 +1441,16 @@ def test_a_check_in_that_goes_wrong_is_said_once_and_its_page_keeps_no_session_k
         def unreachable(http, session, dry_run=True):
             raise requests.ConnectionError("cut")
         activities.check_in = unreachable
-        checkin.attempt("t", "c", watch, "http", activity, row, k, 1000.0)
+        checkin.attempt(watch, "http", activity, row, k, 1000.0)
         assert sent == [] and watch.trouble[k] == 1000.0
-        checkin.attempt("t", "c", watch, "http", activity, row, k, 1000.0 + checkin.TROUBLE_AFTER)
+        checkin.attempt(watch, "http", activity, row, k, 1000.0 + checkin.TROUBLE_AFTER)
         assert len(sent) == 1 and "Check In by Hand" in sent[0][0] and "Moodle could not be reached" in sent[0][0]
-        checkin.attempt("t", "c", watch, "http", activity, row, k, 2000.0 + checkin.TROUBLE_AFTER)
+        checkin.attempt(watch, "http", activity, row, k, 2000.0 + checkin.TROUBLE_AFTER)
         assert len(sent) == 1, "told once"
 
         # an expired session starts a check to sign in again, at most once a while
-        checkin._trouble("t", "c", watch, activity, key(2), None, "my saved Moodle session has expired", 5000.0)
-        checkin._trouble("t", "c", watch, activity, key(3), None, "my saved Moodle session has expired", 5001.0)
+        checkin._trouble(watch, activity, key(2), None, "my saved Moodle session has expired", 5000.0)
+        checkin._trouble(watch, activity, key(3), None, "my saved Moodle session has expired", 5001.0)
         assert launched == [1]
 
         # a form Moodle refuses: told with the form's own page, and never tried again
@@ -1667,7 +1459,7 @@ def test_a_check_in_that_goes_wrong_is_said_once_and_its_page_keeps_no_session_k
         page = '<form><input name="sesskey" value="AbC123xyz9"></form><script>{"sesskey":"AbC123xyz9"}</script>'
         activities.check_in = lambda http, session, dry_run=True: {"ok": False, "reason": "the form asks for a password",
                                                                    "retry": False, "page": page, "plan": None}
-        checkin.attempt("t", "c", checkin.Watch(), "http", activity, row, k, 3000.0)
+        checkin.attempt(checkin.Watch(), "http", activity, row, k, 3000.0)
         assert "asks for a password" in sent[-1][0] and shots[-1] == (row["submit_url"], None)
         assert daily.claimed(f"{k}-gave-up")
         kept = "".join(p.read_text(encoding="utf-8") for p in checkin.PAGES_DIR.glob("*.html"))
@@ -1681,43 +1473,43 @@ def test_a_check_in_that_goes_wrong_is_said_once_and_its_page_keeps_no_session_k
         sent.clear()
         k = key(7)
         daily.claim(f"{k}-opened")
-        checkin.wrap_up("t", "c", checkin.Watch(), activity, start, k, 4000.0)
+        checkin.wrap_up(checkin.Watch(), activity, start, k, 4000.0)
         assert "closed before I could finish it" in sent[-1][0] and daily.claimed(f"{k}-done")
         k = key(8)
         pages["send_ok"] = False
-        checkin.wrap_up("t", "c", checkin.Watch(), activity, start, k, 4000.0)
+        checkin.wrap_up(checkin.Watch(), activity, start, k, 4000.0)
         assert "No Check-in Opened" in sent[-1][0] and sent[-1][1] is True and not daily.claimed(f"{k}-done")
         pages["send_ok"] = True
-        checkin.wrap_up("t", "c", checkin.Watch(), activity, start, k, 4000.0)
+        checkin.wrap_up(checkin.Watch(), activity, start, k, 4000.0)
         assert daily.claimed(f"{k}-done")
         watch = checkin.Watch()
         watch.last_read[k] = 4000.0
         before = len(sent)
-        checkin.wrap_up("t", "c", watch, activity, start, k, 4010.0)
+        checkin.wrap_up(watch, activity, start, k, 4010.0)
         assert len(sent) == before, "read at most once a minute"
 
         # recorded, but the message could not be sent: the next look sends it
         recorded = dict(row, status="Present", submit_url="")
         k = key(9)
         pages["send_ok"] = False
-        assert checkin.report_recorded("t", "c", activity, recorded, k) is False and not daily.claimed(f"{k}-done")
+        assert checkin.report_recorded(activity, recorded, k) is False and not daily.claimed(f"{k}-done")
         pages["send_ok"] = True
-        assert checkin.report_recorded("t", "c", activity, recorded, k) is True
-        assert checkin.report_failure("t", "c", activity, row, key(10), "x") is True
+        assert checkin.report_recorded(activity, recorded, k) is True
+        assert checkin.report_failure(activity, row, key(10), "x") is True
         pages["send_ok"] = False
-        assert checkin.report_failure("t", "c", activity, row, key(11), "x") is False
+        assert checkin.report_failure(activity, row, key(11), "x") is False
 
         # a page that cannot be read while the session runs is trouble, not a crash
         def unreadable(http, act):
             raise checkin.Trouble("Moodle answered HTTP 503")
         checkin.read_sessions = unreadable
         watch = checkin.Watch()
-        checkin.during("t", "c", watch, activity, start, key(12), 6000.0)
+        checkin.during(watch, activity, start, key(12), 6000.0)
         assert list(watch.trouble.values()) == [6000.0]
-        checkin.wrap_up("t", "c", checkin.Watch(), activity, start, key(13), 6000.0)
+        checkin.wrap_up(checkin.Watch(), activity, start, key(13), 6000.0)
     finally:
         (checkin.read_sessions, checkin._http, activities.check_in, checkin.screenshot, checkin.notifier.send_message,
-         checkin.notifier.send_png_file, checkin.PAGES_DIR, checkin.probe.launch_check, checkin.KEEP_PAGES) = keep
+         feed.record, checkin.PAGES_DIR, checkin.probe.launch_check, checkin.KEEP_PAGES) = keep
 
 
 def test_the_check_in_picture_shows_only_your_row_or_nothing():

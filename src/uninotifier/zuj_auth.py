@@ -34,7 +34,7 @@ class InvalidCredentialsError(LoginError):
 
 
 class MFARequiredError(LoginError):
-    # True when the user was already told on Telegram (by mfa.TelegramMFA),
+    # True when the user was already told in the app (by mfa.SignIn),
     # so the monitor must not send a second alert about it.
     notified = False
 
@@ -95,8 +95,8 @@ def login_via_sso(
     """Drive the Microsoft sign-in flow to completion.
 
     mfa_handler (used by the unattended monitor): an object whose step(page)
-    is called while the second-factor page is showing — mfa.TelegramMFA
-    relays it to Telegram. It raises MFARequiredError when it gives up.
+    is called while the second-factor page is showing — mfa.SignIn
+    asks for it in the app. It raises MFARequiredError when it gives up.
 
     When Microsoft's own sign-in is still valid, the redirect lands back on the portal without showing
     any form: that counts as signed in, and nothing is filled.

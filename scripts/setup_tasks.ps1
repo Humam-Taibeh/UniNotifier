@@ -10,8 +10,9 @@
                               while the PC was off or asleep runs right after it wakes; it
                               waits for a network connection; one run at a time; a run is
                               stopped after 15 minutes.
-    UniNotifier_BotListener   the always-on bot (Slack or Telegram): bot.py at every sign-in, kept running with no
-                              time limit, restarted every minute (up to 10 times) if it fails.
+    UniNotifier_BotListener   the always-on bot (the app's server and its notifications): bot.py at
+                              every sign-in, kept running with no time limit, restarted every
+                              minute (up to 10 times) if it fails.
 
   Both run on battery too, without a console window (pythonw.exe), as you - no administrator
   rights needed. Running this again is safe: the tasks are replaced and the bot restarted
@@ -102,10 +103,10 @@ if (Get-ScheduledTask -TaskName $BotTaskName -ErrorAction SilentlyContinue) {
 
 Register-ScheduledTask -TaskName $MonitorTaskName -Action $monitorAction -Trigger $monitorTrigger `
     -Settings $monitorSettings -Principal $Principal -Force `
-    -Description "UniNotifier: checks Moodle every $IntervalMinutes minute(s) and sends alerts to Slack or Telegram ($Root)" | Out-Null
+    -Description "UniNotifier: checks Moodle every $IntervalMinutes minute(s) and tells the app on your phone ($Root)" | Out-Null
 Register-ScheduledTask -TaskName $BotTaskName -Action $botAction -Trigger $botTrigger `
     -Settings $botSettings -Principal $Principal -Force `
-    -Description "UniNotifier: the always-on bot (Slack or Telegram) ($Root)" | Out-Null
+    -Description "UniNotifier: the always-on bot and its app ($Root)" | Out-Null
 
 if (-not $NoStart) { Start-ScheduledTask -TaskName $BotTaskName }
 

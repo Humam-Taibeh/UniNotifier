@@ -129,7 +129,7 @@ function localInput(ts) {
 
 function offerCode(waiting, force) {
   /* Your sign-in waits for its verification code: the sheet opens by itself, once per wait (a refused code is a new
-     wait); the notification's link (#code) opens it again. Closed, the code can still go to the chat's question. */
+     wait); the notification's link (#code) opens it again. */
   if (!waiting || !waiting.since || (app.sheet && app.sheet.kind !== "code")) return;
   if (app.codeSeen === waiting.since && !force) return;
   app.codeSeen = waiting.since;
@@ -151,7 +151,7 @@ function watchCode(times) {
 
 function sheetCode(s) {
   clearTimeout(app.codeTimer);
-  app.codeTimer = setTimeout(async () => {               // answered in Slack, or the wait ran out: the sheet goes
+  app.codeTimer = setTimeout(async () => {               // answered on another device, or the wait ran out: the sheet goes
     if (app.sheet !== s) return;
     try {
       const now = await api("/api/portal-code");
@@ -199,7 +199,7 @@ function signinKey(w) { return w ? [w.since, w.step, w.expects].join(":") : ""; 
 
 function offerSignin(waiting, force) {
   /* A Microsoft sign-in waits for you: its sheet opens by itself, once per step (approve, then a code, then a refused
-     code); the notification's link (#signin) opens it again. The chat still takes the same answers. */
+     code); the notification's link (#signin) opens it again. */
   if (!waiting || !waiting.since || (app.sheet && app.sheet.kind !== "signin")) return;
   if (app.signinSeen === signinKey(waiting) && !force) return;
   app.signinSeen = signinKey(waiting);
@@ -221,7 +221,7 @@ function watchSignin(times) {
 
 function sheetSignin(s) {
   clearTimeout(app.signinTimer);
-  app.signinTimer = setTimeout(async () => {             // answered in the chat, done, or the wait ran out: the sheet goes
+  app.signinTimer = setTimeout(async () => {             // answered on another device, done, or the wait ran out: the sheet goes
     if (app.sheet !== s) return;
     try {
       const now = await api("/api/signin");
@@ -412,6 +412,7 @@ function sheetMarks(s) {
     s.got = s.got0 = base ? base.got : ""; s.out_of = s.out0 = base ? base.out_of : "";
     s.no_midterm = !!(c && c.parts && c.parts.no_midterm);
     s.quizzes = (c && c.parts && c.parts.quizzes || []).map((q) => ({ ...q }));
+    Object.assign(s, midtermFields(c));
     renderSheet();
   });
   const got = h("input", { type: "number", inputmode: "decimal", class: "field", min: 0, max: 99, step: "0.5", "aria-label": t("beforeFinal") });
@@ -420,6 +421,12 @@ function sheetMarks(s) {
   outOf.value = s.out_of === undefined || s.out_of === null ? "" : s.out_of;
   got.addEventListener("input", () => { s.got = got.value; });
   outOf.addEventListener("input", () => { s.out_of = outOf.value; });
+  const midGot = h("input", { type: "number", inputmode: "decimal", class: "field mid-field", min: 0, max: 100, step: "0.5", "aria-label": t("midtermMine") });
+  const midOut = h("input", { type: "number", inputmode: "decimal", class: "field", min: 1, max: 100, step: "1", "aria-label": t("outOf") });
+  midGot.value = s.mid === undefined || s.mid === null ? "" : s.mid;
+  midOut.value = s.mid_out === undefined || s.mid_out === null ? "" : s.mid_out;
+  midGot.addEventListener("input", () => { s.mid = midGot.value; });
+  midOut.addEventListener("input", () => { s.mid_out = midOut.value; });
   const save = async (clear) => {
     if (app.busy.marks) return;
     const quizzes = (s.quizzes || []).map((q) => ({ name: q.name || "", got: Number(q.got), out_of: Number(q.out_of) }));
@@ -427,10 +434,15 @@ function sheetMarks(s) {
     const own = { no_midterm: !!s.no_midterm, quizzes };          // quizzes in any course: part of participation
     const empty = (v) => String(v === undefined || v === null ? "" : v).trim() === "";
     if (!clear && empty(s.got) !== empty(s.out_of)) { notify(t("markPair")); return; }
+    if (!clear && !empty(s.mid) && empty(s.mid_out)) { notify(t("markPair")); return; }
     // the coursework goes only when you changed it: saving quizzes alone keeps a detailed syllabus as it is
     const typed = !empty(s.got) && (String(s.got) !== String(s.got0) || String(s.out_of) !== String(s.out0));
     const payload = clear ? { course: s.course, clear: true }
       : typed ? { course: s.course, got: Number(s.got), out_of: Number(s.out_of), parts: own } : { course: s.course, parts: own };
+    // your own midterm mark goes only when it changed; Clear mine takes it back too
+    const hadMid = !empty(s.mid0);
+    const midChanged = String(s.mid) !== String(s.mid0) || (!empty(s.mid) && String(s.mid_out) !== String(s.midOut0));
+    if (clear ? hadMid : midChanged) payload.midterm = clear || empty(s.mid) ? null : { got: Number(s.mid), out_of: Number(s.mid_out) };
     app.busy.marks = true;
     try {
       const answer = await post("/api/marks", payload);
@@ -455,6 +467,10 @@ function sheetMarks(s) {
     h("div", { class: "pair-fields" }, got, h("span", { class: "muted", text: t("outOf") }), outOf),
     h("p", { class: "muted", text: t("needNote") }),
     segmented(t("partsMidterm"), [[false, t("partsHasMid")], [true, t("partsNoMid")]], !!s.no_midterm, (v) => { s.no_midterm = v; renderSheet(); }),
+    s.no_midterm ? null : h("div", { class: "stack" },
+      h("span", { class: "label", text: t("midtermMine") }),
+      h("div", { class: "pair-fields" }, midGot, h("span", { class: "muted", text: t("outOf") }), midOut),
+      h("p", { class: "muted small", text: t("midtermMineNote") })),
     quizFields(s),
     h("div", { class: "btn-row" },
       h("button", { type: "button", class: "btn primary", onClick: () => save(false), text: t("attendSave") }),

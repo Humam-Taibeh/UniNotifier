@@ -3,7 +3,7 @@ Dead-man's-switch heartbeat for the scheduled check (healthchecks.io).
 
 The monitor pings after every *successful* run. If no ping arrives for longer
 than the check's period + grace time, healthchecks.io alerts you by its own
-channels (e-mail, Telegram, ...). That catches what the bot can't report by
+channels (e-mail, its own app, ...). That catches what the bot can't report by
 itself: the PC being off or asleep, the scheduled task stopped or broken, the
 monitor hanging, or the session failing for hours.
 

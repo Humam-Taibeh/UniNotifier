@@ -12,7 +12,6 @@ python-docx==1.2.0
 pypdf==7.2.0
 lxml==6.2.1
 certifi==2026.11.20
-slack_sdk==3.48.0
 # cryptography: the web app's push notifications (signing to Apple/Google, encrypting each notification).
 cryptography==50.0.2
 # segno: the pairing link as a QR code in the console (python -m uninotifier.web pair); pure Python, no dependencies.

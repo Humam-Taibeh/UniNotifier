@@ -165,8 +165,15 @@ function openMarks(key) {
   const base = c.coursework;               // never the midterm: saved here, it would become the whole coursework
   const p = c.parts || {};
   openSheet({ kind: "marks", course: c.name, got: base ? base.got : "", out_of: base ? base.out_of : "",
-    got0: base ? base.got : "", out0: base ? base.out_of : "",
+    got0: base ? base.got : "", out0: base ? base.out_of : "", ...midtermFields(c),
     no_midterm: !!p.no_midterm, quizzes: (p.quizzes || []).map((q) => ({ ...q })) });
+}
+
+function midtermFields(c) {
+  /* The midterm mark you typed yourself for a course (empty when the site's is used), out of 30 unless you said. */
+  const mine = c && c.typed_midterm;
+  const got = mine ? mine.got : "", outOf = mine ? mine.out_of : 30;
+  return { mid: got, mid_out: outOf, mid0: got, midOut0: outOf };
 }
 
 // ------------------------------------------------------------------ Updates
@@ -307,7 +314,7 @@ async function openSaved(e, button) {
 }
 
 function doneButton(e) {
-  /* Mark as done on Moodle, as the chat's button: pressed, it says so while Moodle answers; a refusal is told. */
+  /* Mark as done on Moodle: pressed, it says so while Moodle answers; a refusal is told. */
   const press = async () => {
     if (e.busy) return;
     e.busy = true;

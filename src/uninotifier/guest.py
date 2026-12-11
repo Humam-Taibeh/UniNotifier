@@ -4,7 +4,7 @@ portal and print a summary — the courses they passed, the ones they failed
 and still owe, their CGPA, passed hours and status, this term's courses and
 retakes, and what this term must average for a few CGPA targets.
 
-Nothing of yours is touched: no Telegram message, no gpa.json, no saved
+Nothing of yours is touched: no message, no gpa.json, no saved
 state, no portal_debug/ dump. The password is typed hidden and never stored;
 the verification code the portal sends goes to THEIR phone / e-mail, so they
 read it out when asked.
