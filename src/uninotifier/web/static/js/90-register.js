@@ -7,7 +7,7 @@
    `reg.draft`, not in the page). Nothing reaches the portal from here except "Start watching" and "Register this one",
    each after a clear "what changes"; checking only reads, practice only plays on a made-up portal. Every part that
    needs explaining has an (i): it opens a short note instead of a line of text under it. */
-const reg = { tab: "", began: false, draft: null, busy: "", sure: -1, timer: null, watch: 24, openCourse: new Set(), showBlocked: false, view: {}, filter: "all", fitOnly: false };
+const reg = { tab: "", began: false, draft: null, busy: "", sure: -1, timer: null, watch: 24, openCourse: new Set(), showBlocked: false, view: {}, filter: "all", fitOnly: false, pick: "" };
 const REG_DAYS = { en: { Sun: "Sun", Mon: "Mon", Tue: "Tue", Wed: "Wed", Thu: "Thu", Sat: "Sat" },
                    ar: { Sun: "الأحد", Mon: "الاثنين", Tue: "الثلاثاء", Wed: "الأربعاء", Thu: "الخميس", Sat: "السبت" } };
 const REG_TIMES = (() => { const out = []; for (let m = 7 * 60; m <= 19 * 60; m += 30) out.push(`${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`); return out; })();
@@ -25,6 +25,8 @@ async function regChooseSection(req) {
   if (!a) { render(); return; }
   if (a.clash) { openSheet({ kind: "regclash", req, clash: a.clash }); render(); return; }
   if (app.sheet && (app.sheet.kind === "regclash" || app.sheet.kind === "regcell")) closeSheet();
+  reg.pick = "";                                                    // the week you are building is the one picked
+  regEditFollow();
   regTake(a); render();
   if (reg.tab !== "schedule") notify(t("regAddedToWeek"));        // the week is built in Schedule: say where it went
 }
@@ -241,144 +243,19 @@ const REG_ORDER = ["Sun", "Mon", "Tue", "Wed", "Thu", "Sat"];
 const regMin = (m) => (m === null || m === undefined ? "–" : `${Math.floor(m / 60)}:${String(m % 60).padStart(2, "0")}`);
 const regEntryId = (e) => `${e.code}|${e.section}|${e.day}|${e.start}|${e.end}`;
 
-function regWhen(side) {
-  /* One side of a change in words: "Section 2 · Mon (online), Wed 11:00–12:30". */
-  const days = REG_DAYS[prefs.lang] || REG_DAYS.en;
-  const comma = prefs.lang === "ar" ? "، " : ", ";
-  const times = (side.slots || []).map((s) => s.days.map(([d, held]) => (days[d] || d) + (held === "online" ? ` (${t("onlineTag")})` : "")).join(comma)
-    + " \u2066" + regMin(s.start) + "–" + regMin(s.end) + "\u2069");          // the time range always reads left to right
-  const parts = [(side.sections || []).length ? t("regSection", { s: side.sections.join(", ") }) : "",
-    (side.labs || []).length ? t("regLabSec", { s: side.labs.join(", ") }) : ""].filter(Boolean);
-  return [...parts, ...times].join(" · ");
-}
-
-function regCompareGrid(o, view) {
-  /* The week you hold, the new one, or the new one with what changed marked: a row per time, a column per day of either
-     week. A new class is filled with the accent and says what was there; a class that leaves is struck through. */
-  const days = REG_DAYS[prefs.lang] || REG_DAYS.en;
-  const all = [...o.now, ...o.new];
-  const cols = REG_ORDER.filter((d) => all.some((e) => e.day === d));
-  const blocks = [...new Map(all.map((e) => [`${e.start}-${e.end}`, [e.start, e.end]])).values()].sort((a, b) => a[0] - b[0] || a[1] - b[1]);
-  if (!cols.length) return h("p", { class: "muted small", text: t("regEmptyWeek") });
-  const nowIds = new Set(o.now.map(regEntryId)), newIds = new Set(o.new.map(regEntryId));
-  const at = (list, d, b) => list.filter((e) => e.day === d && e.start === b[0] && e.end === b[1]);
-  const online = (e) => (e.held === "online" ? h("span", { class: "wk-online", text: t("onlineTag") })
-    : e.lab ? h("span", { class: "wk-online", text: t("regLabWord") }) : null);
-  // a long course name in at most three lines (the list under the week has it whole), so no cell towers over the rest
-  const name = (e, tag) => h(tag || "span", { class: "wk-name", title: regName(e.code, e.name), text: regName(e.code, e.name) });
-  const cell = (d, b) => {
-    const shown = at(view === "now" ? o.now : o.new, d, b);
-    const gone = view === "diff" ? at(o.now, d, b).filter((e) => !newIds.has(regEntryId(e))) : [];
-    if (!shown.length && !gone.length) return h("td", { class: "none", text: "·" });
-    if (!shown.length) return h("td", { class: "wk-gone", dir: "auto" }, name(gone[0], "s"), h("span", { class: "wk-note", text: t("regLeaves") }));
-    const e = shown[0];
-    const changed = view === "now" ? !newIds.has(regEntryId(e)) : !nowIds.has(regEntryId(e));
-    if (!changed) return h("td", { dir: "auto" }, name(e), online(e));
-    const was = gone[0];
-    const note = view === "now" ? t("regLeaves") : !was ? t("regNew")
-      : t("regWas", { x: was.code === e.code ? t("regSection", { s: was.section }) : regName(was.code, was.name) });
-    return h("td", { class: view === "now" ? "wk-gone" : "wk-new", dir: "auto" }, name(e), online(e), h("span", { class: "wk-note", dir: "auto", text: note }));
-  };
-  return h("div", { class: "week-wrap" }, h("table", { class: "week-table compare" },
-    h("thead", {}, h("tr", {}, h("th", {}), cols.map((d) => h("th", { text: days[d] || d })))),
-    h("tbody", {}, blocks.map((b) => h("tr", {}, h("th", { class: "time", dir: "ltr", text: `${regMin(b[0])}–${regMin(b[1])}` }), cols.map((d) => cell(d, b)))))));
-}
-
-function regStats(o) {
-  const a = o.stats.now, b = o.stats.new;
-  const pair = (x, y, f) => (x === y ? f(y) : `${f(x)} → ${f(y)}`);
-  return h("div", { class: "reg-stats" }, [
-    [t("regStatHours"), pair(a.hours, b.hours, String)], [t("regStatDays"), pair(a.days, b.days, String)],
-    [t("regStatStart"), pair(a.first, b.first, regMin)], [t("regStatEnd"), pair(a.last, b.last, regMin)]]
-    .map(([k, v]) => h("div", { class: "reg-stat" }, h("span", { text: k }), h("strong", { dir: "ltr", text: v }))));
-}
-
-function regLegend() {
-  return h("div", { class: "reg-legend" }, [["", "regLegSame"], ["wk-new", "regLegNew"], ["wk-gone", "regLegGone"]]
-    .map(([c, k]) => h("span", {}, h("i", { class: "swatch " + c, "aria-hidden": "true" }), t(k))));
-}
-
-function regPartNow(o) {
-  /* An option that waits for a seat while part of it is made at once (the server worked out the helper's first round). */
-  return !!o.waits && Array.isArray(o.at_once) && o.at_once.length > 0;
-}
-
-function regWaitKey(o, base) {
-  /* What to say about an option that waits: part now (marked), nothing before the seat (the first round changes
-     nothing), or, when that could not be worked out, only that part of it waits: never a promise it may not keep. */
-  return regPartNow(o) ? base + "Part" : Array.isArray(o.at_once) ? base : base + "Maybe";
-}
-
-function regChangeList(o) {
-  const part = regPartNow(o);
-  return h("ol", { class: "reg-changes" }, o.changes.map((c, i) => h("li", {}, h("strong", { dir: "auto", text: regName(c.code, c.name) }),
-    part ? h("span", { class: "reg-seat " + (o.at_once.includes(i) ? "open" : "full"), text: t(o.at_once.includes(i) ? "regAtOnce" : "regAtSeat") }) : null,
-    c.kind === "swap" ? h("span", { class: "muted small", dir: "auto" }, h("s", { text: regWhen(c.from) }), " → ", regWhen(c.to))
-      : h("span", { class: "muted small", dir: "auto", text: t(c.kind === "add" ? "regJoins" : "regLeavesWeek") + " · " + regWhen(c.kind === "add" ? c.to : c.from) }))));
-}
-
-function regLabel(o) {
-  const ch = o.choice;
-  return ch ? (ch.drop ? t("regDropLabel", { x: regName(ch.code, ch.name) }) : `${regName(ch.code, ch.name)} · ${t("regSection", { s: ch.section })}`) : o.label;
-}
-
-function regOptionCard(o, i) {
-  /* One schedule: its totals now and new, the week (now / new / changes), each change in words, the rules it keeps or
-     breaks, and the one button. A week identical to yours says so and has nothing to press. */
-  if (!o.now || !o.new || !o.stats || !o.changes) return regOptionCardOld(o, i);         // a look saved by an older version
-  const view = o.same ? "new" : (reg.view[i] || "diff"), n = o.changes.length;
-  return card({ class: "card padded reg-option" + (o.custom ? " custom" : "") },
-    h("div", { class: "reg-head" }, h("strong", { class: "grow", dir: "auto", text: o.custom ? (n > 1 ? t("regYourWeek") : t("regYourChoice", { x: regLabel(o) })) : t("regOption", { n: i + 1 }) }),
-      h("span", { class: "reg-seat" + (o.same ? "" : " open"), text: o.same ? t("regSame") : n === 1 ? t("regOneChange") : t("regNChanges", { n }) }),
-      infoButton("regChanges")),
-    o.waits ? h("p", { class: "reg-waits", text: t(regPartNow(o) ? "regWaitsPart" : Array.isArray(o.at_once) ? "regWaitsNote" : "regWaitsMaybe") }) : null,
-    o.asked ? h("p", { class: "reg-waits", dir: "auto", text: t("regFewer", { n: hours(o.hours), m: hours(o.asked) }) }) : null,
-    regStats(o),
-    o.same ? null : segmented(t("regWhichWeek"), [["now", t("regViewNow")], ["new", t("regViewNew")], ["diff", t("regViewDiff")]], view,
-      (v) => { reg.view[i] = v; render(); }),
-    regCompareGrid(o, view),
-    o.same ? null : regLegend(),
-    o.same ? h("p", { class: "muted", text: t("regNoChange") }) : regChangeList(o),
-    o.gives_up.length ? h("ul", { class: "reg-rules broken" }, o.gives_up.map((x) => h("li", { dir: "auto", text: t("regBreaks", { x: regRuleWords(x) }) })))
-      : h("p", { class: "reg-ok small", text: t("regRulesHold") }),
-    o.short ? h("p", { class: "reg-waits", text: t("regShort", { n: o.short }) }) : null,
-    o.same || o.short ? h("button", { type: "button", class: "btn", disabled: true, text: o.short ? t("regAddFirst") : t("regNothingToDo") })
-      : h("button", { type: "button", class: "btn primary", disabled: regBusy() || null,
-        onClick: () => openSheet({ kind: "regconfirm", option: o, index: i }), text: o.waits ? t("regWatchSwap") : t("regUse") }));
-}
-
-function regOptionCardOld(o, i) {
-  const sure = reg.sure === i;
-  const changes = o.drops.length || o.adds.length;
-  return card({ class: "card padded reg-option" + (o.custom ? " custom" : "") },
-    h("div", { class: "reg-head" }, h("strong", { dir: "auto", text: o.custom ? t("regYourChoice", { x: o.label }) : t("regOption", { n: i + 1 }) }), infoButton("regChanges")),
-    o.waits ? h("p", { class: "reg-waits", text: t("regWaitsNote") }) : null,
-    h("span", { class: "muted small", dir: "auto", text: o.summary }), regGrid(o.grid),
-    h("ul", { class: "reg-rules" }, changes
-      ? [...o.drops.map((x) => h("li", { dir: "auto", text: t("regDrop", { x }) })), ...o.adds.map((x) => h("li", { dir: "auto", text: t("regAdd", { x }) }))]
-      : [h("li", { text: t("regNoChange") })]),
-    o.gives_up.length ? h("p", { class: "muted small", dir: "auto", text: t("regGives", { x: o.gives_up.map(regRuleWords).join("; ") }) }) : null,
-    changes ? h("button", { type: "button", class: "btn danger-btn" + (sure ? " sure" : ""), disabled: regBusy() || null,
-      onClick: async () => {
-        if (!sure) { reg.sure = i; render(); return; }
-        reg.sure = -1;
-        const a = await regAct({ action: "use", option: i }, "use"); regTake(a); if (a) notify(t("regOn")); render();
-      }, text: sure ? t("regSure") : o.waits ? t("regWatchSwap") : t("regUse") }) : null);
-}
-
 function regWatchCard(d) {
   /* What the minute-by-minute watch last saw on the portal's registration page, with its picture: nothing to press. */
   const w = d.watch;
   if (!w || !w.seen) return null;
   const ago = t("regCheckedAt", { x: fmtSpan(w.seen - Date.now() / 1000) });
-  return card({ class: "card padded reg-watch" },
-    h("div", { class: "line" }, h("div", { class: "grow" }, h("strong", { text: w.open ? t("regWatchOpen") : t("regClosed") }),
+  // one line, as the status above it: open or closed, when it was seen, and its picture beside it (no button row)
+  return card({ class: "card status-card reg-watch" }, h("span", { class: "status-dot" + (w.open ? "" : " st-warn"), "aria-hidden": "true" }),
+    h("div", { class: "grow" }, h("strong", { text: w.open ? t("regWatchOpen") : t("regClosed") }),
       h("span", { class: "muted small", text: ago })),
-      h("span", { class: "tile " + (w.open ? "olive" : "amber") }, icon(w.open ? "check" : "clock", 16))),
     // in a sheet of the app, never a link out: a phone's home-screen app does not share its sign-in with the browser
-    w.picture ? h("button", { type: "button", class: "btn soft reg-picture",
+    w.picture ? h("button", { type: "button", class: "mini-btn strong reg-picture", title: t("regWatchShow"),
       onClick: () => openSheet({ kind: "feedpic", path: "/api/registration.png?v=" + Math.floor(w.seen), title: t("regWatchShow") }) },
-      icon("image", 16), t("regWatchShow")) : null);
+      icon("image", 16), t("regWatchPage")) : null);
 }
 
 function regAutoLook(d) {
@@ -400,7 +277,7 @@ function regShut(d) {
 function regCoursesTab(d) {
   const look = d.look, kids = [];
   if (regReady(d)) {
-    kids.push(regDraftBar(d), regBrowse(d, look));
+    kids.push(regBrowse(d, look), regDraftBar(d));                // the new week's bar stays at the foot of the screen
   } else if (!regShut(d) && (d.looking || reg.busy === "look" || (d.watch && d.watch.open))) {
     kids.push(card({ class: "card padded" }, h("div", { class: "line" }, h("span", { class: "spinner small", "aria-hidden": "true" }), h("strong", { text: t("regReading") }))));
   } else if (regShut(d) && look && look.state === "error") {
@@ -411,42 +288,6 @@ function regCoursesTab(d) {
       card({ class: "card list" }, (d.courses || []).length ? d.courses.map((c) => row({}, rowText(inLang(c.name, c.name_ar || c.name), hours(c.hours))))
         : h("p", { class: "empty", text: t("regNoCourses") }))));
   }
-  return h("div", { class: "reg-body" }, kids);
-}
-
-function regScheduleTab(d) {
-  const g = regDraft(d), look = d.look, kids = [];
-  if (regReady(d)) {
-    kids.push(regWeekEditor(d), regLookNotes(look));         // short of your hours, more than you chose, what to let go of
-    // the first options, then every other week that fits behind one button (each keeps its number and its yes)
-    const all = (look.options || []).map((o, i) => [o, i]), more = all.filter(([o]) => o.more && !o.custom);
-    all.filter(([o]) => !o.more || o.custom).forEach(([o, i]) => kids.push(regOptionCard(o, i)));
-    if (more.length) {
-      kids.push(h("button", { type: "button", class: "btn soft reg-more", "aria-expanded": String(!!reg.more),
-        onClick: () => { reg.more = !reg.more; render(); },
-        text: reg.more ? t("regLessWeeks") : more.length === 1 ? t("regMoreOne") : t("regMoreWeeks", { n: more.length, x: countOf(more.length, "week") }) }));
-      if (reg.more) more.forEach(([o, i]) => kids.push(regOptionCard(o, i)));
-    }
-  }
-  if (regShut(d) && d.armed) {                       // already on: nothing to start again, only the way to stop it
-    // shut by the watch: it starts when registration opens; a look that failed while it is open: it is simply on
-    kids.push(card({ class: "card padded reg-armed" }, h("p", { text: t(d.watch && d.watch.open === false ? "regArmedShut" : "regOn") }),
-      h("button", { type: "button", class: "btn danger-btn", disabled: !!reg.busy || null, text: t("regTurnOff"),
-        onClick: async () => { regTake(await regAct({ action: "stop" }, "stop")); render(); } })));
-  } else if (regShut(d)) {
-    kids.push(look && look.state === "error" ? card({ class: "card padded" }, h("strong", { text: t("regNoAnswer") }),
-        look.text ? h("p", { class: "muted", text: look.text }) : null) : null,
-      card({ class: "card padded" }, regLine(t("regWatch"), "regWatch"),
-        segmented(t("regWatch"), [[8, t("regH8")], [24, t("regD1")], [72, t("regD3")], [168, t("regD7")]], reg.watch, (v) => { reg.watch = v; render(); })),
-      h("button", { type: "button", class: "btn primary", disabled: !!reg.busy || !d.login || !(g.pick_for_me || g.wants.length) || null,
-        onClick: async () => {
-          const end = new Date(Date.now() + reg.watch * 3600 * 1000), pad = (n) => String(n).padStart(2, "0");
-          g.until = `${end.getFullYear()}-${pad(end.getMonth() + 1)}-${pad(end.getDate())}T${pad(end.getHours())}:${pad(end.getMinutes())}:00`;
-          const a = await regAct({ action: "start", goal: g }, "start"); regTake(a); if (a) { reg.draft = null; notify(t("regOn")); } render();
-        }, text: reg.busy === "start" ? "…" : t("regStart") }));
-  }
-  if (!look) kids.push(emptyCard(t("regNoLookYet")));
-  kids.push(regHistoryCard(d.history));
   return h("div", { class: "reg-body" }, kids);
 }
 

@@ -1176,7 +1176,9 @@ def test_the_courses_screen_groups_your_courses_what_you_can_take_and_what_you_c
     assert all(f't("{k}")' in js for k in ("regFailed", "regErrors", "regEnded")), "every end of a run has its own words"
     assert "regWeekEditor(d)" in js and 'kind: "regcell"' in js and 's.kind === "regcell" ? sheetRegCell(s)' in js, "Edit my week: a class and a free time open a sheet"
     assert 'action: "drop", code: e.code, keep: true' in js and 'keep: true })' in js and '{ action: "clear" }' in js, "each step builds on the last; Undo all clears"
-    assert 'o.short ? t("regAddFirst")' in js, "a week under the least hours cannot be registered"
+    bar = js[js.index("function regActionBar("):js.index("function regOptionCardOld(")]
+    assert "if (o.same || o.short) return null;" in bar and 'o.short ? h("span", { class: "reg-seat shut", text: t("regAddFirst") })' in js, \
+        "a week under the least hours cannot be registered, and says to add a course first"
 
 
 def test_a_look_never_throws_away_changes_you_have_not_confirmed_and_every_end_of_a_run_is_shown():

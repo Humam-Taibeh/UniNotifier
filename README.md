@@ -29,7 +29,7 @@
 **The app on your phone:** what is next today, your courses with their marks and absences, registration help, and your degree and settings, all in one place. It looks at Moodle and the portal every minute by itself.
 
 <p align="center">
-  <img src="docs/images/preview-app-register.png" width="100%" alt="Register for me in four iPhone frames: the courses you hold with your hours and confirmed courses; one course's sections with their days, seats and a clash; Edit my week as a grid of your classes; and your choices with how many weeks fit them">
+  <img src="docs/images/preview-app-register.png" width="100%" alt="Register for me in four iPhone frames: the courses you hold with your hours and confirmed courses; one course's sections with their days, seats and a clash; the weeks to pick from, the picked one open with what it changes and the one button to register it; and your choices with how many weeks fit them">
 </p>
 
 **Register for me:** it watches the portal's seats and registers your courses for you, even while you sleep. See every

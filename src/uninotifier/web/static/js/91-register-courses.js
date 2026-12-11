@@ -74,12 +74,14 @@ function regSectionRow(d, c, sec, held, holding) {
         h("span", { class: "muted small", dir: "auto", text: [sec.room, lab ? t("regLab") : t("regLecture")].filter(Boolean).join(" · ") })),
       h("span", { class: "reg-seat " + tone, text: tag })),
     regDayBoxes(sec.time),
-    h("span", { class: "reg-sec-time", dir: "ltr", text: secRange(sec.time) }),
-    lab ? h("p", { class: "muted small reg-lab-note", text: t("regLabNote") }) : null,
+    // what to know before choosing it comes before its button, never under it
     warn.length ? h("ul", { class: "reg-warn" }, warn.map((x) => h("li", { dir: "auto", text: x }))) : null,
-    action ? h("button", { type: "button", class: "mini-btn reg-act" + (sec.open ? " go" : " wait"), disabled: busy || !d.editable || (note && note.firm) || null,
-      onClick: () => regChooseSection({ action: "choose", code: c.code, section: sec.number, activity: sec.activity, resolve: [] }),
-      text: action }) : null);
+    lab ? h("p", { class: "muted small reg-lab-note", text: t("regLabNote") }) : null,
+    // its time and the one thing to do with it on one line: no button row of its own under every section
+    h("div", { class: "reg-sec-foot" }, h("span", { class: "reg-sec-time", dir: "ltr", text: secRange(sec.time) }),
+      action ? h("button", { type: "button", class: "mini-btn reg-act" + (sec.open ? " go" : " wait"), disabled: busy || !d.editable || (note && note.firm) || null,
+        onClick: () => regChooseSection({ action: "choose", code: c.code, section: sec.number, activity: sec.activity, resolve: [] }),
+        text: action }) : null));
 }
 
 function regLocked(d) {

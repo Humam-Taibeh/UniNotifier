@@ -170,12 +170,15 @@ def test_a_look_without_saved_choices_reads_every_course_you_may_take_and_saves_
 
 
 def test_nothing_starts_on_the_portal_without_a_confirm_sheet_and_a_clash_offers_move_drop_or_cancel():
-    """The option's button only opens a sheet that lists every change, says what happens to a full seat and how long
-    the watch runs, with Yes and Cancel: the "use" action is sent from that sheet alone. A clash opens a sheet with a
-    button per open section to move the other course to, one to drop it, and Cancel."""
+    """The button of the week picked (one bar for the whole list) only opens a sheet that lists every change, says what
+    happens to a full seat and how long the watch runs, with Yes and Cancel: the "use" action is sent from that sheet
+    alone. A clash opens a sheet with a button per open section to move the other course to, one to drop it, and
+    Cancel."""
     js = app_js()
-    option = js[js.index("function regOptionCard("):js.index("function regOptionCardOld(")]
-    assert 'kind: "regconfirm"' in option and 'action: "use"' not in option
+    bar = js[js.index("function regActionBar("):js.index("function regOptionCardOld(")]
+    assert 'kind: "regconfirm"' in bar and 'action: "use"' not in bar
+    option = js[js.index("function regOptionCard("):js.index("function regActionBar(")]
+    assert "regconfirm" not in option and "regAct(" not in option, "a week in the list is only picked, never registered there"
     confirm = js[js.index("function sheetRegConfirm("):js.index("function sheetInfo(")]
     assert 'action: "use"' in confirm and 'hours: reg.watch' in confirm and 't("cancel")' in confirm and 'regSeatHow' in confirm
     assert "key: o.key" in confirm, "the sheet names the option it shows: a new look since then cannot change what is registered"
@@ -294,10 +297,79 @@ def test_schedule_lists_every_week_that_fits_behind_one_button():
     tab = js[js.index("function regScheduleTab("):]
     tab = tab[:tab.index("\nfunction ", 1)]
     assert "o.more && !o.custom" in tab and "!o.more || o.custom" in tab and "reg.more = !reg.more" in tab
-    assert '"aria-expanded": String(!!reg.more)' in tab and "regOptionCard(o, i)" in tab
+    assert '"aria-expanded": String(!!reg.more)' in tab and "regOptionCard(o, i, " in tab
     strings = js[js.index("const STRINGS"):]
     for key in ("regMoreWeeks", "regMoreOne", "regLessWeeks"):
         assert strings.count(key + ":") == 2, key
+
+
+def test_register_schedule_is_one_list_to_pick_from_and_one_button():
+    """Schedule drew a whole card per week, each with four totals, a view switch, an (i) and its own button at the
+    bottom: a page of buttons. The weeks are now one list to pick from: a week is a row (its name, how many changes,
+    the new week in a line, waits / breaks a rule) whose head opens it (a disclosure, aria-expanded); only the picked
+    one opens (what it does to your totals, the week now / new / changes, each change in words), and one bar at the
+    foot of the screen registers it. The week you build is picked by itself; a picked week among the other weeks stays
+    when they fold away; Edit my week folds to a row and opens at each step of building a week; Courses keeps its new
+    week and Review in a bar at the foot as well, and a section's action sits beside its time, after what to know
+    about it. The browser check (tools/web_smoke.py) taps through it: one week open at a time, one button, the
+    confirm sheet from the bar."""
+    js = app_js()
+    card = js[js.index("function regOptionCard("):js.index("function regActionBar(")]
+    assert '"aria-expanded": String(!!on)' in card and 'role: "radio"' not in card
+    assert 'on ? h("div", { class: "reg-pick-body" }' in card and "regDeltas(o)" in card
+    assert 'class: "btn' not in card and "infoButton(" not in card, "a week has no button or (i) of its own"
+    tab = js[js.index("function regScheduleTab("):]
+    tab = tab[:tab.index("\nfunction ", 1)]
+    assert tab.count("regActionBar(") == 1 and "radiogroup" not in tab and 'infoButton("regChanges")' in tab
+    assert "more.filter(([o, i]) => regKey(o, i) === reg.pick)" in tab, "folding the other weeks keeps the one picked"
+    picked = js[js.index("function regPicked("):js.index("function regPick(")]
+    assert "reg.pick" in picked and "o.custom" in picked and "!o.same" in picked, "yours first, else the first that changes"
+    for name in ("async function regChooseSection(", "function sheetRegCell("):
+        body = js[js.index(name):]
+        body = body[:body.index("\nfunction ", 1)]
+        assert 'reg.pick = ""' in body, name + ": the week you change is the one picked"
+        assert "regEditFollow();" in body, name + ": Edit my week opens at each step of building a week"
+    assert 'listsLeft.delete("register|regEdit")' in js[js.index("function regEditFollow("):]
+    editor = js[js.index("function regWeekEditor("):js.index("function regDraftBar(")]
+    assert 'h("details", { class: "card reg-week-edit", "data-key": "regEdit", open: draft ? "open" : null }' in editor
+    assert "regReview" not in editor and "reg-undo" in editor
+    assert 'if (a) { reg.pick = ""; listsLeft.set("register|regEdit", true); }' in editor, "Undo all keeps it open"
+    bar = js[js.index("function regDraftBar("):js.index("function sheetRegCell(")]
+    assert '"reg-save reg-draft"' in bar and "reg.tab = \"schedule\"" in bar
+    assert 'if (a) reg.pick = ""' in bar, "Undo on Courses forgets the week picked, as Undo all does"
+    sec = js[js.index("function regSectionRow("):js.index("function regLocked(")]
+    assert 'h("div", { class: "reg-sec-foot" }, h("span", { class: "reg-sec-time"' in sec
+    foot = sec.index('class: "reg-sec-foot"')
+    assert sec.index('class: "reg-warn"') < foot and sec.index("reg-lab-note") < foot, "what to know comes before the button"
+    from support import app_css
+    css = app_css()
+    assert ".reg-week-edit > summary .tile svg { transform: none; }" in css, "only the arrow of Edit my week turns"
+    assert "body:has(.reg-save) .toast { bottom:" in css, "a message rises above the bar, not over its button"
+    strings = js[js.index("const STRINGS"):]
+    for key in ("regPickTitle", "regOnCampus", "regWaitsTag", "regBreaksTag", "regWatchPage", "regEditSub", "regUndoShort", "regReviewShort"):
+        assert strings.count(key + ":") == 2, key
+
+
+def test_the_week_you_build_and_an_offered_one_alike_open_one_at_a_time():
+    """The week you build can come out the same as an offered week (the same classes, so the same key from the
+    server): both opened and closed together, and the offered one could not be picked. The app's own regKey and
+    regPicked, in node: each is picked on its own."""
+    import json
+    import shutil
+    import subprocess
+    js = app_js()
+    source = js[js.index("const regIsNew"):js.index("function regPick(")]
+    node = shutil.which("node")
+    assert node, "node is needed to run the app's own functions in the offline suite"
+    program = ("const reg = { pick: '' };\n" + source
+               + "const o = { now: 1, new: 1, stats: 1, changes: [1] };\n"
+               + "const list = [[{ ...o, key: 'k' }, 0], [{ ...o, key: 'k', custom: true }, 3]];\n"
+               + "const keys = list.map(([x, i]) => regKey(x, i));\n"
+               + "reg.pick = keys[0]; const a = regPicked(list)[1]; reg.pick = keys[1]; const b = regPicked(list)[1];\n"
+               + "console.log(JSON.stringify([keys[0] !== keys[1], a, b]));\n")
+    done = subprocess.run([node, "-"], input=program, capture_output=True, text=True, encoding="utf-8", timeout=180)
+    assert done.returncode == 0, done.stderr
+    assert json.loads(done.stdout) == [True, 0, 3]
 
 
 def test_a_choice_tapped_off_and_on_again_leaves_save_off():
