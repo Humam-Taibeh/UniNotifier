@@ -644,8 +644,7 @@ def test_the_readme_stays_true():
 
 def test_the_app_is_the_only_way_messages_arrive():
     """The two chat services the bot once used are gone for good: no tracked file names them, in its
-    name or its text, so no old setting, screen or instruction comes back. CHANGELOG.md keeps the
-    released history as it was. The names are spelled in parts so this file passes its own check."""
+    name or its text, so no old setting, screen or instruction comes back. The names are spelled in parts so this file passes its own check."""
     import subprocess
     project = Path(__file__).resolve().parents[1]
     gone = re.compile("sl" "ack|tele" "gram", re.I)
@@ -661,8 +660,6 @@ def test_the_app_is_the_only_way_messages_arrive():
     assert len(names) > 50, names
     found = []
     for name in names:
-        if name == "CHANGELOG.md":                      # released history stays as it was released
-            continue
         if gone.search(name):
             found.append((name, "file name"))
             continue
