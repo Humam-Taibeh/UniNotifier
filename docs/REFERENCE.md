@@ -1460,6 +1460,15 @@ A check that **crashed on a bug** tells you once (`failsafe.report`, kind `monit
 that goes through afterwards says *"The scheduled check works again"* (`failsafe.resolve_matching`) — one message,
 however many different crashes were open.
 
+A read of Moodle that fails inside the check (a submission status, a grade, quiz dates, a file's new version …)
+lets the check go on. Moodle not answering (`httpctx.not_answered`: a dropped connection or a time limit after the
+retries, a browser's `net::ERR_`, a page that is no API answer, Moodle's own error object instead of an answer, a
+blank page) is one warning line, tried again at the next run. A request that could not even be made (an empty or
+relative link: requests' `MissingSchema`, `InvalidURL`) is not that: it would fail every run. Anything else is a
+bug or a page that changed, logged with its traceback and told to you (`failsafe.bug`, kinds `moodle:<what>` and
+`archive:probe`; the same error at most once in 6 hours), so a feature never stops with only a log line to show
+for it. A course's participants page without its `table#participants` says so by name in the log.
+
 **Surviving Windows restarts** (`scripts/windows_recovery.ps1`; optional, never called by anything else,
 run by hand from an administrator PowerShell). The bot and the check are ordinary scheduled tasks
 (`setup_tasks.ps1`) that only run while you are signed in, so a restart used to silence everything until

@@ -264,8 +264,13 @@ def probe_resource(context, view_url: str) -> dict | None:
     """Cheap change check (HEAD, no body): {"modified": ts|None, "size": int|None}."""
     try:
         resp = _resolve_file_response(context, view_url, "head")
-    except Exception:
-        log.exception("Could not probe %s", view_url)
+    except Exception as e:
+        from uninotifier import failsafe, httpctx
+        if httpctx.not_answered(e):          # tried again at the next run: one line, no traceback
+            log.warning("Could not probe %s — Moodle did not answer (%s)", view_url, type(e).__name__)
+        else:
+            log.exception("Could not probe %s", view_url)
+            failsafe.bug("archive:probe", "A file on Moodle could not be checked for a new version", e)
         return None
     if resp is None:
         return None

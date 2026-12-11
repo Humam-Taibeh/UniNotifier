@@ -41,6 +41,19 @@ RETRY_STATUS = {502, 503, 504}
 log = logging.getLogger("uninotifier")
 
 
+def not_answered(exc: BaseException) -> bool:
+    """The site did not answer (the connection or a time limit, after the retries here; a browser's net::ERR_ or its
+    time limit) or answered with a page that is no API answer (maintenance, a sign-in page: JSON that does not parse):
+    tried again at the next run — not a bug, which a catch-all must tell (failsafe.bug). A request that could not be
+    made (requests' MissingSchema, InvalidURL, InvalidHeader: ValueErrors) is a bug: no run would ever send it."""
+    if isinstance(exc, ValueError) and not isinstance(exc, json.JSONDecodeError):
+        return False
+    if isinstance(exc, (requests.RequestException, json.JSONDecodeError)):
+        return True
+    from playwright.sync_api import Error as BrowserError, TimeoutError as BrowserTimeout
+    return isinstance(exc, BrowserTimeout) or (isinstance(exc, BrowserError) and "net::ERR_" in str(exc))
+
+
 class HttpResponse:
     """The slice of Playwright's APIResponse the project uses."""
 
