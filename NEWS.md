@@ -4,6 +4,12 @@ What is new, in plain words, for the people who use UniNotifier. The bot shows t
 does not have yet when it tells its owner that a new version is ready (newest first; one entry is
 `## YYYY-MM-DD — Title`, then the text). The full list of changes is in [CHANGELOG.md](CHANGELOG.md).
 
+## 2026-12-11 — Missed sign-ins and forum files
+- **Try now**: when Microsoft's approval was missed, Today says Moodle is waiting and gives you a button to ask again
+  at once, instead of waiting up to an hour (or until morning).
+- **Forum attachments are saved**: a file an instructor attaches to a post is kept in that course's folder on your
+  PC, and its line in Updates opens it. A file with your mark in it still gets a notification; the others stay quiet.
+
 ## 2026-12-11 — Only the app
 - **Everything in one place**: UniNotifier now talks to you only in its app, on your phone and on your PC. The setup
   asks four short questions and opens the app to your phone by itself.

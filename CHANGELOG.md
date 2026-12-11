@@ -22,7 +22,6 @@ All notable changes to this project are documented here. The format follows
 - **The setup asks four questions** — the university e-mail and its password, the phone link, the portal login —
   and always sets up the app.
 - **A check-in that never opened** is kept in Updates without a phone notification (a silent feed entry).
-- **A forum post's attachment that holds your mark** gets its own line in Updates.
 - **Portal answers kept by an older version still load**, without the chat text they carried.
 - **Docs describe the app only**: the README, the reference, the privacy notice, the disclaimer, the security
   policy and the news. The README and the disclaimer now also say that Register for me registers only when it is
@@ -30,6 +29,14 @@ All notable changes to this project are documented here. The format follows
 - **The bot's pulse follows the app**: the main loop beats only while the app's server runs, so a server that
   stopped (its port taken, a crash) is noticed and self-heal restarts the bot — the app is the one way in now.
 - **A page too tall for one picture** says so in its message: the app shows its start, and Open shows all of it.
+
+### Added
+- **Try now after a missed Microsoft sign-in**: Today shows a banner while the scheduled check cannot get past
+  Microsoft's verification and nothing waits for you, with a button that starts a manual check (always allowed,
+  day or night). `web/data.signin_missed`.
+- **Forum attachments are saved** in their course's folder (`archive.save_attachment`: named safely, inside the
+  archive, the same bytes never twice) with a line of their own in Updates that opens the file. A sign-in page
+  answered instead of a file is not kept as one.
 
 ### Fixed
 - **A midterm typed in the app while the Midterm Watch was reading the exams site** is kept: the look no longer

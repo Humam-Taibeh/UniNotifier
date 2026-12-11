@@ -55,8 +55,10 @@ running** to type a code (number matching works without it).
 
 One attempt waits up to 5 minutes. An unanswered attempt is retried automatically at most **once an hour** and
 **never between 00:00 and 07:00** (`alerts.mfa_allowed`), so an ignored request can't become a stream of
-Authenticator pushes; a check the bot starts on request (`POST /api/check`, which sets `UNINOTIFIER_MANUAL`; the
-app has no button for it) always tries at once.
+Authenticator pushes. When an attempt was missed and nothing waits for you, Today shows **Microsoft sign-in is
+waiting** with **Try now** (`web/data.signin_missed`: the kept failure is of kind `mfa`): it starts a check the bot
+runs on request (`POST /api/check`, which sets `UNINOTIFIER_MANUAL`) and that always tries at once, day or night.
+The banner goes when a check signs in.
 
 `python -m uninotifier.tools.login_refresh` remains as a last resort: it opens a real, visible
 browser window so you can complete the sign-in yourself.
@@ -167,7 +169,7 @@ section summaries, and which activities have a manual "Mark as done" toggle.
 | URL / video links | Not downloaded. `🎥 New Video` (video hosts) or `🔗 New Link` with the direct link |
 | Labels, pages, section summaries | Full formatted text **plus** screenshots of exactly that part of the portal |
 | Assignments, quizzes, other activities | Screenshots of the activity page + deadline + its description as text |
-| Forum topics and replies | Subject, author, time and the full post; an attachment that holds your mark (or might) gets a line of its own |
+| Forum topics and replies | Subject, author, time and the full post. Each attachment is saved in the course's folder (`archive.save_attachment`, filed like any course file, never twice) and gets a line of its own in Updates that opens it; one that holds your mark (or might) says so and is pushed, the others are kept without a notification |
 | Unrecognised type, or a file/link that couldn't be handled | `⚠️ Unclassified Item` with the link |
 
 Every update carries the item's own text in full. The screenshot is one
@@ -1144,7 +1146,8 @@ a first visit is drawn whole. `web_smoke` checks all of this with motion on. Eac
   waiting sign-in through `portal_flow.submit_code`; it is accepted only while a sign-in waits, only from a paired
   device, and it is never kept, logged or repeated. The sheet closes by itself when the code was answered or the
   wait ran out. A guest's sign-in never shows here.
-- **Settings**: phone notifications (no check button: everything is looked at every minute), Auto Check-In
+- **Settings**: phone notifications (no check button: everything is looked at every minute; the one Try now is on
+  Today, after a missed Microsoft sign-in), Auto Check-In
   with its warning and Auto Mark as done (`settings_flow.switch`: written to `.env`, applied at once),
   language, theme, motion, the paired devices, signing this device out, and **New version**.
 - **New version** (Settings; `updates.py`, `bot/update_flow.py`). **Check**
