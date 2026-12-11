@@ -3,6 +3,7 @@
   display: flex; align-items: center; gap: 10px; padding: 12px 14px; border-radius: 14px; background: var(--accent-soft); font-size: 14px;
 }
 .reg-banner .grow { display: flex; flex-direction: column; gap: 1px; }
+.signin-banner { background: var(--amber-soft, var(--accent-soft)); }
 .banner .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--accent); }
 .rail { list-style: none; margin: 0; padding: 4px 0 0; position: relative; display: flex; flex-direction: column; }
 .rail::before { content: ""; position: absolute; inset-inline-start: 76px; top: 10px; bottom: 10px; width: 2px; background: var(--line-2); border-radius: 1px; }

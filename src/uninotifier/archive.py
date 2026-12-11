@@ -323,6 +323,19 @@ def download_resource(context, view_url: str, dest_folder: Path, tag: str = "", 
     return {"path": target, "sha256": digest, "modified": _last_modified(resp), "filename": filename}
 
 
+def save_attachment(course_name: str, filename: str, data: bytes) -> Path:
+    """A forum post's attachment, kept in its course's folder like any other course file (its name from remote
+    content goes through safe_name and stays inside the archive). The same bytes already there are not saved twice,
+    so a post told again leaves one copy."""
+    folder = target(course_name, "forum", filename)
+    existing = find_identical(folder, len(data), hashlib.sha256(data).hexdigest())
+    if existing is not None:
+        return existing
+    path = _unique_path(folder, filename)
+    path.write_bytes(data)
+    return path
+
+
 # ------------------------------------------------------------------ a re-uploaded file's versions
 #
 # An instructor's new version takes the file's place in its folder; the version it replaces moves,

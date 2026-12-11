@@ -18,7 +18,6 @@ from uninotifier import lecturelinks
 from uninotifier import lectures
 from uninotifier import media
 from uninotifier import notifier
-from uninotifier import paths
 from uninotifier import richtext
 from uninotifier.monitor import alerts, config
 from uninotifier.notifier import escape_md
@@ -150,32 +149,47 @@ def notify_new_item(item: dict, deadline: dict | None, artifact: dict,
     return deliver(header, body_text(item, shown=shown), url, shots, app=app_extra(item, saved_path))
 
 
+def _already_told(file: str | None, url: str) -> bool:
+    """Whether Updates already has this saved file for this post (a run that repeats must not add it again)."""
+    return bool(file) and any(e.get("file") == file and e.get("url") == url for e in feed.recent(feed.KEEP))
+
+
 def notify_forum_post(forum: dict, post: dict) -> bool:
-    """The post itself; then, for an attachment that holds your mark (or might, but could not be read), a line that
-    says so (best effort: the post already says how many attachments there are). Open goes to the post."""
+    """The post itself; then each attachment, saved in its course's folder with a line of its own in Updates that opens
+    the file (best effort; the post already says how many there are). An attachment that holds your mark (or might,
+    but could not be read) says so and is pushed; the others are kept without a notification. Open goes to the post."""
     shots = post.get("_shots") or []
     if not deliver(media.build_forum_post_message(forum, post), "" if shots else richtext.to_text(post["html"]),
                    post["url"], shots):
         return False
     for filename, data in post.get("_files", []):
-        tmp = paths.DATA / f"_attachment_{post['id']}_{archive.safe_name(filename, 'file')}"
         try:
-            tmp.write_bytes(data)
-            name, caption = f"📎 {escape_md(filename)}", None
-            marks = grades.extract_grade(tmp, config.STUDENT_ID) if config.STUDENT_ID else None
+            saved = archive.save_attachment(forum["course"], filename, data)
+            name, told = f"📎 {escape_md(filename)}", False
+            where = archive.destination(saved)
+            caption = "\n".join([name, f"📂 *Saved to:* {where}" if where else ""]).strip()
+            marks = grades.extract_grade(saved, config.STUDENT_ID) if config.STUDENT_ID else None
             if marks:
                 kept = midterm_note(forum["course"], [filename, post["subject"] or ""], marks)
-                caption = "\n".join([f'🎉 *Marks Detected:* *{escape_md(marks["summary"])}*', name,
+                caption = "\n".join([f'🎉 *Marks Detected:* *{escape_md(marks["summary"])}*', caption,
                                      *media.grade_details(marks), *([kept] if kept else [])])
+                told = True
             elif config.STUDENT_ID:
-                unread = grades.unread_note(tmp, f'{filename} {post["subject"]}', None)
-                caption = f"{name}\n{unread}" if unread else None
-            if caption and notifier.send_message(caption):          # nothing to say about it: no message
-                feed.record("moodle", caption, post["url"])
-        except OSError:
-            log.exception("Could not forward attachment %s", filename)
-        finally:
-            tmp.unlink(missing_ok=True)
+                unread = grades.unread_note(saved, f'{filename} {post["subject"]}', None)
+                if unread:
+                    caption, told = f"{caption}\n{unread}", True
+            extra = app_extra({}, saved)
+            if _already_told(extra.get("file"), post["url"]):
+                continue                                    # this run is a repeat: the line is in Updates already
+            if told:
+                if notifier.send_message(caption):
+                    feed.record("moodle", caption, post["url"], extra)
+            else:
+                feed.record("moodle", caption, post["url"], {**extra, "silent": True})
+        except Exception as e:                           # one bad file never makes the post be told again
+            log.exception("Could not keep attachment %s", filename)
+            failsafe.bug("monitor:attachment", "A forum attachment could not be saved", e,
+                         "The post itself was told; open it on Moodle to get the file.")
     return True
 
 
@@ -196,6 +210,10 @@ def download_attachments(context, post: dict) -> None:
         try:
             resp = context.request.get(url, timeout=60000)
             data = resp.body() if resp.ok else b""
+            page = "text/html" in (getattr(resp, "headers", None) or {}).get("content-type", "")
+            page = page or data[:200].lstrip().lower().startswith((b"<!doctype html", b"<html"))
+            if page and not filename.lower().endswith((".htm", ".html")):
+                data = b""                                # Moodle answered with a sign-in page, not the file
             if data and len(data) <= config.ATTACHMENT_MAX:
                 post["_files"].append((filename, data))
         except Exception:

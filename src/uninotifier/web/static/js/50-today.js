@@ -194,6 +194,24 @@ function reminderLine(r) {
     h("span", { class: "end" + (r.due && r.due - Date.now() / 1000 < 24 * 3600 ? " amber" : ""), text: r.due ? remaining(r.due - Date.now() / 1000) : "" }));
 }
 
+async function retrySignin() {
+  /* Microsoft's approval was missed: look now (a check you start asks again at once, day or night). */
+  if (app.busy.signinRetry) return;
+  app.busy.signinRetry = true;
+  render();
+  try {
+    const answer = await post("/api/check", {});
+    if (answer.ok) notify(t("signinRetryStarted"));
+    else if (answer.status === 409) notify(t("signinRetryBusy"));
+    else if (answer.status !== 401) notify(t("actionFailed"));
+  } catch (e) {
+    notify(t("offline"));
+  } finally {
+    app.busy.signinRetry = false;
+    render();
+  }
+}
+
 function viewToday(d) {
   let i = 0;
   const unread = unreadCount();
@@ -208,6 +226,9 @@ function viewToday(d) {
   const coming = [...later.map((task) => ({ at: task.due || Infinity, task })), ...(d.reminders_later || []).map((r) => ({ at: r.due || Infinity, r }))]
     .sort((x, y) => x.at - y.at).slice(0, 8);
   const main = h("div", { class: "col" },
+    d.signin_missed ? enter(h("div", { class: "banner reg-banner signin-banner" },
+      h("span", { class: "grow" }, h("strong", { text: t("signinMissedTitle") }), h("span", { class: "muted small", text: t("signinMissedSub") })),
+      h("button", { type: "button", class: "text-btn", disabled: !!app.busy.signinRetry, onClick: retrySignin, text: t("signinTryNow") })), i++) : null,
     d.registration_open ? enter(h("a", { href: "#register", class: "banner reg-banner" },
       h("span", { class: "grow" }, h("strong", { text: t("regBannerTitle") }), h("span", { class: "muted small", text: t("regBannerSub") })),
       icon("chevron", 16)), i++) : null,
