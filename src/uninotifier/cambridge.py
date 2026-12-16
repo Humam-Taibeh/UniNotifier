@@ -541,8 +541,8 @@ def visit(shot: bool) -> tuple[bool, bytes | None]:
                     reached = _reach_feed(page, page_url, BROWSER_TIMEOUT)
                 if not reached and _on_sign_in(page):
                     if not login:
-                        log.info("Cambridge One: sent to the sign-in page (%s), and %s / %s are not in .env",
-                                 _where(page), ENV_EMAIL, ENV_PASSWORD)
+                        log.info("Cambridge One: sent to the sign-in page (%s), and the sign-in settings are not in .env",
+                                 _where(page))
                         return False, None            # only --login helps now
                     log.info("Cambridge One: the session has ended — signing in with the saved e-mail and password")
                     _sign_in(page, *login)
