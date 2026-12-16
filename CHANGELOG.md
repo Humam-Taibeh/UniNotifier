@@ -7,6 +7,10 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Fixed
+- Cambridge One stopped watching a class that was still running: after the automatic sign-in, Cambridge's redirect to
+  its dashboard took the class page away, and two days of that was read as the end of the course. The class page is
+  opened once the sign-in has landed; only Cambridge answering that the class does not exist ends the watch; a class
+  that will not open is told and kept trying. A watch switched off by the old guess comes back by itself.
 - A course registered for next term was counted with this term's in the Degree plan, yours and a friend's: the portal's
   study plan marks both "in progress". It now shows as Next term, in its own colour, and nothing shows when no course
   is registered ahead. A friend's Registration tab lists what they registered for next term, open or closed.

@@ -385,8 +385,9 @@ From then on every check commits and pushes changes to `saved_items.json`, `gpa.
 sign in once with `.venv\Scripts\python -m uninotifier.cambridge --login`. Cambridge ends a session
 after about three days; add `CAMBRIDGE_EMAIL` and `CAMBRIDGE_PASSWORD` and the bot signs in again by
 itself, otherwise the app asks you to repeat `--login`. It stops by itself after
-`CAMBRIDGE_UNTIL`, or earlier once your class no longer opens on Cambridge One for two days (the
-course is over): you are told once, and `--login` turns it back on.
+`CAMBRIDGE_UNTIL`, or earlier once Cambridge One has answered for two days that your class does not
+exist (you are told once, and `--login` turns it back on). If the class only fails to open, it keeps
+trying and tells you.
 
 **Surviving Windows restarts (optional — you decide, nothing here runs by itself)**
 
