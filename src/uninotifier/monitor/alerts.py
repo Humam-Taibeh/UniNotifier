@@ -126,6 +126,8 @@ def check_bot(saved: dict, now: float | None = None, uptime: float | None = None
         now = time.time() if now is None else now
         uptime = heartbeat.uptime_seconds() if uptime is None else uptime
         watch = saved.setdefault("watch", {})
+        if heartbeat.starting(beat, now):
+            return                               # neither stuck nor back yet: judged on the next check
         stale = heartbeat.stale_parts(beat, now)
         if stale:
             if uptime < heartbeat.STALE_SECONDS:

@@ -542,6 +542,55 @@ def test_the_bots_clocks_keep_turning_and_report_failures():
          app.heartbeat.beat, app.heartbeat.fresh_in_memory, app.healthcheck.ping_bot) = keep
 
 
+def test_a_bot_that_has_just_started_is_not_taken_for_a_stuck_one():
+    """A new bot's first pulse is written before its lecture clock has turned once, so for a moment the file has no
+    "ticker". A check that looks just then (2026-12-16: four seconds after a start) leaves the bot alone and says
+    nothing; one that still finds no clock after START_GRACE restarts it as before."""
+    from uninotifier.monitor import alerts, state as mstate
+
+    sent, restarted = [], []
+    keep = (alerts.send, mstate.DATA_FILE, mstate.LOCK_FILE, alerts.selfheal.restart_bot, alerts.selfheal.paused)
+    alerts.send = lambda text, url=None, kind="other", picture=None: sent.append(text) or True
+    alerts.selfheal.restart_bot = lambda pid: restarted.append(pid) or True
+    alerts.selfheal.paused = lambda now=None: None
+    tmp = Path(tempfile.mkdtemp(prefix="uninotifier-watch-"))
+    mstate.DATA_FILE, mstate.LOCK_FILE = tmp / "saved_items.json", tmp / "monitor.lock"
+    saved = mstate.load_saved_data()
+    now, long_up = 50_000.0, 99999
+
+    def pulse(**parts):
+        heartbeat.FILE.write_text(json.dumps({"pid": 7, **parts}), encoding="utf-8")
+
+    try:
+        pulse(started=now - 4, poll=now - 4)
+        alerts.check_bot(saved, now, long_up)
+        assert restarted == [] and sent == [] and not saved["watch"], "four seconds old: left alone"
+
+        saved["watch"].update(bot_down_since=now - 700, bot_heals=1, bot_heal_at=now - 700)
+        alerts.check_bot(saved, now, long_up)
+        assert sent == [] and saved["watch"]["bot_heals"] == 1, "after a restart, not called back before its clock turns"
+        saved["watch"].clear()
+
+        pulse(started=now - 4000, poll=now - 4, ticker=now - 3600)
+        alerts.check_bot(saved, now, long_up)
+        assert restarted == [7], "a clock that stopped is still a stopped clock"
+        saved["watch"].clear()
+        restarted.clear()
+
+        pulse(started=now - 4, poll=now - 3600)
+        alerts.check_bot(saved, now, long_up)
+        assert restarted == [7], "only a part that was never written is waited for"
+        saved["watch"].clear()
+        restarted.clear()
+
+        pulse(started=now - heartbeat.START_GRACE - 1, poll=now - 4)
+        alerts.check_bot(saved, now, long_up)
+        assert restarted == [7], "still no clock after the grace: restarted"
+    finally:
+        alerts.send, mstate.DATA_FILE, mstate.LOCK_FILE, alerts.selfheal.restart_bot, alerts.selfheal.paused = keep
+        heartbeat.FILE.unlink(missing_ok=True)
+
+
 def test_bot_heartbeat_and_monitor_watch():
     """The bot's pulse is written as its loops turn; the scheduled monitor notices when
     one stops (not right after Windows starts), says so at most once, and says when it is back.
