@@ -16,7 +16,7 @@ import time
 from datetime import date, datetime, timedelta
 
 from uninotifier import attendance, autoschedule, degreeplan, feed, fileio, finals, gpa, paths, registration, registration_watch, reminders, schedule, tasks
-from uninotifier.portal_pages import record_of
+from uninotifier.portal_pages import plan_of, record_of
 
 STATE_FILE = paths.DATA / "saved_items.json"      # what the scheduled check last read from Moodle
 TRANSCRIPT_FILE = paths.DATA / "portal_cache" / "transcript.json"   # the last transcript read (portal_flow keeps it)
@@ -114,7 +114,7 @@ def registration_plan() -> dict:
     try:
         saved = fileio.read_json_cached(TRANSCRIPT_FILE)
         found = saved["result"]["data"]
-        plan, semesters = found.get("plan"), record_of(found)            # next term, if registered, is not this term
+        plan, semesters = plan_of(found)[0], record_of(found)            # next term, if registered, is not this term
     except (OSError, ValueError, KeyError, TypeError, AttributeError):
         return {"available": False}
     return registration_of(plan, semesters, None)
@@ -218,10 +218,18 @@ def _transcript_plan() -> tuple[dict | None, float | None]:
     """The study plan read with the last transcript (the portal answer the bot keeps), and when it was read."""
     try:
         saved = fileio.read_json_cached(TRANSCRIPT_FILE)
-        plan = saved["result"]["data"].get("plan")
+        plan = plan_of(saved["result"]["data"])[0]
         return (plan if isinstance(plan, dict) and plan.get("categories") else None), float(saved["at"])
     except (OSError, ValueError, KeyError, TypeError, AttributeError):
         return None, None
+
+
+def _registered_ahead() -> dict:
+    """{code: course} of the study plan that the last transcript lists under a term still ahead."""
+    try:
+        return plan_of(fileio.read_json_cached(TRANSCRIPT_FILE)["result"]["data"])[1]
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return {}
 
 
 PLACEMENT_AR = {"Arabic": "اللغة العربية", "English": "اللغة الإنجليزية", "Computer Skills": "مهارات الحاسوب"}
@@ -273,7 +281,8 @@ def degree() -> dict:
         semesters = record_of(fileio.read_json_cached(TRANSCRIPT_FILE)["result"]["data"])
     except (OSError, ValueError, KeyError, TypeError, AttributeError):
         semesters = []
-    return {**degree_of(plan, semesters, Names(plan, _saved_state()), _registered_next()), "read_at": read_at,
+    return {**degree_of(plan, semesters, Names(plan, _saved_state()),
+                        {**_in_plan(_registered_ahead(), plan), **_in_plan(_registered_next(), plan)}), "read_at": read_at,
             "portal_url": portal.LOGIN_URL}
 
 

@@ -6,6 +6,11 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+- A course registered for next term was counted with this term's in the Degree plan, yours and a friend's: the portal's
+  study plan marks both "in progress". It now shows as Next term, in its own colour, and nothing shows when no course
+  is registered ahead. A friend's Registration tab lists what they registered for next term, open or closed.
+
 ### Removed
 - **One place for everything**: UniNotifier talks to you only in its own app now. The other ways messages could be
   delivered, with their setup, settings, caches, package, screens and the text builders only they used

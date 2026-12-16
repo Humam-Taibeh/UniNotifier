@@ -1578,7 +1578,8 @@ def guest_look(page, context, results: dict) -> dict:
     from uninotifier import regdriver
     from uninotifier.web import data
     record = results.get("transcript")
-    plan = (record.data or {}).get("plan") if record is not None else None
+    from uninotifier.portal_pages import plan_of
+    plan, ahead = plan_of(record.data or {}) if record is not None else (None, {})
     semesters = ((record.data or {}).get("semesters") or []) if record is not None else []
     driver = regdriver.Driver(page, context, armed=False, guest=True)
     status = driver.open()
@@ -1589,12 +1590,18 @@ def guest_look(page, context, results: dict) -> dict:
     rows = driver.schedule()
     held = [{"name": r.name, "hours": r.hours, "section": r.section, "confirmed": r.confirmed} for r in rows]
     advice = data.registration_of(plan, semesters, data.Names(plan, data._saved_state()))
-    entries = [e for e in advice.get("entries") or [] if e.get("state") == "open" and not e.get("approval")][:GUEST_COURSES]
-    options = []
+    entries = [e for e in advice.get("entries") or [] if e.get("state") == "open" and not e.get("approval") and e["code"] not in ahead][:GUEST_COURSES]
+    options, why = [], {} if advice.get("available", True) else {"no_plan": True}
     if entries:
         goal = rp.Goal(wants=[rp.Want(e["code"], e["name_ar"], False, []) for e in entries], hours_min=12, hours_max=18,
                        mode="fill", ask_first=False)
-        snapshot = autoregister.gather(driver, goal, keep=autoregister.PLAN_KEEP)
-        options = [_option(snapshot.held, s) for s in _varied(snapshot.plan.schedules, OPTIONS, goal.hours_min)]
-    return {"state": "ready", "held": held, "options": options,
+        try:
+            snapshot = autoregister.gather(driver, goal, keep=autoregister.PLAN_KEEP)
+            options = [_option(snapshot.held, s) for s in _varied(snapshot.plan.schedules, OPTIONS, goal.hours_min)]
+        except Exception as e:                  # what they hold was read already: it still shows
+            log.exception("Register page: a friend's open sections could not be read")
+            failsafe.bug("bot:web-guest-sections", "A friend's open sections could not be read", e,
+                         "Their record and what they registered still show.")
+            why = {"options_failed": True}
+    return {"state": "ready", "held": held, "options": options, **why,
             "courses": [{"name_en": e.get("name_en"), "name_ar": e["name_ar"], "hours": e["hours"]} for e in entries]}

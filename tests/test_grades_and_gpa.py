@@ -2,7 +2,9 @@
 
 from support import (_approx, _record, SID)
 
+import json
 import tempfile
+import time
 from pathlib import Path
 
 from uninotifier import gpa
@@ -263,6 +265,117 @@ def test_retake_replacement_in_plan():
                 "no longer listed on the portal: cleared"
         finally:
             gpa.STATE_FILE = keep
+
+
+def test_a_course_registered_for_next_term_is_not_counted_in_this_term():
+    """The portal's study plan marks a course registered ahead "in progress", like this term's. Which term it is comes
+    from the record: yours and a friend's show it as next term, out of this term's hours, and as this term's once
+    that term starts; without a term registered ahead nothing changes."""
+    from datetime import date
+    from types import SimpleNamespace
+    from uninotifier import portal_pages, regdriver
+    from uninotifier.web import data, guest, register
+
+    def planned(code, status):
+        return {"code": code, "name": "course " + code, "hours": 3.0, "status": status, "prereqs": []}
+
+    def term(name, *courses):
+        return {"term": name, "courses": [{"code": c, "name": "course " + c, "hours": 3.0, "mark": m,
+                                           "passed": None if m is None else m >= 50} for c, m in courses]}
+
+    plan = {"categories": [{"name": "invented", "required": 15.0, "passed": 0.0, "remaining": 15.0, "courses": [
+        planned("9000001", "in_progress"), planned("9000002", "in_progress"), planned("9000003", "in_progress"),
+        planned("9000004", "open"), planned("9000005", "open")]}]}
+    now = term("First semester 2020/2021", ("9000001", None))
+    old = term("Second semester 2019/2020", ("9000003", 30))
+    nxt = term("Second semester 2099/2100", ("9000002", None), ("9000003", None))
+    today = date(2098, 12, 16)
+    kept = {"plan": plan, "semesters": [now, old], "ahead": [nxt]}
+
+    fixed, ahead = portal_pages.plan_of(kept, today)
+    status = {c["code"]: c["status"] for c in fixed["categories"][0]["courses"]}
+    assert status == {"9000001": "in_progress", "9000002": "open", "9000003": "failed", "9000004": "open", "9000005": "open"}
+    assert set(ahead) == {"9000002", "9000003"}
+    assert plan["categories"][0]["courses"][1]["status"] == "in_progress", "the kept answer is not changed"
+    assert portal_pages.plan_of({"plan": plan, "semesters": [nxt, now, old]}, today) == (fixed, ahead), "an older copy"
+    assert portal_pages.plan_of(kept, date(2100, 3, 1)) == (plan, {}), "that term has started"
+    assert portal_pages.plan_of({"plan": plan, "semesters": [now, old]}, today) == (plan, {}), "nothing registered ahead"
+    assert portal_pages.plan_of({"semesters": [now]}, today) == (None, {})
+    failed_now = term("First semester 2020/2021", ("9000001", 30))
+    again = {"plan": plan, "semesters": [failed_now], "ahead": [term("Second semester 2099/2100", ("9000001", None))]}
+    fixed_again, coming = portal_pages.plan_of(again, today)
+    assert fixed_again["categories"][0]["courses"][0]["status"] == "failed" and set(coming) == {"9000001"}, \
+        "failed this term and registered again: next term's"
+    renamed = {"categories": [{**plan["categories"][0], "courses": [
+        {**planned("1000001", "in_progress"), "name": "برمجة حاسوب متقدمة"}]}]}
+    older = term("Second semester 2099/2100", ("0900001", None))
+    older["courses"][0]["name"] = "برمجة الحاسوب المتقدمة"
+    assert set(portal_pages.plan_of({"plan": renamed, "semesters": [now], "ahead": [older]}, today)[1]) == {"1000001"}, \
+        "listed under an older code and title"
+    both = {"plan": plan, "semesters": [now, old], "ahead": [term("Second semester 2099/2100", ("9000001", None))]}
+    assert portal_pages.plan_of(both, today)[0]["categories"][0]["courses"][0]["status"] == "in_progress", "taken now too"
+
+    with tempfile.TemporaryDirectory() as tmp:
+        keep = (data.TRANSCRIPT_FILE, register.LOOK_FILE)
+        data.TRANSCRIPT_FILE, register.LOOK_FILE = Path(tmp) / "transcript.json", Path(tmp) / "register_look.json"
+        try:
+            data.TRANSCRIPT_FILE.write_text(json.dumps({"at": 1, "result": {"data": kept}}), encoding="utf-8")
+            d = data.degree()
+            assert [c["code"] for c in d["this_term"]] == ["9000001"]
+            assert {c["code"] for c in d["next_term"]} == {"9000002", "9000003"}
+            assert d["progress"]["term"] == 3 and d["progress"]["next"] == 6
+            register.LOOK_FILE.write_text(json.dumps({"at": time.time(), "rows": [
+                {"code": "9000002", "name": "course 9000002", "portal_name": "an older title", "hours": 3}]}), encoding="utf-8")
+            d = data.degree()
+            assert next(c for c in d["next_term"] if c["code"] == "9000002")["also"] == "an older title", \
+                "what Register's look says of the course is kept"
+            register.LOOK_FILE.unlink()
+            data.TRANSCRIPT_FILE.write_text(json.dumps({"at": 1, "result": {"data": {"plan": plan, "semesters": [now, old]}}}),
+                                            encoding="utf-8")
+            d = data.degree()
+            assert d["next_term"] == [] and len(d["this_term"]) == 3, "not registered ahead: no next term at all"
+        finally:
+            data.TRANSCRIPT_FILE, register.LOOK_FILE = keep
+
+    record = SimpleNamespace(data=dict(kept), figures={}, found=True)
+    view, _ = guest._view({"transcript": record})
+    assert [c["code"] for c in view["degree"]["this_term"]] == ["9000001"]
+    assert {c["code"] for c in view["degree"]["next_term"]} == {"9000002", "9000003"}
+    assert view["next_registered"]["term"] == "Second semester 2099/2100"
+    assert [c["code"] for c in view["next_registered"]["courses"]] == ["9000002", "9000003"]
+    view, _ = guest._view({"transcript": SimpleNamespace(data={"plan": plan, "semesters": [now, old]}, figures={}, found=True)})
+    assert view["next_registered"] is None and view["degree"]["next_term"] == []
+
+    # their registration page: what they could register is worked out from the same plan, without what they hold ahead
+    seen = []
+    keep = (regdriver.Driver, data.registration_of)
+    regdriver.Driver = lambda *a, **k: SimpleNamespace(open=lambda: "ready", schedule=lambda: [])
+    def advice(given, semesters, names):
+        seen.append(given)
+        return {"entries": []}
+    data.registration_of = advice
+    try:
+        register.guest_look(None, None, {"transcript": record})
+    finally:
+        regdriver.Driver, data.registration_of = keep
+    assert seen == [fixed]
+
+    from uninotifier import autoregister, failsafe
+    held = [SimpleNamespace(name="course 9000002", hours=3.0, section="1", confirmed=True)]
+    def broken(*a, **k):
+        raise TimeoutError("invented")
+    told = []
+    keep = (regdriver.Driver, data.registration_of, autoregister.gather, failsafe.bug)
+    regdriver.Driver = lambda *a, **k: SimpleNamespace(open=lambda: "ready", schedule=lambda: held)
+    autoregister.gather, failsafe.bug = broken, lambda *a, **k: told.append(a)
+    data.registration_of = lambda *a: {"available": True, "entries": [{"state": "open", "code": "9000004", "name_ar": "x", "hours": 3}]}
+    try:
+        seen_page = register.guest_look(None, None, {"transcript": record})
+        assert seen_page["state"] == "ready" and seen_page["options_failed"] and len(seen_page["held"]) == 1 and told
+        data.registration_of = lambda *a: {"available": False}
+        assert register.guest_look(None, None, {"transcript": record})["no_plan"] is True
+    finally:
+        regdriver.Driver, data.registration_of, autoregister.gather, failsafe.bug = keep
 
 
 def test_a_term_registered_ahead_is_never_taken_for_this_term():

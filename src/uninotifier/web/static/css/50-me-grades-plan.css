@@ -154,6 +154,7 @@ textarea.field { resize: vertical; }
 .stackbar span { min-width: 2px; }
 .s-pass { background: var(--accent); }
 .s-term { background: var(--accent-mid); }
+.s-next { background: var(--info); }
 .s-left { background: var(--sunk); }
 .legend { display: flex; flex-wrap: wrap; gap: 14px; font-size: 12px; color: var(--muted); }
 .legend span { display: inline-flex; align-items: center; gap: 6px; }

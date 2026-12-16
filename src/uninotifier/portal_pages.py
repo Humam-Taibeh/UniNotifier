@@ -160,6 +160,44 @@ def record_of(data: dict, today: date | None = None) -> list[dict]:
     return split_ahead(whole, today)[0]
 
 
+def plan_of(data: dict, today: date | None = None) -> tuple[dict | None, dict]:
+    """(the study plan in a kept transcript answer as it is today, {code: course} registered for a term ahead). The
+    portal marks a course registered for next term "in progress", like this term's; which term it belongs to is in the
+    record. Such a course is still to take here (failed, when it was failed before). The kept plan is not changed."""
+    from uninotifier.gradebook import _same_course
+    from uninotifier.regplanner import same_course
+    plan = data.get("plan")
+    whole = [s for s in (data.get("ahead") or []) + (data.get("semesters") or []) if isinstance(s, dict)]
+    record, ahead = split_ahead(whole, today)
+    if not ahead or not isinstance(plan, dict) or not isinstance(plan.get("categories"), list):
+        return plan, {}
+    coming = [c for term in ahead for c in term.get("courses") or [] if isinstance(c, dict) and c.get("passed") is None]
+    # this term's: without a result yet (one already failed, or passed and registered again, is next term's)
+    current = [c for c in (record[0].get("courses") or []) if isinstance(c, dict) and c.get("passed") is None] if record else []
+    failed = [c for term in record for c in term.get("courses") or [] if isinstance(c, dict) and c.get("passed") is False]
+
+    def among(course: dict, others: list, renamed: bool = False) -> bool:
+        """`renamed`: also a course the transcript lists under an older code and title, as Register matches it."""
+        code, name = str(course.get("code") or ""), str(course.get("name") or "")
+        for o in others:
+            theirs = {"code": str(o.get("code") or ""), "name": str(o.get("name") or "")}
+            if _same_course({"code": code, "name": name}, theirs) or (renamed and same_course(theirs["code"], theirs["name"], code, name)):
+                return True
+        return False
+
+    registered, categories = {}, []
+    for category in plan["categories"]:
+        courses = []
+        for course in category.get("courses") or []:
+            if course.get("status") == "in_progress" and among(course, coming, renamed=True) and not among(course, current):
+                registered[str(course["code"])] = {"code": str(course["code"]), "name": course.get("name") or "",
+                                                   "hours": course.get("hours")}
+                course = {**course, "status": "failed" if among(course, failed) else "open"}
+            courses.append(course)
+        categories.append({**category, "courses": courses})
+    return {**plan, "categories": categories}, registered
+
+
 def passed_hours(semesters: list[dict]) -> float:
     """Credit hours of every course passed, each course counted once."""
     hours = {}
