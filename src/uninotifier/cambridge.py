@@ -4,7 +4,7 @@ Cambridge One — the English course's assignments (temporary: for this semester
 A stand-alone module: nothing else in UniNotifier depends on it. To remove it when the
 semester ends, delete this file, its lines in bot/app.py and tests/, the CAMBRIDGE_* keys in
 .env and data/cambridge*. It also switches itself off after CAMBRIDGE_UNTIL (YYYY-MM-DD), and when
-the class stops opening while the account still signs in (the course is over): see "class ended".
+Cambridge answers that the class does not exist (the course is over): see "class ended".
 
   .env   CAMBRIDGE_ASSIGNMENTS_URL   the class's assignments page (it carries your class ids)
          CAMBRIDGE_UNTIL             the last day it runs
@@ -13,7 +13,7 @@ the class stops opening while the account still signs in (the course is over): s
          cambridge.json              the assignments already seen, reminders already sent
          cambridge_feed.json         the latest feed as Cambridge sent it (for checking the parser)
          cambridge_recon/            what --login recorded: the page's JSON answers + a screenshot
-         cambridge_class.json        since when the class has not opened; when it was taken as ended
+         cambridge_class.json        since when the class has not opened or is gone; when it was taken as ended
 
 How it looks (measured 2026-10-20): the assignments page is built from ONE JSON answer,
 GET /class/apigateway/<org>/class/<class>/learner/assignments, which plain HTTP gets in ~0.3 s
@@ -38,10 +38,11 @@ for a day (a lockout is worse than waiting).
   24 h before the due   🚨 reminder — while any activity is not done (done = handed in once:
                         submittedOnce, or completedOnce for one with nothing to submit). Once
                         per due date.
-  class ended           🎓 once, then nothing more: Cambridge has refused the class (feed 404,
-                        or a valid session that never reaches the class's feed) for CLOSED_AFTER
-                        with no good read in between. No sign-in, no request after that (and no
-                        Cambridge tasks in the list) until --login, which turns it back on.
+  class does not open   signed in, but the page never leads to the feed: tried again, and the owner
+                        is told from the second time on. Never taken as the end of the course.
+  class ended           🎓 once, then nothing more: the feed has answered 404 (no such class) for
+                        CLOSED_AFTER with no good read in between. No sign-in, no request after
+                        that (and no Cambridge tasks in the list) until --login, which turns it back on.
 The first run only learns what is there.
 
 An assignment as Cambridge sends it (seen 2026-10-21, tests/fixtures/cambridge_assignment.json):
@@ -103,6 +104,7 @@ BROWSER_TIMEOUT = 45_000           # ms: the page and its feed, in the hidden br
 FIRST_LOOK_TIMEOUT = 15_000        # ms: the feed is already known to be refused, so a sign-in page shows up fast
 FORM_TIMEOUT = 15_000              # ms: the sign-in form to appear and take the typed values
 SIGN_IN_TIMEOUT = 45_000           # ms: from pressing Enter to leaving the sign-in page
+LANDED_WAIT = 1_500                # ms: left to the dashboard once the sign-in has landed on it
 APP_VERSION = "v2"                 # the cambridgeone-app-version header the feed requires
 USER_AGENT = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) "
               "Chrome/130.0 Safari/537.36")
@@ -142,8 +144,13 @@ class CredentialsRejected(NeedsLogin):
 
 
 class ClassUnavailable(NeedsLogin):
-    """The account is signed in, but the class's assignments do not open: the course is over, or
-    the class was closed. Taken as ended only after CLOSED_AFTER of it (see class_unavailable)."""
+    """Cambridge answered that there is no such class (404): the course is over, or the class was
+    removed. Taken as ended only after CLOSED_AFTER of it (see class_unavailable)."""
+
+
+class ClassNotOpening(NeedsLogin):
+    """The account is signed in, but the class's page did not lead to its assignments, and Cambridge
+    did not say the class is gone: a redirect, a slow page, a changed site. Never the end of the course."""
 
 
 # ── settings ─────────────────────────────────────────────────────────────────────────────────
@@ -182,9 +189,11 @@ def _class_record() -> dict:
 
 
 def closed_on() -> float | None:
-    """When the class was taken as ended (it stopped opening), else None."""
-    value = _class_record().get("closed")
-    return float(value) if isinstance(value, (int, float)) else None
+    """When the class was taken as ended (Cambridge answered 404 long enough), else None. A "closed"
+    without gone_since was guessed from a page that did not open, and is not believed."""
+    record = _class_record()
+    value = record.get("closed")
+    return float(value) if isinstance(value, (int, float)) and "gone_since" in record else None
 
 
 def active(today: date | None = None) -> bool:
@@ -491,6 +500,23 @@ def _sign_in(page, email: str, password: str) -> None:
                          "only you can pass") from None
 
 
+def _landed(url: str) -> bool:
+    path = urlsplit(url).path
+    return not path.startswith("/login") and "return-url" not in path
+
+
+def _let_it_land(page) -> None:
+    """After the form is sent Cambridge passes through /dashboard/return-url and then sends the browser to
+    the dashboard. A page opened before that redirect is taken away by it, so it is waited for."""
+    from playwright.sync_api import Error
+
+    try:
+        page.wait_for_url(_landed, timeout=SIGN_IN_TIMEOUT, wait_until="commit")
+    except Error:
+        log.info("Cambridge One: the sign-in stayed on %s", _where(page))
+    page.wait_for_timeout(LANDED_WAIT)
+
+
 def visit(shot: bool) -> tuple[bool, bytes | None]:
     """Opens the assignments page headless with the saved session. (did the feed answer 200 —
     the session is valid, and saved again, renewed; the page as a 2x PNG when `shot`).
@@ -510,18 +536,24 @@ def visit(shot: bool) -> tuple[bool, bytes | None]:
             if not _reach_feed(page, page_url, FIRST_LOOK_TIMEOUT if login else BROWSER_TIMEOUT):
                 if not _on_web(page):
                     raise requests.ConnectionError(f"Cambridge One did not answer ({_where(page)})")
-                if not _on_sign_in(page):             # the session is fine: it is the class that does not open
-                    raise ClassUnavailable(f"the class's assignments did not open (the browser is on {_where(page)})")
-                if not login:
-                    log.info("Cambridge One: sent to the sign-in page (%s), and %s / %s are not in .env",
-                             _where(page), ENV_EMAIL, ENV_PASSWORD)
-                    return False, None                # only --login helps now
-                log.info("Cambridge One: the session has ended — signing in with the saved e-mail and password")
-                _sign_in(page, *login)
-                if not _reach_feed(page, page_url, BROWSER_TIMEOUT):
-                    raise ClassUnavailable(f"signed in, but the class's assignments did not open (the browser "
-                                           f"is on {_where(page)})")
-                log.info("Cambridge One: signed in again")
+                reached = False
+                if not _on_sign_in(page):             # a slow page may still be on its way to the sign-in
+                    reached = _reach_feed(page, page_url, BROWSER_TIMEOUT)
+                if not reached and _on_sign_in(page):
+                    if not login:
+                        log.info("Cambridge One: sent to the sign-in page (%s), and the sign-in settings are not in .env",
+                                 _where(page))
+                        return False, None            # only --login helps now
+                    log.info("Cambridge One: the session has ended — signing in with the saved e-mail and password")
+                    _sign_in(page, *login)
+                    _let_it_land(page)
+                    # kept even if the class does not open now: the plain read needs it to hear a 404
+                    fileio.write_json_atomic(STATE_FILE, context.storage_state())
+                    log.info("Cambridge One: signed in again")
+                    reached = (_reach_feed(page, page_url, BROWSER_TIMEOUT)
+                               or _reach_feed(page, page_url, BROWSER_TIMEOUT))
+                if not reached:
+                    raise ClassNotOpening(f"the class's assignments did not open (the browser is on {_where(page)})")
             fileio.write_json_atomic(STATE_FILE, context.storage_state())
             if not shot:
                 return True, None
@@ -707,6 +739,11 @@ def _write_class_record(record: dict) -> None:
         CLASS_FILE.unlink(missing_ok=True)
 
 
+def _open_record() -> dict:
+    """The class record without a "closed": each of its two clocks is added to it, never in place of the other."""
+    return {k: v for k, v in _class_record().items() if k != "closed"}
+
+
 def closed_message(since: float, now: float) -> str:
     return "\n".join([
         "🎓 *Class Ended — Cambridge One*", f"📘 *Course:* {escape_md(COURSE)}", "",
@@ -720,16 +757,32 @@ def closed_message(since: float, now: float) -> str:
 def class_unavailable(now: float, page_url: str, reason: str) -> bool:
     """The class did not open once more. True when that has lasted CLOSED_AFTER and the owner was
     told: the class is then taken as ended (closed_on)."""
-    since = _class_record().get("unavailable_since")
+    since = _class_record().get("gone_since")
     if not isinstance(since, (int, float)):
         since = now
-        _write_class_record({"unavailable_since": since})
+        _write_class_record({**_open_record(), "gone_since": since})
     log.info("Cambridge One: %s (since %s)", reason, format_timestamp(since))
     if now - since < CLOSED_AFTER or not send(closed_message(since, now), "", page_url):
         return False
-    _write_class_record({"unavailable_since": since, "closed": now})
+    _write_class_record({**_open_record(), "gone_since": since, "closed": now})
     log.info("Cambridge One: the class has ended — not watching any more (--login turns it back on)")
     return True
+
+
+def class_not_opening(w: "Watcher", now: float, reason: str) -> None:
+    """Signed in, and the class's page still did not open. Once can be a blip, so it is tried again at
+    the next check; from the second time on the owner is told and it is tried every RELOGIN_RETRY."""
+    since = _class_record().get("unavailable_since")
+    first = not isinstance(since, (int, float))
+    if first:
+        since = now
+        _write_class_record({**_open_record(), "unavailable_since": since})
+    w.retry_gap = CHECK_SECONDS if first else RELOGIN_RETRY
+    log.warning("Cambridge One: %s (since %s)", reason, format_timestamp(since))
+    if not first:
+        failsafe.report("cambridge:class", "I cannot open your Cambridge One class",
+                        detail=f"Since {format_timestamp(since)}: {reason}. New English assignments are not being "
+                               "watched meanwhile; it keeps trying. Have a look at Cambridge One yourself.")
 
 
 def watch_again() -> None:
@@ -780,6 +833,10 @@ def tick(w: Watcher, now: float | None = None, today: date | None = None) -> dic
         w.blocked_at, w.blocked_mtime, w.http, w.retry_gap = now, _state_mtime(), None, RELOGIN_RETRY
         class_unavailable(now, page_url, notifier.redact(str(e)))
         return None
+    except ClassNotOpening as e:
+        w.blocked_at, w.blocked_mtime, w.http = now, _state_mtime(), None
+        class_not_opening(w, now, notifier.redact(str(e)))
+        return None
     except NeedsLogin as e:
         w.blocked_at, w.blocked_mtime, w.http = now, _state_mtime(), None
         w.retry_gap = CREDENTIALS_RETRY if isinstance(e, CredentialsRejected) else RELOGIN_RETRY
@@ -797,8 +854,10 @@ def tick(w: Watcher, now: float | None = None, today: date | None = None) -> dic
                             detail="English assignments are not being watched meanwhile; it keeps trying.")
         return None
     w.failures = 0
-    if "unavailable_since" in _class_record():
+    if _class_record():
         watch_again()                              # it opens: that was a blip, not the end
+    failsafe.resolve("cambridge:class", "✅ Your Cambridge One class opens again — English assignments are watched.",
+                     wait=False)
     failsafe.resolve("cambridge:login", "✅ Cambridge One is signed in again — English assignments are watched.",
                      wait=False)
     failsafe.resolve("cambridge:read", "✅ Cambridge One answers again — English assignments are watched.", wait=False)

@@ -4,6 +4,11 @@ What is new, in plain words, for the people who use UniNotifier. The bot shows t
 does not have yet when it tells its owner that a new version is ready (newest first; one entry is
 `## YYYY-MM-DD — Title`, then the text). The full list of changes is in [CHANGELOG.md](CHANGELOG.md).
 
+## 2026-12-16 — Cambridge One keeps watching
+
+- English assignments from Cambridge One could stop being watched in the middle of the course. Fixed: it signs in and
+  opens your class again by itself, and if it ever cannot, it tells you instead of deciding that the course is over.
+
 ## 2026-12-16 — Next term stays next term
 
 - A course you registered for next term is no longer counted with this term's courses. Degree plan shows it on its

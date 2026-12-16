@@ -313,6 +313,9 @@ def test_cambridge_signs_in_by_itself():
         def locator(self, selector):
             return Locator(self, selector)
 
+        def wait_for_timeout(self, ms):
+            pass
+
         def wait_for_url(self, predicate, timeout=None, wait_until=None):
             assert self.pressed, "nothing was submitted yet"
             if not scenario.get("accepts"):
@@ -401,12 +404,14 @@ def test_cambridge_signs_in_by_itself():
             assert isinstance(offline, requests.ConnectionError) and not typed_in(), "no answer is not a sign-in problem"
             old_session()
             closed = attempt(valid=True, class_gone=True)
-            assert isinstance(closed, cambridge.ClassUnavailable) and not typed_in(), \
+            assert isinstance(closed, cambridge.ClassNotOpening) and not typed_in(), \
                 "a valid session that does not reach the class: the class, not the sign-in"
             closed = attempt(accepts=True, class_gone=True)
-            assert isinstance(closed, cambridge.ClassUnavailable) and pages[-1].pressed == ["Enter"], \
+            assert isinstance(closed, cambridge.ClassNotOpening) and pages[-1].pressed == ["Enter"], \
                 "signed in, and still the class does not open"
-            assert saved() == "old", "nothing is saved for a class that does not open"
+            assert saved() == "fresh", "the new session is kept: the plain read needs it to hear a 404"
+            old_session()
+            assert isinstance(attempt(valid=True, class_gone=True), cambridge.ClassNotOpening) and saved() == "old"
             assert cambridge.screenshot() is None, "an alert still goes out without its picture"
 
             # the thread: refused credentials wait a day, a missing form 6 h; the alert says what to do
@@ -460,8 +465,7 @@ def test_cambridge_signs_in_by_itself():
 
 def test_cambridge_stops_by_itself_when_the_class_ends():
     """Cambridge One is a one-semester course: once its class stops opening, the watch ends by
-    itself, whatever .env still says. The class not opening (the feed answers 404, or a valid
-    session never reaches it) is quiet: tried again every RELOGIN_RETRY, and one good read in
+    itself, whatever .env still says. Cambridge answering that there is no such class (404) is quiet: tried again every RELOGIN_RETRY, and one good read in
     between means it was a blip. Only CLOSED_AFTER of it (counted across bot restarts) is the end:
     the owner is told once (🎓 Class Ended) and from then on nothing is signed in or asked, and
     its tasks leave the list. --login opening the class turns it back on, with no restart."""
@@ -569,6 +573,244 @@ def test_cambridge_stops_by_itself_when_the_class_ends():
         finally:
             cambridge.SEEN_FILE, cambridge.FEED_FILE, cambridge.STATE_FILE, cambridge.CLASS_FILE = keep_files
             notifier.send_message, cambridge.fetch = keep_calls
+            for key, value in keep_env.items():
+                if value is None:
+                    os.environ.pop(key, None)
+                else:
+                    os.environ[key] = value
+
+
+def test_cambridge_waits_for_the_sign_in_to_land():
+    """After the form is sent, Cambridge passes through /dashboard/return-url and about a second later sends the
+    browser to the dashboard. The class page opened before that is taken away by the redirect (2026-12-12: a
+    running class looked closed), so it is opened only once the sign-in has landed."""
+    from playwright.sync_api import Error
+    from uninotifier import cambridge
+
+    home = "https://www.cambridgeone.org"
+    page_url = f"{home}/class/learner/org_test/class/c-1/assignments"
+
+    class Field:
+        def __init__(self, page):
+            self.page = page
+
+        def locator(self, selector):
+            return self
+
+        def wait_for(self, **kwargs):
+            pass
+
+        def fill(self, value, timeout=None):
+            pass
+
+        def press(self, key, timeout=None):
+            self.page.url = f"{home}/dashboard/return-url"
+
+    class Page:
+        url = "about:blank"
+        signed = False
+        stolen = 0
+
+        def goto(self, url, **kwargs):
+            if self.url.endswith("/return-url"):               # the pending redirect wins
+                self.url = f"{home}/dashboard/learner/dashboard"
+                Page.stolen += 1
+            else:
+                self.url = page_url if self.signed else f"{home}/login"
+
+        def expect_response(self, predicate, timeout=None):
+            page = self
+
+            class Waiting:
+                def __enter__(self):
+                    return self
+
+                def __exit__(self, kind, value, tb):
+                    if kind is None and page.url != page_url:
+                        raise Error("Page.expect_response: Timeout exceeded.")
+                    return False
+            return Waiting()
+
+        def locator(self, selector):
+            return Field(self)
+
+        def wait_for_timeout(self, ms):
+            pass
+
+        def wait_for_url(self, predicate, timeout=None, wait_until=None):
+            self.signed = True
+            if not predicate(self.url):
+                self.url = f"{home}/dashboard/learner/dashboard"
+                assert predicate(self.url)
+
+    class Context:
+        def new_page(self):
+            return Page()
+
+        def storage_state(self):
+            return {"cookies": [], "origins": []}
+
+    class Browser:
+        def new_context(self, **kwargs):
+            return Context()
+
+        def close(self):
+            pass
+
+    class Playwright:
+        chromium = type("C", (), {"launch": staticmethod(lambda headless=True: Browser())})()
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+    keys = (cambridge.ENV_URL, cambridge.ENV_EMAIL, cambridge.ENV_PASSWORD)
+    keep_env = {k: os.environ.get(k) for k in keys}
+    keep = (_playwright_api.sync_playwright, cambridge.STATE_FILE)
+    with tempfile.TemporaryDirectory() as tmp:
+        cambridge.STATE_FILE = Path(tmp) / "cambridge_state.json"
+        _playwright_api.sync_playwright = lambda: Playwright()
+        try:
+            os.environ.update(dict(zip(keys, (page_url, "student@example.invalid", "made up"))))
+            assert cambridge.visit(False) == (True, None)
+            assert Page.stolen == 0, "the class page was opened before the sign-in had landed"
+        finally:
+            _playwright_api.sync_playwright, cambridge.STATE_FILE = keep
+            for key, value in keep_env.items():
+                if value is None:
+                    os.environ.pop(key, None)
+                else:
+                    os.environ[key] = value
+
+
+def test_a_slow_way_to_the_cambridge_sign_in_is_still_signed_in():
+    """A dead session on a slow day: the first look ends before the browser reaches /login. The next one gets
+    there, and the credentials are typed; it is not reported as a class that does not open."""
+    from uninotifier import cambridge
+
+    looks: list[str] = []
+    typed: list[str] = []
+    home = "https://www.cambridgeone.org"
+
+    class Page:
+        url = "about:blank"
+
+        def wait_for_timeout(self, ms):
+            pass
+
+        def wait_for_url(self, predicate, **kwargs):
+            pass
+
+    def reach(page, url, timeout):
+        looks.append(page.url)
+        if typed:
+            return True
+        page.url = url if len(looks) == 1 else f"{home}/login"
+        return False
+
+    def sign_in(page, email, password):
+        typed.append(page.url)
+        page.url = f"{home}/dashboard/learner/dashboard"
+
+    context = type("Ctx", (), {"new_page": lambda self: Page(),
+                               "storage_state": lambda self: {"cookies": [], "origins": []}})()
+    browser = type("B", (), {"new_context": lambda self, **kw: context, "close": lambda self: None})()
+
+    class Playwright:
+        chromium = type("C", (), {"launch": staticmethod(lambda headless=True: browser)})()
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+    keys = (cambridge.ENV_URL, cambridge.ENV_EMAIL, cambridge.ENV_PASSWORD)
+    keep_env = {k: os.environ.get(k) for k in keys}
+    keep = (_playwright_api.sync_playwright, cambridge.STATE_FILE, cambridge._reach_feed, cambridge._sign_in)
+    with tempfile.TemporaryDirectory() as tmp:
+        cambridge.STATE_FILE = Path(tmp) / "cambridge_state.json"
+        _playwright_api.sync_playwright = lambda: Playwright()
+        cambridge._reach_feed, cambridge._sign_in = reach, sign_in
+        try:
+            os.environ.update(dict(zip(keys, (f"{home}/class/learner/o/class/c/assignments",
+                                              "student@example.invalid", "made up"))))
+            assert cambridge.visit(False) == (True, None)
+            assert typed == [f"{home}/login"], (typed, looks)
+        finally:
+            _playwright_api.sync_playwright, cambridge.STATE_FILE, cambridge._reach_feed, cambridge._sign_in = keep
+            for key, value in keep_env.items():
+                if value is None:
+                    os.environ.pop(key, None)
+                else:
+                    os.environ[key] = value
+
+
+def test_a_cambridge_class_that_will_not_open_is_told_and_never_taken_as_ended():
+    """Only Cambridge saying the class does not exist (404) ends the watch. A page that will not open while the
+    account signs in is retried for as long as it lasts, the owner is told from the second time on, and a
+    "closed" written by the version that guessed is not believed."""
+    from uninotifier import cambridge
+
+    page = "https://www.cambridgeone.org/class/learner/org_test/class/c-1/assignments"
+    sent: list[str] = []
+    answer: list = []
+
+    def fake_read(w, url):
+        if isinstance(answer[0], Exception):
+            raise answer[0]
+        return answer[0]
+
+    keep_files = (cambridge.SEEN_FILE, cambridge.FEED_FILE, cambridge.STATE_FILE, cambridge.CLASS_FILE)
+    keep_calls = (notifier.send_message, cambridge.read_feed)
+    keep_env = {k: os.environ.get(k) for k in (cambridge.ENV_URL, cambridge.ENV_UNTIL)}
+    with tempfile.TemporaryDirectory() as tmp:
+        cambridge.SEEN_FILE, cambridge.FEED_FILE = Path(tmp) / "cambridge.json", Path(tmp) / "cambridge_feed.json"
+        cambridge.STATE_FILE, cambridge.CLASS_FILE = Path(tmp) / "cambridge_state.json", Path(tmp) / "cambridge_class.json"
+        notifier.send_message = lambda text, picture=None: sent.append(text) or True
+        cambridge.read_feed = fake_read
+        _fresh_failsafe()
+        try:
+            os.environ[cambridge.ENV_URL], os.environ[cambridge.ENV_UNTIL] = page, "2027-01-31"
+            today, t = date(2026, 12, 16), 1_800_000_000.0
+            cambridge.CLASS_FILE.write_text(json.dumps({"unavailable_since": t - 4 * 86400, "closed": t - 86400}),
+                                            encoding="utf-8")
+            assert cambridge.closed_on() is None and cambridge.active(today), "the old guess is not believed"
+            cambridge.CLASS_FILE.unlink()
+
+            answer[:] = [cambridge.ClassNotOpening("signed in, but the class's assignments did not open")]
+            w = cambridge.Watcher()
+            assert cambridge.tick(w, t, today) is None
+            failsafe.wait_idle()
+            assert not OUTBOX and w.retry_gap < cambridge.RELOGIN_RETRY, "once can be a blip: tried again soon"
+            now = t + cambridge.CHECK_SECONDS
+            assert cambridge.tick(w, now, today) is None
+            failsafe.wait_idle()
+            assert len(OUTBOX) == 1 and "cannot open your Cambridge One class" in OUTBOX[0], OUTBOX
+            assert w.retry_gap == cambridge.RELOGIN_RETRY
+            while now - t < 2 * cambridge.CLOSED_AFTER:
+                now += cambridge.RELOGIN_RETRY + cambridge.CHECK_SECONDS
+                assert cambridge.tick(w, now, today) is None
+                assert cambridge.closed_on() is None and cambridge.active(today)
+            failsafe.wait_idle()
+            assert not any("Class Ended" in m for m in [*sent, *OUTBOX]), (sent, OUTBOX)
+
+            # the two clocks do not restart each other: a 404 and a page that does not open, in turn
+            cambridge.class_unavailable(now, page, "HTTP 404")
+            record = cambridge._class_record()
+            assert record == {"unavailable_since": t, "gone_since": now}, record
+            cambridge.class_not_opening(cambridge.Watcher(), now + 60, "slow")
+            assert cambridge._class_record() == record
+            failsafe.wait_idle()
+            answer[:] = [{"classDetails": {}, "assignmentsData": {"entities": []}}]
+            assert cambridge.tick(w, now + cambridge.RELOGIN_RETRY + cambridge.CHECK_SECONDS, today) is not None
+            failsafe.wait_idle()
+            assert any("opens again" in m for m in OUTBOX) and not cambridge.CLASS_FILE.exists(), OUTBOX
+        finally:
+            cambridge.SEEN_FILE, cambridge.FEED_FILE, cambridge.STATE_FILE, cambridge.CLASS_FILE = keep_files
+            notifier.send_message, cambridge.read_feed = keep_calls
             for key, value in keep_env.items():
                 if value is None:
                     os.environ.pop(key, None)
