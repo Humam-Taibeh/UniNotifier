@@ -63,12 +63,14 @@ def _guest_portal() -> None:
                          planned("0900106", "مادة سادسة", "open")]},
             {"name": "متطلبات تخصص (اجبارية)", "required": 12, "passed": 0, "remaining": 12,
              "courses": [planned("0900103", "مادة ثالثة", "failed"), planned("0900102", "مادة ثانية", "in_progress"),
-                         planned("0900107", "مادة سابعة", "open", ["0900103"]), planned("0900108", "مادة ثامنة", "open")]}]}
+                         planned("0900107", "مادة سابعة", "open", ["0900103"]), planned("0900108", "مادة ثامنة", "in_progress")]}]}
+        ahead = [{"term": "Second semester 2099/2100", "average": None, "cumulative": None,
+                  "courses": [course("0900108", "مادة ثامنة", None)]}]
         timetable = [{"code": "0900101", "name": "مادة مخترعة", "section": "1", "time": "[ 08:00_09:30 ] ح (و) ث (و)"},
                      {"code": "0900102", "name": "مادة ثانية", "section": "3", "time": "[ 11:00_12:30 ] ح (و) ث (ك)"},
                      {"code": "0900105", "name": "مادة خامسة", "section": "1", "time": "[ 14:00_15:30 ] ن (ك)"}]
         return {"transcript": portal.Result("transcript", True, None, [], {"passed_hours": 51.0, "cgpa": 64.2},
-                                            [], {"semesters": semesters, "status": "منتظم", "plan": plan}),
+                                            [], {"semesters": semesters, "ahead": ahead, "status": "منتظم", "plan": plan}),
                 "grades": portal.Result("grades", True, data={"results": [{"code": "0900101", "mark": 73.0}]}),
                 "home": portal.Result("home", True, data={"timetable": timetable}),
                 "extra": portal.Result("extra", True, data={
@@ -1355,6 +1357,12 @@ def _walk_guest(page, where: str, problems: list, shots: Path | None, name: str)
         page.wait_for_timeout(500)
         if not page.locator(check).count():
             problems.append(f"{where}: the guest's tab {tab} shows nothing ({check})")
+        if tab == 1 and (page.locator("#main details[data-key=nextTerm] .row").count() != 1
+                         or page.locator("#main details[data-key=thisTerm] .row").count() != 2
+                         or not page.locator("#main .stackbar .s-next").count()):
+            problems.append(f"{where}: the guest's course registered for next term is not apart from this term's")
+        if tab == 4 and not page.locator("#main .bullet.next").count():
+            problems.append(f"{where}: the guest's Registration tab does not show what they registered for next term")
         if page.evaluate("document.documentElement.scrollWidth - window.innerWidth") > 1:
             problems.append(f"{where}: the guest's tab {tab} is wider than the screen")
         if shots:

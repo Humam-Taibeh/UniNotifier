@@ -1097,7 +1097,10 @@ a first visit is drawn whole. `web_smoke` checks all of this with motion on. Eac
   code's department moved to, as the other courses you hold
   under older codes show: an order, never a guess), says *Not tied to your study plan*, and its *Which plan course?* sheet pairs it (`pair`, see Register's Names); a paired one
   says so and can be taken back, and the hours left after next term are given. A course taken now or passed is never next term, so a
-  look from this term's add and drop adds nothing. A list you open or close stays so when the screen is drawn anew
+  look from this term's add and drop adds nothing. The portal's study plan marks a course registered for next term
+  "in progress" like this term's, so every reader of the plan takes it through `portal_pages.plan_of`: a course that
+  the transcript lists only under a term still ahead is next term's (also shown without any look), never this term's.
+  A list you open or close stays so when the screen is drawn anew
   and when you come back (`keepLists`, by screen and list); opening pours it in, closing folds it away.
 - **Reminders**: today's and later ones (✏️ change the words or the time — `reminders.update`: a
   new time is a new delivery, the same time keeps its notices — snooze an hour past its own time or from now, whichever
@@ -1121,7 +1124,8 @@ a first visit is drawn whole. `web_smoke` checks all of this with motion on. Eac
   graduate; the Target GPA calculator), **Degree** (their own study plan, as your Degree plan: hours passed, this
   term and left, when they may graduate, the Registration Plan for their next term, everything still to take, this
   term's courses, the placement exams — `data.degree_of`, `data.registration_of`), **Transcript** (the courses
-  failed and not passed yet, every term) and **Meet** (Free together, below). Above the tabs: the cumulative GPA
+  failed and not passed yet, every term), **Meet** (Free together, below) and **Registration** (read only: what they
+  registered for next term from their transcript, open or closed, and their registration page). Above the tabs: the cumulative GPA
   (the record's own, and the portal's when it differs), passed hours, status and major, **Free together**
   (`freetime.py`: their timetable beside yours, Sunday to Thursday, 8 am – 8 pm — the stretches of at least 30
   minutes when neither has a lecture, an online one counting as busy; you meet at the university, so only those

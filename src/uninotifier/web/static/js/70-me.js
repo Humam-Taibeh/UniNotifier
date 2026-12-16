@@ -360,16 +360,19 @@ function planParts(d, p, hoursKey) {
   const term = g.term > 0;
   const counted = Number(g.term_counted ?? g.term) || 0;
   const left = Math.max(term ? g.after : g.remaining, 0);
+  const next = Math.min(Number(g.next) || 0, left);     // registered for next term: its own colour, never this term's
   parts.push(enter(card({ class: "card padded progress" },
     h("div", { class: "line" }, h("b", { class: "big", text: term ? t("hoursLeftAfter", { n: left }) : t("hoursLeft", { n: left }) }),
       h("span", { class: "muted", text: t("ofDegree", { a: g.passed, b: g.degree }) })),
-    h("div", { class: "stackbar", role: "img", "aria-label": `${g.passed} ${t("passed")}, ${counted} ${t("thisTermShort")}, ${left} ${t("leftShort")}` },
+    h("div", { class: "stackbar", role: "img", "aria-label": `${g.passed} ${t("passed")}, ${counted} ${t("thisTermShort")}, ${next ? `${next} ${t("nextTermShort")}, ` : ""}${left - next} ${t("leftShort")}` },
       h("span", { class: "s-pass", style: `flex:${Number(g.passed) || 0}` }), term ? h("span", { class: "s-term", style: `flex:${counted}` }) : null,
-      h("span", { class: "s-left", style: `flex:${left || 0.001}` })),
+      next ? h("span", { class: "s-next", style: `flex:${next}` }) : null,
+      h("span", { class: "s-left", style: `flex:${left - next || 0.001}` })),
     h("div", { class: "legend" },
       h("span", {}, h("i", { class: "s-pass" }), `${t("passed")} ${g.passed}`),
       term ? h("span", {}, h("i", { class: "s-term" }), `${t("thisTermShort")} ${counted}`) : null,
-      h("span", {}, h("i", { class: "s-left" }), `${t("leftShort")} ${left}`)),
+      next ? h("span", {}, h("i", { class: "s-next" }), `${t("nextTermShort")} ${next}`) : null,
+      h("span", {}, h("i", { class: "s-left" }), `${t("leftShort")} ${left - next}`)),
     d.read_at ? h("span", { class: "muted small", text: t("readOn", { x: fmtSpan(d.read_at - Date.now() / 1000) }) }) : null), i++));
   if (d.graduation) parts.push(enter(gradPlanner(d.graduation, hoursKey) || graduationCard(d.graduation), i++));
 

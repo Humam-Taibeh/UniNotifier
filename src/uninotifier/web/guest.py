@@ -258,10 +258,11 @@ def _view(results: dict) -> tuple[dict | None, list]:
             "passed_hours": figures.get("passed_hours"), "record_hours": figures.get("record_hours"),
             "status": portal_pages.english_status(raw_status) if raw_status else None, "status_ar": raw_status,
             "major": major, "terms": data.terms_of(semesters, names, overlay), "owed": owed,
-            "pass_mark": gpa.PASS_MARK, "together": None, "degree": None, "registration": None, "register": None, "fees": fees}
-    plan = (record.data or {}).get("plan")
+            "pass_mark": gpa.PASS_MARK, "together": None, "degree": None, "registration": None, "register": None, "fees": fees,
+            "next_registered": _next_registered(record.data or {}, names)}
+    plan, ahead = portal_pages.plan_of(record.data or {})
     parts = {"together": lambda: _together(results.get("home"), names),     # each on its own: one that fails
-             "degree": lambda: _degree(plan, semesters, names),             # leaves the rest of the record
+             "degree": lambda: _degree(plan, semesters, names, ahead),             # leaves the rest of the record
              "registration": lambda: data.registration_of(plan, semesters, names),
              "register": lambda: (results.get("extra").data if results.get("extra") is not None else None)}
     for key, build in parts.items():
@@ -274,13 +275,25 @@ def _view(results: dict) -> tuple[dict | None, list]:
     return view, semesters
 
 
-def _degree(plan, semesters: list, names) -> dict | None:
+def _next_registered(found: dict, names) -> dict | None:
+    """The courses they registered for the term ahead, as their transcript lists them; None when they registered none."""
+    terms = [t for t in found.get("ahead") or [] if isinstance(t, dict) and t.get("courses")]
+    if not terms:
+        return None
+    term = terms[-1]                                     # newest first: the last one is the nearest
+    return {"term": str(term.get("term") or ""),
+            "courses": [{"code": (code := str(c.get("code") or "")), "name_ar": str(c.get("name") or ""),
+                         "name_en": names.en.get(code), "hours": c.get("hours")}
+                        for c in term["courses"] if isinstance(c, dict)]}
+
+
+def _degree(plan, semesters: list, names, ahead: dict | None = None) -> dict | None:
     """Their degree plan from their own study plan (the transcript page lists it): what is done, what is left, this
     term's courses, the placement exams, and when they may graduate — as your Degree plan shows yours."""
     from uninotifier.web import data
     if not isinstance(plan, dict) or not plan.get("categories"):
         return None
-    return data.degree_of(plan, semesters, names)
+    return data.degree_of(plan, semesters, names, ahead)
 
 
 def _together(home, names) -> dict | None:

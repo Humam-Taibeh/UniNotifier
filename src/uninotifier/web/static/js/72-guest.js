@@ -248,7 +248,7 @@ function guestRecord(g) {
   } else if (tab === "together") {
     parts.push(enter(h("section", { class: "stack" }, togetherSection(g)), i++));
   } else if (tab === "register") {
-    parts.push(enter(guestRegister(r.register, r.fees), i++));
+    parts.push(enter(h("div", { class: "stack" }, guestNextTerm(r.next_registered), guestRegister(r.register, r.fees)), i++));
   } else {
     const term = thisTermCard(r);
     if (term) parts.push(enter(term, i++));
@@ -269,6 +269,15 @@ function guestFees(fees) {
     h("strong", { class: due > 0 ? "danger-text" : "", dir: "auto", text })));
 }
 
+function guestNextTerm(n) {
+  /* What they registered for the term ahead, from their transcript: shown whether registration is open or closed. */
+  if (!n || !n.courses.length) return null;
+  const nm = oneLang(n.courses, (c) => c.name_en, (c) => c.name_ar);
+  return h("section", { class: "stack" }, h("h2", { class: "group-title", dir: "auto", text: `${t("gRegNext")} · ${termName(n.term)}` }),
+    card({ class: "card list" }, n.courses.map((c) => h("div", { class: "row slim" }, h("span", { class: "bullet next", "aria-hidden": "true" }),
+      rowText(nm(c) || c.code), h("span", { class: "end num", text: hours(c.hours) })))));
+}
+
 function guestRegister(x, fees) {
   /* A friend's registration, read only: what they hold now, and what their open courses would allow. */
   const note = h("p", { class: "foot", text: t("gRegNote") });
@@ -281,9 +290,9 @@ function guestRegister(x, fees) {
     : emptyCard(t("gRegEmpty"));
   const options = (x.options || []).length
     ? (x.options || []).map((o, i) => card({ class: "card padded reg-option" }, h("strong", { text: t("regOption", { n: i + 1 }) }),
-      h("span", { class: "muted small", text: o.summary }), regGrid(o.grid),
+      h("span", { class: "muted small", dir: "auto", text: o.summary }), regGrid(o.grid),
       o.drops.length || o.adds.length ? h("ul", { class: "reg-rules" }, [...o.adds.map((v) => h("li", { dir: "auto", text: t("regAdd", { x: v }) }))]) : null))
-    : [emptyCard(t("gRegNoOptions"))];
+    : [emptyCard(t(x.no_plan ? "noPlan" : x.options_failed ? "gRegOptionsFailed" : "gRegNoOptions"))];
   return h("div", { class: "stack" }, money, h("h2", { class: "group-title", text: t("gRegHeld") }), held,
     h("h2", { class: "group-title", text: t("gRegCould") }), options, note);
 }
