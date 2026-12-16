@@ -4,6 +4,11 @@ What is new, in plain words, for the people who use UniNotifier. The bot shows t
 does not have yet when it tells its owner that a new version is ready (newest first; one entry is
 `## YYYY-MM-DD — Title`, then the text). The full list of changes is in [CHANGELOG.md](CHANGELOG.md).
 
+## 2026-12-16 — No false "the bot had stopped"
+
+- Now and then, right after the bot started, you could be told that it had stopped responding and was restarted,
+  although nothing was wrong. Fixed.
+
 ## 2026-12-16 — Cambridge One keeps watching
 
 - English assignments from Cambridge One could stop being watched in the middle of the course. Fixed: it signs in and

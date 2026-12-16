@@ -7,6 +7,8 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Fixed
+- A check that ran in the first seconds after the bot had started took it for a stuck one, ended it and told you it
+  had stopped responding: its lecture clock had not turned once yet. A new bot gets three minutes to do that.
 - Cambridge One stopped watching a class that was still running: after the automatic sign-in, Cambridge's redirect to
   its dashboard took the class page away, and two days of that was read as the end of the course. The class page is
   opened once the sign-in has landed; only Cambridge answering that the class does not exist ends the watch; a class

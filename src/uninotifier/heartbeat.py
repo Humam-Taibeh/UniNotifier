@@ -26,6 +26,7 @@ FILE = paths.DATA / "bot_heartbeat.json"
 PARTS = ("poll", "ticker")
 WRITE_EVERY = 10                  # seconds between disk writes
 STALE_SECONDS = 10 * 60           # a loop silent for this long counts as stopped
+START_GRACE = 3 * 60              # how long a new bot has to write its first turn of every loop
 
 _lock = threading.Lock()
 _state: dict = {"started": time.time()}
@@ -60,6 +61,15 @@ def read() -> dict:
 def stale_parts(beat_data: dict, now: float | None = None, limit: float = STALE_SECONDS) -> list[str]:
     now = time.time() if now is None else now
     return [p for p in PARTS if now - float(beat_data.get(p) or 0) > limit]
+
+
+def starting(beat_data: dict, now: float | None = None) -> bool:
+    """A bot that has just started and has not written every loop's first turn yet: its first pulse is on disk
+    before the lecture clock has turned once. Not for a loop that wrote and then went quiet."""
+    now = time.time() if now is None else now
+    stale = stale_parts(beat_data, now)
+    return (bool(stale) and all(p not in beat_data for p in stale)
+            and 0 <= now - float(beat_data.get("started") or 0) < START_GRACE)
 
 
 def fresh_in_memory(limit: float = STALE_SECONDS) -> bool:

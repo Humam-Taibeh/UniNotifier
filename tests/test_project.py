@@ -257,7 +257,7 @@ def test_the_setup_asks_four_things_and_writes_the_settings_file():
         assert setup.main(["--demo"], console) == 0 and console.answers == []
         said = "\n".join(console.said)
         assert not paths.ENV_FILE.exists() and not paths.ENV_FILE.parent.exists(), "a try-out writes nothing"
-        assert "https://your-pc.example.ts.net" in said and "nothing was written" in said
+        assert re.search(r"https://your-pc\.example\.ts\.net(?![\w.-])", said) and "nothing was written" in said
         assert "ZUJ_USERNAME=fake@std-zuj.edu.jo" in said and "ZUJ_PASSWORD=<13 characters, hidden>" in said
         assert "AUTO_CHECK_IN=true" in said and "WEB_HOST=your-pc.example.ts.net" in said
         assert "fake password" not in said and "fake portal" not in said, "a password is never shown again"
