@@ -6,6 +6,11 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+- **Labs between two times** in Register for me (My choices, Times): *Labs not before* and *Labs end by*. A lab that
+  is a class of its own is offered only when it starts and ends inside them, and "none fits" suggests letting a lab
+  go outside them. Always a must; a lab you hold can stay.
+
 ### Fixed
 - A check that ran in the first seconds after the bot had started took it for a stuck one, ended it and told you it
   had stopped responding: its lecture clock had not turned once yet. A new bot gets three minutes to do that.

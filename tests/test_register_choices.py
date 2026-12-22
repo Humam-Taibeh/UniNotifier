@@ -13,7 +13,7 @@ import time
 from uninotifier import autoregister, regdriver, regsim
 from uninotifier import regplanner as rp
 from uninotifier import regsections as rs
-from test_registrar import offer, restore, sandbox, sec, support_static
+from test_registrar import chosen, offer, restore, sandbox, sec, support_static
 
 
 def _plan(kind="regular", graduating=False, available=True):
@@ -1072,6 +1072,14 @@ def test_choices_that_contradict_each_other_cannot_be_made():
         for earliest, latest, refused in (("10:00", "10:00", True), ("12:30", "9:30", True), ("8:00", "12:30", False), ("11:00", "", False)):
             _, problem = register._clean_goal({**goal, "prefs": {"earliest": earliest, "latest": latest}}, hours_checked=False)
             assert bool(problem) == refused and (not refused or "earlier than the last end" in problem), (earliest, latest, problem)
+        for lab_from, lab_to, refused in (("14:00", "17:00", False), ("17:00", "14:00", True), ("14:00", "14:00", True),
+                                          ("14:00", "", False), ("", "17:00", False), ("soon", "", True)):
+            labs, problem = register._clean_goal({**goal, "prefs": {"lab_from": lab_from, "lab_to": lab_to}}, hours_checked=False)
+            assert bool(problem) == refused, (lab_from, lab_to, problem)
+        labs, _ = register._clean_goal({**goal, "prefs": {"lab_from": "14:00", "lab_to": "17:00"}}, hours_checked=False)
+        assert (labs["prefs"]["lab_from"], labs["prefs"]["lab_to"]) == ("14:00", "17:00"), "the page's lab times are kept"
+        view = register._goal_view(labs)["prefs"]
+        assert (view["lab_from"], view["lab_to"]) == ("14:00", "17:00") and register._goal_view({})["prefs"]["lab_from"] == ""
         sent = {**goal, "prefs": {"prefer_days": ["Sun", "Mon", "Tue"], "avoid_days": ["Mon"], "never_days": ["Tue"]}}
         kept, _ = register._clean_goal(sent, hours_checked=False)
         assert kept["prefs"]["prefer_days"] == ["Sun"], "sent around the page: a skipped day is not wanted too"
@@ -1103,3 +1111,63 @@ def test_the_courses_say_why_they_are_locked_and_a_course_of_yours_can_move_to_a
     assert "regLocked(d), chips" in script, "said above the filters"
     assert 'filter === "open" ? yours.filter((c) => otherOpen(c) > 0)' in script, "Open keeps a course of yours you can move"
     assert "(mine ? moves : fits).push([c, sec])" in script and 't("regMoveHere"' in script, "a free time offers moves too"
+
+
+def test_a_lab_that_is_a_class_of_its_own_is_taken_only_inside_the_lab_window():
+    """A course that is only a lab is a class you come to, so the times you set for labs (lab_from, lab_to) apply to
+    it: a section that starts before or ends after them is never offered, and the best week uses the one inside. The
+    lab part of a lecture course is not a class you come to, a lab you hold stays possible, and the goal refuses a
+    window that is empty."""
+    morning, inside, late = (sec("1", "[ 10:00_13:00 ] ح (و)", "عملي"), sec("2", "[ 14:00_17:00 ] ن (و)", "عملي"),
+                             sec("3", "[ 15:00_18:00 ] ث (و)", "عملي"))
+    window = rp.Prefs(lab_from=840, lab_to=1020)
+    assert [rp.allowed_by(window, s, skip_lab=False) for s in (morning, inside, late)] == [False, True, False]
+    assert rp.firm_reason(window, morning, False) == "its lab starts 10:00, before 14:00, the earliest you want a lab"
+    assert rp.firm_reason(window, late, False) == "its lab ends 18:00, after 17:00, the latest you want a lab"
+    assert rp.allowed_by(window, morning), "the lab part of a lecture course is not a class you come to"
+    assert rp.allowed_by(rp.Prefs(), morning, skip_lab=False), "no window, no rule"
+    assert rp.allowed_by(rp.Prefs(lab_from=840), inside, False) and not rp.allowed_by(rp.Prefs(lab_to=1000), inside, False)
+
+    lab_course = rp.Offer("0201526", "مختبر مخترع", 1.0, True, "", {"عملي": (morning, inside, late)})
+    combos = rp._combos(lab_course, False, prefs=window)
+    assert [tuple(s.number for s in c) for c in combos] == [("2",)]
+    kept = rp._combos(lab_course, False, keep=frozenset({("عملي", "1")}), prefs=window)
+    assert sorted(tuple(s.number for s in c) for c in kept) == [("1",), ("2",)], "a lab you hold stays possible"
+
+    lecture = offer("1000001", "مادة نظرية", sec("1", "[ 09:30_11:00 ] ح (و) ث (و)"))
+    wants = [{"code": "1000001", "name": "مادة نظرية", "must": True}, {"code": "0201526", "name": "مختبر مخترع", "must": True}]
+    best = rp.solve(rp.goal_from_dict({"wants": wants, "hours": [3, 18], "prefs": {"lab_from": "14:00", "lab_to": "17:00"}}),
+                    [lecture, lab_course]).best
+    assert best is not None and chosen(best)["مختبر مخترع"] == "2", chosen(best)
+    free = rp.solve(rp.goal_from_dict({"wants": wants, "hours": [3, 18]}), [lecture, lab_course]).best
+    assert free is not None and {p.name for p in free.picks} == {"مادة نظرية", "مختبر مخترع"}
+    narrow = rp.solve(rp.goal_from_dict({"wants": wants, "hours": [3, 18], "prefs": {"lab_from": "18:00", "lab_to": "19:00"}}),
+                      [lecture, lab_course]).best
+    assert narrow is None or "مختبر مخترع" not in {p.name for p in narrow.picks}, "no lab fits: it is not taken at another time"
+    assert not rp._combos(lab_course, False, prefs=rp.Prefs(lab_from=1080, lab_to=1140)), "the lab itself has no way left"
+
+    goal_data = {"wants": wants, "prefs": {"lab_from": "14:00", "lab_to": "17:00"}}
+    parsed = rp.goal_from_dict(goal_data).prefs
+    assert (parsed.lab_from, parsed.lab_to) == (840, 1020)
+    only_from = rp.goal_from_dict({"wants": wants, "prefs": {"lab_from": "9:30"}}).prefs
+    assert (only_from.lab_from, only_from.lab_to) == (570, None)
+    for bad in ({"lab_from": "17:00", "lab_to": "14:00"}, {"lab_from": "14:00", "lab_to": "14:00"}, {"lab_from": "soon"},
+                {"lab_to": "00:00"}):
+        try:
+            rp.goal_from_dict({"wants": wants, "prefs": bad})
+            raise AssertionError(bad)
+        except ValueError:
+            pass
+
+
+def test_when_no_lab_fits_its_times_letting_a_lab_go_outside_them_is_suggested():
+    from uninotifier.web import register
+    lab = lambda n, cell: sec(n, cell, "عملي")          # noqa: E731
+    two = [offer("1000001", "مادة نظرية", sec("1", "[ 09:30_11:00 ] ح (و) ث (و)")),
+           rp.Offer("0201526", "مختبر مخترع", 1.0, True, "", {"عملي": (lab("1", "[ 10:00_13:00 ] ن (و)"),)})]
+    goal = rp.goal_from_dict({"wants": [{"code": "1000001", "name": "a", "must": True}, {"code": "0201526", "name": "b", "must": True}],
+                              "hours": [4, 4], "prefs": {"lab_from": "14:00", "lab_to": "17:00"}})
+    snapshot = autoregister.Snapshot(two, [], [], [], rp.solve(goal, two), goal, [], [], (None, None))
+    found = register._suggestions(snapshot, goal)
+    assert [h["key"] for h in found if h["key"] == "labs"] == ["labs"], found
+    assert any(h["text"].startswith("If you put a lab outside the times you set, this works") for h in found), found

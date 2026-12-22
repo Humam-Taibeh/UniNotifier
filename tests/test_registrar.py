@@ -1780,7 +1780,10 @@ def test_every_rule_sentence_of_the_planner_is_said_in_arabic_on_the_arabic_app(
                   rp.Prefs(earliest=540, firm=("earliest",)), rp.Prefs(latest=900, firm=("latest",)),
                   rp.Prefs(free=(("Sun", 840, 900),))):
         said.add(rp.firm_reason(prefs, late if prefs.latest or prefs.free else early))
-    assert "" not in said and len(said) == 14, said
+    lab = lambda n, cell: rs.parse_section(["", n, cell, "room", "د. سامي", "عملي", "مفتوحة", "9"])   # noqa: E731
+    said |= {rp.firm_reason(rp.Prefs(lab_from=840), lab("4", "[ 10:00_13:00 ] ح (و)"), False),
+             rp.firm_reason(rp.Prefs(lab_to=1020), lab("5", "[ 15:00_18:00 ] ح (و)"), False)}
+    assert "" not in said and len(said) == 16, said
     import re
     from support import app_js
     script = app_js()
