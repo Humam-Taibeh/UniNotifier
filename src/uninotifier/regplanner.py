@@ -94,6 +94,8 @@ class Prefs:
     max_gap: int | None = None      # a wish: the longest wait between two classes of a day, in minutes
     avoid_teachers: tuple = ()      # a wish: sections these teachers give are taken only when nothing else fits
     firm: tuple = ()                # wishes made firm: any of earliest, latest, max_days, avoid_days, max_gap, avoid_teachers
+    lab_from: int | None = None     # FIRM: a lab you go to (a course that is only a lab) starts at or after this ...
+    lab_to: int | None = None       # ... and ends at or before this
 
 
 @dataclass
@@ -147,6 +149,12 @@ def goal_from_dict(data: dict) -> Goal:
             raise ValueError("a free time must end after it starts")
         free.append((item["day"], start, end))
     prefs.free = tuple(free)
+    prefs.lab_from = rs.parse_clock(p["lab_from"]) if p.get("lab_from") else None
+    prefs.lab_to = rs.parse_clock(p["lab_to"]) if p.get("lab_to") else None
+    if prefs.lab_to is not None and prefs.lab_to <= 0:
+        raise ValueError("the latest lab time must be after midnight")
+    if prefs.lab_from is not None and prefs.lab_to is not None and not prefs.lab_from < prefs.lab_to:
+        raise ValueError("labs must end after they start: the earliest lab time must be before the latest")
     gap = p.get("max_gap")
     if gap is None or gap == "":
         prefs.max_gap = None                        # let the app choose
@@ -270,7 +278,8 @@ def has_lecture(offer: Offer) -> bool:
 
 def firm_reason(prefs: Prefs, section: rs.Section, skip_lab: bool = True) -> str:
     """The firm rule of yours a section breaks, in words, or "": a day you never come, a time you keep free, and the
-    wishes you made firm (earliest, latest, a day you would rather skip). A lab you do not go to (`skip_lab`: its
+    wishes you made firm (earliest, latest, a day you would rather skip), and the times a lab you go to must fall in
+    (lab_from, lab_to: only a course that is only a lab). A lab you do not go to (`skip_lab`: its
     course has a lecture) keeps them all but one: a teacher you made a must to avoid, who still teaches and grades it.
     That teacher is matched by the whole name (the app offers names as the portal gives them), so a longer name that
     begins the same is another teacher and stays."""
@@ -290,6 +299,12 @@ def firm_reason(prefs: Prefs, section: rs.Section, skip_lab: bool = True) -> str
             return f"it starts {rs.clock(slot.start)}, before {rs.clock(prefs.earliest)}, a must of yours"
         if come and "latest" in firm and prefs.latest is not None and slot.end > prefs.latest:
             return f"it ends {rs.clock(slot.end)}, after {rs.clock(prefs.latest)}, a must of yours"
+        if come and rs.is_lab(section.activity):
+            if prefs.lab_from is not None and slot.start < prefs.lab_from:
+                return (f"its lab starts {rs.clock(slot.start)}, before {rs.clock(prefs.lab_from)}, "
+                        "the earliest you want a lab")
+            if prefs.lab_to is not None and slot.end > prefs.lab_to:
+                return f"its lab ends {rs.clock(slot.end)}, after {rs.clock(prefs.lab_to)}, the latest you want a lab"
         for d, start, end in prefs.free:
             if d in {x for x, _ in slot.days} and slot.start < end and start < slot.end:
                 return f"it takes {d} {rs.clock(start)}-{rs.clock(end)}, a time you keep free"

@@ -197,9 +197,9 @@ function regChips(key, p, noneLabel) {
     text: days[day] || day })));
 }
 
-function regTimeChips(p, key) {
+function regTimeChips(p, key, none) {
   /* A time as chips (the app chooses, or one every half hour): each easy to reach, none cut short. */
-  return h("div", { class: "chips reg-times" }, [["", t("regLetApp")], ...REG_TIMES.map((x) => [x, x])].map(([v, text]) =>
+  return h("div", { class: "chips reg-times" }, [["", none || t("regLetApp")], ...REG_TIMES.map((x) => [x, x])].map(([v, text]) =>
     h("button", { type: "button", class: "chip" + (v ? " num" : " app") + ((p[key] || "") === v ? " on" : ""), "aria-pressed": String((p[key] || "") === v),
       dir: v ? "ltr" : "auto", onClick: () => { p[key] = v; regRedraw(); }, text })));
 }
@@ -212,6 +212,8 @@ function regRules(g, d) {
   const rules = [g.pick_for_me ? t("regRuleAuto", { n: g.hours[1] })
     : t("regRuleMine", { n: g.hours[1], x: g.wants.map((w) => (w.must ? "★ " : "") + (known.get(w.code) || w.name || w.code)).join(", ") }),
     g.ask_first ? t("regRuleAsk") : t("regRuleGo")];
+  if (p.lab_from) rules.push(t("regRuleLabFrom", { x: p.lab_from }));
+  if (p.lab_to) rules.push(t("regRuleLabTo", { x: p.lab_to }));
   const wishes = [];
   if (p.prefer_days.length) wishes.push(t("regRulePrefer", { x: list(p.prefer_days) }));
   if (p.avoid_days.length) wishes.push(t("regRuleAvoid", { x: list(p.avoid_days) }));

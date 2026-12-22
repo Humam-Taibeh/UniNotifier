@@ -497,7 +497,7 @@ university's system (`regdriver.py` is the only place that does), so it is off u
 
 - **The goal** (`data/register_goal.json`; `python -m uninotifier.tools.register example` prints one): wanted
   courses best first (`must` for one that comes before everything), `exclude`, `hours` [least, most], `prefs`
-  (`earliest`, `latest`, `max_days`, `avoid_days`, `prefer_days`, `compact`), `substitutes` (off unless you say so), `mode` and `until`.
+  (`earliest`, `latest`, `max_days`, `avoid_days`, `prefer_days`, `compact`, `lab_from`, `lab_to`), `substitutes` (off unless you say so), `mode` and `until`.
   `fill` only adds around what you hold; `improve` may swap it for something better.
 - **Choosing** (`regplanner.py`, pure): a schedule never has a clash (every day counts, online or not), a closed or
   full section, a course the portal does not allow, or more hours than the page's maximum. Within that, in this order:
@@ -625,7 +625,8 @@ university's system (`regdriver.py` is the only place that does), so it is off u
   must never be tried again). It refuses to act on a search that hit its limit. It ends when the plan equals the ideal
   one (and holds at least one course), at `until` (8 hours when absent), after 5 errors in a row, when you disarm it
   or when `data/register_stop` exists. While it runs it holds the portal lock, so the bot's other portal looks wait.
-- **What must hold** (`93-register-rules.js`; `prefs`: `never_days`, `free` [{day, from, to}], `max_gap` minutes, 0 = no breaks,
+- **What must hold** (`93-register-rules.js`; `prefs`: `never_days`, `free` [{day, from, to}], `max_gap` minutes, 0 = no breaks, `lab_from` / `lab_to` (a lab you come to starts and ends inside them: always firm,
+  and only for a course that is only a lab, since the lab part of a lecture course is not a class you come to),
   `avoid_teachers`, `firm` of earliest, latest, max_days, avoid_days, max_gap, avoid_teachers): a firm rule removes a
   section before the search (`regplanner.allowed_by`; a section you hold is exempt, a lab you do not go to keeps them
   all but the teacher, a time kept free counts online classes; a teacher made a must leaves out every new section,

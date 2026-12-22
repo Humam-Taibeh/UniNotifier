@@ -4,6 +4,11 @@ What is new, in plain words, for the people who use UniNotifier. The bot shows t
 does not have yet when it tells its owner that a new version is ready (newest first; one entry is
 `## YYYY-MM-DD — Title`, then the text). The full list of changes is in [CHANGELOG.md](CHANGELOG.md).
 
+## 2026-12-22 — Labs at the times you want
+
+- Register for me can now keep your labs inside the hours you choose, for example only between 2 and 5. Set it in My
+  choices, under Times: *Labs not before* and *Labs end by*.
+
 ## 2026-12-16 — No false "the bot had stopped"
 
 - Now and then, right after the bot started, you could be told that it had stopped responding and was restarted,

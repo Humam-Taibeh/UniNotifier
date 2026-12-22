@@ -17,6 +17,8 @@ const REG_RULE_WORDS = [
   [/^it is on (\w{3}), a day you made a must to skip$/, "regFSkip", ["d"]],
   [/^it starts (\d+:\d{2}), before (\d+:\d{2}), a must of yours$/, "regFStart", ["x", "y"]],
   [/^it ends (\d+:\d{2}), after (\d+:\d{2}), a must of yours$/, "regFEnd", ["x", "y"]],
+  [/^its lab starts (\d+:\d{2}), before (\d+:\d{2}), the earliest you want a lab$/, "regFLabStart", ["x", "y"]],
+  [/^its lab ends (\d+:\d{2}), after (\d+:\d{2}), the latest you want a lab$/, "regFLabEnd", ["x", "y"]],
   [/^it takes (\w{3}) (\d+:\d{2})-(\d+:\d{2}), a time you keep free$/, "regFFree", ["d", "x", "y"]],
   [/^it is taught by (.+), a teacher you made a must to avoid$/, "regFTeacher", ["p"]],
   [/^(.+) is taken instead of a course you chose$/, "regVInstead", ["c"]],            // autoregister.bends (the yes card)
@@ -61,6 +63,12 @@ function regTimesClash(p) {
   /* The first start is not before the last end: no lecture fits. In minutes: a saved "9:30" is not after "12:30". */
   const minutes = (x) => { const [hh, mm] = String(x).split(":").map(Number); return hh * 60 + (mm || 0); };
   return !!(p.earliest && p.latest && minutes(p.earliest) >= minutes(p.latest));
+}
+
+function regLabsClash(p) {
+  /* The first lab time is not before the last: no lab fits (in minutes, as regTimesClash). */
+  const minutes = (x) => { const [hh, mm] = String(x).split(":").map(Number); return hh * 60 + (mm || 0); };
+  return !!(p.lab_from && p.lab_to && minutes(p.lab_from) >= minutes(p.lab_to));
 }
 
 function regHoursNote(d, n) {
@@ -149,7 +157,7 @@ function regRedraw() {
 }
 
 const REG_PREFS_EMPTY = { earliest: "", latest: "", max_days: null, style: "", avoid_days: [], prefer_days: [], never_days: [], free: [],
-  max_gap: null, avoid_teachers: [], firm: [] };
+  max_gap: null, avoid_teachers: [], firm: [], lab_from: "", lab_to: "" };
 
 function regGoalKey(g) {
   /* A goal as text, its missing choices filled in as the app's own: the same goal reads the same, however it was saved
@@ -215,6 +223,10 @@ function regPrefSpecs(d, g) {
       edit: () => [regTimeChips(p, "earliest"), clash()] },
     latest: { title: "regLast", info: "regLast", set: !!p.latest, warn: regTimesClash(p), value: p.latest ? time(p.latest) : mine,
       edit: () => [regTimeChips(p, "latest"), clash()] },
+    lab_from: { title: "regLabFrom", info: "regLabFrom", set: !!p.lab_from, warn: regLabsClash(p), value: p.lab_from ? time(p.lab_from) : t("regNoLimit"),
+      edit: () => [regTimeChips(p, "lab_from", t("regNoLimit")), regLabsClash(p) ? h("p", { class: "reg-waits", role: "status", dir: "auto", text: t("regLabsClash") }) : null] },
+    lab_to: { title: "regLabTo", info: "regLabTo", set: !!p.lab_to, warn: regLabsClash(p), value: p.lab_to ? time(p.lab_to) : t("regNoLimit"),
+      edit: () => [regTimeChips(p, "lab_to", t("regNoLimit")), regLabsClash(p) ? h("p", { class: "reg-waits", role: "status", dir: "auto", text: t("regLabsClash") }) : null] },
     free: { title: "regKeepFree", info: "regKeepFree", set: p.free.length > 0,
       value: p.free.length ? p.free.map((x) => `${days[x.day] || x.day} ${time(x.from + "–" + x.to)}`).join(sep) : t("regValNone"),
       edit: () => [regFreeTimes(p)] },
@@ -268,7 +280,7 @@ function regChoicesPage(d) {
         regStepper(hoursNow, 3, (d.hours_rule || {}).hard || 21, (v) => { g.hours = [Math.min(12, v), v]; }, t("regHoursTitle"), hours(hoursNow))),
       note ? h("div", { class: "row reg-hours-note" }, note) : null),
     group(t("regGroupDays"), null, ...["prefer_days", "avoid_days", "never_days", "max_days", "style"].map((k) => rowOf(k))),
-    group(t("regGroupTimes"), null, ...["earliest", "latest", "free", "max_gap"].map((k) => rowOf(k))),
+    group(t("regGroupTimes"), null, ...["earliest", "latest", "lab_from", "lab_to", "free", "max_gap"].map((k) => rowOf(k))),
     group(t("regGroupTeachers"), null, rowOf("teachers")),
     group(t("regMustTitle"), "regMustTitle",
       regFirmRow(p, ["earliest", "latest"], t("regFirmTimes"), "regFirmTimes"),
@@ -278,7 +290,7 @@ function regChoicesPage(d) {
     group(t("reg5Title"), "reg5Title", h("div", { class: "row reg-ask" },
       segmented(t("reg5Title"), [[true, t("regAsk")], [false, t("regGo")]], !!g.ask_first, (v) => { g.ask_first = v; regRedraw(); }))),
     h("div", { class: "reg-save" }, regFitLine(d, g), h("button", { type: "button", class: "btn primary",
-      disabled: !ok || !changed || !!reg.busy || null,
+      disabled: !ok || !changed || !!reg.busy || regLabsClash(p) || null,
       onClick: async () => {
         const a = await regAct({ action: "save", goal: g }, "save");
         regTake(a);
@@ -297,6 +309,7 @@ function regFitLine(d, g) {
   /* How many weeks fit the choices on the page right now, from the last look: asked again a moment after a change. */
   if (!d.look || !(d.look.catalog || []).length) return null;
   if (regTimesClash(g.prefs)) return h("p", { class: "reg-fit warn", role: "status", dir: "auto", text: t("regTimesClash") });
+  if (regLabsClash(g.prefs)) return h("p", { class: "reg-fit warn", role: "status", dir: "auto", text: t("regLabsClash") });
   const key = JSON.stringify(g);
   if (key !== reg.fitKey) {
     reg.fitKey = key;

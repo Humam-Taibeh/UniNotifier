@@ -29,7 +29,7 @@ OPTIONS = 5                         # weeks offered after a look, each as differ
 WAITING = 2                         # weeks offered beside them that wait for a full or closed section to open
 OTHER_BUDGET = 60_000               # nodes for each search of other weeks: a bonus that never keeps a look waiting long
 PREF_KEYS = ("earliest", "latest", "max_days", "avoid_days", "prefer_days", "style", "compact", "never_days", "free", "max_gap",
-             "avoid_teachers", "firm")
+             "avoid_teachers", "firm", "lab_from", "lab_to")
 MAX_FREE, MAX_TEACHERS = 6, 10
 HISTORY_SHOWN = 15
 CARRY_KEPT = 6 * 3600               # seconds: the week you were building stays through looks this long after it was made
@@ -56,7 +56,8 @@ def _goal_view(raw: dict) -> dict:
                       "max_days": prefs.get("max_days") or None, "style": prefs.get("style") if prefs.get("style") in ("few", "light") else "", "avoid_days": list(prefs.get("avoid_days") or []),
                       "prefer_days": list(prefs.get("prefer_days") or []), "never_days": list(prefs.get("never_days") or []),
                       "free": [f for f in prefs.get("free") or [] if isinstance(f, dict)], "max_gap": gap if isinstance(gap := prefs.get("max_gap"), int) and not isinstance(gap, bool) else None,
-                      "avoid_teachers": list(prefs.get("avoid_teachers") or []), "firm": list(prefs.get("firm") or [])}}
+                      "avoid_teachers": list(prefs.get("avoid_teachers") or []), "firm": list(prefs.get("firm") or []),
+                      "lab_from": str(prefs.get("lab_from") or ""), "lab_to": str(prefs.get("lab_to") or "")}}
 
 
 def candidates() -> list:
@@ -348,7 +349,7 @@ def _clean_goal(sent, hours_checked: bool = True) -> tuple:
             return None, "The end time is not a date and time."
         keep["until"] = until
     prefs = keep["prefs"]
-    for key in ("earliest", "latest"):
+    for key in ("earliest", "latest", "lab_from", "lab_to"):
         if prefs.get(key):
             try:
                 rs.parse_clock(prefs[key])
@@ -356,6 +357,8 @@ def _clean_goal(sent, hours_checked: bool = True) -> tuple:
                 return None, "Write times like 9:30."
     if prefs.get("earliest") and prefs.get("latest") and rs.parse_clock(prefs["earliest"]) >= rs.parse_clock(prefs["latest"]):
         return None, "Pick a first start earlier than the last end."     # no lecture fits in an empty window
+    if prefs.get("lab_from") and prefs.get("lab_to") and rs.parse_clock(prefs["lab_from"]) >= rs.parse_clock(prefs["lab_to"]):
+        return None, "Pick a first lab start earlier than the last lab end."
     try:
         rp.goal_from_dict(keep)
     except (ValueError, TypeError, KeyError) as e:
@@ -641,6 +644,9 @@ def _suggestions(snapshot: autoregister.Snapshot, goal: rp.Goal, short: bool = F
     if prefs.latest is not None:
         x = rs.clock(prefs.latest)
         tries.append(("latest", x, f"let a lecture end after {x}", replace(goal, prefs=replace(prefs, latest=None))))
+    if prefs.lab_from is not None or prefs.lab_to is not None:
+        tries.append(("labs", "", "put a lab outside the times you set",
+                      replace(goal, prefs=replace(prefs, lab_from=None, lab_to=None))))
     if prefs.max_days is not None:
         tries.append(("max_days", prefs.max_days, f"come more than {prefs.max_days} days",
                       replace(goal, prefs=replace(prefs, max_days=None))))

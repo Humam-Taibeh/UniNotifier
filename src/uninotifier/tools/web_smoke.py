@@ -1093,7 +1093,7 @@ def _walk_register(page, where: str, problems: list, shots: Path | None, name: s
         page.locator(".reg-tabs [role=radio]").nth(2).click()         # My choices
     page.wait_for_timeout(300)
     # every choice is a row saying what it is set to, in six groups, as Settings is (never a long stack of questions)
-    if page.locator(".reg-list-group").count() != 6 or page.locator(".reg-pref").count() != 11:
+    if page.locator(".reg-list-group").count() != 6 or page.locator(".reg-pref").count() != 13:
         problems.append(f"{where}: My choices is not one list of its groups and rows "
                         f"({page.locator('.reg-list-group').count()} groups, {page.locator('.reg-pref').count()} rows)")
     if not page.locator(".reg-save .btn.primary").is_disabled():      # nothing changed yet: nothing to save
@@ -1158,6 +1158,16 @@ def _walk_register(page, where: str, problems: list, shots: Path | None, name: s
     if cut:
         problems.append(f"{where}: {cut} time chips are cut short")
     done()
+    for key, at in (("lab_from", "14:00"), ("lab_to", "17:00")):          # labs only between two times: a firm rule, chips like the others
+        open_pref(key)
+        lab_chip = page.locator("#sheet .reg-times .chip", has_text=at)
+        lab_chip.click()
+        page.wait_for_timeout(200)
+        if lab_chip.get_attribute("aria-pressed") != "true":
+            problems.append(f"{where}: a lab time ({key}) does not stay chosen when tapped")
+        done()
+    if "14:00" not in page.locator(".reg-pref[data-pref=lab_from] .sub").inner_text():
+        problems.append(f"{where}: the labs row does not say the time chosen")
     page.locator(".reg-head .info-btn").first.click()                 # the (i) beside a group opens a short note
     page.wait_for_timeout(250)
     if not page.locator(".sheet .info-text").count():
@@ -1178,6 +1188,8 @@ def _walk_register(page, where: str, problems: list, shots: Path | None, name: s
         problems.append(f"{where}: No breaks was not saved as a longest wait of zero")
     if saved_prefs.get("earliest") != "09:00":
         problems.append(f"{where}: the first-lecture time was not saved")
+    if (saved_prefs.get("lab_from"), saved_prefs.get("lab_to")) != ("14:00", "17:00"):
+        problems.append(f"{where}: the lab times were not saved")
     # saving shows the options for these choices at once (worked out from the last look), never the course list
     if page.locator(".reg-tabs [role=radio]").nth(1).get_attribute("aria-checked") != "true" or not page.locator(".reg-option").count():
         problems.append(f"{where}: saving did not show the options for the choices in Schedule")
