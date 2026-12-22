@@ -829,6 +829,15 @@ def test_the_app_behaves_like_an_app_not_a_web_page():
     assert field and int(field.group(1)) >= 16, "the iPhone zooms into a text field under 16px"
 
 
+def test_a_file_name_or_a_link_in_an_update_wraps_instead_of_widening_the_page():
+    import re
+    # one unbroken word (a long file name, a link) used to stretch the whole screen sideways, so the page could be
+    # dragged to the right and the bottom bar sat off its place; the browser check draws such an update at phone width
+    css = app_css()
+    assert re.search(r"\.feed-top strong \{[^}]*min-width: 0[^}]*overflow-wrap: anywhere", css), "the title wraps"
+    assert re.search(r"\.feed-text \{[^}]*overflow-wrap: anywhere", css), "the text wraps"
+
+
 def test_a_notification_is_whole_or_cut_cleanly_at_a_word():
     """A phone notification carries the whole message the bot kept, as far as a push may carry (PAYLOAD_MAX bytes,
     under the 4096 a push service takes once encrypted); a longer one is cut at a word, ending in "…", never in the

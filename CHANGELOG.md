@@ -12,6 +12,9 @@ All notable changes to this project are documented here. The format follows
   go outside them. Always a must; a lab you hold can stay.
 
 ### Fixed
+- Updates with one long word in them, a file name or a link, stretched the whole screen sideways: the page could be
+  dragged to the right like a web page and the bottom bar sat off its place. The word now wraps inside its card, and
+  the browser check draws such an update on a phone, a laptop and a wide screen.
 - A check that ran in the first seconds after the bot had started took it for a stuck one, ended it and told you it
   had stopped responding: its lecture clock had not turned once yet. A new bot gets three minutes to do that.
 - Cambridge One stopped watching a class that was still running: after the automatic sign-in, Cambridge's redirect to
