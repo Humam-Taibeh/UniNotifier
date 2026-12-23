@@ -639,8 +639,8 @@ def _missing(goal: Goal, offers: list, chosen: set, taken: set, why=None) -> lis
         elif not offer.allowed:
             out.append(Missing(label, f"the portal does not allow it: {offer.reason or 'not allowed'}"))
         elif not offer.seen:
-            out.append(Missing(label, "its parts open inside its row on the portal, which the app does not open: "
-                                      "register it there yourself"))
+            out.append(Missing(label, "the portal did not show the sections of all its parts (the lecture and "
+                                      "the lab) this time: it is looked at again next time, or register it on the portal"))
         elif not offer.activities:
             out.append(Missing(label, "it has no sections yet"))
         elif not _combos(offer, ignore_closed=False, pin=goal.pins.get(offer.code)):

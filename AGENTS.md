@@ -12,7 +12,9 @@ feature, and `docs/REFERENCE.md` for how each part works. Open only the files yo
 - The pre-commit hook runs both plus gitleaks; the `commit-msg` hook refuses `Co-authored-by` lines. Never
   bypass hooks (`--no-verify`).
 - After changing the web app's pages (`src/uninotifier/web/static/`), run the browser check too (the offline suite
-  cannot start a browser): `.venv\Scripts\python.exe -m uninotifier.tools.web_smoke`.
+  cannot start a browser): `.venv\Scripts\python.exe -m uninotifier.tools.web_smoke`. After changing
+  `src/uninotifier/regdriver.py`, run the driver check too (a made-up registration page, no portal, nothing of yours):
+  `.venv\Scripts\python.exe -m uninotifier.tools.driver_smoke`.
 - After changing bot code, restart the bot: `Stop-ScheduledTask` then `Start-ScheduledTask UniNotifier_BotListener`.
   To keep it stopped for longer (maintenance), pause self-heal first, or the checks restart it and tell the owner:
   `.venv\Scripts\python.exe -m uninotifier.selfheal pause [minutes]` (ends by itself, or when the bot starts).

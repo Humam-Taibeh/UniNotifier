@@ -11,6 +11,10 @@ How the page works (read from the live page; each point cost a failed attempt on
     30 rows a page; the page holds 'Rows per page' as a select and a paginator
   - a course's sections open from an icon button in the last cell of its row; a course can show twice, one row being
     a note ('more than one activity') without the button
+  - a course with more than one activity has no such button: its row has a toggler that opens a small table under it,
+    one row for the main activity ('نشاط رئيسي', the lecture) and one for each sub activity ('نشاط فرعي', the lab), each
+    with its own sections button. The portal wants every activity registered. Asking for the sections of a part you
+    already hold can end in a server error (500) that leaves the page's spinner on for good: the page is opened again
   - a section is picked by clicking its row, then the 'choose section' button. The pick goes into the schedule table
     as 'not confirmed' (غير مثبتة): NOTHING is real until 'confirm the schedule' with the account password
   - dropping asks 'are you sure' once; it too stays unconfirmed until the schedule is confirmed
@@ -22,7 +26,7 @@ import logging
 import re
 import time
 
-from uninotifier import portal
+from uninotifier import failsafe, portal
 from uninotifier import regsections as rs
 
 log = logging.getLogger("uninotifier")
@@ -31,9 +35,13 @@ REGISTRATION_PATH = "/faces/ui/pages/student/registration/index.xhtml"
 CLOSED_SENTENCE = "غير مسموح التسجيل بهذه الفترة"
 START_TEXT = "ابدأ عملية التسجيل"
 SUCCESS = "تمت العملية بنجاح"
+CHOOSE = "اختيار الشعبة"
 COURSES = '[id="contents:coursesTable_data"]'
 SECTIONS = '[id="contents:sectionsTable_data"]'
 SCHEDULE = '[id="contents:toRegCourses_data"]'
+PART_MAIN, PART_SUB = "نشاط رئيسي", "نشاط فرعي"
+PARTS = (PART_MAIN, PART_SUB)
+PART_WAIT = 30                   # seconds a part's sections get to show before the page is called stuck
 REUSE = 600                      # seconds a page that showed the course list is trusted without opening it again
 START_WAIT = 90                  # seconds for the course list after 'start'; reloading meanwhile cancels the request
 ACTION_GAP = 3.0                 # seconds between two clicks that each ask the portal for something
@@ -48,11 +56,16 @@ _ROWS_JS = """(sel) => [...document.querySelectorAll(sel + ' tr')].map(tr => ({
     button: !!tr.querySelector(':scope > td:last-child button, :scope > td:last-child a')
 }))"""
 _LIMITS = re.compile(r"الحد الأدنى من الساعات\s*(\d+).*?الحد الأعلى من الساعات\s*(\d+)", re.S)
+SECTIONS_TITLE = "يرجى اختيار الشعبة المراد تسجيلها"
 _TOTAL = re.compile(r"مجموع\s*الساعات\s*(\d+(?:\.\d+)?)")
 
 
 class RegistrationRefused(Exception):
     """The portal said no, or the page was not what we expected. The message is safe to show (no password)."""
+
+
+class PartUnavailable(RegistrationRefused):
+    """A part of a course (its lecture or its lab) did not show its sections: the portal failed or did not answer."""
 
 
 class NotArmed(Exception):
@@ -74,6 +87,9 @@ class Driver:
         self.page, self.context, self.armed, self.guest = page, context, armed, guest
         self._last = 0.0
         self._ready_at = -1e9
+        self.incomplete: set = set()          # codes of courses with parts whose sections could not be read
+        self._failed: set = set()             # (code, part) the portal failed to show: not asked again by this driver
+        self._part_of: dict = {}              # (code, activity, section number) -> the part it was read from
 
     # ----------------------------------------------------------------- small helpers
 
@@ -205,11 +221,7 @@ class Driver:
     def courses(self) -> list:
         """Every course the page lists, over all its pages (the page size set to the largest first)."""
         page = self.page
-        try:
-            page.locator("select").filter(has_text="30").first.select_option("30")
-            time.sleep(4)
-        except Exception:
-            log.info("Registration: the rows-per-page choice did not take; reading the pages as they are")
+        self._big_pages()
         found, seen = [], set()
         for number in range(PAGES_MAX):
             for row in self._rows(COURSES):
@@ -253,12 +265,139 @@ class Driver:
                 self._turn(nxt)
         return False
 
-    def sections(self, code: str) -> list:
-        """The sections of a course, as read (an empty list when it has none or the row has no button)."""
-        if not self._open_sections(code):
-            return []
+    def _read_sections(self) -> list:
         found = [rs.parse_section(row["cells"]) for row in self._rows(SECTIONS)]
         return [s for s in found if s]
+
+    def sections(self, code: str, multi: bool = False) -> list:
+        """The sections of a course, as read (an empty list when it has none or the row has no button). `multi`: the
+        course has more than one activity (a lecture and a lab): the sections of each of its parts, from inside its
+        row. A part that cannot be read puts the course in `incomplete`: it is then never planned from half of it. The
+        first part that fails ends the reading (the page is opened again once): a part the portal fails on is not
+        asked twice in a look."""
+        if not multi:
+            return self._read_sections() if self._open_sections(code) else []
+        self.incomplete.discard(code)
+        found: list = []
+        for part in PARTS:
+            if (code, part) in self._failed:
+                self.incomplete.add(code)
+                return []
+            try:
+                if not self._open_part(code, part):
+                    if part == PART_MAIN:
+                        raise PartUnavailable("the course has no main activity in its row")
+                    continue                                          # no sub activity: a course with its main only
+                read = self._read_sections()
+            except Exception as e:                                    # the portal's silence, or a click that never landed
+                if not isinstance(e, PartUnavailable):
+                    failsafe.bug("register:part", "A part of a course could not be opened on the registration page", e,
+                                 "The course is left out of this look and tried again at the next one.")
+                log.info("Registration: %s of %s could not be read (%s)", part, code, type(e).__name__)
+                self._failed.add((code, part))
+                self.incomplete.add(code)
+                self._recover()
+                return []
+            for s in read:
+                self._part_of[(code, s.activity, s.number)] = part
+            found += read
+        return found
+
+    def _recover(self) -> None:
+        """A page whose spinner never went: open it again from the start (staged changes are lost, as with any reload).
+        When it does not come back the look ends here, with the reason, instead of reading empty pages."""
+        self.reset()
+        try:
+            self.page.goto(portal.SITE + REGISTRATION_PATH, wait_until="domcontentloaded", timeout=45000)
+            time.sleep(2)
+            state = self.open(fresh=True)
+        except Exception as e:
+            failsafe.bug("register:recover", "The registration page could not be opened again after a part failed", e,
+                         "The look stops; the next one starts from the beginning.")
+            raise RegistrationRefused(f"the registration page could not be opened again ({type(e).__name__})") from e
+        if state != "ready":
+            raise RegistrationRefused(f"the registration page did not come back ({state})")
+        self._big_pages()
+
+    def _big_pages(self) -> None:
+        """Show the most rows a page (the table keeps its own default after the page is opened again)."""
+        try:
+            self.page.locator("select").filter(has_text="30").first.select_option("30")
+            time.sleep(4)
+        except Exception:
+            log.info("Registration: the rows-per-page choice did not take; reading the pages as they are")
+
+    def _busy(self) -> bool:
+        try:
+            return bool(self.page.locator(".ui-dialog:visible .ajax-loader").count())
+        except Exception:
+            return False
+
+    def _title(self) -> str:
+        """The heading over the sections table ('please choose the section ... - ' and, in a second label, the
+        activity's name)."""
+        try:
+            # the portal writes the words and the activity's name in two labels inside one header
+            header = self.page.locator(".ui-datatable-header").filter(has_text=SECTIONS_TITLE).last
+            return " ".join(header.inner_text().split())
+        except Exception:
+            return ""
+
+    def _open_part(self, code: str, part: str) -> bool:
+        """Open the sections of one part (the main activity or a sub activity) of a course with more than one: open its
+        row (the toggler), press that part's button, wait until the sections table is that part's. False when the
+        row's table was read and has no such part; PartUnavailable when the course is not in the list or the portal
+        did not answer (never False for 'could not tell': a lab that failed to show is not 'no lab')."""
+        page = self.page
+        for start_over in (False, True):
+            if start_over:
+                self._first_page()
+            for _ in range(PAGES_MAX):
+                for index, row in enumerate(self._rows(COURSES)):
+                    course = rs.parse_course(row["cells"], row["button"])
+                    if course and course.code == code and course.multi_activity and not course.has_sections:
+                        return self._press_part(index, part)
+                nxt = page.locator(".ui-paginator-next").first
+                if not nxt.count() or "ui-state-disabled" in (nxt.get_attribute("class") or ""):
+                    break
+                self._pace()
+                self._turn(nxt)
+        raise PartUnavailable(f"course {code} was not found in the list")
+
+    def _press_part(self, index: int, part: str) -> bool:
+        page = self.page
+        rows = page.locator(f"{COURSES} tr")
+        toggler = rows.nth(index).locator(".ui-row-toggler").first
+        if not toggler.count():
+            raise PartUnavailable("the course's row has no toggler")
+        self._pace()
+        if (toggler.get_attribute("aria-expanded") or "") != "true":
+            toggler.click(timeout=15000)
+        table = rows.nth(index + 1).locator('[id$="crsActivitiesTable_data"]')
+        end = time.monotonic() + 10
+        while time.monotonic() < end and not table.count():
+            time.sleep(0.4)
+        if not table.count():
+            raise PartUnavailable("the course's row did not open")
+        inner = table.locator("tr").filter(has_text=part)
+        if not inner.count():
+            return False                                             # the table is read: it has no such part
+        if not inner.first.locator("button").count():
+            raise PartUnavailable(f"the {part} row has no sections button")
+        name = inner.first.locator("td").first.inner_text().strip()
+        self._pace()
+        inner.first.locator("button").first.click(timeout=15000)
+        end = time.monotonic() + PART_WAIT
+        began = time.monotonic() + 3
+        while time.monotonic() < began and not self._busy():          # the spinner shows at once when the portal heard us
+            time.sleep(0.2)
+        time.sleep(0.5)
+        while time.monotonic() < end:
+            # the heading ends with the part's name; a lecture's name is the start of its lab's, so only the end tells them apart
+            if not self._busy() and name and self._title().endswith(name):
+                return True
+            time.sleep(0.5)
+        raise PartUnavailable(f"the portal did not show the sections of '{name}' in {PART_WAIT} s")
 
     def schedule(self) -> list:
         """The schedule table: what you hold and what is staged, each with its state."""
@@ -266,18 +405,31 @@ class Driver:
 
     # ----------------------------------------------------------------- changing (armed only)
 
+    def _open_for_add(self, code: str, section: rs.Section) -> None:
+        """Open the sections table the section is in: the course's own button, or (a course with more than one
+        activity) the part it was read from, else the parts one by one until it is there."""
+        known = self._part_of.get((code, section.activity, section.number))
+        if known is None and self._open_sections(code):
+            return
+        for part in ([known] if known else []) + [p for p in PARTS if p != known]:
+            if self._open_part(code, part) and any(
+                    (p := rs.parse_section(r["cells"])) and p.number == section.number and p.activity == section.activity
+                    for r in self._rows(SECTIONS)):
+                self._part_of[(code, section.activity, section.number)] = part
+                return
+        raise RegistrationRefused(f"course {code} has no sections button")
+
     def add(self, code: str, section: rs.Section) -> list:
         """Stage one section of a course: open its sections, click its row, press 'choose'. Returns the schedule table."""
         self._need_armed()
-        if not self._open_sections(code):
-            raise RegistrationRefused(f"course {code} has no sections button")
+        self._open_for_add(code, section)
         self._pace()
         for index, row in enumerate(self._rows(SECTIONS)):                 # read right before the click: the rows may move
             parsed = rs.parse_section(row["cells"])
             if parsed and parsed.number == section.number and parsed.activity == section.activity:
                 self.page.locator(f"{SECTIONS} tr").nth(index).locator("td").first.click()
                 time.sleep(1.5)
-                self.page.get_by_role("button", name="اختيار الشعبة").first.click()
+                self.page.get_by_role("button", name=CHOOSE).first.click()
                 time.sleep(6)
                 say = self._messages()
                 after = self.schedule()

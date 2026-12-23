@@ -29,15 +29,22 @@ def lecture_and_lab(code, name, lectures, labs, hours=3.0):
 
 
 class PageWithTotal(FakePage):
-    """A page that also says the total of its schedule table, and lists some courses only as a note (the parts of
-    a course open inside its row, where the helper does not look)."""
+    """A page that also says the total of its schedule table, and lists some courses only as a note (the parts of a
+    course open inside its row). `stuck` names the ones whose parts the portal does not show this time."""
 
-    def __init__(self, *args, total=None, notes=(), **kw):
+    def __init__(self, *args, total=None, notes=(), stuck=(), **kw):
         super().__init__(*args, **kw)
-        self._total, self._notes = total, set(notes)
+        self._total, self._notes, self.incomplete = total, set(notes) | set(stuck), set()
+        self._stuck = set(stuck)
 
     def total(self):
         return self._total
+
+    def sections(self, code, multi=False):
+        if code in self._stuck:
+            self.incomplete.add(code)
+            return []
+        return super().sections(code)
 
     def courses(self):
         return [rs.CourseRow(o.code, o.name, o.hours, "k", "---" if o.allowed else o.reason, "g",
@@ -207,22 +214,90 @@ def test_a_course_that_would_pass_the_hours_says_so_with_the_numbers():
         restore(keep)
 
 
-def test_a_course_whose_parts_the_helper_cannot_open_is_said_so_and_not_called_empty():
+def test_a_course_whose_parts_the_portal_did_not_show_is_said_so_and_not_called_empty():
     keep = sandbox()
     try:
         hidden = lecture_and_lab("6000001", "Parts", [("1", "[ 09:30_11:00 ] ح (و) ث (و)", 5)], [("1", "[ 21:00_23:00 ] ن (و)", 5)])
         empty = offer("6000002", "Empty")
-        page = PageWithTotal([hidden, empty], notes=["6000001"])
+        page = PageWithTotal([hidden, empty], stuck=["6000001"])
         snap = autoregister.gather(page, rp.Goal([want("6000001", "Parts"), want("6000002", "Empty")], hours_min=3, hours_max=18))
         said = left_out(snap)
-        assert "inside its row" in said["Parts"] and "yourself" in said["Parts"], said
+        assert "did not show the sections of all its parts" in said["Parts"] and "no sections yet" not in said["Parts"], said
         assert "no sections yet" in said["Empty"] and "no sections yet" not in said["Parts"]
         assert snap.plan.best is None or all(p.code != "6000001" for p in snap.plan.best.picks)
         offers = {o.code: o for o in snap.offers}
         assert offers["6000001"].seen is False and offers["6000002"].seen is True
-        # a course that shows twice (a note and the real row) is read from the real row
-        both = PageWithTotal([hidden], notes=[])
-        assert autoregister.gather(both, rp.Goal([want("6000001", "Parts")], hours_min=3, hours_max=18)).plan.missing == []
+        # the same course read from inside its row (nothing stuck): planned with its lecture and its lab
+        both = PageWithTotal([hidden], notes=["6000001"])
+        read = autoregister.gather(both, rp.Goal([want("6000001", "Parts")], hours_min=3, hours_max=18))
+        assert read.plan.missing == [] and {o.code: o.seen for o in read.offers} == {"6000001": True}
+        assert sorted(s.activity for s in read.plan.best.picks[0].sections) == ["عملي", "نظري"]
+    finally:
+        restore(keep)
+
+
+def test_a_course_that_opens_inside_its_row_is_read_planned_and_staged_part_by_part():
+    """The lecture and the lab each have a button inside the course's row. Gather reads both, the plan takes a lecture
+    with the lab it names, and apply stages the lecture and then the lab, and confirms."""
+    keep = sandbox()
+    try:
+        course = lecture_and_lab("7000001", "Parts", [("1", "[ 15:30_17:00 ] ح (و) ث (و)", 8), ("2", "[ 08:00_09:30 ] ن (و) ر (و)", 12)],
+                                 [("1", "[ 20:00_22:00 ] خ (و)", 8), ("2", "[ 20:00_22:00 ] خ (و)", 12)])
+        g = rp.Goal([want("7000001", "Parts")], hours_min=3, hours_max=18)
+        page = PageWithTotal([course], notes=["7000001"])
+        snap = autoregister.gather(page, g)
+        assert snap.plan.best is not None and snap.plan.missing == []
+        assert {o.code: o.seen for o in snap.offers} == {"7000001": True}
+        assert autoregister.apply(page, snap, "pw") == "registered"
+        adds = [e for e in page.log if e[0] == "add"]
+        assert len(adds) == 2 and adds[0][2] == adds[1][2], "a lecture and the lab with its own number: %s" % adds
+        assert sorted(r.activity for r in page.rows) == ["عملي", "نظري"] and all(r.confirmed for r in page.rows)
+        # a page that does not show the parts this time: the course is never half-planned, and says so
+        stuck = PageWithTotal([course], stuck=["7000001"])
+        again = autoregister.gather(stuck, g)
+        assert again.plan.best is None or all(p.code != "7000001" for p in again.plan.best.picks)
+        assert "did not show the sections of all its parts" in left_out(again)["Parts"]
+        assert autoregister.apply(stuck, again, "pw") == "nothing" and not [e for e in stuck.log if e[0] == "add"]
+    finally:
+        restore(keep)
+
+
+def test_the_driver_check_uses_the_drivers_own_words_and_changes_nothing_real():
+    """tools/driver_smoke.py (a browser, so not run here) copies the portal's labels from regdriver instead of
+    repeating them, and never opens the portal: its page is built from its own text."""
+    from pathlib import Path
+    from uninotifier import regdriver
+    from uninotifier.tools import driver_smoke
+    source = Path(driver_smoke.__file__).read_text(encoding="utf-8")
+    assert regdriver.CHOOSE not in source and regdriver.SECTIONS_TITLE not in source
+    page = driver_smoke._page()
+    assert regdriver.CHOOSE in page and regdriver.SECTIONS_TITLE in page and "__CHOOSE__" not in page and "__TITLE__" not in page
+    assert "http://" not in page and "https://" not in page and "portal.zuj" not in source
+    assert regdriver.PARTS == ("نشاط رئيسي", "نشاط فرعي")
+
+
+def test_a_course_with_parts_that_a_look_did_not_read_is_never_called_empty_later():
+    """A look reads the courses you want. A course that opens inside its row and was not asked for stays 'not read':
+    when you add it to your choices afterwards the saved look must not say it has no sections."""
+    from uninotifier.web import register
+    keep = sandbox()
+    try:
+        far = lecture_and_lab("7100001", "Far", [("1", "[ 09:30_11:00 ] ح (و) ث (و)", 5)], [("1", "[ 21:00_23:00 ] ن (و)", 5)])
+        near = offer("7100002", "Near", sec("1", "[ 12:30_14:00 ] ح (و) ث (و)"))
+        page = PageWithTotal([far, near], notes=["7100001"])
+        g = rp.Goal([want("7100002", "Near")], hours_min=3, hours_max=18)
+        snap = autoregister.gather(page, g)
+        saved = {c["code"]: c for c in register._courses_of(snap)}
+        assert saved["7100001"]["unreadable"] is True and saved["7100001"]["has_sections"] is False
+        assert saved["7100002"]["unreadable"] is False and saved["7100002"]["has_sections"] is True
+        later = rp.Goal([want("7100001", "Far")], hours_min=3, hours_max=18)
+        again = register._from_look({"catalog": regsim.catalog_to_dict(snap.offers), "courses": list(saved.values()),
+                                     "rows": [], "limits": [None, 18]}, later)
+        said = {m.want: m.reason for m in again.plan.missing}
+        assert "did not show the sections of all its parts" in said["Far"] and "no sections yet" not in said["Far"], said
+        read = autoregister.gather(page, later)                       # asked for: read from inside its row
+        saved = {c["code"]: c for c in register._courses_of(read)}
+        assert saved["7100001"]["unreadable"] is False and saved["7100001"]["has_sections"] is True
     finally:
         restore(keep)
 
@@ -232,13 +307,13 @@ def test_a_look_kept_on_disk_remembers_which_course_could_not_be_opened():
     keep = sandbox()
     try:
         hidden = lecture_and_lab("6000001", "Parts", [("1", "[ 09:30_11:00 ] ح (و) ث (و)", 5)], [("1", "[ 21:00_23:00 ] ن (و)", 5)])
-        page = PageWithTotal([hidden, offer("6000002", "Empty")], notes=["6000001"])
+        page = PageWithTotal([hidden, offer("6000002", "Empty")], stuck=["6000001"])
         g = rp.Goal([want("6000001", "Parts"), want("6000002", "Empty")], hours_min=3, hours_max=18)
         snap = autoregister.gather(page, g)
         saved = register._courses_of(snap)
         again = register._from_look({"catalog": [], "courses": saved, "rows": [], "limits": [None, 18]}, g)
         said = {m.want: m.reason for m in again.plan.missing}
-        assert "inside its row" in said["Parts"] and "no sections yet" in said["Empty"], said
+        assert "did not show the sections of all its parts" in said["Parts"] and "no sections yet" in said["Empty"], said
     finally:
         restore(keep)
 

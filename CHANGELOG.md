@@ -12,6 +12,13 @@ All notable changes to this project are documented here. The format follows
   go outside them. Always a must; a lab you hold can stay.
 
 ### Fixed
+- Register for me now reads, plans and stages a course with more than one activity (a lecture and a lab, for example
+  Large Language Models or Machine Learning Applications). The portal gives such a course no sections button: its row has
+  a toggler that opens a small table, with a button for the lecture and one for each lab. The helper opens the row,
+  reads each part's sections, and stages the lecture and then the lab it goes with. A part the portal fails to show (its
+  spinner never ends, or the table does not change) is never half-planned: the course is marked "not shown this time",
+  the page is opened again, and the next look tries again. `tools/driver_smoke` runs the driver against a made-up copy
+  of that page in a real browser.
 - Register for me read a lecture whose course has a lab as closed: the portal answers such a lecture with "register one
   of these lab sections" where a plain lecture says "open", so the course came out as "every section is closed or full"
   with seats left. It is a lecture you can take while its seats say so, in the app and in a look kept on disk.
