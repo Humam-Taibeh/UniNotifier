@@ -4,6 +4,12 @@ What is new, in plain words, for the people who use UniNotifier. The bot shows t
 does not have yet when it tells its owner that a new version is ready (newest first; one entry is
 `## YYYY-MM-DD — Title`, then the text). The full list of changes is in [CHANGELOG.md](CHANGELOG.md).
 
+## 2026-12-23 — Online labs are no longer shown as classes in person
+
+- Some labs are held in the university's virtual hall, with a made-up time such as 9 PM. They were drawn as lectures
+  on campus. Now they are listed apart as activities with no fixed time, a day with nothing else is a remote day, and
+  the lab no longer makes its course count fewer allowed absences.
+
 ## 2026-12-22 — Updates stay inside the screen
 
 - An update with a long file name or a link no longer makes the screen wider than the phone, so the page does not

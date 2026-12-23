@@ -56,9 +56,9 @@ def slots_from_rows(rows: list[dict]) -> list[dict]:
     slots = []
     for row in rows:
         for slot in schedule.parse_codes(row.get("time", "")):
-            slots.append({**slot, "code": row.get("code", ""), "course_ar": row.get("name", ""),
-                          "section": row.get("section", ""), "activity": row.get("activity", ""),
-                          "room": row.get("room", "")})
+            slots.append(_held({**slot, "code": row.get("code", ""), "course_ar": row.get("name", ""),
+                                "section": row.get("section", ""), "activity": row.get("activity", ""),
+                                "room": row.get("room", "")}))
     return slots
 
 
@@ -70,12 +70,25 @@ def unreadable(rows: list[dict]) -> list[dict]:
             or len(schedule.parse_codes(row["time"])) != row["time"].count("(")]
 
 
+def _held(slot):
+    """The slot as it is held (schedule.held_mode): a virtual-hall lab written "in person" is an activity. Every slot
+    of the virtual hall that is not a live lecture is marked "virtual": its time is a placeholder. Also applied to a
+    table an older version kept. Idempotent."""
+    if isinstance(slot, dict) and schedule.virtual_room(slot.get("room")) and slot.get("mode") != "Online":
+        return {**slot, "mode": "Activity", "virtual": True}
+    return slot
+
+
 def load() -> dict:
     try:
         cache = json.loads(CACHE_FILE.read_text(encoding="utf-8"))
-        return cache if isinstance(cache, dict) else {}
     except (OSError, ValueError):
         return {}
+    if not isinstance(cache, dict):
+        return {}
+    if isinstance(cache.get("slots"), list):
+        cache["slots"] = [_held(slot) for slot in cache["slots"]]
+    return cache
 
 
 def known(now: float | None = None) -> bool:

@@ -37,7 +37,7 @@ PNG_FILE = OUT_DIR / "Weekly_Schedule.png"
 PDF_FILE = OUT_DIR / "Weekly_Academic_Schedule.pdf"
 SIGNATURE_FILE = OUT_DIR / "drawn.json"         # what the files on disk were drawn from (signature())
 LOGO_FILE = paths.ASSETS / "logo.png"
-DESIGN = 1                                      # raise it when the look changes: every picture is drawn again
+DESIGN = 2                                     # raise it when the look changes: every picture is drawn again
 _drawing = threading.Lock()
 
 WEEK = ("sat", "sun", "mon", "tue", "wed", "thu", "fri")      # the week as it runs here: a Saturday lab comes first
@@ -62,9 +62,12 @@ def layout(schedule: dict) -> dict:
     """{"days": the days that have a class, in week order,
         "rows": [{"start", "end", "cells": {day: [lecture, ...]}} or {"break": (start, end)}]}.
     A row is one start–end pair, so a lab with its own hours gets its own row and nothing
-    is ever squeezed into a time it does not have."""
-    per_day = {day: list(lectures) for day, lectures in (schedule.get("days") or {}).items() if lectures}
-    days = [day for day in WEEK if day in per_day]
+    is ever squeezed into a time it does not have. "virtual": the labs held in the portal's virtual hall (flagged by
+    autoschedule): their time is a placeholder, so they get no row, and are listed apart."""
+    every = {day: list(lectures) for day, lectures in (schedule.get("days") or {}).items() if lectures}
+    per_day = {day: [lec for lec in lectures if not lec.get("virtual")] for day, lectures in every.items()}
+    virtual = [{**lec, "day": day} for day in WEEK for lec in every.get(day, []) if lec.get("virtual")]
+    days = [day for day in WEEK if day in every]            # a day with only a virtual lab is a column too: a remote day
     times = sorted({(lec["start"], lec["end"]) for day in days for lec in per_day[day]},
                    key=lambda t: (_minutes(t[0]), _minutes(t[1])))
     rows, last_end = [], None
@@ -75,7 +78,7 @@ def layout(schedule: dict) -> dict:
                      "cells": {day: [lec for lec in per_day[day] if (lec["start"], lec["end"]) == (start, end)]
                                for day in days}})
         last_end = end if last_end is None or _minutes(end) > _minutes(last_end) else last_end
-    return {"days": days, "rows": rows}
+    return {"days": days, "rows": rows, "virtual": virtual}
 
 
 def on_campus(schedule: dict, day: str) -> bool:
@@ -169,6 +172,10 @@ body{width:__WIDTH__px;font-family:"Segoe UI Variable Text","Segoe UI",system-ui
 .break .time{padding-top:17px;padding-bottom:17px}
 .break .gap{grid-column:2/-1;display:flex;align-items:center;padding-left:36px;font-size:10.5px;letter-spacing:.3em;
   color:#8a8f8a;text-transform:uppercase}
+.virtual{padding:26px 46px 34px;border-bottom:1px solid #e6e4dc}
+.virtual .cap{font-size:11px;letter-spacing:.3em;color:#8a8f8a;text-transform:uppercase;margin-bottom:16px}
+.virtual .list{display:flex;flex-wrap:wrap;gap:14px}
+.virtual .list .card{flex:0 0 231px}
 .foot{background:#0f5f37;color:#fff;padding:62px 46px 70px;display:flex;align-items:baseline;gap:40px;
   justify-content:space-between;font-size:14.5px;font-weight:600;flex-wrap:wrap}
 .foot .cap{font-size:10.5px;letter-spacing:.26em;font-weight:400;opacity:.8;margin-right:11px;text-transform:uppercase}
@@ -212,6 +219,15 @@ def _row(row: dict, days: list[str]) -> str:
             f'{cells}</div>')
 
 
+def _virtual_block(lectures: list[dict]) -> str:
+    """The labs without a time of their own: a card each, under the week."""
+    if not lectures:
+        return ""
+    cards = "".join(_card({**lec, "place": f"{DAY_NAMES[lec['day']]} · {DEFAULT_PLACE['Activity']}"}) for lec in lectures)
+    return ('<div class="virtual"><div class="cap mono">Virtual hall — no fixed time</div>'
+            f'<div class="list">{cards}</div></div>')
+
+
 def page_width(day_count: int) -> int:
     return TIME_COLUMN + DAY_COLUMN * max(day_count, 3)
 
@@ -246,6 +262,7 @@ def build_html(schedule: dict, hours: dict | None = None, issued: date | None = 
                           f'{"On campus" if on_campus(schedule, day) else "Remote"}</div></div>' for day in days)
         body = (f'<div class="row days"><div class="t mono">Time</div>{columns}</div>'
                 + "".join(_row(row, days) for row in plan["rows"]))
+    body += _virtual_block(plan["virtual"])
     campus = [DAY_NAMES[day] for day in days if on_campus(schedule, day)]
     remote = [DAY_NAMES[day] for day in days if not on_campus(schedule, day)]
     foot = ('<div class="foot">'

@@ -263,6 +263,12 @@ tells you what it found — the online lectures, and how many days are in person
 on the first look and whenever the timetable changed, with the drawn timetable under the
 message (see *Class schedule* below).
 
+A section whose only room is `60` (the portal's virtual hall, "قاعة وهمية"; `60-م9104` has a real room too) is not held
+on campus whatever its day letter says: such a lab shows a placeholder time (a Monday lab at 21:00), so it is read as an
+activity (`schedule.held_mode`, marked `virtual`) — no campus day, no lecture alert, no check-in; the drawn timetable
+lists it under the week without a time row. A live Teams lecture (ك) in that room stays online. A table kept by an
+older version is read the same way when it is loaded, without a new look at the portal.
+
 The table keeps every day the portal lists, a Saturday lab included: the timetable shows them.
 For the check-in only the university days count — Sunday to Wednesday (`reminders.CAMPUS_DAYS`). A student's
 courses are split over them: Sunday + Tuesday, Monday + Wednesday, or all four, each course on
