@@ -4,11 +4,17 @@ What is new, in plain words, for the people who use UniNotifier. The bot shows t
 does not have yet when it tells its owner that a new version is ready (newest first; one entry is
 `## YYYY-MM-DD — Title`, then the text). The full list of changes is in [CHANGELOG.md](CHANGELOG.md).
 
+## 2026-12-23 — Register for me handles courses made of a lecture and a lab
+
+- Courses that open their lecture and their lab inside their row on the portal (such as Large Language Models) are now
+  read, planned and registered by the app, the lecture together with the lab it goes with. You no longer need to open
+  the portal for them. If the portal does not show their sections one time, the app says so and tries again next look.
+
 ## 2026-12-23 — Register for me says the real reason
 
 - A course made of a lecture and a lab is no longer called closed when it has seats. When a course is left out, the page
   now says why: the hours it would pass, or the two rules of yours that cannot both be kept (for example "ends by 3:30"
-  and "at most 3 days"). A course whose parts only open inside its row on the portal says to register it there.
+  and "at most 3 days"). A course whose parts the portal did not show says so.
 
 ## 2026-12-23 — Online labs are no longer shown as classes in person
 

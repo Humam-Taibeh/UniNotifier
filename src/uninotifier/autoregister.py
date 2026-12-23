@@ -149,17 +149,17 @@ class Snapshot:
     counted: float | None = None                 # the hours the page itself adds up under its schedule table
 
 
-def _offer(row: rs.CourseRow, sections: list) -> rp.Offer:
+def _offer(row: rs.CourseRow, sections: list, seen: bool = True) -> rp.Offer:
     activities: dict = {}
     for section in sections:
         activities.setdefault(section.activity or "-", []).append(section)
     return rp.Offer(row.code, row.name, row.hours, row.allowed, "" if row.allowed else row.status,
-                    {k: tuple(v) for k, v in activities.items()}, not unreadable(row))
+                    {k: tuple(v) for k, v in activities.items()}, seen)
 
 
-def unreadable(row: rs.CourseRow) -> bool:
+def opens_inside(row: rs.CourseRow) -> bool:
     """A course the list shows only as a note ('more than one activity') with no sections button: the portal opens its
-    parts inside its row, which the helper does not open. Its sections are not read, and it is not 'empty'."""
+    parts inside its row (the lecture and the lab each have their own button there)."""
     return row.multi_activity and not row.has_sections
 
 
@@ -311,7 +311,14 @@ def gather(driver, goal: rp.Goal, deep: bool = False, keep: int = 5, explain: bo
 
     def offer_of(row: rs.CourseRow) -> rp.Offer:
         if row.code not in read:
-            read[row.code] = _offer(row, driver.sections(row.code) if row.has_sections else [])
+            if row.has_sections:
+                read[row.code] = _offer(row, driver.sections(row.code))
+            elif opens_inside(row):                        # each part is read from inside its row; half a course is none
+                found = driver.sections(row.code, multi=True)
+                stuck = row.code in getattr(driver, "incomplete", ())
+                read[row.code] = _offer(row, [] if stuck else found, not stuck)
+            else:
+                read[row.code] = _offer(row, [])
         return read[row.code]
 
     for want in goal.wants:
@@ -324,7 +331,7 @@ def gather(driver, goal: rp.Goal, deep: bool = False, keep: int = 5, explain: bo
                                         or rp.same_course(r.code, r.name, row.code, row.name) for r in rows):
             offer_of(row)
     if deep:
-        for row in [c for c in courses if c.allowed and c.has_sections and not c.done and not c.taken][:DEEP_MAX]:
+        for row in [c for c in courses if c.allowed and (c.has_sections or opens_inside(c)) and not c.done and not c.taken][:DEEP_MAX]:
             offer_of(row)
     offers = list(read.values())
     _learn_ties(rows, offers, aliases)
@@ -335,7 +342,7 @@ def gather(driver, goal: rp.Goal, deep: bool = False, keep: int = 5, explain: bo
     must_codes = {o.code for o in offers if any(w.must and rp._match(o, w) for w in goal.wants)}
     enough = best is not None and best.hours >= goal.hours_min and must_codes <= {p.code for p in best.picks}
     if goal.substitutes and not enough:
-        extra = [c for c in courses if c.allowed and c.has_sections and c.code not in read and not c.done and not c.taken
+        extra = [c for c in courses if c.allowed and (c.has_sections or opens_inside(c)) and c.code not in read and not c.done and not c.taken
                  and not rp._is_excluded(goal, c.code, c.name)][:rp.SUBSTITUTES_TRIED]
         for row in extra:
             offer_of(row)

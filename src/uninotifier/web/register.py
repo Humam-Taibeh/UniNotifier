@@ -717,9 +717,14 @@ def _choices(snapshot: autoregister.Snapshot, waiting: bool = False) -> dict:
 
 def _courses_of(snapshot: autoregister.Snapshot) -> list:
     """The courses of the portal's list as a look keeps them."""
+    read = {o.code: o for o in snapshot.offers}
     return [{"code": c.code, "name": c.name, "hours": c.hours, "college": c.college, "allowed": c.allowed,
              "reason": "" if c.allowed else _words(c.status), "done": c.done, "taken": c.taken,
-             "has_sections": c.has_sections, "unreadable": autoregister.unreadable(c)} for c in snapshot.courses]
+             # a course that opens its parts inside its row has sections once they were read; "unreadable" is such a
+             # course whose parts were not read (not asked in this look, or the portal did not show them)
+             "has_sections": c.has_sections or bool(read.get(c.code) and read[c.code].activities),
+             "unreadable": autoregister.opens_inside(c) and not (read.get(c.code) and read[c.code].activities)}
+            for c in snapshot.courses]
 
 
 def _from_look(look: dict, goal: rp.Goal) -> autoregister.Snapshot:

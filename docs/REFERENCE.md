@@ -716,9 +716,15 @@ university's system (`regdriver.py` is the only place that does), so it is off u
   each cycle only to be refused. A lecture that names the sections of its other part ("lab - Section : 1", or several)
   is taken only with one of them (`Section.parts`, `regplanner._paired`); a section you already hold stays possible
   whatever its lecture names.
-- **A course shown only as a note** ('more than one activity', no sections button) is `Offer.seen = False` (kept in a
-  saved look as `unreadable`): the missing list in Choices says to register it on the portal, not that it has no
-  sections. The Courses sheet still says "No sections yet" for it (a known gap).
+- **A course with more than one activity** ('more than one activity', no sections button in its row) is read from
+  inside its row (`regdriver._open_part`): the toggler opens a small table with one row for the main activity (the
+  lecture) and one for each sub activity (the lab), each with its own button; the heading over the sections table must
+  end with that part's name before the sections are read. Staging goes the same way, the lecture and then its lab
+  (`Driver._open_for_add`, which remembers which part a section was read from). A part that does not show (the portal's
+  server error leaves the spinner on, or the table never changes) puts the course in `Driver.incomplete`: it is never
+  planned from half of it (`Offer.seen = False`, kept in a saved look as `unreadable`), the page is opened again, and
+  the missing list says the portal did not show its sections this time. `tools/driver_smoke` runs all of this against a
+  made-up copy of the page in a real browser; run it after a change to `regdriver.py`.
 - **Why a course is left out** (`regplanner._why_left_out`): the hours when it would pass them (fill mode), else the firm
   rules it fits without, each loosened alone with the course the only one wanted (a quick look of `EXPLAIN_BUDGET`
   nodes, the first `EXPLAINED` courses only; a quick look that runs out of nodes gives no verdict); else the old
@@ -1485,7 +1491,7 @@ UniNotifier/
 │   ├── envcheck.py, doctor.py                             the settings checked before a run; the setup check
 │   ├── zuj_auth.py, mfa.py, notifier.py, paths.py                      sign-in, keeping messages for the app, where files live
 │   └── tools/                login_refresh · record_pages · readme_shots · register · resend_post ·
-│                             migrate_archive · tidy_archive · web_smoke   (python -m uninotifier.tools.<name>)
+│                             migrate_archive · tidy_archive · web_smoke · driver_smoke   (python -m uninotifier.tools.<name>)
 ├── install.bat               the double-click installer (runs scripts/install.ps1)
 ├── backup_usb.bat            double-click: copies the whole project to a USB drive (runs scripts/backup_usb.ps1)
 ├── scripts/                  install.ps1 · backup_usb.ps1 · setup_tasks.ps1 · remove_tasks.ps1 · windows_recovery.ps1
