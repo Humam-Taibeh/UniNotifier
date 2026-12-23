@@ -263,6 +263,9 @@ def _walk_read_more(page, where: str, problems: list, shots: Path | None, name: 
     """Updates: a long text is cut at four lines with Read more; opened it shows everything and Show less folds it back;
     a short text has no such button."""
     page.wait_for_timeout(400)
+    wide = page.evaluate("document.documentElement.scrollWidth - window.innerWidth")
+    if wide > 1:                                  # a long file name or link in an update used to widen the whole page
+        problems.append(f"{where}: updates with an unbroken long word are {wide}px wider than the screen")
     cards = page.locator(".feed", has_text="A long notice")
     button = cards.locator(".feed-more")
     if not button.is_visible():
@@ -1455,6 +1458,11 @@ def _home() -> Path:
         {"id": "4", "at": now - 1200, "kind": "other", "title": "Your schedule is already the best one possible",
          "text": "\n".join(["18 hours, on campus Sun, Mon", "", "| Time | Sun | Mon |", "|---|---|---|",
                             "| 9:30-11:00 | علم البيانات والذكاء الاصطناعي | X |", "| 11:00-12:30 | X | تراكيب البيانات (online) |"]),
+         "url": None},
+        # one unbroken word, as a file name or a link is: it must wrap inside its card, never widen the page
+        {"id": "5", "at": now - 1500, "kind": "moodle",
+         "title": "New file: Lecture_9_Introduction_to_Pharmacology_Final_Version_Revised_2026_Section_Two.pdf",
+         "text": "https://moodle.example.invalid/pluginfile.php/123456/mod_resource/content/2/Lecture_9_Introduction_to_Pharmacology_Final.pdf",
          "url": None}]),
         encoding="utf-8")
     return home

@@ -4,6 +4,11 @@ What is new, in plain words, for the people who use UniNotifier. The bot shows t
 does not have yet when it tells its owner that a new version is ready (newest first; one entry is
 `## YYYY-MM-DD — Title`, then the text). The full list of changes is in [CHANGELOG.md](CHANGELOG.md).
 
+## 2026-12-22 — Updates stay inside the screen
+
+- An update with a long file name or a link no longer makes the screen wider than the phone, so the page does not
+  slide sideways and the bottom bar stays in its place.
+
 ## 2026-12-22 — Labs at the times you want
 
 - Register for me can now keep your labs inside the hours you choose, for example only between 2 and 5. Set it in My
