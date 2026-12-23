@@ -715,6 +715,13 @@ def _choices(snapshot: autoregister.Snapshot, waiting: bool = False) -> dict:
             "missing": [{"want": m.want, "reason": _words(m.reason)} for m in snapshot.plan.missing if m.want not in have]}
 
 
+def _courses_of(snapshot: autoregister.Snapshot) -> list:
+    """The courses of the portal's list as a look keeps them."""
+    return [{"code": c.code, "name": c.name, "hours": c.hours, "college": c.college, "allowed": c.allowed,
+             "reason": "" if c.allowed else _words(c.status), "done": c.done, "taken": c.taken,
+             "has_sections": c.has_sections, "unreadable": autoregister.unreadable(c)} for c in snapshot.courses]
+
+
 def _from_look(look: dict, goal: rp.Goal) -> autoregister.Snapshot:
     """The look's snapshot made again with other choices, from what it read (nothing is asked of the portal): the
     goal within the portal's hours, as autoregister.gather does. A course the look listed with no sections (the
@@ -727,15 +734,20 @@ def _from_look(look: dict, goal: rp.Goal) -> autoregister.Snapshot:
         if code and not c.get("has_sections") and code not in codes:
             codes.add(code)
             offers.append(rp.Offer(code, str(c.get("name", "")), float(c.get("hours") or 0), bool(c.get("allowed")),
-                                   "" if c.get("allowed") else str(c.get("reason", ""))))
+                                   "" if c.get("allowed") else str(c.get("reason", "")), seen=not c.get("unreadable")))
     rows = [_row_from_dict(r) for r in look.get("rows") or [] if isinstance(r, dict)]
     held, locked = autoregister._split_held(rows, offers, autoregister._read(autoregister.ALIASES_FILE))
     least, most = (list(look.get("limits") or []) + [None, None])[:2]
     if most is not None:
         goal = replace(goal, hours_max=min(goal.hours_max, float(most)))
         goal = replace(goal, hours_min=min(goal.hours_min, goal.hours_max))
-    plan = rp.solve(replace(goal, substitutes=False), offers, held, keep=autoregister.PLAN_KEEP, locked=locked)
-    return autoregister.Snapshot(offers, rows, held, locked, plan, goal, [], [], (least, most))
+    counted = look.get("counted")
+    counted = float(counted) if isinstance(counted, (int, float)) and not isinstance(counted, bool) else None
+    mine = sum(p.hours for p in held + locked)
+    goal = replace(goal, portal_extra=autoregister.extra_hours(counted, mine))      # said in words: the look's limits already took it off
+    plan = rp.solve(replace(goal, substitutes=False), offers, held, keep=autoregister.PLAN_KEEP, locked=locked, explain=True)
+    notes = autoregister.total_note(counted, mine)
+    return autoregister.Snapshot(offers, rows, held, locked, plan, goal, notes, [], (least, most), counted)
 
 
 def _replan() -> None:
@@ -812,10 +824,8 @@ def _look_thread(goal: rp.Goal, lock, deep: bool = False) -> None:
             result.update(
                 **_choices(snapshot, outcome.kind == "unconfirmed"),
                 catalog=regsim.catalog_to_dict([o for o in snapshot.offers if o.activities]), deep=deep,
-                courses=[{"code": c.code, "name": c.name, "hours": c.hours, "college": c.college, "allowed": c.allowed,
-                          "reason": "" if c.allowed else _words(c.status), "done": c.done, "taken": c.taken,
-                          "has_sections": c.has_sections} for c in snapshot.courses],
-                rows=[_row_to_dict(r) for r in snapshot.rows], limits=list(snapshot.limits),
+                courses=_courses_of(snapshot),
+                rows=[_row_to_dict(r) for r in snapshot.rows], limits=list(snapshot.limits), counted=snapshot.counted,
                 held=[{"code": r.code, "section": r.section, "activity": r.activity} for r in snapshot.rows])
     except Exception as e:
         log.exception("Register page: the look at the portal failed")

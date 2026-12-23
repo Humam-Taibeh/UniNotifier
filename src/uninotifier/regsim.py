@@ -138,7 +138,8 @@ def catalog_from_dict(saved: list) -> list:
     offers = []
     for item in saved or []:
         sections = [rs.Section(s["number"], tuple(rs.parse_slots(s["time"])), s.get("room", ""), s.get("teacher", ""), s["activity"],
-                               bool(s["open"]), s.get("seats"), "") for s in item["sections"]]
+                               bool(s["open"]), s.get("seats"), "", tuple((str(a), str(n)) for a, n in s.get("parts") or ()))
+                    for s in item["sections"]]
         groups: dict = {}
         for s in sections:
             groups.setdefault(s.activity, []).append(s)
@@ -151,7 +152,7 @@ def catalog_to_dict(offers: list) -> list:
     """Offers as plain values, to keep from a look at the real page."""
     return [{"code": o.code, "name": o.name, "hours": o.hours, "allowed": o.allowed, "reason": o.reason,
              "sections": [{"number": s.number, "activity": s.activity, "open": s.is_open and (s.seats is None or s.seats > 0),
-                           "seats": s.seats, "room": s.room, "teacher": s.teacher,
+                           "seats": s.seats, "room": s.room, "teacher": s.teacher, "parts": [list(p) for p in s.parts],
                            "time": " ".join(f"[ {sl.start // 60:02d}:{sl.start % 60:02d}_{sl.end // 60:02d}:{sl.end % 60:02d} ] "
                                             + " ".join(f"{_letter(d)} ({h})" for d, h in sl.days) for sl in s.slots)}
                           for group in o.activities.values() for s in group]} for o in offers]
@@ -219,8 +220,8 @@ def rehearse(goal_dict: dict, scenario: str, catalog: list | None = None) -> dic
         want_number = None
         if best is not None:
             want_number = next((p.sections[0].number for p in best.picks if p.code == offer.code), None)
-        full = [rs.Section(s.number, s.slots, s.room, s.teacher, s.activity, s.number != want_number, s.seats, s.status)
-                if s.number == want_number else s for g in offer.activities.values() for s in g]
+        full = [replace(s, is_open=s.number != want_number) if s.number == want_number else s
+                for g in offer.activities.values() for s in g]
         sim.offers[offer.code] = replace(offer, activities={"نظري": tuple(full)})
         flavour = f"Section {want_number} of {offer.name} is full when registration opens."
 

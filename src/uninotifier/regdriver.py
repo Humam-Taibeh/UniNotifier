@@ -48,6 +48,7 @@ _ROWS_JS = """(sel) => [...document.querySelectorAll(sel + ' tr')].map(tr => ({
     button: !!tr.querySelector(':scope > td:last-child button, :scope > td:last-child a')
 }))"""
 _LIMITS = re.compile(r"الحد الأدنى من الساعات\s*(\d+).*?الحد الأعلى من الساعات\s*(\d+)", re.S)
+_TOTAL = re.compile(r"مجموع\s*الساعات\s*(\d+(?:\.\d+)?)")
 
 
 class RegistrationRefused(Exception):
@@ -190,6 +191,14 @@ class Driver:
         """(least, most) hours the page allows this term, or (None, None)."""
         m = _LIMITS.search(self._text())
         return (float(m.group(1)), float(m.group(2))) if m else (None, None)
+
+    def total(self) -> float | None:
+        """The hours the page itself adds up under the schedule table, or None when it says none. The portal decides by
+        its own count, which can be more than the courses add up to (a lab it lists with hours of its own)."""
+        body = self._text()
+        start = body.find("اعمدة البيانات")                 # the schedule table's own heading: no other total is read
+        m = _TOTAL.search(body[start:]) if start >= 0 else None
+        return float(m.group(1)) if m else None
 
     # ----------------------------------------------------------------- reading
 

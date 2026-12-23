@@ -12,6 +12,20 @@ All notable changes to this project are documented here. The format follows
   go outside them. Always a must; a lab you hold can stay.
 
 ### Fixed
+- Register for me read a lecture whose course has a lab as closed: the portal answers such a lecture with "register one
+  of these lab sections" where a plain lecture says "open", so the course came out as "every section is closed or full"
+  with seats left. It is a lecture you can take while its seats say so, in the app and in a look kept on disk.
+- A course held with a lab weighed nothing when the helper could not tie it to the list: it took the hours of its first
+  row, and the first row of such a course is the lab with 0 hours, so a table of 15 hours counted as 12. A course's hours
+  are now the most of its rows, in the planner and in the check before confirming. When the portal's own total is more
+  than the courses add up to (a lab it lists again with hours), a note says so and the difference counts against the
+  maximum like the courses, because the portal's count decides what it accepts: nothing is staged each cycle only to be
+  refused. A lecture that names the sections of its lab is taken only with one of them.
+- A course left out of a week said "it clashes with something more important or would pass the maximum hours" whatever
+  the cause. It now says the true one: the hours with the numbers (you hold 12, it would make 15, more than 12 allowed),
+  or the firm rules of yours that are in the way, each tried alone ("it fits only if you give up one of your firm rules:
+  ends by 15:30, or at most 3 days on campus"). A course the list shows only as a note, whose parts the portal opens inside
+  its row, says so and that it must be registered on the portal, instead of "no sections yet".
 - Updates with one long word in them, a file name or a link, stretched the whole screen sideways: the page could be
   dragged to the right like a web page and the bottom bar sat off its place. The word now wraps inside its card, and
   the browser check draws such an update on a phone, a laptop and a wide screen.
