@@ -15,6 +15,13 @@ All notable changes to this project are documented here. The format follows
 - Updates with one long word in them, a file name or a link, stretched the whole screen sideways: the page could be
   dragged to the right like a web page and the bottom bar sat off its place. The word now wraps inside its card, and
   the browser check draws such an update on a phone, a laptop and a wide screen.
+- A lab held in the portal's virtual hall (room 60, "قاعة وهمية") was drawn as a lecture in person, at a placeholder
+  time such as 21:00, and made its day count as a day at the university. It is now an activity: its day is no day on
+  campus, nothing is checked in or reminded, and the drawn timetable lists it under the week ("Virtual hall — no
+  fixed time") instead of giving it a row at the placeholder time and a long break before it. The app's Today, Week
+  and Courses no longer list a class at that time, and the lab no longer makes its course count as a blended one (2
+  absences instead of 5). A lecture with a real room beside the virtual one (`60-م9104`) is unchanged, and so is a
+  live Teams lecture.
 - A check that ran in the first seconds after the bot had started took it for a stuck one, ended it and told you it
   had stopped responding: its lecture clock had not turned once yet. A new bot gets three minutes to do that.
 - Cambridge One stopped watching a class that was still running: after the automatic sign-in, Cambridge's redirect to

@@ -77,7 +77,8 @@ def kinds(sched: dict | None = None) -> dict[str, str]:
     sched = sched if sched is not None else schedule.load_schedule()
     modes: dict[str, set] = {}
     for _, lec in _slots(sched):
-        modes.setdefault(lec["course"], set()).add(lec.get("mode"))
+        if not lec.get("virtual"):         # a lab in the virtual hall is not a day away from campus: it does not make a course blended
+            modes.setdefault(lec["course"], set()).add(lec.get("mode"))
     free = free_courses(sched)
     days: dict[str, set] = {}
     for day, lec in _slots(sched):

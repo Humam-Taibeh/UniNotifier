@@ -38,6 +38,22 @@ _CODE_SLOT = re.compile(r"\[\s*(\d{1,2}:\d{2})\s*_\s*(\d{1,2}:\d{2})\s*\]((?:\s*
 _CODE_DAY = re.compile(r"([%s])\s*\(\s*([%s])\s*\)" % ("".join(CODE_DAYS), "".join(CODE_MODES)))
 
 
+VIRTUAL_HALL = "60"       # the portal's "قاعة وهمية" (virtual hall): a section held there has no room at the university
+
+
+def virtual_room(room: str | None) -> bool:
+    """The room the portal lists is only the virtual hall ("60", never "60-م9104": that one has a real room too)."""
+    parts = [part for part in re.split(r"[\s\-]+", str(room or "").strip()) if part]
+    return bool(parts) and all(part == VIRTUAL_HALL for part in parts)
+
+
+def held_mode(mode: str, room: str | None) -> str:
+    """The mode a meeting really has, given the room the portal lists. A section whose only room is the virtual
+    hall is not held on campus, whatever the day's letter says: its day is an activity (work done any time), so it
+    is no day at the university and no lecture to remind of. A live lecture on Teams (ك) stays online."""
+    return "Activity" if mode in ("In-Person", "Blended") and virtual_room(room) else mode
+
+
 def parse_codes(text: str) -> list[dict]:
     """Every meeting written in ZUJ's codes: "[ 09:30_11:00 ] ن (ن) ر (ك)" ->
     [{"day": "mon", "start": "09:30", "end": "11:00", "mode": "Activity"},

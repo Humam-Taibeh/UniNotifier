@@ -55,7 +55,8 @@ def _lecture(lecture: dict, day: datetime) -> dict | None:
 
 
 def lectures_on(days: dict, day: datetime) -> list[dict]:
-    found = [_lecture(lec, day) for lec in days.get(DAY_KEYS[day.weekday()]) or [] if isinstance(lec, dict)]
+    found = [_lecture(lec, day) for lec in days.get(DAY_KEYS[day.weekday()]) or []
+             if isinstance(lec, dict) and not lec.get("virtual")]       # a virtual-hall lab has no real time to show
     return sorted((lec for lec in found if lec), key=lambda lec: lec["starts"])
 
 
@@ -178,7 +179,7 @@ def week(now: datetime | None = None) -> dict:
     for key in WEEK:
         lectures = []
         for lec in (sched.get("days") or {}).get(key) or []:
-            if isinstance(lec, dict) and lec.get("start") and lec.get("end"):
+            if isinstance(lec, dict) and lec.get("start") and lec.get("end") and not lec.get("virtual"):
                 course = str(lec.get("course") or "")
                 lectures.append({"course": course, "course_ar": str(lec.get("course_ar") or names.ar_by_en.get(course, "")),
                                  "start": str(lec["start"]), "end": str(lec["end"]), "mode": str(lec.get("mode") or ""),
@@ -844,7 +845,7 @@ def courses_screen(now: datetime | None = None) -> dict:
                        "mode": str(lec.get("mode") or ""), "place": str(lec.get("place") or ""),
                        "section": str(lec.get("section") or "")}
                       for key in WEEK for lec in days.get(key) or []
-                      if isinstance(lec, dict) and _same(str(lec.get("course") or ""), name)]
+                      if isinstance(lec, dict) and not lec.get("virtual") and _same(str(lec.get("course") or ""), name)]
         courses.append({
             "name": name, "name_ar": names.ar_by_en.get(name, ""),
             "next": {**upcoming, "join": links.get(name) if "online" in upcoming["mode"].lower() else None} if upcoming else None,

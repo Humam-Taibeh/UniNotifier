@@ -90,7 +90,8 @@ def build(slots: list[dict], courses: dict) -> dict | None:
     for slot in slots or []:
         try:
             key = (slot["day"], slot["start"], slot["end"], slot.get("code"), slot.get("section"))
-            day, mode = slot["day"], slot["mode"]
+            day, mode = slot["day"], schedule.held_mode(slot["mode"], slot.get("room"))     # also a table kept by an older version
+            virtual = schedule.virtual_room(slot.get("room")) and mode != "Online"      # no live lecture: a placeholder time
         except (KeyError, TypeError):
             continue
         if key in seen or day not in WEEK or mode not in LABELS:
@@ -105,6 +106,8 @@ def build(slots: list[dict], courses: dict) -> dict | None:
         lecture = {"start": slot["start"], "end": slot["end"], "course": name, "course_ar": arabic or name,
                    "section": section.zfill(2) if section.isdigit() else section or "-", "mode": mode,
                    "label": "Lab" if LAB in (slot.get("activity") or "") else LABELS[mode]}
+        if virtual:
+            lecture["virtual"] = True                      # its time is a placeholder: the drawn timetable gives it no row
         room = (slot.get("room") or "").strip()
         if room and mode in ROOM_MODES:
             lecture["place"] = timetable.room(f"Room {room}")      # the one short form: "Room 9147", "Room م9135"

@@ -96,7 +96,8 @@ def test_a_student_without_a_schedule_file_gets_the_timetable_from_the_portal():
     assert "place" not in built["days"]["tue"][1] and built["days"]["tue"][1]["mode"] == "Activity", "no room on an activity day"
     assert built["days"]["wed"][0]["mode"] == "Online" and "place" not in built["days"]["wed"][0]
     lab = built["days"]["sat"][0]
-    assert (lab["label"], lab["place"], lab["start"], lab["end"]) == ("Lab", "Room 60", "16:00", "18:00")
+    assert (lab["label"], lab["mode"], lab["start"], lab["end"]) == ("Lab", "Activity", "16:00", "18:00")
+    assert "place" not in lab, "room 60 is the virtual hall: a lab held there has no room at the university"
     assert all(timetable.room(lec["place"]) == lec["place"] for day in built["days"].values() for lec in day if "place" in lec)
     assert autoschedule.build([], courses) is None and autoschedule.build([{"day": "sun"}], courses) is None
 
@@ -143,7 +144,8 @@ def test_a_student_without_a_schedule_file_gets_the_timetable_from_the_portal():
         # the app's Timetable picture: the drawn files, drawn once
         assert data.timetable_file("pdf") == timetable_image.PDF_FILE
         assert data.timetable_file("png") == timetable_image.PNG_FILE
-        assert len(drawn) == 1 and "Calculus (1)" in drawn[0] and "Lab · Room 60" in drawn[0], "not drawn again when nothing changed"
+        assert len(drawn) == 1 and "Calculus (1)" in drawn[0] and "Lab · Saturday · Asynchronous / Self-study" in drawn[0] \
+            and "Room 60" not in drawn[0], "not drawn again when nothing changed; the virtual-hall lab has no room"
         assert "3 Courses" not in drawn[0] and "4 Courses" in drawn[0] and "Credit Hours" not in drawn[0], \
             "the lab's course has no hours on Moodle: the total is not shown rather than wrong"
         # the timetable changed on the portal: built again, drawn again
@@ -407,7 +409,8 @@ def test_portal_timetable():
             assert classtable.mode_at(at(4, 19, 40), now) is None, "too far from the start of a class"
             assert len(told) == 1 and told[0].startswith("🗓️ *Timetable read from the portal*"), told
             assert "• Wed · 7:00 PM – 8:30 PM" in told[0] and "Mon" not in told[0] and "Read from the portal" in told[0], told[0]
-            assert "🏫 4 in-person day(s) · 🧩 2 activity day(s) — I leave those alone." in told[0], told[0]
+            assert "🏫 3 in-person day(s) · 🧩 3 activity day(s) — I leave those alone." in told[0], \
+                "the Saturday lab in the virtual hall (room 60) is an activity day, not one in person: " + told[0]
             assert "(I check you in to these)" in told[0] and _legacy_markdown_ok(told[0]), told[0]
             plain = classtable.summary(classtable.load()["slots"], first=True, check_in=False)
             assert "💻 *Online lectures*:" in plain and "check you in" not in plain and "leave those alone" not in plain, plain
@@ -1568,3 +1571,88 @@ def test_the_check_in_picture_shows_only_your_row_or_nothing():
     finally:
         sync_api.sync_playwright, checkin.SESSION_FILE = keep
         shutil.rmtree(work, ignore_errors=True)
+
+
+def test_a_section_held_only_in_the_virtual_hall_is_not_a_day_at_the_university():
+    """Room 60 is the portal's virtual hall ("قاعة وهمية"): a lab or lecture whose only room is that one is not held
+    on campus, whatever the day's letter says, and its time is a placeholder (a Monday lab at 21:00). It is an
+    activity day: no campus day, no lecture alert, no check-in, nothing to wait for between two classes."""
+    from uninotifier import autoschedule, classtable, timetable_image
+
+    held = schedule.held_mode
+    for mode, room, want in (("In-Person", "60", "Activity"), ("Blended", " 60 ", "Activity"), ("In-Person", "60-60", "Activity"),
+                             ("In-Person", 60, "Activity"), ("In-Person", "60-م9104", "In-Person"),
+                             ("Blended", "60-م 9105", "Blended"), ("In-Person", "م9136", "In-Person"),
+                             ("In-Person", "", "In-Person"), ("In-Person", None, "In-Person"),
+                             ("In-Person", "160", "In-Person"), ("In-Person", "601", "In-Person"),
+                             ("Online", "60", "Online"), ("Activity", "60", "Activity")):
+        assert held(mode, room) == want, (mode, room, held(mode, room))
+
+    rows = [{"code": "0900555", "name": "مادة", "section": "1", "activity": "نظري", "room": "60-م9139",
+             "time": "[ 14:00_15:30 ] ح (ن) ث (م)"},
+            {"code": "0900555", "name": "مادة", "section": "1", "activity": "عملي", "room": "60",
+             "time": "[ 21:00_23:00 ] ن (و)"},
+            {"code": "0900666", "name": "مادة أخرى", "section": "1", "activity": "نظري", "room": "60",
+             "time": "[ 17:30_19:00 ] ن (ك)"}]
+    slots = classtable.slots_from_rows(rows)
+    assert [(s["day"], s["start"], s["mode"]) for s in slots] == [
+        ("sun", "14:00", "Activity"), ("tue", "14:00", "Blended"), ("mon", "21:00", "Activity"), ("mon", "17:30", "Online")], \
+        "the lab in room 60 is an activity; a live lecture (ك) in room 60 stays online"
+    assert [s.get("virtual") for s in slots] == [None, None, True, None], "only what was demoted is marked, not a real (ن) day"
+    assert classtable._held(classtable._held(slots[2])) == slots[2], "idempotent: a kept table is read again and again"
+
+    built = autoschedule.build(slots, {})
+    lab = [lec for lec in built["days"]["mon"] if lec["start"] == "21:00"][0]
+    assert lab["mode"] == "Activity" and "place" not in lab and lab["virtual"] is True and "remind_modes" in built
+    assert not any(lec.get("virtual") for day in built["days"].values() for lec in day if lec["start"] != "21:00"), \
+        "only the virtual-hall lab is flagged: a real activity day (ن) keeps its time"
+    assert not timetable_image.on_campus(built, "mon") and timetable_image.on_campus(built, "tue")
+    plan = timetable_image.layout(built)
+    assert [(lec["day"], lec["start"]) for lec in plan["virtual"]] == [("mon", "21:00")]
+    assert all("21:00" not in (row.get("start"), *(row.get("break") or ())) for row in plan["rows"]), \
+        "a placeholder time makes no row and no break before it"
+    page = timetable_image.build_html(built)
+    assert "Virtual hall" in page and "21:00" not in page and "Mon" in page
+    only = timetable_image.layout({"days": {"mon": [{**lab}]}})
+    assert only == {"days": ["mon"], "rows": [], "virtual": [{**lab, "day": "mon"}]}, "a day with only that lab is a remote day"
+    alone = timetable_image.build_html({"days": {"mon": [{**lab}]}})
+    assert "Remote" in alone and "Monday" in alone and "Virtual hall" in alone and "No classes" not in alone
+    flagged = autoschedule.build([{"day": "wed", "start": "10:00", "end": "11:00", "mode": "Activity", "code": "0900888",
+                                   "course_ar": "مادة", "section": "1", "activity": "عملي", "room": "60"}], {})
+    assert flagged["days"]["wed"][0]["virtual"] is True, "an activity (ن) lab in the virtual hall has a placeholder time too"
+
+    # the course of that lab is not blended because of it, and the app lists no class at its placeholder time
+    from uninotifier import attendance
+    from uninotifier.web import data as webdata
+    theory = {"start": "09:30", "end": "11:00", "course": "X", "course_ar": "X", "section": "01", "mode": "In-Person"}
+    sched = {"days": {"sun": [theory], "tue": [theory], "mon": [{**lab, "course": "X"}]}}
+    assert attendance.kinds(sched) == {"X": "normal"}, attendance.kinds(sched)
+    activity = {**theory, "mode": "Activity", "start": "12:00", "end": "13:00"}
+    assert attendance.kinds({"days": {"sun": [theory], "tue": [activity]}}) == {"X": "blended"}, "a real activity day still is"
+    monday = datetime(2026, 11, 2, 8, 0)
+    assert [lec["start"] for lec in webdata.lectures_on({"mon": [{**lab, "course": "X"}, {**theory, "course": "Y"}]}, monday)] == ["09:30"]
+    assert timetable_image.on_campus({"days": {"mon": [{"start": "09:00", "end": "10:00", "course": "x", "mode": "In-Person"}]}}, "mon")
+
+    # a table an older version kept holds the lab as "In-Person": it is read the new way without a new look at the portal
+    old = [{"day": "mon", "start": "21:00", "end": "23:00", "mode": "In-Person", "code": "0900555", "course_ar": "مادة",
+            "section": "1", "activity": "عملي", "room": "60"},
+           {"day": "mon", "start": "09:00", "end": "10:30", "mode": "In-Person", "code": "0900777", "course_ar": "مادة ثالثة",
+            "section": "1", "activity": "نظري", "room": "م9136"}]
+    assert [lec["mode"] for lec in autoschedule.build(old, {})["days"]["mon"]] == ["In-Person", "Activity"], \
+        "sorted by start: the morning class, then the 21:00 lab"
+    keep = classtable.CACHE_FILE
+    tmp = Path(tempfile.mkdtemp(prefix="uninotifier-hall-"))
+    classtable.CACHE_FILE = tmp / "class_table.json"
+    try:
+        classtable.CACHE_FILE.write_text(json.dumps({"read": 1000.0, "slots": old}), encoding="utf-8")
+        assert classtable.mode_at(datetime(2026, 11, 2, 21, 0), 1000.0) == "Activity", "2 Nov 2026 is a Monday"
+        assert classtable.mode_at(datetime(2026, 11, 2, 9, 0), 1000.0) == "In-Person"
+        assert classtable.load()["slots"][0] == {**old[0], "mode": "Activity", "virtual": True} and classtable.load()["slots"][1] == old[1]
+        assert "🏫 1 in-person day(s) · 🧩 1 activity day(s)" in classtable.summary(classtable.load()["slots"], first=True)
+        assert classtable.slots_from_rows([{"code": "0900555", "name": "مادة", "section": "1", "activity": "عملي",
+                                            "room": "60", "time": "[ 21:00_23:00 ] ن (و)"}]) == [
+            {**old[0], "start": "21:00", "end": "23:00", "mode": "Activity", "virtual": True}], \
+            "read from the portal now, the slot is the one a kept old table gives: no 'timetable changed' message after the update"
+    finally:
+        classtable.CACHE_FILE = keep
+        shutil.rmtree(tmp, ignore_errors=True)
