@@ -32,7 +32,7 @@ or the driver learned, then by name, with the numbers in a name having to agree 
 
 import itertools
 import re
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 from uninotifier import regsections as rs
 
@@ -116,6 +116,9 @@ class Goal:
     follow: bool = False                            # the run of a yes: the pinned sections as soon as all of them can be
                                                     # taken; until then the courses you hold that it keeps come first
                                                     # (_followed)
+    portal_extra: float = 0.0                       # hours the portal counts beyond your courses (a lab it lists again with
+                                                    # hours of its own): only said in words, the maximum was already lowered
+                                                    # by it (autoregister.gather). Last: Goal is built by position
 
 
 def goal_from_dict(data: dict) -> Goal:
@@ -342,9 +345,24 @@ def _combos(offer: Offer, ignore_closed: bool, keep: frozenset = frozenset(), pi
         if pin is not None and not (all(_pinned(s, pin) for s in combo) or all((s.activity, s.number) in keep for s in combo)):
             continue
         slots = [s for sec in combo for s in sec.slots]
-        if not any(rs.overlaps(a, b) for a, b in itertools.combinations(slots, 2)):
+        if not any(rs.overlaps(a, b) for a, b in itertools.combinations(slots, 2)) \
+                and (_paired(combo) or all((s.activity, s.number) in keep for s in combo)):
             found.append(combo)
     return found
+
+
+def _paired(combo: tuple) -> bool:
+    """Whether the parts go together: a lecture that names the sections of its other part ("register one of these lab
+    sections: lab 1") is taken only with one of them. A part the course does not have in this combination names nothing."""
+    for sec in combo:
+        named: dict = {}
+        for activity, number in sec.parts:
+            named.setdefault(activity, set()).add(number)
+        for activity, numbers in named.items():
+            others = [o for o in combo if o is not sec and o.activity == activity]
+            if others and not any(o.number in numbers for o in others):
+                return False
+    return True
 
 
 def _followed(options: list, goal: Goal, holding: dict) -> list:
@@ -497,13 +515,15 @@ def _match(offer: Offer, want: Want) -> bool:
 
 
 def solve(goal: Goal, offers: list, held: list | None = None, keep: int = 5, locked: list | None = None,
-          closed: bool = False, budget: int = NODE_LIMIT) -> Plan:
+          closed: bool = False, budget: int = NODE_LIMIT, explain: bool = False) -> Plan:
     """The best schedules for the goal from what is offered. `held` are the sections you already hold, as Picks of a
     course of the list: in fill mode they stay and the rest is added around them; in improve mode they may be swapped
     for something better. `locked` are held sections of courses we cannot tie to the list: they never change, they
     only take their hours and their times. With `closed` the schedules may use a section that is full or closed now
     (weeks to wait for); without it, only sections that can be taken now. A `budget` under NODE_LIMIT is a quick look:
-    the best found within it, never `truncated`."""
+    the best found within it, never `truncated`. A course left out is always explained by the hours when they are the
+    reason; with `explain` (the looks of the portal and a look kept on disk, where the list is shown) also by the firm rules
+    of yours that are in the way, each loosened alone in a quick look: it costs extra searches, so no other call asks."""
     held, locked = list(held or []), list(locked or [])
     taken_codes = {p.code for p in held} | {c for p in locked for c in (p.code, p.also) if c}     # a locked course is held too
     fixed = locked + (held if goal.mode == "fill" else [])
@@ -542,13 +562,71 @@ def solve(goal: Goal, offers: list, held: list | None = None, keep: int = 5, loc
                                                                  holding, budget)
     best = schedules[0] if schedules else None
     chosen = {p.code for p in best.picks} if best else set()
-    return Plan(schedules, _missing(goal, offers, chosen=chosen, taken=taken_codes),
+    def why(offer: Offer, search: bool) -> tuple:
+        return _why_left_out(goal, offers, held, locked, offer, closed, explain and search)
+    return Plan(schedules, _missing(goal, offers, chosen=chosen, taken=taken_codes, why=why),
                 ideal_list[0] if ideal_list else None, max(nodes, more))
 
 
-def _missing(goal: Goal, offers: list, chosen: set, taken: set) -> list:
+EXPLAIN_BUDGET = 30_000             # nodes of each quick look that tries a firm rule loosened
+EXPLAINED = 3                       # courses a plan explains by looking again: the rest keep the plain sentence
+
+
+def _firm_name(prefs: Prefs, key: str) -> str:
+    """A firm rule of yours in words."""
+    if key == "latest" and prefs.latest is not None:
+        return f"ends by {rs.clock(prefs.latest)}"
+    if key == "earliest" and prefs.earliest is not None:
+        return f"starts from {rs.clock(prefs.earliest)}"
+    if key == "max_days" and prefs.max_days is not None:
+        return f"at most {prefs.max_days} days on campus"
+    if key == "max_gap" and prefs.max_gap is not None:
+        return "no wait between classes" if prefs.max_gap == 0 else f"no wait longer than {rs.clock(prefs.max_gap)}"
+    if key == "avoid_days":
+        return "not on " + ", ".join(prefs.avoid_days)
+    if key == "avoid_teachers":
+        return "not with the teachers you avoid"
+    return key
+
+
+def _why_left_out(goal: Goal, offers: list, held: list, locked: list, offer: Offer, closed: bool, search: bool) -> tuple:
+    """(reason, looked): why a course whose sections fit alone is not in the best week, and whether it searched again to
+    find out. The reason is the hours when it would pass them (fill mode keeps what you hold, so that is plain), or the
+    firm rules of yours it fits without (each loosened alone, the rest kept: only when it fits no week with all of them
+    kept, else another wanted course took its place). "" when it is none of these."""
+    if goal.mode == "fill":
+        base = sum(p.hours for p in held) + sum(p.hours for p in locked)
+        if base + offer.hours > goal.hours_max:
+            counted = (f"; the portal counts {goal.portal_extra:g} more than your courses, so its most of "
+                       f"{goal.hours_max + goal.portal_extra:g} leaves {goal.hours_max:g}") if goal.portal_extra else ""
+            return (f"left out: it would make {base + offer.hours:g} hours, more than the {goal.hours_max:g} allowed "
+                    f"(you hold {base:g}{counted})"), False
+    if not search or not goal.prefs.firm:
+        return "", False
+    fixes = []
+    mine = [w for w in goal.wants if _match(offer, w)]                  # this course alone: the others do not compete for it
+    alone = solve(replace(goal, substitutes=False, wants=mine), offers, held, keep=1, locked=locked, closed=closed,
+                  budget=EXPLAIN_BUDGET)
+    if alone.nodes > EXPLAIN_BUDGET:
+        return "", True                                                 # no verdict from a look that ran out of nodes
+    if alone.best is not None and any(p.code == offer.code for p in alone.best.picks):
+        return "", True                                                 # it fits with every rule kept: something else took its place
+    for key in goal.prefs.firm:
+        loosened = replace(goal, substitutes=False, wants=mine, prefs=replace(goal.prefs, firm=tuple(k for k in goal.prefs.firm if k != key)))
+        other = solve(loosened, offers, held, keep=1, locked=locked, closed=closed, budget=EXPLAIN_BUDGET, explain=False)
+        if other.nodes > EXPLAIN_BUDGET:
+            return "", True
+        if other.best is not None and any(p.code == offer.code for p in other.best.picks):
+            fixes.append(_firm_name(goal.prefs, key))
+    if not fixes:
+        return "", True
+    return "left out: it fits only if you give up one of your firm rules: " + ", or ".join(fixes), True
+
+
+def _missing(goal: Goal, offers: list, chosen: set, taken: set, why=None) -> list:
     """Why each wanted course is not in the best schedule."""
     out = []
+    tried = 0
     for want in goal.wants:
         label = want.name or want.code
         offer = next((o for o in offers if _match(o, want)), None)
@@ -560,6 +638,9 @@ def _missing(goal: Goal, offers: list, chosen: set, taken: set) -> list:
             out.append(Missing(label, "you excluded it"))
         elif not offer.allowed:
             out.append(Missing(label, f"the portal does not allow it: {offer.reason or 'not allowed'}"))
+        elif not offer.seen:
+            out.append(Missing(label, "its parts open inside its row on the portal, which the app does not open: "
+                                      "register it there yourself"))
         elif not offer.activities:
             out.append(Missing(label, "it has no sections yet"))
         elif not _combos(offer, ignore_closed=False, pin=goal.pins.get(offer.code)):
@@ -567,7 +648,11 @@ def _missing(goal: Goal, offers: list, chosen: set, taken: set) -> list:
         elif not _combos(offer, ignore_closed=False, pin=goal.pins.get(offer.code), prefs=goal.prefs):
             out.append(Missing(label, "every open section breaks a rule you made firm"))
         else:
-            out.append(Missing(label, "left out: it clashes with something more important or would pass the maximum hours"))
+            reason = ""
+            if why is not None:
+                reason, looked = why(offer, tried < EXPLAINED)
+                tried += looked
+            out.append(Missing(label, reason or "left out: it clashes with something more important or would pass the maximum hours"))
     return out
 
 

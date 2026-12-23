@@ -4,6 +4,12 @@ What is new, in plain words, for the people who use UniNotifier. The bot shows t
 does not have yet when it tells its owner that a new version is ready (newest first; one entry is
 `## YYYY-MM-DD — Title`, then the text). The full list of changes is in [CHANGELOG.md](CHANGELOG.md).
 
+## 2026-12-23 — Register for me says the real reason
+
+- A course made of a lecture and a lab is no longer called closed when it has seats. When a course is left out, the page
+  now says why: the hours it would pass, or the two rules of yours that cannot both be kept (for example "ends by 3:30"
+  and "at most 3 days"). A course whose parts only open inside its row on the portal says to register it there.
+
 ## 2026-12-23 — Online labs are no longer shown as classes in person
 
 - Some labs are held in the university's virtual hall, with a made-up time such as 9 PM. They were drawn as lectures

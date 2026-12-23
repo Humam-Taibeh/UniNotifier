@@ -703,6 +703,26 @@ university's system (`regdriver.py` is the only place that does), so it is off u
   day you come. An Arabic letter the app does not know yet is read as in person (the day may be one you come), so the
   section keeps its time; before, such a section had no time and was never in a week. A day's letter starts a word:
   the end of one (`مختبر (أ)`) is no day.
+- **What a lecture's status says**: a lecture whose course has a lab is answered with "register one of these lab
+  sections" (`regsections.asks_for_part`), not "open": it is open while its seats say so (`parse_section`). A closed
+  or full sentence beside it keeps it closed.
+- **The hours of a course held**: the most of its rows (`autoregister._course_hours`), since the schedule table lists a
+  course with a lab as several rows (the lab with 0 hours, the lecture with 3, sometimes the lab again with 3). The
+  page's own total (`regdriver.total`, read only below the schedule table's heading) is read too: when it is more than
+  the courses add up to, the look carries a note and the difference is taken off the page's most (`autoregister.gather`;
+  the limits a look keeps are the most left for your courses, so the weeks, the run and a week you build all weigh the
+  same hours; `Goal.portal_extra` carries the difference for the words), because the portal's count decides what it
+  accepts: a page that counts 18 for 15 of courses takes no more, and says so, instead of a run that stages a course
+  each cycle only to be refused. A lecture that names the sections of its other part ("lab - Section : 1", or several)
+  is taken only with one of them (`Section.parts`, `regplanner._paired`); a section you already hold stays possible
+  whatever its lecture names.
+- **A course shown only as a note** ('more than one activity', no sections button) is `Offer.seen = False` (kept in a
+  saved look as `unreadable`): the missing list in Choices says to register it on the portal, not that it has no
+  sections. The Courses sheet still says "No sections yet" for it (a known gap).
+- **Why a course is left out** (`regplanner._why_left_out`): the hours when it would pass them (fill mode), else the firm
+  rules it fits without, each loosened alone with the course the only one wanted (a quick look of `EXPLAIN_BUDGET`
+  nodes, the first `EXPLAINED` courses only; a quick look that runs out of nodes gives no verdict); else the old
+  sentence. Only a look searches again to explain (`gather(explain=...)`): a run, which races for a seat, does not.
 - **A course with a lab**: both parts are registered (the portal asks for them) and both are checked for clashes,
   but a lab part (`regsections.is_lab`: عملي, مختبر; a part named lecture and lab at once, نظري/عملي, is a lecture)
   of a course that also has a lecture never counts as a day you come or against your earliest and latest times, a day

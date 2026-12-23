@@ -101,6 +101,7 @@ class Section:
     is_open: bool
     seats: int | None
     status: str                 # the page's word for it, kept for messages
+    parts: tuple = ()           # a lecture that asks for a lab: ((activity, section number), ...) it may be taken with
 
     def usable(self) -> bool:
         """Open, with a seat (when the page says how many), and a time we could read."""
@@ -110,6 +111,33 @@ class Section:
 def _int(text: str) -> int | None:
     m = re.search(r"\d+", (text or "").translate(_DIGITS))
     return int(m.group()) if m else None
+
+
+# A lecture whose course has a lab is answered, in the status column, with a sentence that asks for one of the lab's
+# sections ("100091 : يجب تسجيل احدى شعب الانشطة الفرعية التالية ... Section : 1"), where a plain lecture says "open".
+# That is a lecture you can take, as long as its seats say so.
+PART_WORDS = ("الانشطة الفرعية", "الأنشطة الفرعية")
+
+
+CLOSED_WORDS = ("مغلق", "ممتل", "غير مفتوح")
+
+
+_PART_OF = re.compile(r"([ء-ي]+)\s*-\s*Section\s*:\s*(\d+)", re.I)
+_PART_NAMES = ("عملي", "نظري", "مختبر")
+
+
+def asks_for_part(status: str) -> bool:
+    return any(word in status for word in PART_WORDS)
+
+
+def part_sections(status: str) -> tuple:
+    """The sections of its other part a lecture's sentence names ("... عملي - Section : 1"): ((activity, number), ...).
+    The page glues the activity to the sentence before it, so a known name is taken from the end of the word."""
+    found = []
+    for word, number in _PART_OF.findall(status or ""):
+        name = next((n for n in _PART_NAMES if word.endswith(n)), word)
+        found.append((name, str(int(number.translate(_DIGITS)))))
+    return tuple(found)
 
 
 def parse_section(cells: list) -> Section | None:
@@ -122,8 +150,9 @@ def parse_section(cells: list) -> Section | None:
     number, time_cell, room, teacher, activity, status, seats = cells[:7]
     if not _int(number) or "لا يوجد" in number:
         return None
-    is_open = "مفتوح" in status and "غير" not in status
-    return Section(str(_int(number)), parse_slots(time_cell), room, teacher, activity, is_open, _int(seats), status)
+    is_open = ("مفتوح" in status and "غير" not in status) or (asks_for_part(status) and not any(word in status for word in CLOSED_WORDS))
+    return Section(str(_int(number)), parse_slots(time_cell), room, teacher, activity, is_open, _int(seats), status,
+                   part_sections(status) if asks_for_part(status) else ())
 
 
 # ---------------------------------------------------------------- the course list and the schedule

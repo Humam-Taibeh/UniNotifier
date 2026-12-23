@@ -31,7 +31,7 @@ import time
 from dataclasses import dataclass, field, replace
 from datetime import datetime
 
-from uninotifier import envcheck, fileio, notifier, paths
+from uninotifier import envcheck, failsafe, fileio, notifier, paths
 from uninotifier import regplanner as rp
 from uninotifier import regsections as rs
 from uninotifier.regdriver import RegistrationRefused
@@ -146,6 +146,7 @@ class Snapshot:
     notes: list = field(default_factory=list)
     courses: list = field(default_factory=list)  # every course the page lists, as CourseRows
     limits: tuple = (None, None)                 # (least, most) hours the page allows
+    counted: float | None = None                 # the hours the page itself adds up under its schedule table
 
 
 def _offer(row: rs.CourseRow, sections: list) -> rp.Offer:
@@ -153,7 +154,39 @@ def _offer(row: rs.CourseRow, sections: list) -> rp.Offer:
     for section in sections:
         activities.setdefault(section.activity or "-", []).append(section)
     return rp.Offer(row.code, row.name, row.hours, row.allowed, "" if row.allowed else row.status,
-                    {k: tuple(v) for k, v in activities.items()}, True)
+                    {k: tuple(v) for k, v in activities.items()}, not unreadable(row))
+
+
+def unreadable(row: rs.CourseRow) -> bool:
+    """A course the list shows only as a note ('more than one activity') with no sections button: the portal opens its
+    parts inside its row, which the helper does not open. Its sections are not read, and it is not 'empty'."""
+    return row.multi_activity and not row.has_sections
+
+
+def _counted(driver) -> float | None:
+    """The page's own total, when the driver can say (a note, never a reason to fail a look)."""
+    try:
+        total = getattr(driver, "total", None)
+        return total() if callable(total) else None
+    except Exception as e:
+        failsafe.bug("register:total", "The registration page's own total could not be read", e,
+                     "The look goes on with the hours of your courses, without the portal's count.")
+        return None
+
+
+def extra_hours(counted: float | None, mine: float) -> float:
+    """The hours the portal counts beyond your courses (0 when it counts the same or says nothing)."""
+    return counted - mine if counted is not None and counted > mine + 0.01 else 0.0
+
+
+def total_note(counted: float | None, mine: float) -> list:
+    """[the note] when the portal adds up more hours than the courses do (a lab it lists again with hours of its own),
+    else []. The portal's count decides what it accepts, so it may refuse a course where the hours here allow it."""
+    if counted is None or counted <= mine + 0.01:
+        return []
+    return [f"The portal counts {counted:g} hours in your schedule table, but your courses add up to {mine:g}: a lab it "
+            "lists with hours of its own is counted again. Its own count decides what it accepts, so a new course is "
+            "planned against it: it counts here too."]
 
 
 def _by_code(courses: list) -> list:
@@ -228,15 +261,16 @@ def _split_held(rows: list, offers: list, aliases: dict) -> tuple:
     never changed, because nothing could be said about it, and neither is the rest of its course (a course is never
     half held and half locked: the chooser would add it a second time beside the locked part)."""
     ties = [(row, *_tie(row, offers, aliases)) for row in rows]
+    hours_of = _course_hours(rows)
     broken = {row.code for row, offer, section in ties if offer is None or not row.slots or not section.slots}
     held: dict = {}
     locked: dict = {}
     pairs = _read(PAIRS_FILE) if broken else {}
     for row, offer, section in ties:
         if row.code not in broken:
-            held.setdefault(offer.code, [offer, row.hours or offer.hours, []])[2].append(section)
+            held.setdefault(offer.code, [offer, hours_of[row.code] or offer.hours, []])[2].append(section)
         else:
-            entry = locked.setdefault(row.code, [row, row.hours, [], ""])
+            entry = locked.setdefault(row.code, [row, hours_of[row.code], [], ""])
             entry[2].append(_as_section(row))
             # the course of the list it is, even when no section ties it: never added a second time beside it (or the
             # course of your plan you paired it with: a name only, it stays locked)
@@ -251,9 +285,10 @@ PLAN_KEEP = 20                      # weeks a look keeps, the best first: the pa
                                     # keeps the planner's own 5: what it registers is the best, as before)
 
 
-def gather(driver, goal: rp.Goal, deep: bool = False, keep: int = 5) -> Snapshot:
+def gather(driver, goal: rp.Goal, deep: bool = False, keep: int = 5, explain: bool = True) -> Snapshot:
     """Read what is needed from the open registration page and choose. Changes nothing. A deep look also reads the
-    sections of every course you may take (up to DEEP_MAX), so they can all be shown."""
+    sections of every course you may take (up to DEEP_MAX), so they can all be shown. A look explains the courses it
+    leaves out by searching again (`explain`); a run, which nobody reads while a seat is being raced for, does not."""
     aliases = _read(ALIASES_FILE)
     courses = _by_code(driver.courses())
     rows = driver.schedule()
@@ -261,6 +296,17 @@ def gather(driver, goal: rp.Goal, deep: bool = False, keep: int = 5) -> Snapshot
     if most is not None:
         goal = replace(goal, hours_max=min(goal.hours_max, most))
         goal = replace(goal, hours_min=min(goal.hours_min, goal.hours_max))
+    asked, raw_most, counted = goal, most, _counted(driver)
+
+    def counting(held: list, locked: list) -> tuple:
+        """(the goal, the page's most) with the hours the portal counts beyond your courses taken off its most: the
+        portal's own count decides what it accepts, so a page that counts 18 for 15 of courses takes no more."""
+        extra = extra_hours(counted, sum(p.hours for p in held + locked))
+        if not extra:
+            return asked, raw_most
+        capped = None if raw_most is None else raw_most - extra
+        limited = replace(asked, portal_extra=extra, hours_max=asked.hours_max if capped is None else min(asked.hours_max, capped))
+        return replace(limited, hours_min=min(limited.hours_min, limited.hours_max)), capped
     read: dict = {}
 
     def offer_of(row: rs.CourseRow) -> rp.Offer:
@@ -283,7 +329,8 @@ def gather(driver, goal: rp.Goal, deep: bool = False, keep: int = 5) -> Snapshot
     offers = list(read.values())
     _learn_ties(rows, offers, aliases)
     held, locked = _split_held(rows, offers, aliases)
-    plan = rp.solve(replace(goal, substitutes=False), offers, held, keep=keep, locked=locked)
+    goal, most = counting(held, locked)
+    plan = rp.solve(replace(goal, substitutes=False), offers, held, keep=keep, locked=locked, explain=explain)
     best = plan.best
     must_codes = {o.code for o in offers if any(w.must and rp._match(o, w) for w in goal.wants)}
     enough = best is not None and best.hours >= goal.hours_min and must_codes <= {p.code for p in best.picks}
@@ -294,11 +341,13 @@ def gather(driver, goal: rp.Goal, deep: bool = False, keep: int = 5) -> Snapshot
             offer_of(row)
         offers = list(read.values())
         held, locked = _split_held(rows, offers, aliases)
-        plan = rp.solve(goal, offers, held, keep=keep, locked=locked)
+        goal, most = counting(held, locked)
+        plan = rp.solve(replace(goal, substitutes=True), offers, held, keep=keep, locked=locked, explain=explain)
     notes = []
     if locked:
         notes.append("Kept as they are (not tied to a course of the list): " + ", ".join(p.name for p in locked) + ".")
-    return Snapshot(offers, rows, held, locked, plan, goal, notes, courses, (least, most))
+    notes += total_note(counted, sum(p.hours for p in held + locked))
+    return Snapshot(offers, rows, held, locked, plan, goal, notes, courses, (least, most), counted)
 
 
 # ---------------------------------------------------------------- making the changes
@@ -383,9 +432,19 @@ def apply(driver, snapshot: Snapshot, password: str) -> str:
         raise
 
 
+def _course_hours(rows: list) -> dict:
+    """Each course's hours: the most of its rows. A course with a lab has several (the lab with 0 hours, the lecture
+    with 3, sometimes the lab again with 3): none of them is the course's hours by being first or last. A lab that has
+    credit hours of its own, added by the portal, is not seen here: the note on the page's total says when they differ."""
+    hours: dict = {}
+    for r in rows:
+        hours[r.code] = max(hours.get(r.code, 0), r.hours or 0)
+    return hours
+
+
 def _hours(rows: list) -> float:
     """The hours the table holds: a course counts once, however many rows (a lab) it has."""
-    return sum({r.code: r.hours for r in rows}.values())
+    return sum(_course_hours(rows).values())
 
 
 def _check_staged(rows: list, best: rp.Schedule, hours_max: float, aliases: dict, trusted: set) -> None:
@@ -451,7 +510,7 @@ def cycle(driver, goal: rp.Goal, password: str | None, approved: str | None = No
         return Outcome("closed", status)
     if status != "ready":
         return Outcome("unavailable", status)
-    snapshot = gather(driver, goal, deep, PLAN_KEEP if password is None else 5)      # a look shows more weeks
+    snapshot = gather(driver, goal, deep, PLAN_KEEP if password is None else 5, explain=password is None)   # a look shows more weeks
     unconfirmed = [r for r in snapshot.rows if not r.confirmed]
     if unconfirmed and password is None:              # a look only reads: you may be registering by hand right now
         return Outcome("unconfirmed", f"{len(unconfirmed)} not confirmed", snapshot)
