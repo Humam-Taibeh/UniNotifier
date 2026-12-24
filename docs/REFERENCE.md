@@ -747,6 +747,10 @@ university's system (`regdriver.py` is the only place that does), so it is off u
   status, or with a note: the schedule it registered) and each start from the app in `data/register_history.json`
   (when, what, a note of at most 300 characters through `notifier.redact`; the last 40). The screen sends the newest
   15 as `history`; Schedule shows them. `regsim.rehearse` points it at its throw-away folder like the other files.
+  The latest "registered" or "confirm failed" line is never pushed out of the file (`autoregister.changed_at`): a look
+  read before it is not shown or used, by the Register page (only the portal's hour limits are kept) or the Degree
+  plan, until the portal is read again. A run with a course to drop for good (`Goal.release`) is not done while you
+  still hold it.
 - **Names**: the portal's schedule can show a course under another code and name than its list; the first time it
   adds such a course, or a look ties a held row to it by its section and times (`_learn_ties`), it learns that face
   (`data/register_aliases.json`), so later looks tie it by the code even after its room or time changed. A held course

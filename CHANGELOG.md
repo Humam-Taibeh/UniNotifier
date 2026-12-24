@@ -15,6 +15,12 @@ All notable changes to this project are documented here. The format follows
   section it adds can be had.
 
 ### Fixed
+- After a Register for me run changed your week (or could not confirm it), the weeks read before it are no longer
+  shown or usable, in the app and in the Degree plan: the portal is read again. The portal's hour limits stay.
+- A yes that drops a course for good is not marked done while you still hold that course: when another course of the
+  same week was added first, the run keeps waiting for the seat it needs.
+- The "the portal counts N hours, your courses add up to M" warning no longer counts a course the run is about to
+  drop as missing. A week that drops a course for good is never the one selected for you.
 - Register for me now reads, plans and stages a course with more than one activity (a lecture and a lab, for example
   Large Language Models or Machine Learning Applications). The portal gives such a course no sections button: its row has
   a toggler that opens a small table, with a button for the lecture and one for each lab. The helper opens the row,

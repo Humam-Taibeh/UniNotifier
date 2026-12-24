@@ -104,7 +104,8 @@ function regPicked(list) {
   /* The week picked in Schedule: the one you tapped while it is still offered, else the one you are building, else the
      first that changes something. */
   const fresh = list.filter(([o]) => regIsNew(o));
-  return fresh.find(([o, i]) => regKey(o, i) === reg.pick) || fresh.find(([o]) => o.custom) || fresh.find(([o]) => !o.same) || fresh[0] || null;
+  return fresh.find(([o, i]) => regKey(o, i) === reg.pick) || fresh.find(([o]) => o.custom) || fresh.find(([o]) => !o.same && !o.gone)
+    || fresh.find(([o]) => !o.gone) || null;                 // dropping a course for good is never picked for you
 }
 
 function regPick(key) {
@@ -255,7 +256,7 @@ function regScheduleTab(d) {
           const a = await regAct({ action: "start", goal: g }, "start"); regTake(a); if (a) { reg.draft = null; notify(t("regOn")); } render();
         }, text: reg.busy === "start" ? "…" : t("regStart") }));
   }
-  if (!look) kids.push(emptyCard(t("regNoLookYet")));
+  if (!look) kids.push(emptyCard(t(d.armed ? "regOnNoLook" : "regNoLookYet")));
   kids.push(regHistoryCard(d.history));
   return h("div", { class: "reg-body" }, kids);
 }
