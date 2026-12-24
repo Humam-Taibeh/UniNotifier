@@ -83,6 +83,14 @@ def test_a_day_with_no_class_is_named_activity_and_only_a_live_lecture_online():
     assert '"ك": "online"' in support_static("js/91-register-courses.js"), "a live lecture's day is not dropped"
 
 
+def test_no_message_asks_for_a_check_button_the_page_does_not_have():
+    """Register reads the portal by itself: there is no button to check it, so no message may ask for one."""
+    from uninotifier.web import register
+    said = Path(register.__file__).read_text(encoding="utf-8") + support_static("js/10-strings.js")
+    for asked in ("Check the portal", "check the portal again", "Check and start", "افحص البوابة", "افحص وابدأ"):
+        assert asked not in said, asked
+
+
 def test_clashes_count_every_day_and_touching_ends_are_not_clashes():
     a, b = rs.parse_slots("[ 09:30_11:00 ] ح (و) ث (و)")[0], rs.parse_slots("[ 11:00_12:30 ] ح (و)")[0]
     assert not rs.overlaps(a, b)
@@ -972,7 +980,7 @@ def test_a_deep_look_reads_every_course_you_may_take_and_a_section_can_be_chosen
         answer, problem = choose("1000008", "1")                                    # full: watched until a seat opens
         assert not problem and autoregister._read(register.LOOK_FILE)["options"][0]["waits"] is True
         write(at=time.time() - 3600)
-        assert choose("1000003", "1")[1].startswith("Check the portal again"), "an old look is not something to choose from"
+        assert choose("1000003", "1")[1].startswith("That is from an old read"), "an old look is not something to choose from"
         write(state="closed")
         assert choose("1000003", "1")[0] is None
         assert page.log == [], "choosing never touches the portal"

@@ -8,6 +8,7 @@ does not have yet when it tells its owner that a new version is ready (newest fi
 
 - The day of a blended course with no lecture now says *activity*, as your timetable does. *Online* is only for a live
   lecture on Teams.
+- Its messages no longer ask you to press a check button that is not there: it reads the portal by itself.
 
 ## 2026-12-24 — Your weeks are read again after registering
 
