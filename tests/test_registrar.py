@@ -64,12 +64,23 @@ def test_a_section_row_is_read_with_its_days_and_how_each_is_held():
     # a live lecture on Teams (ك) is read, at its time and never a day on campus; a letter the app does not know yet is
     # read as in person (it may be a day you come), never as a section with no time
     live = sec("4", "[ 19:00_20:30 ] ح (ك) ث (ك)")
-    assert live.usable() and live.slots[0].days == (("Sun", "ن"), ("Tue", "ن")) and live.slots[0].attends() == ()
+    assert live.usable() and live.slots[0].days == (("Sun", "ك"), ("Tue", "ك")) and live.slots[0].attends() == ()
     assert rs.overlaps(live.slots[0], rs.parse_slots("[ 19:30_21:00 ] ح (و)")[0]), "it is at its time: it clashes"
     odd = sec("5", "[ 08:00_09:30 ] ن (ع)")
     assert odd.usable() and odd.slots[0].days == (("Mon", "و"),) and odd.slots[0].label() == "Mon 8:00-9:30"
     assert sec("6", "[ 08:00_09:30 ] ح (و) ث (و) مختبر (أ)").slots[0].days == (("Sun", "و"), ("Tue", "و")), \
         "a word that ends in a day's letter is no day"
+
+
+def test_a_day_with_no_class_is_named_activity_and_only_a_live_lecture_online():
+    """(ن) is work done any time (a blended course's other day), as the timetable reads it; (ك) is a live lecture on
+    Teams. Neither is a day on campus."""
+    from uninotifier.web import register
+    slot = rs.parse_slots("[ 09:30_11:00 ] ن (ن) ر (ك)")[0]
+    assert slot.label() == "Mon (activity) Wed (online) 9:30-11:00"
+    assert [register.HELD_WORD[held] for _, held in slot.days] == ["activity", "online"] and slot.attends() == ()
+    assert '"ن": "activity"' in support_static("js/91-register-courses.js")
+    assert '"ك": "online"' in support_static("js/91-register-courses.js"), "a live lecture's day is not dropped"
 
 
 def test_clashes_count_every_day_and_touching_ends_are_not_clashes():
@@ -764,10 +775,10 @@ def test_an_option_shows_the_week_you_hold_the_new_week_and_each_change():
     assert swap["kind"] == "swap" and swap["from"]["sections"] == ["2"] and swap["to"]["sections"] == ["1"]
     assert swap["to"]["slots"] == [{"days": [["Sun", "campus"], ["Tue", "campus"]], "start": 570, "end": 660}]
     assert kinds["استرجاع المعلومات"]["kind"] == "add" and kinds["علم الادراك"]["kind"] == "drop"
-    assert {"name": "نظم الحوسبة", "day": "Mon", "held": "online"}.items() <= next(
+    assert {"name": "نظم الحوسبة", "day": "Mon", "held": "activity"}.items() <= next(
         e for e in option["new"] if e["name"] == "نظم الحوسبة" and e["day"] == "Mon").items()
     assert [e["day"] for e in option["now"]] == sorted((e["day"] for e in option["now"]), key=rs.WEEK.index), "a week reads Sun first"
-    assert option["stats"]["now"] == {"hours": 9.0, "days": 4, "first": 570, "last": 840}, "Mon is online but Wed is a campus day"
+    assert option["stats"]["now"] == {"hours": 9.0, "days": 4, "first": 570, "last": 840}, "Mon is an activity but Wed is a campus day"
     assert option["stats"]["new"]["hours"] == 9.0 and option["stats"]["new"]["days"] == 4, "a blended day counts as a campus day"
 
 

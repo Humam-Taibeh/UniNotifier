@@ -5,12 +5,12 @@ The page lists courses, and for each course its sections. A section's time cell 
 `[ 09:30_11:00 ] ح (و) ث (و)`: a time range, then days, each with how it is held:
 
   days   ح Sunday  ن Monday  ث Tuesday  ر Wednesday  خ Thursday  س Saturday
-  held   (و) in person   (ن) online   (م) blended: the one day of the week you are on campus
-         (ك) a live lecture on Teams, read as online
+  held   (و) in person   (م) blended: the one day of the week you are on campus
+         (ن) activity: no class, work done any time   (ك) online: a live lecture on Teams
 
 So a blended course is on campus on its (م) day only, and a section on `ن (م) ر (ن)` means: Monday
-on campus, Wednesday from home. Whether you must be on campus is `Slot.attends`; whether two things
-clash in time is `overlaps` and counts every day, online or not (the portal does the same).
+on campus, Wednesday an activity (the same reading as the timetable's, schedule.CODE_MODES). Whether you must be on campus is `Slot.attends`; whether two things
+clash in time is `overlaps` and counts every day, however it is held (the portal does the same).
 
 The rows the driver reads out of the page are turned into values here (`parse_*`), so everything
 that decides something works on these values and can be tested without the portal.
@@ -21,16 +21,16 @@ from dataclasses import dataclass
 
 DAYS = {"س": "Sat", "ح": "Sun", "ن": "Mon", "ث": "Tue", "ر": "Wed", "خ": "Thu"}
 WEEK = ("Sun", "Mon", "Tue", "Wed", "Thu", "Sat")           # the order a student reads a week in
-IN_PERSON, ONLINE, BLENDED = "و", "ن", "م"
-HELD = {IN_PERSON: "in person", ONLINE: "online", BLENDED: "blended"}
+IN_PERSON, ACTIVITY, BLENDED, ONLINE = "و", "ن", "م", "ك"
+HELD = {IN_PERSON: "in person", ACTIVITY: "activity", BLENDED: "blended", ONLINE: "online"}
 
 _TIME = re.compile(r"\[\s*(\d{1,2}):(\d{2})\s*_\s*(\d{1,2}):(\d{2})\s*\]([^\[]*)")
-# a day's letter and how it is held, in brackets: و, م, ن, and ك (a live lecture on Teams, read as online: at its time,
-# never a day on campus). An Arabic letter not known yet is read as in person: the day may be one you come, and the
+# a day's letter and how it is held, in brackets: و, م, ن, and ك (a live lecture on Teams: at its time, never a day on
+# campus). An Arabic letter not known yet is read as in person: the day may be one you come, and the
 # section keeps its time instead of disappearing from every week. The day's letter starts a word (never the end of
 # one, as in 'مختبر (أ)')
 _DAY = re.compile(r"(?<![ء-ي])([سحنثرخ])\s*\(\s*([ء-ي])\s*\)")
-_HELD_AS = {IN_PERSON: IN_PERSON, ONLINE: ONLINE, BLENDED: BLENDED, "ك": ONLINE}
+_HELD_AS = {held: held for held in HELD}
 _DIGITS = str.maketrans("٠١٢٣٤٥٦٧٨٩", "0123456789")
 
 

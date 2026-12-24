@@ -164,8 +164,9 @@ function weekTable(lines) {
   const days = REG_DAYS[prefs.lang] || REG_DAYS.en;
   const cell = (c) => {
     if (c === "X" || c === "") return h("td", { class: "none", text: "·" });
-    const online = c.endsWith("(online)");
-    return h("td", { dir: "auto" }, online ? c.slice(0, -8).trim() : c, online ? h("span", { class: "wk-online", text: t("onlineTag") }) : null);
+    const mark = c.match(/\s*\((online|activity)\)$/);
+    return h("td", { dir: "auto" }, mark ? c.slice(0, mark.index) : c,
+      mark ? h("span", { class: "wk-online", text: regHeldTag(mark[1]) }) : null);
   };
   // up to three days fit the card (the names wrap); a longer week scrolls, its edge shaded while more is beside it
   return h("div", { class: "week-wrap" }, h("table", { class: "week-table" + (body[0].length <= 4 ? " fit" : "") },
@@ -232,11 +233,11 @@ function regRules(g, d) {
 const SEC_DAY = { "ح": 0, "ن": 1, "ث": 2, "ر": 3, "خ": 4, "س": 6 };                    // the portal's day letters, Sunday = 0
 
 function secTime(text) {
-  /* "[ 09:30_11:00 ] ح (و) ث (ن)" -> "Sun, Tue (online) 9:30–11:00": when a section meets, in words. */
+  /* "[ 09:30_11:00 ] ح (و) ث (ن)" -> "Sun, Tue (activity) 9:30–11:00": when a section meets, in words. */
   const out = [];
   for (const m of String(text || "").matchAll(/\[\s*(\d{1,2}):(\d{2})\s*_\s*(\d{1,2}):(\d{2})\s*\]([^\[]*)/g)) {
-    const days = [...m[5].matchAll(/([سحنثرخ])\s*\(\s*([ونم])\s*\)/g)]
-      .map((d) => dayShort(SEC_DAY[d[1]]) + (d[2] === "ن" ? ` (${t("onlineTag")})` : ""));
+    const days = [...m[5].matchAll(/([سحنثرخ])\s*\(\s*([ونمك])\s*\)/g)]
+      .map((d) => dayShort(SEC_DAY[d[1]]) + (regHeldTag(SEC_HELD[d[2]]) ? ` (${regHeldTag(SEC_HELD[d[2]])})` : ""));
     out.push(`${days.join(prefs.lang === "ar" ? "، " : ", ")} \u2066${Number(m[1])}:${m[2]}–${Number(m[3])}:${m[4]}\u2069`);   // the time reads left to right
   }
   return out.join(" · ");

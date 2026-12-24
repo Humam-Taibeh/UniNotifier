@@ -677,12 +677,12 @@ def _missing(goal: Goal, offers: list, chosen: set, taken: set, why=None) -> lis
 # ---------------------------------------------------------------- how it reads
 
 def grid(schedule: Schedule) -> list:
-    """The week as rows: a row per time block, a column per day; X where there is nothing. Online days say (online)."""
+    """The week as rows: a row per time block, a column per day; X where there is nothing. Activity and online days say so: (activity), (online)."""
     cells: dict = {}
     for pick in schedule.picks:
         for slot in pick.slots():
             for day, held in slot.days:
-                cells[(slot.start, slot.end, day)] = pick.name + ("" if held != rs.ONLINE else " (online)")
+                cells[(slot.start, slot.end, day)] = pick.name + ({rs.ACTIVITY: " (activity)", rs.ONLINE: " (online)"}.get(held, ""))
     if not cells:
         return ["(empty)"]
     days = [d for d in rs.WEEK if any(k[2] == d for k in cells)]

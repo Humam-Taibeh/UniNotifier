@@ -52,7 +52,7 @@ function regWeekEditor(d) {
         onClick: () => openSheet({ kind: "regcell", entry: exact, day, block: b }) },
         h("span", { class: "wk-name", text: regName(exact.code, exact.name, true) }),
         regAlso[exact.code] ? h("span", { class: "wk-also", text: `(${regAlso[exact.code]})` }) : null,      // the schedule's other name
-        h("span", { class: "wk-online", text: exact.held === "online" ? t("onlineTag") : exact.lab ? t("regLabWord") : t("regSecMark", { s: exact.section }), dir: "auto" })));
+        h("span", { class: "wk-online", text: regHeldTag(exact.held) ? regHeldTag(exact.held) : exact.lab ? t("regLabWord") : t("regSecMark", { s: exact.section }), dir: "auto" })));
     }
     return h("td", { class: "wk-free" }, h("button", { type: "button", class: "wk-cell free", "aria-label": `${t("regFreeAt")} ${days[day]} ${regMin(b[0])}`,
       onClick: () => openSheet({ kind: "regcell", day, block: b }), text: "+" }));
