@@ -419,21 +419,24 @@ def _stats(picks) -> dict:
     return {"hours": sum(p.hours for p in picks), "days": len(days), "first": first, "last": last}
 
 
-def _option(held_picks: list, schedule: rp.Schedule) -> dict:
+def _option(held_picks: list, schedule: rp.Schedule, gone: list | None = None) -> dict:
     """One schedule as the page shows it: the week you hold and the new one, each change (a course added, dropped, or
     moved to another section), what it gives up. A locked pick is a course you hold that could not be tied to the
-    portal's list: it never changes, so it is never an add, and it is in both weeks."""
+    portal's list: it never changes, so it is never an add, and it is in both weeks, but for the ones `gone`: given up
+    for good by this week (_releases), only in the week you hold."""
+    gone = list(gone or [])
     held = {p.code: p for p in held_picks}
     mine = {p.code: p for p in schedule.picks if p.kind != "locked"}
     locked = [p for p in schedule.picks if p.kind == "locked"]
     adds = [f"{p.name} (section {', '.join(sorted({s.number for s in p.sections}))})" for c, p in mine.items()
             if c not in held or held[c].key() != p.key()]
-    drops = [p.name for c, p in held.items() if c not in mine]
+    drops = [p.name for c, p in held.items() if c not in mine] + [p.name for p in gone]
     changes = [{"kind": "add", "code": c, "name": p.name, "to": _times(p)} for c, p in mine.items() if c not in held]
     changes += [{"kind": "swap", "code": c, "name": p.name, "from": _times(held[c]), "to": _times(p)}
                 for c, p in mine.items() if c in held and held[c].key() != p.key()]
     changes += [{"kind": "drop", "code": c, "name": p.name, "from": _times(p)} for c, p in held.items() if c not in mine]
-    now = list(held_picks) + locked
+    changes += [{"kind": "drop", "code": p.code, "name": p.name, "from": _times(p)} for p in gone]
+    now = list(held_picks) + locked + gone
     return {"summary": rp.describe(schedule).split("; gives up")[0], "grid": rp.grid(schedule), "hours": schedule.hours,
             "adds": adds, "drops": drops, "gives_up": list(schedule.violations),
             "courses": [p.name for p in schedule.picks],
@@ -681,6 +684,40 @@ def _suggestions(snapshot: autoregister.Snapshot, goal: rp.Goal, short: bool = F
     return out
 
 
+def _releases(snapshot: autoregister.Snapshot) -> list:
+    """[(week, the locked Picks it gives up)]: for each course you hold that no list shows, the best week that drops
+    it for a course you do not have, keeping your hours and every one of your choices, with seats open now. It cannot be
+    put back, so each is offered with that said, one course at a time, and everything else you hold stays as it is."""
+    mine = sum(p.hours for p in snapshot.held) + sum(p.hours for p in snapshot.locked)
+    if not snapshot.locked or snapshot.goal.hours_max < mine:
+        return []
+    goal = replace(snapshot.goal, mode="fill", substitutes=False, hours_min=mine)
+    have = {p.code for p in snapshot.held}
+    out = []
+    for course in snapshot.locked:
+        if not all(s.slots for s in course.sections):       # its times are unknown: nothing can be said about it
+            continue
+        # on the list but its sections were not read this time: not gone from the portal, only unread
+        if any(o.code == course.also and not o.seen for o in snapshot.offers):
+            continue
+        try:
+            plan, gone, _rest = rp.released(goal, snapshot.offers, snapshot.held, snapshot.locked, (course.code,),
+                                            budget=OTHER_BUDGET)
+        except Exception as e:                              # other weeks are a bonus: never the reason a look fails
+            failsafe.bug("bot:register-weeks", "Register could not work out the weeks that drop a course", e,
+                         "The look shows the other weeks; nothing changed.")
+            break
+        best = plan.best
+        if best is None or not _exact(best, goal):
+            continue
+        new = [p for p in best.picks if p.kind != "locked" and p.code not in have]
+        # fits beside the course (hours and times): nothing has to be dropped for it
+        fits = best.hours + course.hours <= goal.hours_max and not any(_clash(p, course) for p in new)
+        if new and not fits:
+            out.append((best, gone))
+    return out
+
+
 def _choices(snapshot: autoregister.Snapshot, waiting: bool = False) -> dict:
     """What a look offers for your choices: the options (each with its pins), the rule to let go of when nothing fits,
     the hours asked, what you hold past them, the courses missing. `waiting`: changes you staged on the portal and did
@@ -698,8 +735,11 @@ def _choices(snapshot: autoregister.Snapshot, waiting: bool = False) -> dict:
     # after the first options, before the ones behind the button, so the numbers read in the order of the screen
     waits = [(s, {**_option(snapshot.held, s), "waits": True, "drops_now": [],
                   **({"asked": least} if s.hours < least else {})}) for s in ([] if waiting else _waiting(snapshot, weeks, least))]
-    options = now[:OPTIONS] + waits + now[OPTIONS:]
-    options = [(s, {**o, "key": _key(_pins(s.picks))}) for s, o in options]
+    # a week that gives up a course for good is listed with the first ones, never behind the button
+    drops = [(s, {**_option(snapshot.held, s, gone), "drops_now": [], "gone": [p.name for p in gone],
+                  "release": [p.code for p in gone]}) for s, gone in ([] if waiting else _releases(snapshot))]
+    options = now[:OPTIONS] + drops + waits + now[OPTIONS:]
+    options = [(s, {**o, "key": _key(_pins(s.picks), o.get("release"))}) for s, o in options]
     short = bool(weeks) and weeks[0].hours < least      # even the best week you can take now has fewer hours than asked
     mine = sum(p.hours for p in snapshot.held) + sum(p.hours for p in snapshot.locked)
     # a course you hold under an older name (tied by name, or paired by you) is never "missing": you have it
@@ -1072,6 +1112,7 @@ def _start(request: dict) -> tuple:
         return None, f"Choose your courses first ({e})."
     raw = autoregister._read(autoregister.GOAL_FILE)
     raw.pop("armed", None)
+    raw.pop("release", None)                # a yes to drop a course for good is that run's alone
     return _switch_on(raw)
 
 
@@ -1093,10 +1134,12 @@ def _use(request: dict) -> tuple:
     pins = look["pins"][number]
     option = look["options"][number]
     # the page names the option it showed: a look since then may have put another one at that place
-    if "key" in request and request["key"] != _key(pins):
+    if "key" in request and request["key"] != _key(pins, option.get("release")):
         return None, "The options changed with a new look at the portal: check the one you want and say yes again."
     if option.get("short") is not None:
         return None, f"The portal asks for at least {float(option['short']):g} hours: add a course first."
+    if option.get("release") and request.get("gone") is not True:
+        return None, f"That drops {', '.join(option.get('gone') or [])} for good: say yes to that first."
     watch = request.get("hours", autoregister.DEFAULT_HOURS)
     if watch not in WATCH_HOURS:
         return None, "That length of time is not known."
@@ -1135,7 +1178,8 @@ def _run_goal(look: dict, option: dict, pins: dict) -> dict:
             "follow": True,
             # a course you dropped with nothing new at its time leaves at once; one a new section replaces stays until
             # that section is yours
-            "exclude": [str(c) for c in option.get("drops_now") or []]}
+            "exclude": [str(c) for c in option.get("drops_now") or []],
+            "release": [str(c) for c in option.get("release") or []]}
 
 
 def _at_once(look: dict, held: list, locked: list, option: dict, pins: dict) -> list | None:
@@ -1246,10 +1290,11 @@ def _custom(look: dict, held: list, locked: list, picks: list, label: str, choic
     return ""
 
 
-def _key(pins: dict) -> str:
-    """An option's sections as one short text: what you said yes to is what is registered, even when a new look has
-    put other options at its place in the list since the page showed it."""
-    return "; ".join(f"{code}={','.join(parts)}" for code, parts in sorted(pins.items()))
+def _key(pins: dict, release: list | None = None) -> str:
+    """An option's sections, and the courses it drops for good, as one short text: what you said yes to is what is
+    registered, even when a new look has put other options at its place in the list since the page showed it."""
+    return "; ".join([f"{code}={','.join(parts)}" for code, parts in sorted(pins.items())]
+                     + [f"-{code}" for code in sorted(release or [])])
 
 
 def _saved_goal() -> rp.Goal:
@@ -1261,10 +1306,10 @@ def _saved_goal() -> rp.Goal:
 
 
 def _wishes() -> rp.Goal:
-    """Your saved choices, for a look: the goal on file without what only the run of a yes carries (`stay`, `follow`),
-    which stays there after the run stops. A look shows the weeks for your wishes, not what an ended run was told to
-    keep. Raises GoalError like autoregister.load_goal."""
-    return replace(autoregister.load_goal()[0], stay=(), follow=False)
+    """Your saved choices, for a look: the goal on file without what only the run of a yes carries (`stay`, `follow`,
+    `release`), which stays there after the run stops. A look shows the weeks for your wishes, not what an ended run was
+    told to keep. Raises GoalError like autoregister.load_goal."""
+    return replace(autoregister.load_goal()[0], stay=(), follow=False, release=())
 
 
 def _clear(look: dict) -> tuple:

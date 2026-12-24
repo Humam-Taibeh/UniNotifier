@@ -10,6 +10,9 @@ All notable changes to this project are documented here. The format follows
 - **Labs between two times** in Register for me (My choices, Times): *Labs not before* and *Labs end by*. A lab that
   is a class of its own is offered only when it starts and ends inside them, and "none fits" suggests letting a lab
   go outside them. Always a must; a lab you hold can stay.
+- **Weeks that drop a course the portal no longer shows** in Register for me: for each such course you hold, the best
+  week that replaces it, marked *Drops for good* and warned about before the yes. The run drops it only when every
+  section it adds can be had.
 
 ### Fixed
 - Register for me now reads, plans and stages a course with more than one activity (a lecture and a lab, for example

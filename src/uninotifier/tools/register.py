@@ -61,6 +61,7 @@ def main(argv: list) -> int:
             print(e)
             return 1
         raw["armed"] = command == "arm"
+        raw.pop("release", None)            # a yes to drop a course for good is that run's alone
         fileio.write_json_atomic(autoregister.GOAL_FILE, raw)
         print(("Armed." + ("" if autoregister.enabled() else " AUTO_REGISTER=true is not in .env yet, so nothing will happen."))
               if command == "arm" else "Disarmed.")

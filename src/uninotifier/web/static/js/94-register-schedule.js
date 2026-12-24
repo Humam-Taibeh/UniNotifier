@@ -145,7 +145,8 @@ function regOptionCard(o, i, on) {
   if (!regIsNew(o)) return regOptionCardOld(o, i);
   const key = regKey(o, i), n = o.changes.length;
   const view = o.same ? "new" : (reg.view[key] || "diff");
-  const tags = [o.waits ? h("span", { class: "reg-seat full", text: t("regWaitsTag") }) : null,
+  const tags = [o.gone ? h("span", { class: "reg-seat shut", text: t("regGoneTag") }) : null,
+    o.waits ? h("span", { class: "reg-seat full", text: t("regWaitsTag") }) : null,
     o.gives_up.length ? h("span", { class: "reg-seat shut", text: t("regBreaksTag") }) : null,
     o.short ? h("span", { class: "reg-seat shut", text: t("regAddFirst") }) : null].filter(Boolean);
   return card({ class: "card reg-option reg-pick" + (on ? " on" : "") + (o.custom ? " custom" : ""), "data-key": key },
@@ -158,6 +159,7 @@ function regOptionCard(o, i, on) {
         h("span", { class: "muted small", dir: "auto", text: regWeekLine(o) }),
         tags.length ? h("span", { class: "reg-pick-tags" }, tags) : null)),
     on ? h("div", { class: "reg-pick-body" },
+      regGoneNote(o),
       o.waits ? h("p", { class: "reg-waits", text: t(regPartNow(o) ? "regWaitsPart" : Array.isArray(o.at_once) ? "regWaitsNote" : "regWaitsMaybe") }) : null,
       o.asked ? h("p", { class: "reg-waits", dir: "auto", text: t("regFewer", { n: hours(o.hours), m: hours(o.asked) }) }) : null,
       o.same ? null : regDeltas(o),
@@ -169,6 +171,12 @@ function regOptionCard(o, i, on) {
       o.gives_up.length ? h("ul", { class: "reg-rules broken" }, o.gives_up.map((x) => h("li", { dir: "auto", text: t("regBreaks", { x: regRuleWords(x) }) })))
         : h("p", { class: "reg-ok small" }, icon("check", 14), t("regRulesHold")),
       o.short ? h("p", { class: "reg-waits", text: t("regShort", { n: o.short }) }) : null) : null);
+}
+
+function regGoneNote(o) {
+  /* A week that drops a course the portal's list does not show: said before anything else, it cannot be put back. */
+  const names = o.gone && o.changes.filter((c) => c.kind === "drop" && (o.release || []).includes(c.code)).map((c) => regName(c.code, c.name));
+  return names ? h("p", { class: "reg-waits", dir: "auto", text: t("regGoneWarn", { x: names.join(", ") }) }) : null;
 }
 
 function regActionBar(picked) {

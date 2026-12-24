@@ -73,13 +73,14 @@ function sheetRegConfirm(s) {
      watch, and Yes or Cancel. */
   const o = s.option;
   const go = async () => {
-    const a = await regAct({ action: "use", option: s.index, hours: reg.watch, ...(o.key ? { key: o.key } : {}) }, "use");   // the one shown, or refused
+    const a = await regAct({ action: "use", option: s.index, hours: reg.watch, ...(o.key ? { key: o.key } : {}), ...(o.gone ? { gone: true } : {}) }, "use");   // the one shown, or refused
     if (a) { closeSheet(); regTake(a); notify(o.waits ? t("regWatching") : t("regOn")); }
     render(); renderSheet();
   };
   const title = o.waits ? t("regConfirmWatch") : t("regConfirmNow");
   return { label: title, el: h("div", { class: "sheet-body reg-confirm" },
     h("h2", { text: title }),
+    regGoneNote(o),
     regChangeList(o),
     h("p", { class: "info-text", dir: "auto", text: !o.waits ? t("regNowHow") : t(regWaitKey(o, "regSeatHow")) }),
     o.waits ? h("span", { class: "label", text: t("regWatch") }) : null,

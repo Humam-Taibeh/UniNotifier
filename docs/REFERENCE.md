@@ -597,8 +597,12 @@ university's system (`regdriver.py` is the only place that does), so it is off u
   the week as *Now*, *New* or *Changes* (a new class filled, a class that leaves struck through,
   `now`/`new`/`changes` in the look), and each change in words: a course added, dropped, or moved to another
   section (from, to). One bar at the foot of the screen (`regActionBar`) names the week picked and holds its one
-  button; a week that changes nothing or is short of hours has none. A course you hold that the portal's list does not show is locked: it is in both weeks and never a
-  change, so an identical week reads *Same as now* with nothing to press. *Choose* turns one section into an option (`choose`: checked from the look for the seat,
+  button; a week that changes nothing or is short of hours has none. A course you hold that the portal's list does not show is locked: it is in both weeks and no
+  change, so an identical week reads *Same as now* with nothing to press. The one exception is a week marked *Drops for
+  good* (`_releases`): for one locked course at a time, the best week that replaces it with a course you do not have,
+  keeping your hours and every choice, with seats open now. It warns that the course may not come back, the yes must
+  say `gone: true`, and the run gets it as `release`, honoured only when every section said yes to can be had
+  (`autoregister._release`); Edit my week still refuses to drop a locked course. *Choose* turns one section into an option (`choose`: checked from the look for the seat,
   clashes and the portal's hour limit, never asking the portal); a full or closed one is *watched* and swapped to
   when a seat opens. A section that clashes with a course you hold is a question, not a refusal: the answer carries
   `clash` (the course, its open sections that fit, its hours) and the page offers *Move it* to one of those sections,
