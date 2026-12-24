@@ -143,8 +143,9 @@ def test_a_course_no_list_shows_is_offered_to_drop_with_a_warning_and_only_all_o
 
         page = regsim.SimPortal(full, hours=(3, 6))
         page.rows = page.hold = list(held)
-        clock = iter(range(0, 10 ** 6, 100))
-        why = autoregister.run(page, goal, {"until": "1970-01-01T12:00:00"}, "pw", lambda text: None,
+        start = int(time.mktime((2000, 1, 1, 6, 0, 0, 0, 0, -1)))       # six hours before the yes runs out
+        clock = iter(range(start, start + 10 ** 6, 100))
+        why = autoregister.run(page, goal, {"until": "2000-01-01T12:00:00"}, "pw", lambda text: None,
                                sleep=lambda s: None, now=lambda: next(clock))
         assert why == "deadline reached", ("a yes whose new seat is not there yet keeps waiting", why)
 
