@@ -249,7 +249,7 @@ html[lang="ar"] .reg-list-group .reg-title { font-size: 14px; letter-spacing: 0;
 .reg-daybox { height: 30px; border-radius: 8px; display: flex; align-items: center; justify-content: center; font-size: 11px; font-weight: 600; box-sizing: border-box; overflow: hidden; white-space: nowrap; }
 .reg-daybox.none { background: var(--sunk); color: var(--line-2); }
 .reg-daybox.campus { background: var(--accent); color: var(--accent-ink); }
-.reg-daybox.online { border: 2px dashed var(--info); color: var(--info); }
+.reg-daybox.online, .reg-daybox.activity { border: 2px dashed var(--info); color: var(--info); }
 .reg-daybox.blended { background: var(--accent-soft); border: 2px solid var(--accent); color: var(--accent); }
 .reg-sec-time { font-size: 14px; font-weight: 600; font-variant-numeric: tabular-nums; }
 [dir="rtl"] .reg-sec-time { text-align: right; }

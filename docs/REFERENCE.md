@@ -703,8 +703,9 @@ university's system (`regdriver.py` is the only place that does), so it is off u
   watching time is over), `done`. A portal that did not answer says so and that nothing was changed; a term with
   nothing held yet points to Schedule. Courses says when the seats were read.
 - **How a day is held, in a section's time**: the codes of the table above (`regsections.parse_slots`). A day held
-  **ك** (a live lecture on Teams, as Military Science is) is read as online: at its time, so it clashes, and never a
-  day you come. An Arabic letter the app does not know yet is read as in person (the day may be one you come), so the
+  **ك** (a live lecture on Teams, as Military Science is) is *online*: at its time, so it clashes, and never a
+  day you come. A day held **ن** is an *activity* (no class, work done any time), as in the timetable; a blended
+  course's other day is one. It clashes too, as on the portal. An Arabic letter the app does not know yet is read as in person (the day may be one you come), so the
   section keeps its time; before, such a section had no time and was never in a week. A day's letter starts a word:
   the end of one (`مختبر (أ)`) is no day.
 - **What a lecture's status says**: a lecture whose course has a lab is answered with "register one of these lab

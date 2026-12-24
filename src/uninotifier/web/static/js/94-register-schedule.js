@@ -3,10 +3,10 @@
 "use strict";
 
 function regWhen(side) {
-  /* One side of a change in words: "Section 2 · Mon (online), Wed 11:00–12:30". */
+  /* One side of a change in words: "Section 2 · Mon (activity), Wed 11:00–12:30". */
   const days = REG_DAYS[prefs.lang] || REG_DAYS.en;
   const comma = prefs.lang === "ar" ? "، " : ", ";
-  const times = (side.slots || []).map((s) => s.days.map(([d, held]) => (days[d] || d) + (held === "online" ? ` (${t("onlineTag")})` : "")).join(comma)
+  const times = (side.slots || []).map((s) => s.days.map(([d, held]) => (days[d] || d) + (regHeldTag(held) ? ` (${regHeldTag(held)})` : "")).join(comma)
     + " \u2066" + regMin(s.start) + "–" + regMin(s.end) + "\u2069");          // the time range always reads left to right
   const parts = [(side.sections || []).length ? t("regSection", { s: side.sections.join(", ") }) : "",
     (side.labs || []).length ? t("regLabSec", { s: side.labs.join(", ") }) : ""].filter(Boolean);
@@ -23,7 +23,7 @@ function regCompareGrid(o, view) {
   if (!cols.length) return h("p", { class: "muted small", text: t("regEmptyWeek") });
   const nowIds = new Set(o.now.map(regEntryId)), newIds = new Set(o.new.map(regEntryId));
   const at = (list, d, b) => list.filter((e) => e.day === d && e.start === b[0] && e.end === b[1]);
-  const online = (e) => (e.held === "online" ? h("span", { class: "wk-online", text: t("onlineTag") })
+  const online = (e) => (regHeldTag(e.held) ? h("span", { class: "wk-online", text: regHeldTag(e.held) })
     : e.lab ? h("span", { class: "wk-online", text: t("regLabWord") }) : null);
   // a long course name in at most three lines (the list under the week has it whole), so no cell towers over the rest
   const name = (e, tag) => h(tag || "span", { class: "wk-name", title: regName(e.code, e.name), text: regName(e.code, e.name) });

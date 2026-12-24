@@ -2,13 +2,15 @@
 "use strict";
 
 const SEC_LETTER = { "ح": "Sun", "ن": "Mon", "ث": "Tue", "ر": "Wed", "خ": "Thu", "س": "Sat" };
-const SEC_HELD = { "و": "campus", "ن": "online", "م": "blended" };
+const SEC_HELD = { "و": "campus", "ن": "activity", "م": "blended", "ك": "online" };
+// the word shown beside a day with no lecture at the university: "" for a day you go
+const regHeldTag = (held) => (held === "activity" ? t("activity") : held === "online" ? t("onlineTag") : "");
 const isLab = (activity) => /عملي|مختبر|lab/i.test(activity || "") && !/نظري|lecture/i.test(activity || "");   // نظري/عملي is a lecture
 
 function secDays(text) {
-  /* "[ 09:30_11:00 ] ح (و) ث (ن)" -> { Sun: "campus", Tue: "online" }: how each day of a section is held. */
+  /* "[ 09:30_11:00 ] ح (و) ث (ن)" -> { Sun: "campus", Tue: "activity" }: how each day of a section is held. */
   const out = {};
-  for (const m of String(text || "").matchAll(/([سحنثرخ])\s*\(\s*([ونم])\s*\)/g)) out[SEC_LETTER[m[1]]] = SEC_HELD[m[2]];
+  for (const m of String(text || "").matchAll(/([سحنثرخ])\s*\(\s*([ونمك])\s*\)/g)) out[SEC_LETTER[m[1]]] = SEC_HELD[m[2]];
   return out;
 }
 
@@ -22,9 +24,9 @@ const REG_SHORT = { en: { Sun: "Sun", Mon: "Mon", Tue: "Tue", Wed: "Wed", Thu: "
                     ar: { Sun: "أحد", Mon: "اثنين", Tue: "ثلاثاء", Wed: "أربعاء", Thu: "خميس", Sat: "سبت" } };
 
 function regDayBoxes(text) {
-  /* The six days of the week as boxes: filled on campus, dashed online, ringed for the blended day. */
+  /* The six days of the week as boxes: filled on campus, dashed for an activity or online, ringed for the blended day. */
   const days = REG_DAYS[prefs.lang] || REG_DAYS.en, short = REG_SHORT[prefs.lang] || REG_SHORT.en, map = secDays(text);
-  const word = { campus: t("regDayCampus"), online: t("regDayOnline"), blended: t("regDayBlended") };
+  const word = { campus: t("regDayCampus"), activity: t("activity"), online: t("regDayOnline"), blended: t("regDayBlended") };
   return h("div", { class: "reg-dayboxes", role: "img", "aria-label": REG_ORDER.filter((d) => map[d]).map((d) => `${days[d]}: ${word[map[d]]}`).join(", ") },
     REG_ORDER.map((d) => h("span", { class: "reg-daybox " + (map[d] || "none"), "aria-hidden": "true", text: short[d] || d })));
 }

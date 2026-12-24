@@ -15,6 +15,8 @@ All notable changes to this project are documented here. The format follows
   section it adds can be had.
 
 ### Fixed
+- Register for me called a day with no lecture "online" (the other day of a blended course). It says *activity*, as
+  the timetable does; *online* is a live lecture on Teams, whose day the section's day boxes now also show.
 - After a Register for me run changed your week (or could not confirm it), the weeks read before it are no longer
   shown or usable, in the app and in the Degree plan: the portal is read again. The portal's hour limits stay.
 - A yes that drops a course for good is not marked done while you still hold that course: when another course of the

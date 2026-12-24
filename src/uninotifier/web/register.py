@@ -400,7 +400,7 @@ def _words(text: str) -> str:
     return notifier.redact(text)
 
 
-HELD_WORD = {rs.IN_PERSON: "campus", rs.ONLINE: "online", rs.BLENDED: "blended"}
+HELD_WORD = {rs.IN_PERSON: "campus", rs.ACTIVITY: "activity", rs.BLENDED: "blended", rs.ONLINE: "online"}
 
 
 def _week(picks) -> list:

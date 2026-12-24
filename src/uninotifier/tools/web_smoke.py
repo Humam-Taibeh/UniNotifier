@@ -845,8 +845,8 @@ def _walk_register_confirm(page, where: str, problems: list, shots: Path | None,
             problems.append(f"{where}: another section of a course you hold has no Swap")
         held.locator(".rb-course-head").click()
         page.wait_for_timeout(250)
-    if not page.locator(".reg-sec .reg-dayboxes .reg-daybox.campus").count() or not page.locator(".reg-sec .reg-dayboxes .reg-daybox.online").count():
-        problems.append(f"{where}: a section does not show its days on campus and online")
+    if not page.locator(".reg-sec .reg-dayboxes .reg-daybox.campus").count() or not page.locator(".reg-sec .reg-dayboxes .reg-daybox.activity").count():
+        problems.append(f"{where}: a section does not show its days on campus and its activity days")
     if page.evaluate("[...document.querySelectorAll('.reg-sec, .reg-summary .reg-stat, .rb-course-head')].some(e => e.scrollWidth > e.clientWidth + 1)"):
         problems.append(f"{where}: something on Courses is cut off")
     if shots:
