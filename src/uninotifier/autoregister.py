@@ -121,9 +121,27 @@ def remember(kind: str, note: str = "") -> None:
         history = json.loads(HISTORY_FILE.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         history = []
-    history = (history if isinstance(history, list) else [])[-(HISTORY_KEEP - 1):]
+    history = history if isinstance(history, list) else []
     history.append({"at": time.time(), "kind": kind[:40], "note": notifier.redact(note)[:300]})
-    fileio.write_json_atomic(HISTORY_FILE, history)
+    kept = history[-HISTORY_KEEP:]
+    changed = _last_change(history)
+    if changed is not None and changed not in kept:       # a long watch never pushes out when your week last changed
+        kept = [changed] + kept[1:]
+    fileio.write_json_atomic(HISTORY_FILE, kept)
+
+
+def _last_change(history: list) -> dict | None:
+    return next((x for x in reversed(history) if isinstance(x, dict) and x.get("kind") in ("registered", "confirm failed")), None)
+
+
+def changed_at() -> float:
+    """When the helper last changed your schedule (or may have: a confirm that failed). 0 when it never did."""
+    try:
+        history = json.loads(HISTORY_FILE.read_text(encoding="utf-8"))
+        line = _last_change(history) if isinstance(history, list) else None
+        return float(line.get("at") or 0) if line else 0.0
+    except (OSError, ValueError, TypeError):
+        return 0.0
 
 
 def learn(offer_code: str, row: rs.Registered) -> None:
@@ -357,7 +375,7 @@ def gather(driver, goal: rp.Goal, deep: bool = False, keep: int = 5, explain: bo
     notes = []
     if locked:
         notes.append("Kept as they are (not tied to a course of the list): " + ", ".join(p.name for p in locked) + ".")
-    notes += total_note(counted, sum(p.hours for p in held + locked))
+    notes += total_note(counted, sum(p.hours for p in held + locked + given_up))   # counted as the page stands now
     return Snapshot(offers, rows, held, locked, plan, goal, notes, courses, (least, most), counted, given_up)
 
 
@@ -637,8 +655,9 @@ def run(driver, goal: rp.Goal, raw: dict, password: str, notify, sleep=time.slee
         ideal = snapshot.plan.ideal
         best = snapshot.plan.best
         has_courses = best is not None and any(p.kind != "locked" for p in best.picks)
-        # a yes that drops a course is not done before it registered: your week looks like the best while its seat is not there
-        waiting = bool(snapshot.goal.release) and not changed
+        # a yes that drops a course is not done while you still hold it: the week without it waits for a seat, even when
+        # something else was registered meanwhile
+        waiting = bool(set(snapshot.goal.release) & {p.code for p in snapshot.locked})
         if has_courses and not waiting and ideal is not None and ideal.signature() == best.signature() and outcome.kind in ("same", "registered"):
             if outcome.kind == "same" and not changed:
                 notify(report(snapshot, "Your schedule is already the best one possible:"))

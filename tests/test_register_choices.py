@@ -101,7 +101,7 @@ def test_a_course_no_list_shows_is_offered_to_drop_with_a_warning_and_only_all_o
     """A course you hold that the portal's list does not show was never in any week that drops it, so the week that
     fits best could not be picked. It is offered now, marked as dropped for good; a yes must say so, and the run drops
     it only when everything it adds instead can be had."""
-    from uninotifier.web import register
+    from uninotifier.web import data, register
     keep = sandbox()
     kept = (register.LOOK_FILE, regdriver.Session, register._switch_on)
     register.LOOK_FILE = autoregister.GOAL_FILE.parent / "look.json"
@@ -132,6 +132,26 @@ def test_a_course_no_list_shows_is_offered_to_drop_with_a_warning_and_only_all_o
             return autoregister._changes(autoregister.gather(page, goal))
         drops, adds = run_sees(offers)
         assert [p.code for p in drops] == ["0900011"] and [p.code for p in adds] == ["1000002"], (drops, adds)
+        counted = regsim.SimPortal(offers, hours=(3, 6))
+        counted.rows = counted.hold = list(held)
+        counted.total = lambda: 6.0                 # the page's own count, the dropped course still in it
+        notes = autoregister.gather(counted, goal).notes
+        assert not any("portal counts" in n for n in notes), ("the course being dropped is still one you hold", notes)
+
+        # once the run registered, the weeks read before it are not yours any more: none is shown or can be picked
+        autoregister.remember("registered", "6 hours")
+        shown = register.screen()
+        assert shown["look"] is None
+        assert shown["hours_rule"]["hard"] == 6, "the portal's own limit stays"
+        assert data._registered_next() == {}, "the Degree plan does not show the week you no longer hold"
+        assert "changed since" in register.act({**ask, "gone": True})[1]
+        for _ in range(autoregister.HISTORY_KEEP + 5):        # a long watch: the line that says so is never pushed out
+            autoregister.remember("same")
+        assert register.screen()["look"] is None
+        assert len(json.loads(autoregister.HISTORY_FILE.read_text(encoding="utf-8"))) == autoregister.HISTORY_KEEP
+        autoregister.HISTORY_FILE.unlink()
+        assert register.screen()["look"]["options"] and data._registered_next()
+
         full = [offers[0], offer("1000002", "Course New", sec("1", "[ 11:00_12:30 ] ح (و) ث (و)", seats=0, status="مغلقة"))]
         assert run_sees(full) == ([], []), "the new section is gone: nothing is dropped"
         by_hand = rs.Registered("1000002", "Course New", 3.0, "1", "نظري", True, offers[1].activities["نظري"][0].slots, "room")
@@ -148,6 +168,28 @@ def test_a_course_no_list_shows_is_offered_to_drop_with_a_warning_and_only_all_o
         why = autoregister.run(page, goal, {"until": "2000-01-01T12:00:00"}, "pw", lambda text: None,
                                sleep=lambda s: None, now=lambda: next(clock))
         assert why == "deadline reached", ("a yes whose new seat is not there yet keeps waiting", why)
+
+        # the course that needs the drop has no seat, another one you asked for has: it is added, and the yes stays on
+        more = [offers[0], offer("1000003", "Course Late", sec("1", "[ 14:00_15:30 ] ح (و) ث (و)")),
+                offer("1000004", "Course Beside", sec("1", "[ 12:30_14:00 ] ح (و) ث (و)"))]
+        page = regsim.SimPortal(more, hours=(3, 9))
+        page.rows = page.hold = list(held)
+        look = _look({"wants": [{"code": c} for c in ("1000001", "1000003", "1000004")], "hours": [6, 9]}, page)
+        number, option = next((i, o) for i, o in enumerate(look["options"]) if o.get("release") and len(o["changes"]) == 3)
+        armed.clear()
+        assert not register.act({"action": "use", "option": number, "key": option["key"], "gone": True})[1]
+        more[1] = offer("1000003", "Course Late", sec("1", "[ 14:00_15:30 ] ح (و) ث (و)", seats=0, status="مغلقة"))
+        page = regsim.SimPortal(more, hours=(3, 9))
+        page.rows = page.hold = list(held)
+        clock = iter(range(start, start + 10 ** 6, 100))
+        why = autoregister.run(page, rp.goal_from_dict(armed[0]), {"until": "2000-01-01T12:00:00"}, "pw", lambda text: None,
+                               sleep=lambda s: None, now=lambda: next(clock))
+        assert {r.code for r in page.rows} == {"1000001", "0900011", "1000004"}, page.rows
+        assert why == "deadline reached", ("still holding the course to drop: not done", why)
+
+        assert "fresh.find(([o]) => !o.gone)" in support_static("js/94-register-schedule.js"), "a drop is never preselected"
+        assert support_static("js/10-strings.js").count("regOnNoLook:") == 2
+        assert "!look && d.armed" in support_static("js/90-register.js"), "no endless Reading while the helper is on"
 
         # two courses no list shows: each week says which it drops, and a yes to one is never a yes to the other
         other = rs.Registered("0900012", "Other Old", 3.0, "1", "نظري", True, rs.parse_slots("[ 12:30_14:00 ] ن (و) ر (و)"), "r")

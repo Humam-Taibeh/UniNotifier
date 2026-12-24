@@ -294,12 +294,13 @@ def _registered_next() -> dict:
     """{code: the course as registered} on the portal, as Register's last look read it (nothing new is read): what you
     hold for the coming term. A course you are taking now or have passed is left out by degree_of, so a look made in
     this term's own add and drop adds nothing; a look older than NEXT_TERM_DAYS belongs to an earlier registration
-    (a course you then failed or withdrew from would show as registered) and is not used. Each course is keyed by the
+    (a course you then failed or withdrew from would show as registered) and is not used, nor is one read before the
+    helper changed your week. Each course is keyed by the
     course list's code (register.listed): the portal's schedule names some by an older code and title."""
     from uninotifier.web import register
     try:
         look = fileio.read_json_cached(register.LOOK_FILE)
-        if time.time() - float(look.get("at") or 0) > NEXT_TERM_DAYS * 86400:
+        if time.time() - float(look.get("at") or 0) > NEXT_TERM_DAYS * 86400 or register._outdated(look):
             return {}
         rows = register.listed(look)[0]
     except (OSError, ValueError, TypeError, AttributeError):

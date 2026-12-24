@@ -206,6 +206,9 @@ def screen() -> dict:
     raw = autoregister._read(autoregister.GOAL_FILE)
     run = autoregister._read(autoregister.STATE_FILE)
     look = autoregister._read(LOOK_FILE)
+    limits = hours_rule(look)                       # the portal's hour limits stay true whatever you registered since
+    if look and _outdated(look):                    # read before the helper changed your week: the page reads it anew
+        look = {}
     # what you hold under the course list's codes: the page matches it against the list, the sections and the options
     rows, held, also = listed(look) if look else ([], [], {})
     return {"goal": _goal_view(raw) if raw else None, "status": _status(raw, run), "armed": autoregister.armed(raw),
@@ -213,7 +216,7 @@ def screen() -> dict:
             "look": {**{k: _timing(look) if k == "options" else look.get(k)
                         for k in ("at", "state", "text", "options", "help", "missing", "deep", "courses", "catalog", "asked", "over",
                                   "limits")}, "rows": rows, "held": held} if look else None,
-            "also_named": also, "held_back": held_back(), "hours_rule": hours_rule(look),
+            "also_named": also, "held_back": held_back(), "hours_rule": limits,
             "looking": _state["looking"], "busy": portal_flow._portal_lock.locked(),
             "login": portal.credentials() is not None, "courses": _with_held(candidates(), rows),
             "watch": registration_watch.summary(),
@@ -241,6 +244,13 @@ def _timing(look: dict) -> list:
     return [{**o, "at_once": _at_once(look, held, locked, o, pins[i])}
             if isinstance(o, dict) and o.get("waits") and i < len(pins) else o
             for i, o in enumerate(options)]
+
+
+def _outdated(look: dict) -> bool:
+    """Whether the helper changed your schedule (or may have: a confirm that failed) after this look was read. What it
+    lists as held, and every week made from that, is then not yours any more."""
+    at = float(look.get("at") or 0)
+    return autoregister.changed_at() > at
 
 
 def _history() -> list:
@@ -1129,6 +1139,8 @@ def _use(request: dict) -> tuple:
         return None, "I am reading the portal again: try in a moment."
     if not look or look.get("state") not in ("would", "same") or time.time() - float(look.get("at") or 0) > LOOK_FRESH:
         return None, "Check the portal again first: what I saw is too old."
+    if _outdated(look):
+        return None, "Your schedule changed since this was read: check the portal again."
     if isinstance(number, bool) or not isinstance(number, int) or not 0 <= number < len(look.get("pins") or []):
         return None, "That option is not known."
     pins = look["pins"][number]
@@ -1208,6 +1220,8 @@ def _fresh_look() -> tuple:
         return None, "It is on: stop it first to change your choice."
     if not look or look.get("state") not in ("would", "same") or time.time() - float(look.get("at") or 0) > LOOK_FRESH:
         return None, "Check the portal again first: what I saw is too old."
+    if _outdated(look):
+        return None, "Your schedule changed since this was read: check the portal again."
     return look, ""
 
 

@@ -281,6 +281,8 @@ function regCoursesTab(d) {
   const look = d.look, kids = [];
   if (regReady(d)) {
     kids.push(regBrowse(d, look), regDraftBar(d));                // the new week's bar stays at the foot of the screen
+  } else if (!look && d.armed) {                          // the helper holds the portal: nothing can be read here now
+    kids.push(card({ class: "card padded" }, h("p", { text: t("regOnNoLook") })));
   } else if (!regShut(d) && (d.looking || reg.busy === "look" || (d.watch && d.watch.open))) {
     kids.push(card({ class: "card padded" }, h("div", { class: "line" }, h("span", { class: "spinner small", "aria-hidden": "true" }), h("strong", { text: t("regReading") }))));
   } else if (regShut(d) && look && look.state === "error") {
