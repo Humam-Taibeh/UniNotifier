@@ -836,7 +836,7 @@ def _replan_now() -> None:
         fileio.write_json_atomic(LOOK_FILE, look)
     except Exception as e:                              # the saved choices count: the options stay as they were
         failsafe.bug("bot:register-replan", "Register could not work out the options again", e,
-                     "Your choices are saved; Check the portal shows the options made with them.")
+                     "Your choices are saved; The next read of the portal shows the options made with them.")
 
 
 def _rechoose(look: dict, goal: rp.Goal) -> None:
@@ -855,7 +855,7 @@ def _saved_since(result: dict) -> None:
         return
     except Exception as e:                              # the look stands with the options of the choices it began with
         failsafe.bug("bot:register-replan", "Register could not work out the options again", e,
-                     "Your choices are saved; Check the portal again to see the options made with them.")
+                     "Your choices are saved; The next read of the portal shows the options made with them.")
 
 
 def _look_thread(goal: rp.Goal, lock, deep: bool = False) -> None:
@@ -908,7 +908,7 @@ def _look_ends() -> None:
             _replan_now()
         except Exception as e:                              # never a look that stays "looking" for ever
             failsafe.bug("bot:register-replan", "Register could not work out the options again", e,
-                         "Your choices are saved; Check the portal again to see the options made with them.")
+                         "Your choices are saved; The next read of the portal shows the options made with them.")
 
 
 def _rows_key(rows) -> list:
@@ -1138,9 +1138,9 @@ def _use(request: dict) -> tuple:
     if _state["looking"]:                             # the options are being read anew: the number may name another one
         return None, "I am reading the portal again: try in a moment."
     if not look or look.get("state") not in ("would", "same") or time.time() - float(look.get("at") or 0) > LOOK_FRESH:
-        return None, "Check the portal again first: what I saw is too old."
+        return None, "That is from an old read of the portal: open Register again and it is read anew."
     if _outdated(look):
-        return None, "Your schedule changed since this was read: check the portal again."
+        return None, "Your schedule changed since this was read: open Register again and it is read anew."
     if isinstance(number, bool) or not isinstance(number, int) or not 0 <= number < len(look.get("pins") or []):
         return None, "That option is not known."
     pins = look["pins"][number]
@@ -1219,9 +1219,9 @@ def _fresh_look() -> tuple:
     if autoregister.armed():
         return None, "It is on: stop it first to change your choice."
     if not look or look.get("state") not in ("would", "same") or time.time() - float(look.get("at") or 0) > LOOK_FRESH:
-        return None, "Check the portal again first: what I saw is too old."
+        return None, "That is from an old read of the portal: open Register again and it is read anew."
     if _outdated(look):
-        return None, "Your schedule changed since this was read: check the portal again."
+        return None, "Your schedule changed since this was read: open Register again and it is read anew."
     return look, ""
 
 
@@ -1554,7 +1554,7 @@ def _practice(request: dict) -> tuple:
     if request.get("real") is True:
         catalog = autoregister._read(LOOK_FILE).get("catalog") or None
         if not catalog:
-            return None, "Check the portal first: then I can practise on what it showed."
+            return None, "Open Register while registration is open first: then I can practise on what the portal showed."
     try:
         return regsim.rehearse(goal, str(request.get("scenario") or ""), catalog), ""
     except ValueError as e:

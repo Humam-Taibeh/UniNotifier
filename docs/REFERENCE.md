@@ -528,7 +528,7 @@ university's system (`regdriver.py` is the only place that does), so it is off u
   rules cannot see a CGPA, so the page names the term and the rule under the hours and warns past it, while `save`
   refuses only past `hard`: the portal's own most from a look under 14 days old (it knows an excellent CGPA or a
   warning), else 21. + stops at `hard`; a first choice starts inside the rule. The live count and a rehearsal are not
-  refused for the hours. *Check the portal now* only reads (a look keeps 20 weeks, `PLAN_KEEP`; a run keeps the
+  refused for the hours. A look, which the page takes by itself, only reads (a look keeps 20 weeks, `PLAN_KEEP`; a run keeps the
   planner's 5): it shows five schedules as a week table (`OPTIONS`; `_varied`: the planner's best first, always; then
   other courses, other days, other sections of the same courses, each keeping as many must courses as the best and
   reaching your hours when it does), what each one drops and adds and what it gives up; every other week that fits

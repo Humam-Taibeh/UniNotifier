@@ -15,6 +15,8 @@ All notable changes to this project are documented here. The format follows
   section it adds can be had.
 
 ### Fixed
+- Register for me's messages no longer ask you to press *Check the portal*: there is no such button, the page reads the
+  portal by itself. They say what happens instead.
 - Register for me called a day with no lecture "online" (the other day of a blended course). It says *activity*, as
   the timetable does; *online* is a live lecture on Teams, whose day the section's day boxes now also show.
 - After a Register for me run changed your week (or could not confirm it), the weeks read before it are no longer
