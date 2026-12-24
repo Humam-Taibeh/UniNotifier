@@ -4,6 +4,11 @@ What is new, in plain words, for the people who use UniNotifier. The bot shows t
 does not have yet when it tells its owner that a new version is ready (newest first; one entry is
 `## YYYY-MM-DD — Title`, then the text). The full list of changes is in [CHANGELOG.md](CHANGELOG.md).
 
+## 2026-12-24 — Register for me offers to replace a course the portal no longer shows
+
+- Some courses you registered are not in the portal's list any more, so no week ever dropped them. Now you can pick a
+  week that does. It is marked "Drops for good" and warns you, because you may not be able to get that course back.
+
 ## 2026-12-23 — Register for me handles courses made of a lecture and a lab
 
 - Courses that open their lecture and their lab inside their row on the portal (such as Large Language Models) are now

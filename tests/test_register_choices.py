@@ -97,6 +97,80 @@ def _look(goal_dict, page):
     return autoregister._read(register.LOOK_FILE)
 
 
+def test_a_course_no_list_shows_is_offered_to_drop_with_a_warning_and_only_all_or_nothing():
+    """A course you hold that the portal's list does not show was never in any week that drops it, so the week that
+    fits best could not be picked. It is offered now, marked as dropped for good; a yes must say so, and the run drops
+    it only when everything it adds instead can be had."""
+    from uninotifier.web import register
+    keep = sandbox()
+    kept = (register.LOOK_FILE, regdriver.Session, register._switch_on)
+    register.LOOK_FILE = autoregister.GOAL_FILE.parent / "look.json"
+    offers = [offer("1000001", "Course A", sec("1", "[ 09:30_11:00 ] ح (و) ث (و)")),
+              offer("1000002", "Course New", sec("1", "[ 11:00_12:30 ] ح (و) ث (و)"))]
+    held = [rs.Registered("1000001", "Course A", 3.0, "1", "نظري", True, offers[0].activities["نظري"][0].slots, "room"),
+            rs.Registered("0900011", "Old Course", 3.0, "1", "نظري", True, rs.parse_slots("[ 14:00_15:30 ] ح (و) ث (و)"), "r")]
+    armed: list = []
+    register._switch_on = lambda goal: (armed.append(goal) or {}, "")
+    try:
+        page = regsim.SimPortal(offers, hours=(3, 6))
+        page.rows = page.hold = list(held)
+        look = _look({"wants": [{"code": "1000001"}, {"code": "1000002"}], "hours": [6, 6]}, page)
+        number, option = next((i, o) for i, o in enumerate(look["options"]) if o.get("release"))
+        assert option["release"] == ["0900011"] and option["gone"] == ["Old Course"], option
+        assert option["drops"] == ["Old Course"] and option["hours"] == 6 and not option["same"], option
+        assert {(c["kind"], c["code"]) for c in option["changes"]} == {("add", "1000002"), ("drop", "0900011")}
+
+        ask = {"action": "use", "option": number, "key": option["key"]}
+        assert "for good" in register.act(ask)[1] and not armed, "a yes that does not say so is refused"
+        assert not register.act({**ask, "gone": True})[1]
+        goal = rp.goal_from_dict(armed[0])
+        assert goal.release == ("0900011",)
+
+        def run_sees(seats):
+            page = regsim.SimPortal(seats, hours=(3, 6))
+            page.rows = page.hold = list(held)
+            return autoregister._changes(autoregister.gather(page, goal))
+        drops, adds = run_sees(offers)
+        assert [p.code for p in drops] == ["0900011"] and [p.code for p in adds] == ["1000002"], (drops, adds)
+        full = [offers[0], offer("1000002", "Course New", sec("1", "[ 11:00_12:30 ] ح (و) ث (و)", seats=0, status="مغلقة"))]
+        assert run_sees(full) == ([], []), "the new section is gone: nothing is dropped"
+        by_hand = rs.Registered("1000002", "Course New", 3.0, "1", "نظري", True, offers[1].activities["نظري"][0].slots, "room")
+        page = regsim.SimPortal(offers, hours=(3, 9))
+        page.rows = page.hold = [*held, by_hand]
+        seen = autoregister.gather(page, goal)
+        assert not seen.released and "0900011" not in [p.code for p in autoregister._changes(seen)[0]], \
+            "you added it yourself: the old course is not dropped"
+
+        page = regsim.SimPortal(full, hours=(3, 6))
+        page.rows = page.hold = list(held)
+        clock = iter(range(0, 10 ** 6, 100))
+        why = autoregister.run(page, goal, {"until": "1970-01-01T12:00:00"}, "pw", lambda text: None,
+                               sleep=lambda s: None, now=lambda: next(clock))
+        assert why == "deadline reached", ("a yes whose new seat is not there yet keeps waiting", why)
+
+        # two courses no list shows: each week says which it drops, and a yes to one is never a yes to the other
+        other = rs.Registered("0900012", "Other Old", 3.0, "1", "نظري", True, rs.parse_slots("[ 12:30_14:00 ] ن (و) ر (و)"), "r")
+        page = regsim.SimPortal(offers, hours=(3, 9))
+        page.rows = page.hold = [*held, other]
+        both = _look({"wants": [{"code": "1000001"}, {"code": "1000002"}], "hours": [9, 9]}, page)
+        drops = [o for o in both["options"] if o.get("release")]
+        assert len(drops) == 2 and drops[0]["key"] != drops[1]["key"], drops
+        first = both["options"].index(drops[0])
+        assert "changed" in register.act({"action": "use", "option": first, "key": drops[1]["key"], "gone": True})[1]
+
+        # with room for both, the new course needs nothing dropped, so nothing is offered to drop
+        page = regsim.SimPortal(offers, hours=(3, 12))
+        page.rows = page.hold = list(held)
+        roomy = _look({"wants": [{"code": "1000001"}, {"code": "1000002"}], "hours": [6, 12]}, page)
+        assert not [o for o in roomy["options"] if o.get("release")], roomy["options"]
+        autoregister.fileio.write_json_atomic(autoregister.GOAL_FILE, armed[0])
+        assert register._wishes().release == (), "an ended run's yes never narrows a later look"
+    finally:
+        register.LOOK_FILE, regdriver.Session, register._switch_on = kept
+        register._state["looking"] = False
+        restore(keep)
+
+
 def test_a_look_offers_weeks_that_differ_and_says_when_none_reaches_your_hours():
     """Up to five options, the best first, each with other courses (or other days) than the ones before; none short of
     your hours while one reaches them. When even the best is short (a must you set leaves too little), the options say

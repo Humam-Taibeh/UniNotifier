@@ -147,6 +147,7 @@ class Snapshot:
     courses: list = field(default_factory=list)  # every course the page lists, as CourseRows
     limits: tuple = (None, None)                 # (least, most) hours the page allows
     counted: float | None = None                 # the hours the page itself adds up under its schedule table
+    released: list = field(default_factory=list)  # locked Picks this plan gives up (a yes to it: goal.release)
 
 
 def _offer(row: rs.CourseRow, sections: list, seen: bool = True) -> rp.Offer:
@@ -350,11 +351,28 @@ def gather(driver, goal: rp.Goal, deep: bool = False, keep: int = 5, explain: bo
         held, locked = _split_held(rows, offers, aliases)
         goal, most = counting(held, locked)
         plan = rp.solve(replace(goal, substitutes=True), offers, held, keep=keep, locked=locked, explain=explain)
+    given_up: list = []
+    if goal.release:
+        plan, given_up, locked = _release(goal, offers, held, locked, plan, keep)
     notes = []
     if locked:
         notes.append("Kept as they are (not tied to a course of the list): " + ", ".join(p.name for p in locked) + ".")
     notes += total_note(counted, sum(p.hours for p in held + locked))
-    return Snapshot(offers, rows, held, locked, plan, goal, notes, courses, (least, most), counted)
+    return Snapshot(offers, rows, held, locked, plan, goal, notes, courses, (least, most), counted, given_up)
+
+
+def _release(goal: rp.Goal, offers: list, held: list, locked: list, plan: rp.Plan, keep: int) -> tuple:
+    """(plan, given up, locked): the run of a yes that drops a course no list shows. All or nothing: unless every
+    course to give up is still locked, the best week without them has every section you said yes to, and something
+    of it is still to be added (not added by you meanwhile), nothing is given up and the plan stays as it was (the run
+    keeps waiting with your week whole)."""
+    without, gone, rest = rp.released(replace(goal, substitutes=False), offers, held, locked, goal.release, keep=keep)
+    fixed = {p.code for p in locked}
+    wanted = {code: parts for code, parts in goal.pins.items() if code not in fixed}
+    got = {p.code: p for p in without.best.picks} if without.best is not None else {}
+    complete = {p.code for p in gone} == set(goal.release) and set(wanted) - {p.code for p in held} and all(
+        code in got and {f"{s.activity}|{s.number}" for s in got[code].sections} == set(parts) for code, parts in wanted.items())
+    return (without, gone, rest) if complete else (plan, [], locked)
 
 
 # ---------------------------------------------------------------- making the changes
@@ -373,7 +391,7 @@ def _changes(snapshot: Snapshot) -> tuple:
     locked = {p.key() for p in snapshot.locked}
     held = {p.key(): p for p in snapshot.held}
     wanted = {p.key(): p for p in best.picks if p.key() not in locked}
-    drops = [p for k, p in held.items() if k not in wanted]
+    drops = [p for k, p in held.items() if k not in wanted] + list(snapshot.released)
     adds = [p for k, p in wanted.items() if k not in held]
     return drops, adds
 
@@ -619,7 +637,9 @@ def run(driver, goal: rp.Goal, raw: dict, password: str, notify, sleep=time.slee
         ideal = snapshot.plan.ideal
         best = snapshot.plan.best
         has_courses = best is not None and any(p.kind != "locked" for p in best.picks)
-        if has_courses and ideal is not None and ideal.signature() == best.signature() and outcome.kind in ("same", "registered"):
+        # a yes that drops a course is not done before it registered: your week looks like the best while its seat is not there
+        waiting = bool(snapshot.goal.release) and not changed
+        if has_courses and not waiting and ideal is not None and ideal.signature() == best.signature() and outcome.kind in ("same", "registered"):
             if outcome.kind == "same" and not changed:
                 notify(report(snapshot, "Your schedule is already the best one possible:"))
             save_state(status="done")

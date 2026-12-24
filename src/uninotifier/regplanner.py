@@ -118,7 +118,10 @@ class Goal:
                                                     # (_followed)
     portal_extra: float = 0.0                       # hours the portal counts beyond your courses (a lab it lists again with
                                                     # hours of its own): only said in words, the maximum was already lowered
-                                                    # by it (autoregister.gather). Last: Goal is built by position
+                                                    # by it (autoregister.gather)
+    release: tuple = ()                             # codes of courses no list shows (locked) that the run of a yes may
+                                                    # drop, for good, once all it adds instead can be had (released).
+                                                    # Goal is built by position: new fields go last
 
 
 def goal_from_dict(data: dict) -> Goal:
@@ -188,9 +191,24 @@ def goal_from_dict(data: dict) -> Goal:
     stay = data.get("stay") or []
     if not isinstance(stay, list):
         raise ValueError("stay must be a list of course codes")
+    release = data.get("release") or []
+    if not isinstance(release, list):
+        raise ValueError("release must be a list of course codes")
     return Goal(wants, [str(x) for x in data.get("exclude") or []], low, high, prefs, bool(data.get("substitutes", False)), mode,
                 {str(k): tuple(str(n) for n in v) for k, v in pins.items()}, data.get("ask_first", True) is not False,
-                bool(data.get("pick_for_me", False)), tuple(str(x) for x in stay), data.get("follow") is True)
+                bool(data.get("pick_for_me", False)), tuple(str(x) for x in stay), data.get("follow") is True,
+                release=tuple(str(x) for x in release))
+
+
+def released(goal: Goal, offers: list, held: list, locked: list, codes: tuple, **search) -> tuple:
+    """(plan, the locked Picks given up, the locked Picks that stay): the weeks without the locked courses `codes`.
+    What is given up is never added again (not under the list's code it stands for either): a course nothing lists
+    could not be put back, and a paired one would only be moved."""
+    gone = [p for p in locked if p.code in codes]
+    rest = [p for p in locked if p.code not in codes]
+    never = [c for p in gone for c in (p.code, p.also) if c]
+    plan = solve(replace(goal, exclude=goal.exclude + never), offers, held, locked=rest, **search)
+    return plan, gone, rest
 
 
 # ---------------------------------------------------------------- what the portal offers
