@@ -272,6 +272,18 @@ def check_overdue(http, content: dict, deadlines: dict, undated: dict | None = N
     return still_open
 
 
+def drop_closed(http, content: dict, found: list) -> None:
+    """The activity indexes also list what is closed to this student (another group's work). What the course tree
+    missed is kept only if it opens for you: the tree itself never lists a closed one, and it brings it in the moment
+    it opens. One that could not be asked about is kept."""
+    for key, answer, error in pmap(lambda k: moodle.activity_state(http, content[k]["url"]), found):
+        if isinstance(error, moodle.SessionExpiredError):
+            raise error
+        if answer in ("restricted", "hidden", "gone"):
+            log.info("  %s is closed to you: not listed", content[key].get("name"))
+            del content[key]
+
+
 def check_hidden(http, content: dict, deadlines: dict) -> None:
     """An assignment or quiz the instructor hid stays in Moodle's calendar but leaves the course page: asked for by its
     own address, and while that leads away from it (moodle.activity_state) it is "hidden" — no task, no reminder.
@@ -301,7 +313,7 @@ def check_hidden(http, content: dict, deadlines: dict) -> None:
         if answer is None:
             continue                                    # could not be told: asked again on the next run
         deadline["asked"] = now
-        if answer == "shown":
+        if answer in ("shown", "restricted"):           # one with a date of yours stays, even while closed
             deadline.pop("hidden", None)
         elif not deadline.get("hidden"):
             deadline["hidden"] = True
@@ -511,9 +523,11 @@ def run_scan(saved: dict, notify_new: bool, mfa_handler=None) -> dict:
 
         if time.time() - saved["deep"].get("at", 0) > config.DEEP_CHECK_SECONDS:
             log.info("Deep check: confirming assignments and quizzes through the activity indexes")
+            from_tree = set(content)
             for course_id, course in courses.items():
                 if course_id not in failed_courses:
                     moodle.deep_check(browser.page, course_id, course["name"], content)
+            drop_closed(http, content, [key for key in content if key not in from_tree])
             saved["deep"] = {"at": time.time()}
 
         submissions = check_submissions(http, content, deadlines, saved)

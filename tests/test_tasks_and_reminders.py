@@ -1229,3 +1229,30 @@ def test_a_marked_quiz_that_left_the_course_page_keeps_its_mark():
     assert [(q["name"], q["got"], q["out_of"]) for q in data.course_quizzes(saved, "Compilers")] == \
         [("Quiz 1", 3.0, 8.0), ("Quiz 2", 7.0, 8.0)]
     assert [(q["key"], q["got"]) for q in data.online_quizzes(saved, "Compilers")] == [("quiz-1", 3.0), ("quiz-2", 7.0)]
+
+
+def test_the_index_check_never_lists_what_is_closed_to_you_and_never_hides_what_may_be_yours():
+    """The 6-hourly look at the activity indexes also lists work kept from this student (another group's): it showed as
+    a task for one run, then left. One that does not open for you is not listed; one that opens, and one that could not
+    be asked about, is."""
+    import inspect
+    from types import SimpleNamespace
+    scan = _package("uninotifier.monitor").scan
+    answers = {"1": ("https://x/r.php/course/cms/1/restricted", 200), "2": ("https://x/course/view.php?id=5", 200),
+               "3": ("https://x/mod/assign/view.php?id=3", 404), "4": ("https://x/mod/assign/view.php?id=4", 200),
+               "5": None, "6": ("https://x/error", 500)}
+
+    def get(url, **kwargs):
+        found = answers[url.rsplit("=", 1)[1]]
+        if found is None:
+            raise ConnectionError("no network")
+        return SimpleNamespace(url=found[0], status=found[1], ok=found[1] == 200)
+
+    http = SimpleNamespace(request=SimpleNamespace(get=get))
+    content = {f"9-{n}": {"name": f"Essay {n}", "type": "assign", "url": f"https://x/mod/assign/view.php?id={n}"}
+               for n in answers}
+    content["9-7"] = {"name": "Already there", "type": "assign", "url": "https://x/mod/assign/view.php?id=7"}
+    scan.drop_closed(http, content, [k for k in content if k != "9-7"])
+    assert sorted(content) == ["9-4", "9-5", "9-6", "9-7"], sorted(content)
+    assert moodle.activity_state(http, "https://x/mod/assign/view.php?id=1") == "restricted"
+    assert "drop_closed(http, content, " in inspect.getsource(scan.run_scan), "the scheduled check uses it"

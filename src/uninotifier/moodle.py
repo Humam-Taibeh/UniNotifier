@@ -661,7 +661,8 @@ def activity_exists(context, url: str) -> bool | None:
 
 def activity_state(context, url: str) -> str | None:
     """What an activity's own address says: "gone" (deleted: 404), "hidden" (it leads back to the course page),
-    "shown" (Moodle still has it for you; a restricted one too: it may open later). None when that could not be told."""
+    "restricted" (on the course, but closed to you: another group's, or not open yet), "shown" (it opens). None when
+    that could not be told."""
     try:
         resp = context.request.get(url, timeout=30000)
     except Exception:
@@ -672,6 +673,8 @@ def activity_state(context, url: str) -> str | None:
         return "gone"
     if "/course/view.php" in resp.url:
         return "hidden"
+    if resp.url.split("?", 1)[0].endswith("/restricted"):
+        return "restricted"
     return "shown" if resp.ok else None
 
 
