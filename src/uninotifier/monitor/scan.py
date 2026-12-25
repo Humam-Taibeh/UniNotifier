@@ -21,6 +21,7 @@ from uninotifier import moodle
 from uninotifier import notifier
 from uninotifier import profile
 from uninotifier import schedule
+from uninotifier import signin_guard
 from uninotifier import watchdog
 from uninotifier.httpctx import HttpContext
 from uninotifier.monitor import alerts, config, items, notify, state
@@ -96,7 +97,15 @@ class Browser:
         page = self.page
         try:
             if not is_authenticated(page):
-                login_via_sso(page, config.USERNAME, config.PASSWORD, mfa_handler=mfa_handler)
+                # a password refused again and again is left alone (a press of yours tries it all the same)
+                if not config.MANUAL_RUN and signin_guard.blocked("moodle"):
+                    raise InvalidCredentialsError("The saved password was refused: waiting for a new one")
+                try:
+                    login_via_sso(page, config.USERNAME, config.PASSWORD, mfa_handler=mfa_handler)
+                except InvalidCredentialsError:
+                    signin_guard.refused("moodle")
+                    raise
+                signin_guard.accepted("moodle")
         except (MFARequiredError, InvalidCredentialsError):
             raise
         except Exception as e:

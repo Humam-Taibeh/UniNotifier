@@ -46,6 +46,7 @@ from uninotifier import fileio
 from uninotifier import gradebook
 from uninotifier import maintenance
 from uninotifier import paths
+from uninotifier import signin_guard
 
 # The page readers (pure: HTML and tables in, data out) are in portal_pages.
 from uninotifier.portal_pages import (
@@ -144,7 +145,9 @@ class Result:
 # ------------------------------------------------------------- credentials
 
 def credentials() -> tuple[str, str] | None:
-    env = {**dotenv_values(ENV_FILE), **{k: v for k, v in os.environ.items() if k.startswith("PORTAL_")}}
+    # .env first: a process that runs for days still holds, in its environment, the password from when it started
+    env = {**{k: v for k, v in os.environ.items() if k.startswith("PORTAL_")},
+           **{k: v for k, v in dotenv_values(ENV_FILE).items() if k.startswith("PORTAL_") and v}}
     user, password = env.get(ENV_USERNAME), env.get(ENV_PASSWORD)
     return (user, password) if user and password else None
 
@@ -224,8 +227,9 @@ def read_timetable(page) -> list[dict]:
     return rows
 
 
+WRONG_PASSWORD = "Incorrect username or password."
 KNOWN_ERRORS = {
-    "اسم المستخدم / كلمة المرور غير صحيحة": "Incorrect username or password.",
+    "اسم المستخدم / كلمة المرور غير صحيحة": WRONG_PASSWORD,
 }
 
 
@@ -278,6 +282,8 @@ def login(page, username: str, password: str, ask_code) -> None:
         except Exception:
             pass                                    # ajax still running: look again
         if _signed_in(page):
+            if (username, password) == credentials():       # a friend's look-up is not yours to count
+                signin_guard.accepted("portal")
             return
         if dialog.count() and dialog.first.is_visible():
             if time.monotonic() - submitted_at < CODE_SETTLE:
@@ -296,6 +302,8 @@ def login(page, username: str, password: str, ask_code) -> None:
         if message:
             if maintenance.detect(message):
                 raise maintenance.unavailable(page, SITE_NAME, message)
+            if message == WRONG_PASSWORD and (username, password) == credentials():
+                signin_guard.refused("portal")
             raise PortalError(f"The portal refused the sign-in: {message}")
     raise maintenance.unavailable(page, SITE_NAME, "the sign-in didn't finish within two minutes")
 
@@ -537,6 +545,8 @@ def fetch_many(sections: list[str], ask_code, creds: tuple[str, str] | None = No
     if not creds:
         raise PortalError(f"Add {ENV_USERNAME} and {ENV_PASSWORD} to your .env file first.")
     unattended = unattended and own
+    if unattended and signin_guard.blocked("portal"):
+        raise PortalBusy("The watches are waiting: the saved portal password was refused.")
     if unattended and stepping_back() and saved_session() is None:
         raise PortalBusy("The watches are waiting: someone else signed in to the portal a short while ago.")
     results: dict[str, Result] = {}

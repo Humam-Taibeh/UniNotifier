@@ -82,6 +82,16 @@ def _file_values() -> dict:
         return {}
 
 
+LOGINS = ("ZUJ_USERNAME", "ZUJ_PASSWORD", "PORTAL_USERNAME", "PORTAL_PASSWORD")
+
+
+def child_env(**extra: str) -> dict:
+    """The environment for a check the bot starts. The logins .env holds are left out, so the check reads them from the
+    file: the bot's own copy is the one from when it started, which may be a password you have changed since."""
+    saved = _file_values()
+    return {**{k: v for k, v in os.environ.items() if not (k in LOGINS and saved.get(k))}, **extra}
+
+
 def problems(role: str | None = None) -> list[str]:
     """What stops `role` ("monitor" / "bot"; None = both) from running. Empty = fine."""
     found = []

@@ -34,6 +34,9 @@ def main(argv: list[str]) -> int:
     else:
         print(f"Open this link on the device, then press Pair (valid {auth.PAIR_SECONDS // 60} minutes, once):")
     print(f"  {address}")
+    if server.public_host():
+        print("The phone says the page cannot be opened? A new address takes up to 10 minutes to work the first time:")
+        print("wait, then make a new link with  .venv\\Scripts\\python -m uninotifier.web pair")
     if not server.public_host():
         print("This is your PC's own address: open it in a browser on this PC. For your phone, first run:")
         print("  .venv\\Scripts\\python -m uninotifier.setup --app")

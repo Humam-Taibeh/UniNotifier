@@ -21,11 +21,12 @@ from uninotifier import media
 from uninotifier import mfa
 from uninotifier import moodle
 from uninotifier import notifier
+from uninotifier import signin_guard
 from uninotifier import tasks
 from uninotifier import watchdog
 from uninotifier.monitor import alerts, config, notify, scan, state, timed
 from uninotifier.notifier import escape_md
-from uninotifier.zuj_auth import LoginError, MFARequiredError
+from uninotifier.zuj_auth import InvalidCredentialsError, LoginError, MFARequiredError
 
 log = logging.getLogger("uninotifier")
 
@@ -85,7 +86,8 @@ def run(announce: bool = False) -> None:
         sys.exit(1)
     except LoginError as e:
         log.error("Login failed: %s", e)
-        alerts.record_failure(saved, "login", f"⚠️ *Portal login failed*\n{escape_md(notifier.redact(str(e)))}")
+        fix = f"\n\n{escape_md(signin_guard.FIX)}" if isinstance(e, InvalidCredentialsError) else ""
+        alerts.record_failure(saved, "login", f"⚠️ *Portal login failed*\n{escape_md(notifier.redact(str(e)))}{fix}")
         sys.exit(1)
     except Exception as e:
         kind = alerts.failure_kind(e)

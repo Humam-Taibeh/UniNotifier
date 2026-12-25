@@ -8,6 +8,7 @@ The first-time setup as a short conversation in the console — no file to edit.
                                                (automated installs; nothing is asked)
   python -m uninotifier.setup --app            the app on your phone from anywhere: Tailscale installed, signed
                                                in and opened to the app, step by step
+  python -m uninotifier.setup --account        only the university e-mail and password again (a wrong or new one)
   python -m uninotifier.setup --demo           try it with made-up answers: the same questions, Tailscale
                                                played by the setup itself, nothing contacted, nothing
                                                written — at the end it shows what WOULD be in .env
@@ -17,10 +18,12 @@ this PC — nothing else to make, and it works on every network. It asks:
 
   1. the university e-mail            (the Moodle sign-in)
   2. its password                     (typed without being shown)
-  3. your phone: Tailscale, so the phone opens the app from anywhere (installed, signed in and opened here)
-  4. the registration portal login    (optional: your timetable, transcript and balance — and
+  3. the registration portal login    (optional: your timetable, transcript and balance — and
                                        whether to check you in to online lectures, with whose
                                        responsibility that is)
+  4. your phone: Tailscale, so the phone opens the app from anywhere (installed, signed in and opened here)
+
+Everything typed is saved before the phone step, the only long one: stopped there, nothing is typed again.
 
 What it does with the answers: writes them into .env — made from .env.example, so every
 explanation stays in the file, and an .env that already exists keeps everything else it holds —
@@ -37,6 +40,7 @@ import os
 import re
 import subprocess
 import sys
+import time
 
 from dotenv import dotenv_values
 
@@ -44,6 +48,10 @@ from uninotifier import envcheck, fileio, paths
 
 _PLAIN = re.compile(r"[\w@.:/+\-%~]+")          # a value that needs no quotes in .env
 _LINE = re.compile(r"^([A-Z][A-Z0-9_]*)=.*$")
+_ARABIC = re.compile("[\u0600-\u06ff]")          # typed with the keyboard on Arabic: hidden, so it is not seen
+_LOGINS = ("ZUJ_USERNAME", "ZUJ_PASSWORD", "PORTAL_USERNAME", "PORTAL_PASSWORD")
+STUDENT_DOMAIN = "std-zuj.edu.jo"
+SERVICE_WAIT = 15                                # looks, 2 s apart, for a just-installed Tailscale to answer
 
 
 class SetupError(Exception):
@@ -156,6 +164,12 @@ def _ask(console: Console, name: str, prompt: str, current: str = "", secret: bo
            " [Enter to skip]" if optional else ""
     while True:
         answer = console.ask(f"   {prompt}{kept}: ", secret) or current
+        if answer != current and name in _LOGINS and _ARABIC.search(answer):
+            console.say("   Your keyboard is on Arabic: switch it to English (Alt+Shift) and type it again.")
+            continue
+        if name == "ZUJ_USERNAME" and answer.isdigit():          # the university number alone
+            answer = f"{answer}@{STUDENT_DOMAIN}"
+            console.say(f"   Using {answer}")
         if not answer:
             if optional:
                 return ""
@@ -174,12 +188,17 @@ def _yes(console: Console, question: str, default: bool) -> bool:
 
 def _ask_university(console: Console, values: dict[str, str], saved, of: int = 4) -> None:
     console.say(f"1/{of}  Your university e-mail - the one you open Moodle (e-learning) with")
-    values["ZUJ_USERNAME"] = _ask(console, "ZUJ_USERNAME", "E-mail", saved("ZUJ_USERNAME"))
+    while True:
+        email = _ask(console, "ZUJ_USERNAME", "E-mail", saved("ZUJ_USERNAME"))
+        if email == saved("ZUJ_USERNAME") or email.lower().endswith("zuj.edu.jo") or \
+                _yes(console, f"{email} is not a university address. Use it anyway?", False):
+            break
+    values["ZUJ_USERNAME"] = email
     console.say(f"2/{of}  The password of that e-mail")
     values["ZUJ_PASSWORD"] = _ask(console, "ZUJ_PASSWORD", "Password", saved("ZUJ_PASSWORD"), secret=True)
 
 
-def _ask_portal(console: Console, values: dict[str, str], saved, step: str = "4/4") -> None:
+def _ask_portal(console: Console, values: dict[str, str], saved, step: str = "3/4") -> None:
     console.say(f"{step}  The registration portal (portal.zuj.edu.jo) - optional. With it the bot reads your")
     console.say("     timetable by itself and draws it, and shows your transcript and balance when you ask.")
     values["PORTAL_USERNAME"] = _ask(console, "PORTAL_USERNAME", "Portal user name (usually your university number)",
@@ -223,6 +242,10 @@ def converse_tunnel(console: Console, saved=envcheck.value, tunnel=None) -> dict
         if not exe:
             return later("Tailscale could not be installed here - get it from tailscale.com/download.")
         console.say("   [ OK ] Tailscale is installed.")
+        for _ in range(SERVICE_WAIT):                    # its service needs a moment to start
+            if tunnel.state(exe):
+                break
+            time.sleep(2)
     now = tunnel.state(exe)
     if not now.get("on"):
         console.say("     Sign in to Tailscale: a page opens in your browser (if not, open the link shown below).")
@@ -244,20 +267,24 @@ def converse_tunnel(console: Console, saved=envcheck.value, tunnel=None) -> dict
     return values
 
 
-def converse(console: Console, offline: bool = False, saved=envcheck.value, tunnel=None) -> dict[str, str]:
+def converse(console: Console, offline: bool = False, saved=envcheck.value, tunnel=None,
+             keep=None) -> dict[str, str]:
     """Ask everything and return {NAME: value} for .env. `saved(name)` gives what is already kept. `offline`: the
-    phone part is left for `--app` (it installs and signs in to Tailscale)."""
+    phone part is left for `--app` (it installs and signs in to Tailscale). `keep(values)` saves what was typed
+    before the phone step, the only one that can take long or be given up."""
     values: dict[str, str] = {}
     console.say("UniNotifier setup - four short questions. Passwords are not shown while you type.")
     console.say("Your messages reach you in the UniNotifier app, on your phone and on this PC.")
     console.say("")
     _ask_university(console, values, saved)
-    console.say("3/4  Your phone - so the app opens there, wherever you are")
+    _ask_portal(console, values, saved)
+    if keep:
+        keep(dict(values))
+    console.say("4/4  Your phone - so the app opens there, wherever you are")
     if offline:
         console.say("   Skipped (offline). Later: .venv\\Scripts\\python -m uninotifier.setup --app")
     else:
         values.update(converse_tunnel(console, saved, tunnel))
-    _ask_portal(console, values, saved)
     return values
 
 
@@ -327,9 +354,18 @@ def main(argv: list[str], console: Console | None = None) -> int:
         console.say("")
         console.say("[ OK ] Try-out finished - nothing was written. For real: .venv\\Scripts\\python -m uninotifier.setup")
         return 0
+    kept: list = []                                    # what the conversation already saved, if anything
+
+    def keep(typed: dict[str, str]) -> None:
+        write_env(typed)
+        kept.append(True)
+
     try:
         if "--app" in argv:
             values = converse_tunnel(console)
+        elif "--account" in argv:
+            values = {}
+            _ask_university(console, values, envcheck.value, of=2)
         elif "--answers" in argv:
             source = argv[argv.index("--answers") + 1:][:1]
             if not source:
@@ -337,7 +373,7 @@ def main(argv: list[str], console: Console | None = None) -> int:
             with open(source[0], encoding="utf-8-sig") as f:
                 values = from_answers(json.load(f))
         else:
-            values = converse(console, offline="--offline" in argv)
+            values = converse(console, offline="--offline" in argv, keep=keep)
         private = write_env(values)
     except SetupError as e:
         console.say(f"[FAIL] {e}")
@@ -346,12 +382,13 @@ def main(argv: list[str], console: Console | None = None) -> int:
         console.say(f"[FAIL] The answers could not be read or saved ({type(e).__name__}: {e}).")
         return 1
     except (KeyboardInterrupt, EOFError):
-        console.say("\nStopped. Nothing was changed.")
+        console.say("\nStopped. What you typed is saved. To finish the phone part: "
+                    ".venv\\Scripts\\python -m uninotifier.setup --app" if kept else "\nStopped. Nothing was changed.")
         return 1
     console.say("")
     console.say(f"[ OK ] Saved to {paths.ENV_FILE.name}"
                 + (" - only your Windows account can open it, and" if private else " -") + " it never leaves this PC.")
-    if "--app" in argv:
+    if "--app" in argv and "--from-installer" not in argv:
         console.say("       Restart the bot to use it: powershell -ExecutionPolicy Bypass -File scripts\\setup_tasks.ps1 -SkipCheck")
         console.say("       Then pair your phone: .venv\\Scripts\\python -m uninotifier.web pair")
     return 0

@@ -22,14 +22,13 @@ and never a second while its own is still running. Never raises.
 
 import json
 import logging
-import os
 import subprocess
 import sys
 import time
 
 import requests
 
-from uninotifier import failsafe, inbox, moodle, paths
+from uninotifier import envcheck, failsafe, inbox, moodle, paths
 from uninotifier.httpctx import HttpContext
 
 log = logging.getLogger("uninotifier")
@@ -160,7 +159,7 @@ def launch_check() -> subprocess.Popen:
     """An ordinary check, in its own process (the monitor's lock keeps it from overlapping)."""
     return subprocess.Popen([sys.executable, str(paths.MONITOR_SCRIPT)], cwd=paths.ROOT,
                             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                            env={k: v for k, v in os.environ.items() if k != "UNINOTIFIER_MANUAL"},
+                            env={k: v for k, v in envcheck.child_env().items() if k != "UNINOTIFIER_MANUAL"},
                             creationflags=NO_WINDOW)
 
 

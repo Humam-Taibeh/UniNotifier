@@ -4,11 +4,11 @@ What it finds is told in the app as usual; the Settings card shows "Checking now
 """
 
 import logging
-import os
 import subprocess
 import sys
 import threading
 
+from uninotifier import envcheck
 from uninotifier import failsafe
 from uninotifier import gitsync
 from uninotifier import paths
@@ -111,7 +111,7 @@ def run_check() -> None:
             code = gitsync.run_bounded(
                 [sys.executable, str(MONITOR)], CHECK_TIMEOUT, cwd=paths.ROOT,
                 # you are right here: a Microsoft verification may be asked in the app now
-                env={**os.environ, "UNINOTIFIER_MANUAL": "1"}).returncode
+                env=envcheck.child_env(UNINOTIFIER_MANUAL="1")).returncode
         except subprocess.TimeoutExpired:
             code = None
             failsafe.report("bot:check-timeout", "A manual check took too long and was stopped",

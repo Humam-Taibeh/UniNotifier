@@ -261,9 +261,11 @@ def load_schedule() -> dict:
     fingerprint = hashlib.sha1((text or "<missing>").encode("utf-8")).hexdigest()[:10]
     log.error("schedule.json is invalid (%s) — %s", "; ".join(problems[:3]),
               "using the last good copy" if fallback else "no earlier copy: reminders are off")
+    never_had_one = text is None and isinstance(failure, FileNotFoundError) and not fallback
     failsafe.report(
-        "schedule", "schedule.json needs fixing",
+        "schedule", "No timetable yet" if never_had_one else "schedule.json needs fixing",
         detail=("Lecture reminders keep using the last good copy until you fix it:" if fallback else
+                "Everything else works; lecture reminders are OFF until there is a timetable:" if never_had_one else
                 "There is no earlier copy, so lecture reminders are OFF until you fix it:")
                + "\n" + "\n".join(f"• {p}" for p in problems[:8]) + (f"\n• … and {len(problems) - 8} more" if len(problems) > 8 else ""),
         fingerprint=fingerprint, wait=False)

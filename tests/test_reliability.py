@@ -1765,3 +1765,148 @@ def test_every_watch_looks_each_minute_and_slows_after_a_failed_look():
                 assert watch.due(now=now + 5 * 60 + 1), f"{watch.__name__}: back to the minute"
             finally:
                 watch.STATE_FILE = keep
+
+
+def test_a_refused_password_is_not_tried_again_and_again():
+    """A wrong or changed password sent every few minutes can lock the account: after three refusals in a row the
+    unattended sign-ins stop and you are told how to fix it; one try every few hours, at once after .env is saved;
+    a sign-in that works forgets it all. The password is never written."""
+    from uninotifier import signin_guard
+    keep = signin_guard.FILE, paths.ENV_FILE
+    tmp = Path(tempfile.mkdtemp(prefix="uninotifier-guard-"))
+    signin_guard.FILE, paths.ENV_FILE = tmp / "signin_refused.json", tmp / ".env"
+    paths.ENV_FILE.write_text("ZUJ_PASSWORD=made-up-secret\n", encoding="utf-8")
+    _fresh_failsafe()
+    OUTBOX.clear()
+    try:
+        now = time.time()
+        for n in range(signin_guard.LIMIT - 1):
+            signin_guard.refused("moodle", now)
+            assert not signin_guard.blocked("moodle", now), "a refusal or two may be the site's own mistake"
+        assert not OUTBOX
+        signin_guard.refused("moodle", now)
+        assert signin_guard.blocked("moodle", now) and not signin_guard.blocked("portal", now)
+        assert len(OUTBOX) == 1 and "uninotifier.setup" in OUTBOX[-1].replace("\\", ""), OUTBOX
+        assert "made-up-secret" not in signin_guard.FILE.read_text(encoding="utf-8")
+        assert not signin_guard.blocked("moodle", now + signin_guard.WAIT + 1), "one try every few hours"
+        os.utime(paths.ENV_FILE, (now + 100, now + 100))
+        assert not signin_guard.blocked("moodle", now), "a saved .env: the new password is tried at once"
+        for n in range(signin_guard.LIMIT):
+            signin_guard.refused("moodle", now)
+        signin_guard.accepted("moodle")
+        assert not signin_guard.blocked("moodle", now) and "moodle" not in signin_guard.FILE.read_text(encoding="utf-8")
+        assert len(OUTBOX) == 2 and "works" in OUTBOX[-1], "told once that it is over"
+        signin_guard.accepted("moodle")
+        assert len(OUTBOX) == 2
+    finally:
+        signin_guard.FILE, paths.ENV_FILE = keep
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+def test_every_unattended_sign_in_leaves_a_refused_password_alone():
+    """Moodle's check, the portal's watches and the exams watch all ask the guard first; a press of yours still tries."""
+    from uninotifier import exams, exams_watch, portal, signin_guard
+    from uninotifier.bot import exams_flow
+    from uninotifier.monitor import config, scan
+    keep = (signin_guard.blocked, portal.credentials, scan.is_authenticated, scan.login_via_sso, config.MANUAL_RUN,
+            exams.read, exams_watch.skipped, signin_guard.refused, signin_guard.accepted)
+    tried, told = [], []
+    try:
+        signin_guard.blocked = lambda site, now=None: True
+        signin_guard.refused = lambda site, now=None: told.append(("refused", site))
+        signin_guard.accepted = lambda site: told.append(("accepted", site))
+        portal.credentials = lambda: ("209900001", "made up")
+        try:
+            portal.fetch_many(["balance"], lambda a, r: None, unattended=True)
+            raise AssertionError("a watch signed in with a refused password")
+        except portal.PortalBusy:
+            pass
+        exams.read = lambda *a, **k: tried.append("exams") or []
+        exams_watch.skipped = lambda: None
+        assert exams_flow.check_once() == 0 and tried == []
+
+        browser = scan.Browser()
+        browser._page = type("P", (), {})()
+        browser.save_state = lambda: None
+        scan.is_authenticated = lambda page: False
+        scan.login_via_sso = lambda *a, **k: tried.append("moodle")
+        config.MANUAL_RUN = False
+        try:
+            browser.sign_in()
+            raise AssertionError("the check signed in with a refused password")
+        except scan.InvalidCredentialsError:
+            pass
+        assert tried == [] and told == []
+        config.MANUAL_RUN = True
+        browser.sign_in()
+        assert tried == ["moodle"] and told == [("accepted", "moodle")]
+
+        def refuse(*a, **k):
+            raise scan.InvalidCredentialsError("Your password is incorrect")
+        scan.login_via_sso = refuse
+        try:
+            browser.sign_in()
+            raise AssertionError("the refusal was swallowed")
+        except scan.InvalidCredentialsError:
+            pass
+        assert told[-1] == ("refused", "moodle")
+    finally:
+        (signin_guard.blocked, portal.credentials, scan.is_authenticated, scan.login_via_sso, config.MANUAL_RUN,
+         exams.read, exams_watch.skipped, signin_guard.refused, signin_guard.accepted) = keep
+
+
+def test_a_new_password_is_used_without_restarting_the_bot():
+    """The bot runs for days with the old .env in its environment: the portal login is read from the file first, and a
+    check it starts gets no login of the bot's own, so it reads the file too."""
+    from uninotifier import envcheck, portal
+    keep = portal.ENV_FILE, paths.ENV_FILE, dict(os.environ)
+    tmp = Path(tempfile.mkdtemp(prefix="uninotifier-newpass-"))
+    try:
+        portal.ENV_FILE = paths.ENV_FILE = tmp / ".env"
+        paths.ENV_FILE.write_text("ZUJ_PASSWORD=new-one\nPORTAL_USERNAME=209900001\nPORTAL_PASSWORD=new-two\n",
+                                  encoding="utf-8")
+        os.environ.update(ZUJ_PASSWORD="old-one", PORTAL_USERNAME="209900001", PORTAL_PASSWORD="old-two")
+        assert portal.credentials() == ("209900001", "new-two")
+        env = envcheck.child_env(UNINOTIFIER_MANUAL="1")
+        assert env["UNINOTIFIER_MANUAL"] == "1" and "ZUJ_PASSWORD" not in env and "PORTAL_PASSWORD" not in env
+        assert env.get("PATH") == os.environ.get("PATH")
+        paths.ENV_FILE.write_text("", encoding="utf-8")        # set in the environment only: still used and passed on
+        assert portal.credentials() == ("209900001", "old-two") and envcheck.child_env()["ZUJ_PASSWORD"] == "old-one"
+    finally:
+        portal.ENV_FILE, paths.ENV_FILE = keep[0], keep[1]
+        os.environ.clear()
+        os.environ.update(keep[2])
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+def test_register_for_me_and_midterm_watch_leave_a_refused_password_alone():
+    """The registration helper signs in only when the guard allows it, and the exams site's own refusals are counted."""
+    from uninotifier import exams, exams_watch, portal, regdriver, signin_guard
+    from uninotifier.bot import exams_flow
+    keep = (signin_guard.blocked, signin_guard.refused, portal.login, portal.credentials, exams.read,
+            exams_watch.skipped, exams_watch.load)
+    tried, counted = [], []
+    try:
+        portal.login = lambda *a, **k: tried.append("portal")
+        signin_guard.blocked = lambda site, now=None: True
+        try:
+            regdriver._own_sign_in(object(), ("209900001", "made up"))
+            raise AssertionError("the helper signed in with a refused password")
+        except regdriver.RegistrationRefused as e:
+            assert "uninotifier.setup" in str(e) and tried == []
+        signin_guard.blocked = lambda site, now=None: False
+        regdriver._own_sign_in(object(), ("209900001", "made up"))
+        assert tried == ["portal"]
+
+        portal.credentials = lambda: ("209900001", "made up")
+        signin_guard.refused = lambda site, now=None: counted.append(site)
+        exams_watch.skipped, exams_watch.load = (lambda: None), (lambda: {"courses": {}})
+        for message, expected in (("the exams site did not accept the sign-in", ["exams"]),
+                                  ("the exams site could not be reached (ConnectionError)", ["exams"])):
+            def refuse(*a, message=message, **k):
+                raise exams.ExamsError(message)
+            exams.read = refuse
+            assert exams_flow.check_once() == 0 and counted == expected, (message, counted)
+    finally:
+        (signin_guard.blocked, signin_guard.refused, portal.login, portal.credentials, exams.read,
+         exams_watch.skipped, exams_watch.load) = keep

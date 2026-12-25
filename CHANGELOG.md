@@ -7,6 +7,12 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Added
+- **One-line install**: `irm .../scripts/get.ps1 | iex` in PowerShell installs Git and Python when they are missing,
+  downloads UniNotifier and runs the installer.
+- A password the university refuses three times in a row is not tried again by itself (one try every 6 hours, or at
+  once after you save a new one), so a changed or mistyped password cannot lock the account. The app says what to do.
+- The doctor warns when the PC goes to sleep while plugged in, when Tailscale is signed out, and when Tailscale is
+  going to sign the PC out on a date.
 - **Labs between two times** in Register for me (My choices, Times): *Labs not before* and *Labs end by*. A lab that
   is a class of its own is offered only when it starts and ends inside them, and "none fits" suggests letting a lab
   go outside them. Always a must; a lab you hold can stay.
@@ -15,6 +21,16 @@ All notable changes to this project are documented here. The format follows
   section it adds can be had.
 
 ### Fixed
+- Installing without the registration portal login, which is optional, no longer stops the installer: a missing
+  timetable is a warning, and UniNotifier is switched on.
+- Running the installer again finishes a phone (Tailscale) step that did not finish. It was skipped, so the phone
+  could never open the app.
+- What you type in the setup is saved before the phone step: closing the window there no longer loses it.
+- A wrong e-mail or password is asked for again inside the installer. A first check that does not finish no longer
+  stops the installation.
+- The sign-in helper no longer sends the example address of `.env.example` to Microsoft when the settings are empty.
+- The setup completes a university number typed alone, and asks again when a password was typed with the keyboard on
+  Arabic.
 - Register for me's messages no longer ask you to press *Check the portal*: there is no such button, the page reads the
   portal by itself. They say what happens instead.
 - Register for me called a day with no lecture "online" (the other day of a blended course). It says *activity*, as
