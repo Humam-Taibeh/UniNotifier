@@ -31,6 +31,7 @@ COLLAPSE_MIN_KNOWN = 4        # a course must have had this many items to count 
 COLLAPSE_RATIO = 0.5          # ... and now read fewer than this share of them
 TEXT_MIN_KNOWN = 3            # items with text a course must have had before "lost text" counts
 REPEAT_SECONDS = 6 * 3600     # the alert is repeated at most this often while it lasts
+NO_COURSES = "the list of your enrolled courses came back empty"
 ACCEPT_SECONDS = 3 * 86400    # a course read short for this long is the new normal (items really removed)
 
 
@@ -74,6 +75,10 @@ def check_forums(forum_posts: dict) -> list[str]:
 
 def alert_text(findings: list[str]) -> str:
     from uninotifier.notifier import escape_md
+    if findings == [NO_COURSES]:                  # between two semesters this is no changed page: said as it is
+        return ("📭 *Moodle lists none of your courses*\n\nBetween two semesters this can be normal. Nothing already "
+                "known is deleted, and checks carry on. If Moodle does show your courses, the site has changed and "
+                "this needs a fix.")
     lines = ["🧩 *Moodle looks different*", "",
              "Some pages didn't read the way they used to — the university may have changed the site:"]
     lines += [f"• {escape_md(f)}" for f in findings]

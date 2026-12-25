@@ -403,7 +403,7 @@ def run_scan(saved: dict, notify_new: bool, mfa_handler=None) -> dict:
             archive.ensure_course_tree(course["name"])
 
         if not courses and saved["courses"]:
-            raise watchdog.LayoutChanged("the list of your enrolled courses came back empty")
+            raise watchdog.LayoutChanged(watchdog.NO_COURSES)
         content, failed_courses = {}, []
         scans = pmap(lambda c: moodle.scan_course(http, sesskey, c[0], c[1]), list(courses.items()))
         for (course_id, course), found, error in scans:
