@@ -5,7 +5,7 @@ each step for the student instead of sending them to a manual:
 
   find()         tailscale.exe, wherever Windows put it (None: not installed)
   install()      installs it with winget, Windows' own installer (Windows asks the student to allow it)
-  state()        signed in or not, and this PC's https name
+  state()        signed in or not, this PC's https name, and the day Tailscale will sign it out (when it will)
   sign_in()      `tailscale up`: a browser page opens to sign in (any Google, Microsoft or GitHub account)
   open_funnel()  `tailscale funnel --bg PORT`: the first time, it prints a link to allow Funnel and waits for it
 
@@ -61,7 +61,10 @@ def state(exe: str, run=subprocess.run) -> dict:
         return {}
     me = data.get("Self") if isinstance(data.get("Self"), dict) else {}
     name = str(me.get("DNSName") or "").rstrip(".").lower()
-    return {"on": data.get("BackendState") == "Running", "name": name if _NAME.fullmatch(name) else ""}
+    found = {"on": data.get("BackendState") == "Running", "name": name if _NAME.fullmatch(name) else ""}
+    if re.match(r"\d{4}-\d{2}-\d{2}", str(me.get("KeyExpiry") or "")):    # the day Tailscale signs this PC out
+        found["expires"] = str(me["KeyExpiry"])[:10]
+    return found
 
 
 def sign_in(exe: str, run=subprocess.run) -> bool:

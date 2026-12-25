@@ -225,7 +225,7 @@ def test_the_setup_asks_four_things_and_writes_the_settings_file():
         # --- the conversation (offline: the phone part is left for --app, its own test)
         console = Script(["not-an-email", "209900001@std-zuj.edu.jo",       # 1: asked again until it is an e-mail
                           "", "pa ss#1",                                    # 2: needed
-                          "209900001", "portal pw", "y"])                   # 4: the portal and automatic check-in
+                          "209900001", "portal pw", "y"])                   # 3: the portal and automatic check-in
         values = setup.converse(console, offline=True, saved=nothing)
         assert values == {"ZUJ_USERNAME": "209900001@std-zuj.edu.jo", "ZUJ_PASSWORD": "pa ss#1",
                           "PORTAL_USERNAME": "209900001", "PORTAL_PASSWORD": "portal pw", "AUTO_CHECK_IN": "true"}, values
@@ -240,6 +240,28 @@ def test_the_setup_asks_four_things_and_writes_the_settings_file():
         # the portal is optional
         values = setup.converse(Script(["209900001@std-zuj.edu.jo", "pw", ""]), offline=True, saved=nothing)
         assert (values["PORTAL_USERNAME"], values["PORTAL_PASSWORD"], values["AUTO_CHECK_IN"]) == ("", "", "")
+
+        # --- the slips a student makes: the number alone, a keyboard left on Arabic, an address that is not the
+        # university's (asked about, never refused)
+        console = Script(["ضصث", "209900001", "صشسي", "pw one", ""])
+        values = setup.converse(console, offline=True, saved=nothing)
+        assert (values["ZUJ_USERNAME"], values["ZUJ_PASSWORD"]) == ("209900001@std-zuj.edu.jo", "pw one"), values
+        assert sum("keyboard is on Arabic" in line for line in console.said) == 2
+        console = Script(["me@example.com", "n", "209900001@std-zuj.edu.jo", "pw", ""])
+        assert setup.converse(console, offline=True, saved=nothing)["ZUJ_USERNAME"] == "209900001@std-zuj.edu.jo"
+        console = Script(["me@example.com", "y", "pw", ""])
+        assert setup.converse(console, offline=True, saved=nothing)["ZUJ_USERNAME"] == "me@example.com"
+
+        # --- --account: only the e-mail and password, for a wrong or new one; the rest of .env stays
+        keep_env, paths.ENV_FILE = paths.ENV_FILE, tmp / "account.env"
+        try:
+            paths.ENV_FILE.write_text("PORTAL_USERNAME=209900001\nWEB_HOST=a.tail1.ts.net\n", encoding="utf-8")
+            assert setup.main(["--account"], Script(["209900001", "new pw"])) == 0
+            saved_now = dotenv_values(paths.ENV_FILE)
+            assert saved_now["ZUJ_PASSWORD"] == "new pw" and saved_now["WEB_HOST"] == "a.tail1.ts.net"
+            assert saved_now["PORTAL_USERNAME"] == "209900001"
+        finally:
+            paths.ENV_FILE = keep_env
 
         # --- run again: Enter keeps what is saved, and a saved password is never shown
         kept = {"ZUJ_USERNAME": "209900001@std-zuj.edu.jo", "ZUJ_PASSWORD": "the saved secret",
@@ -368,7 +390,9 @@ def test_doctor_says_what_to_fix():
             code, text = run("--offline")
         finally:
             paths.SCHEDULE_FILE = keep_schedule
-        assert code == 1 and "copy schedule.example.json to no-such-schedule.json" in text, text
+        # the portal is optional: skipping it must not stop the installer, which switches on only when this passes
+        assert code == 0 and "[WARN] No timetable" in text and "lecture reminders stay off" in text, text
+        assert "copy schedule.example.json to no-such-schedule.json" in text, text
 
         # the example left as it was installed (and saved by Notepad with a BOM): fails, so no fake lecture alerts
         tmp = Path(tempfile.mkdtemp(prefix="uninotifier-doctor-"))
@@ -731,8 +755,8 @@ def test_the_setup_opens_the_app_to_the_phone():
         fresh()
         paths.ENV_FILE = tmp / ".env"
         console = Script(["209900001@std-zuj.edu.jo", "pass-word-1",         # the university
-                          "",                                                # "Install Tailscale now?" Enter = yes
-                          "209900001", "portal-pass", "n"])                  # the portal; no automatic check-in
+                          "209900001", "portal-pass", "n",                   # the portal; no automatic check-in
+                          ""])                                               # "Install Tailscale now?" Enter = yes
         assert setup.main([], console) == 0, console.said
         assert calls == ["install", "up", ("funnel", server.port())], calls
         saved = dotenv_values(paths.ENV_FILE)
@@ -740,6 +764,19 @@ def test_the_setup_opens_the_app_to_the_phone():
         assert any("1/4" in l for l in console.said) and any("4/4" in l for l in console.said), "four steps, numbered so"
         assert "   [ OK ] Your app's address: https://my-pc.tail1234.ts.net" in console.said
         assert _with_env(dict(saved), envcheck.problems) == [], "a complete setup"
+        # the window closed at the phone step: everything typed is already saved, and the way to finish is told
+        fresh()
+        paths.ENV_FILE = tmp / "closed.env"
+        console = Script(["209900001@std-zuj.edu.jo", "pass-word-1", "209900001", "portal-pass", "n"])
+        assert setup.main([], console) == 1
+        saved = dotenv_values(paths.ENV_FILE)
+        assert (saved["ZUJ_PASSWORD"], saved["PORTAL_PASSWORD"]) == ("pass-word-1", "portal-pass"), saved
+        assert "setup --app" in console.said[-1] and "saved" in console.said[-1]
+        # from the installer, --app does not tell to restart and pair: the installer does both
+        fresh(exe="C:/ts.exe", on=True)
+        console = Script([])
+        assert setup.main(["--app", "--from-installer"], console) == 0
+        assert not any("uninotifier.web pair" in l for l in console.said)
         # already installed and signed in: nothing is installed again, nothing extra is asked
         fresh(exe="C:/ts.exe", on=True)
         values = setup.converse_tunnel(Script([]), saved=lambda n: "")
@@ -881,3 +918,95 @@ def test_the_settings_file_is_locked_to_you_in_two_safe_steps():
         assert setup.account_sid() is None and setup.restrict(Path("C:/made/up/.env")) is False
     finally:
         setup.subprocess = keep_subprocess
+
+
+def test_the_sign_in_tool_never_sends_an_example_value_and_says_why_it_failed():
+    """python -m uninotifier.tools.login_refresh: a value still copied from .env.example is refused before any browser
+    opens; a refused password has its own exit code (the installer asks for it again); no traceback for a closed window
+    or no internet."""
+    import contextlib
+    import io
+    from uninotifier.tools import login_refresh
+    from uninotifier.zuj_auth import InvalidCredentialsError
+
+    keep = login_refresh.sign_in
+    sent = []
+
+    def run():
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            code = login_refresh.main()
+        return code, out.getvalue()
+    try:
+        login_refresh.sign_in = lambda user, password: sent.append(user) or 0
+        code, text = _with_env({"ZUJ_USERNAME": "your_student_id@std-zuj.edu.jo", "ZUJ_PASSWORD": "your_password"}, run)
+        assert code == 1 and sent == [] and "uninotifier.setup" in text, text
+        assert run() == (0, "") and sent == ["tester@example.invalid"]
+
+        def closed(user, password):
+            raise RuntimeError("Target page, context or browser has been closed")
+        login_refresh.sign_in = closed
+        code, text = run()
+        assert code == 1 and "could not finish (RuntimeError)" in text and "Traceback" not in text, text
+        assert login_refresh.REFUSED == 2 and issubclass(InvalidCredentialsError, Exception)
+    finally:
+        login_refresh.sign_in = keep
+
+
+def test_the_doctor_warns_of_what_stops_the_app_later():
+    """A PC that sleeps checks nothing, and Tailscale signs a PC out after a while unless that is switched off: both
+    are said with what to press, neither stops the installation."""
+    import contextlib
+    import io
+    from types import SimpleNamespace
+    from uninotifier import doctor, signin_guard
+    from uninotifier.web import server, tunnel
+
+    def report_of(check):
+        report, out = doctor.Report(), io.StringIO()
+        with contextlib.redirect_stdout(out):
+            check(report)
+        assert report.failed == 0
+        return out.getvalue()
+
+    keep = doctor.subprocess, server.public_host, tunnel.find, tunnel.state, signin_guard.blocked
+    said = {}
+
+    def powercfg(args, **kw):
+        assert args[0] == "powercfg"
+        if said["power"] is None:
+            raise OSError("no powercfg")
+        return SimpleNamespace(stdout=said["power"])
+    try:
+        doctor.subprocess = SimpleNamespace(run=powercfg, SubprocessError=Exception)
+        # the words are the PC's language (Arabic here), the numbers are not
+        arabic = "الحد الأدنى: 0x00000000\nالأقصى: 0xffffffff\nالزيادة: 0x00000001\n".encode("utf-8")
+        said["power"] = arabic + "التيار: 0x00000708\nالبطارية: 0x00000258\n".encode("utf-8")
+        assert "sleeps after 30 minutes" in report_of(doctor.check_power)
+        said["power"] = arabic + b"AC: 0x00000000\nDC: 0x00000258\n"
+        assert "stays awake" in report_of(doctor.check_power)
+        for nothing in (b"", None):
+            said["power"] = nothing
+            assert report_of(doctor.check_power) == ""
+
+        server.public_host = lambda: ""
+        assert report_of(doctor.check_tunnel) == ""
+        server.public_host = lambda: "my-pc.tail1.ts.net"
+        tunnel.find = lambda: None
+        assert "not on this PC" in report_of(doctor.check_tunnel)
+        tunnel.find = lambda: "C:/ts.exe"
+        for state, words in (({"on": False, "name": ""}, "signed out"),
+                             ({"on": True, "name": "x", "expires": "2027-06-01"}, "Disable key expiry"),
+                             ({"on": True, "name": "x"}, "stays signed in"), ({}, "")):
+            tunnel.state = lambda exe, state=state: state
+            text = report_of(doctor.check_tunnel)
+            assert words in text if words else text == "", (state, text)
+        signin_guard.blocked = lambda site, now=None: site == "moodle"
+        text = report_of(doctor.check_state)
+        assert "was refused" in text and "uninotifier.setup" in text, text
+    finally:
+        doctor.subprocess, server.public_host, tunnel.find, tunnel.state, signin_guard.blocked = keep
+
+    ran = lambda args, **kw: SimpleNamespace(returncode=0, stdout='{"BackendState": "Running", "Self": '
+                                             '{"DNSName": "a.tail1.ts.net.", "KeyExpiry": "2027-06-01T10:00:00Z"}}')
+    assert tunnel.state("C:/ts.exe", ran)["expires"] == "2027-06-01"

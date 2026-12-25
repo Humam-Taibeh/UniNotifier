@@ -61,7 +61,8 @@ runs on request (`POST /api/check`, which sets `UNINOTIFIER_MANUAL`) and that al
 The banner goes when a check signs in.
 
 `python -m uninotifier.tools.login_refresh` remains as a last resort: it opens a real, visible
-browser window so you can complete the sign-in yourself.
+browser window so you can complete the sign-in yourself. A value still copied from `.env.example` never reaches
+Microsoft, and it ends with 0 (signed in), 2 (the e-mail or password was refused) or 1 (anything else).
 
 ### A refused password
 
@@ -1513,7 +1514,7 @@ UniNotifier/
 │                             migrate_archive · tidy_archive · web_smoke · driver_smoke   (python -m uninotifier.tools.<name>)
 ├── install.bat               the double-click installer (runs scripts/install.ps1)
 ├── backup_usb.bat            double-click: copies the whole project to a USB drive (runs scripts/backup_usb.ps1)
-├── scripts/                  install.ps1 · backup_usb.ps1 · setup_tasks.ps1 · remove_tasks.ps1 · windows_recovery.ps1
+├── scripts/                  get.ps1 · install.ps1 · backup_usb.ps1 · setup_tasks.ps1 · remove_tasks.ps1 · windows_recovery.ps1
 ├── tests/                    test_architecture.py (the runner) · support.py (the isolated home, guards,
 │                             helpers) · test_<topic>.py, one per topic; fixtures/ (a fixed tracker and timetable);
 │                             recorded/ (your real pages, kept out of Git)
@@ -1543,13 +1544,16 @@ the timetable and its pictures elsewhere — the tests use them; never set them 
 `envcheck.py` lists every `.env` variable once: who needs it (the check needs the Moodle login; the bot needs
 nothing more), what a valid value looks like, and where it comes from. Both launchers call `envcheck.require()`
 first: a missing value — or one still copied from `.env.example` — ends the run with exit code 2 and a plain list
-of what to fix, written to `data/logs/` and kept for the app (once per 6 hours, through `failsafe.py`). A missing
-`schedule.json` is reported the same way only when the portal login is missing too — with it, the bot
-reads the timetable itself (see *Class schedule*).
+of what to fix, written to `data/logs/` and kept for the app (once per 6 hours, through `failsafe.py`). With no
+`schedule.json` and no portal login there is no timetable: you are told once, lecture reminders stay off and
+everything else works (with the login, the bot reads the timetable itself; see *Class schedule*).
 
 **The setup** (`setup.py`, `python -m uninotifier.setup`; `install.bat` runs it for a new student) fills
 `.env` in as a conversation, so nobody edits a file: four questions — the university e-mail and its password, the
-phone link, then the optional portal login and whether to check you in to online lectures. The phone link
+optional portal login (and whether to check you in to online lectures), then the phone link. Everything typed is saved
+before the phone link, the one long step. The university number alone is completed to the student address; a login
+typed with the keyboard on Arabic is asked again (it is hidden, so it would not be seen), and an address that is not
+the university's is confirmed. `--account` asks only the e-mail and password. The phone link
 (`converse_tunnel`, also alone as `setup --app`) does Tailscale's steps itself through `web/tunnel.py`: finds
 `tailscale.exe` or installs it with `winget` (Windows asks to allow it), runs `tailscale up` when it is not signed
 in (a browser page; any Google, Microsoft or GitHub account), `tailscale funnel --bg WEB_PORT` (the first time
@@ -1567,12 +1571,18 @@ is saved. `--offline` checks nothing over the network; `--answers file.json` tak
 file, for automated installs; `--demo` is a try-out with made-up answers — the same questions, Tailscale
 played by the setup itself, nothing contacted and nothing written — that ends by showing what `.env`
 would hold (passwords only as their length). After the doctor, `install.ps1` offers to finish — the Moodle sign-in,
-the first check and the scheduled tasks — so a new student's whole installation is one double-click
-and a few answers.
+the first check and the scheduled tasks — so a new student's whole installation is one line and a few answers. A
+refused e-mail or password is asked for again (up to 3 tries); a first check that does not finish is a warning, as the
+task runs it again every minute; a phone step left unfinished is done again by running the installer once more.
+`install.ps1` offers to install Python with `winget` when there is none, and finds one installed without "Add to
+PATH". `scripts/get.ps1` (the README's one line) installs Git when it is missing, clones into `%USERPROFILE%\UniNotifier`
+(or updates the copy there) and runs `install.ps1`; `UNINOTIFIER_DIR` and `UNINOTIFIER_REPO` name another folder or copy.
 
 `python -m uninotifier.doctor` checks the whole installation — Python, `.env`, `schedule.json`, the
 archive folder (written to), Chromium, the app (its https name, the paired devices and those that get
-notifications; `--send` keeps a test message in Updates, `--offline` looks at nothing over the network), the Moodle session, the state backup and the scheduled tasks — and prints one
+notifications; `--send` keeps a test message in Updates, `--offline` looks at nothing over the network), Tailscale
+(signed in, and the day it would sign this PC out), whether the PC sleeps when plugged in, a refused password, the
+Moodle session, the state backup and the scheduled tasks — and prints one
 `[ OK ]` / `[FAIL]` / `[WARN]` line each, with the fix under every failure. Exit code 0 means nothing
 blocks a run; `scripts/setup_tasks.ps1` runs it before registering anything. A `schedule.json` whose
 classes are all still `schedule.example.json`'s fails (it would announce lectures the student doesn't
@@ -1597,7 +1607,7 @@ above for update restarts.
 
 ## Moving to a new PC
 
-1. Follow the README's *Install in 3 steps* (`.env` and `schedule.json` are yours to copy over by hand).
+1. Follow the README's *Getting started* (`.env` and `schedule.json` are yours to copy over by hand).
 2. With a state backup repository: `git clone <your private backup repo> data` **before** the first run,
    so the tracker, GPA plan and reminders come back (then `python -m uninotifier.gitsync --init` to keep
    backing up). Without one, the first run simply records a fresh, silent baseline.

@@ -82,9 +82,10 @@ def check_schedule(r: Report) -> None:
             r.line(INFO, "Timetable: the bot reads it from the portal by itself, a few minutes after it starts "
                          "(press Read from the portal in the app (Transcript & balance) to read it at once)")
         else:
-            r.line(FAIL, "No timetable",
-                   "put PORTAL_USERNAME and PORTAL_PASSWORD in .env (the bot then reads your timetable from "
-                   f"the portal), or copy {paths.SCHEDULE_EXAMPLE.name} to {name} and enter your own classes")
+            # the portal is optional, so this never stops the installation: everything but the timetable works
+            r.line(WARN, "No timetable: lecture reminders stay off until there is one (everything else works)",
+                   "add your portal login with  .venv\\Scripts\\python -m uninotifier.setup  (the bot then reads your "
+                   f"timetable), or copy {paths.SCHEDULE_EXAMPLE.name} to {name} and enter your own classes")
         return
     try:
         data = json.loads(paths.SCHEDULE_FILE.read_text(encoding="utf-8-sig"))    # Notepad may add a BOM
@@ -172,6 +173,51 @@ def check_app(r: Report, send: bool) -> None:
         ok = feed.add("other", "UniNotifier is set up on this PC", "This is a test message from the doctor.")
         r.line(OK if ok else FAIL, "Test message sent to the app" if ok else "The test message could not be kept",
                "" if ok else "run this again in a minute: the app's file was busy")
+
+
+def check_tunnel(r: Report) -> None:
+    """The way from the phone to this PC, as Tailscale is now. Nothing here is a FAIL: the checks run without it."""
+    from uninotifier.web import server, tunnel
+    if not server.public_host():
+        return                                        # check_app already said it
+    again = "run .venv\\Scripts\\python -m uninotifier.setup --app"
+    exe = tunnel.find()
+    if not exe:
+        r.line(WARN, "Tailscale is not on this PC: your phone cannot reach the app", again)
+        return
+    now = tunnel.state(exe)
+    if not now:
+        return                                        # no answer: said by nobody rather than guessed
+    if not now.get("on"):
+        r.line(WARN, "Tailscale is signed out or switched off: your phone cannot reach the app",
+               f"open Tailscale (its icon by the clock) and sign in, or {again}")
+    elif now.get("expires"):
+        r.line(WARN, f"Tailscale will sign this PC out on {now['expires']}, and the app will stop opening on the phone",
+               "switch that off once: https://login.tailscale.com/admin/machines -> the three dots beside this PC "
+               "-> Disable key expiry")
+    else:
+        r.line(OK, "Tailscale is signed in and stays signed in")
+
+
+def check_power(r: Report) -> None:
+    """A PC that sleeps checks nothing: the most common reason a message never comes."""
+    if sys.platform != "win32":
+        return
+    try:
+        out = subprocess.run(["powercfg", "/q", "SCHEME_CURRENT", "SUB_SLEEP", "STANDBYIDLE"], capture_output=True,
+                             timeout=30, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)).stdout
+    except (OSError, subprocess.SubprocessError):
+        return
+    # the words are in the PC's language; the numbers are not: the last two are "plugged in" and "on battery"
+    values = re.findall(rb"0x[0-9a-fA-F]{8}", out or b"")
+    if len(values) < 2:
+        return
+    seconds = int(values[-2], 16)
+    if seconds:
+        r.line(WARN, f"This PC sleeps after {max(1, seconds // 60)} minutes when plugged in: nothing is checked while it sleeps",
+               "Windows Settings -> System -> Power -> Screen and sleep: set 'put my device to sleep' (plugged in) to Never")
+    else:
+        r.line(OK, "This PC stays awake when plugged in")
 
 
 def check_state(r: Report) -> None:
@@ -266,6 +312,9 @@ def main(argv: list[str]) -> int:
     check_archive(r)
     check_browser(r)
     check_app(r, send and not offline)
+    if not offline:
+        check_tunnel(r)
+    check_power(r)
     check_state(r)
     check_cambridge(r)
     check_tasks(r)

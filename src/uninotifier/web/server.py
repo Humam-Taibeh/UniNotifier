@@ -86,6 +86,8 @@ PAIR_PAGE = """<!doctype html>
 <h1 class="display">Pair this device</h1>
 <p class="muted">UniNotifier will open on this device from now on. Only press it on your own phone or computer.</p>
 <p class="muted" lang="ar" dir="rtl">اكبس الزر عشان تربط هالجهاز. اكبسه بس على تلفونك أو كمبيوترك.</p>
+<p class="muted">Opened inside WhatsApp or another app? Open this page in Safari (iPhone) or Chrome first: the link works once.</p>
+<p class="muted" lang="ar" dir="rtl">فاتح من جوّا واتساب أو تطبيق تاني؟ افتح الصفحة بسفاري (آيفون) أو كروم قبل ما تكبس: الرابط بشتغل مرة وحدة.</p>
 <form method="post" action="/pair"><input type="hidden" name="code" value="{code}">
 <button class="btn primary" type="submit">Pair this device · اربط</button></form>
 </section></main></body></html>"""

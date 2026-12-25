@@ -98,43 +98,48 @@ Every behaviour is described in depth in **[docs/REFERENCE.md](docs/REFERENCE.md
 ## Getting started
 
 UniNotifier lives on **your own Windows PC** and reaches you in the **UniNotifier app**: an app on your
-phone's Home Screen (and on the PC), with notifications, in English or Arabic. The installer sets up
-everything — the app's way to your phone included. It takes about 20 minutes, once.
+phone's Home Screen (and on the PC), with notifications, in English or Arabic. **You paste one line**, the
+installer sets up everything — the app's way to your phone included — and asks you four short questions.
+It takes about 15 minutes, once.
 
 > **While you type a password in the installer, nothing appears on the screen.** That is normal: it is
 > hidden so nobody can read it over your shoulder. Type it, then press **Enter**. To paste in the installer's
 > window, press **Ctrl+V** (or right-click).
 
-### Before you start (about 10 minutes, once)
-
-**What you need**
+### Before you start
 
 - A **Windows 10 or 11** PC that is on and online for most of the day. UniNotifier runs on it: while the PC is
   off or asleep nothing is checked (it catches up when it wakes).
 - Your **university Microsoft account** — the e-mail and password you open Moodle with — and your phone, if
   Microsoft asks you to approve sign-ins.
-- Your phone (iPhone or Android).
+- Your phone (iPhone with iOS 16.4 or newer, or Android).
 
-**Step 1 — Install Python** (the language UniNotifier is written in)
+### Step 1 — Paste one line
 
-1. Open **[python.org/downloads](https://www.python.org/downloads/)** in your browser.
-2. Press the big yellow **Download** button and open the file when it has downloaded.
-3. Follow the installer with its default choices. If you see a box **"Add python.exe to PATH"**, tick it.
-4. To check it: press the **Start** button, type `PowerShell`, and open **Windows PowerShell** (a blue or black
-   window where you type commands). Type `py --version` and press **Enter**. A line such as `Python 3.13.1`
-   means it worked (the first time it may download Python by itself — let it finish).
+1. Press the **Start** button, type `PowerShell`, and open **Windows PowerShell** (a blue or black window where
+   you type commands).
+2. Copy this line, paste it into the window (**Ctrl+V**, or right-click) and press **Enter**:
 
-**Step 2 — Install Git** (it downloads UniNotifier, and later its updates)
+```powershell
+irm https://github.com/Humam-Taibeh/UniNotifier/raw/main/scripts/get.ps1 | iex
+```
 
-1. Open **[git-scm.com/download/win](https://git-scm.com/download/win)** and download **Git for Windows**.
-2. Open the file and press **Next** on every screen (the default choices are fine), then **Install** and
-   **Finish**.
-3. Close PowerShell and open it again (Start → `PowerShell`), then type `git --version` and press **Enter**.
-   A line such as `git version 2.47.0` means it worked.
+It gets **Git** and **Python** if your PC does not have them (press **Yes** if Windows asks to allow it),
+downloads UniNotifier into a folder named `UniNotifier` in your user folder, and starts the installer. The
+first time it takes a few minutes. Wait until it says **"UniNotifier setup - four short questions"** — then go
+on below. The line runs [scripts/get.ps1](scripts/get.ps1); you can read it first. Running the line again is
+safe: it updates the copy and keeps everything you typed.
 
-**Step 3 — Download UniNotifier and start the installer**
+<details>
+<summary><b>Without the one line</b> — install Python and Git yourself</summary>
 
-In PowerShell, type these four lines, pressing **Enter** after each one:
+<br>
+
+1. Install **[Python](https://www.python.org/downloads/)** 3.11 or newer with its default choices (tick **"Add
+   python.exe to PATH"** if you see it).
+2. Install **[Git for Windows](https://git-scm.com/download/win)** with its default choices, then open
+   PowerShell again.
+3. Type these four lines, pressing **Enter** after each one:
 
 ```powershell
 cd $HOME
@@ -143,25 +148,34 @@ cd UniNotifier
 .\install.bat
 ```
 
-The installer first prepares UniNotifier on your PC: it downloads what it needs, which takes a few minutes the
-first time. Wait until it says **"UniNotifier setup - four short questions"** — then continue below.
-
 > **Use `git clone`, not Download ZIP:** only a cloned copy is told about new versions and fixes and can install
-> them with one tap (see [Updating](#updating-pausing-uninstalling)). Keep the project in your user folder as
-> shown, not inside OneDrive: syncing breaks it.
+> them with one tap (see [Updating](#updating-pausing-uninstalling)). Keep the project in your user folder, not
+> inside OneDrive: syncing breaks it.
 
-### Set it up (about 10 minutes)
+</details>
+
+### Answer four questions
 
 The app opens on your phone from anywhere — at home, at university, on mobile data. For that, the installer
 sets up **Tailscale** for you: a free, well-known service that gives your PC its own private web address.
 Only the UniNotifier app is shared through it, nothing else on your PC, and only phones you pair yourself can
 open it.
 
-**Step 4 — Your university account.**
+**Step 2 — Your university account.**
 - *1/4 Your university e-mail*: type it (for example `202312345@std-zuj.edu.jo`) and press **Enter**.
 - *2/4 The password of that e-mail*: type it (nothing shows on the screen) and press **Enter**.
+  Typing only your university number also works. If the password is wrong, the installer asks for it again when it
+  signs in (step 5).
 
-**Step 5 — Your phone (Tailscale).** The installer says *3/4 Your phone* and does these one after another:
+**Step 3 — The registration portal (optional, but recommended).**
+- *3/4 The registration portal*: type your portal user name (usually your university number) and press
+  **Enter**, then its password. With it, UniNotifier reads your timetable by itself, and shows your transcript,
+  balance and marks. (Press **Enter** without typing to skip it — you can add it later.) The installer does not try
+  this password: if it is wrong, the app tells you within a few minutes.
+- *"Check you in to your ONLINE lectures automatically?"* — press **Enter** for no, or type `y` for yes. Read
+  the note on the screen first: a check-in by the bot does not replace being in the lecture.
+
+**Step 4 — Your phone (Tailscale).** The installer says *4/4 Your phone* and does these one after another:
 1. *"Tailscale is not on this PC yet. Install it now?"* — press **Enter** (yes). If Windows asks
    **"Do you want to allow this app to make changes?"**, press **Yes**. Wait until it says
    `[ OK ] Tailscale is installed.`
@@ -175,14 +189,9 @@ open it.
    back to the window. It goes on by itself.
 4. It ends with `[ OK ] Your app's address: https://…ts.net` — your app's own address.
 
-**Step 6 — The registration portal (optional, but recommended).**
-- *4/4 The registration portal*: type your portal user name (usually your university number) and press
-  **Enter**, then its password. With it, UniNotifier reads your timetable by itself, and shows your transcript,
-  balance and marks. (Press **Enter** without typing to skip it — you can add it later.)
-- *"Check you in to your ONLINE lectures automatically?"* — press **Enter** for no, or type `y` for yes. Read
-  the note on the screen first: a check-in by the bot does not replace being in the lecture.
+If this step stops half-way, nothing you typed is lost: double-click `install.bat` again and it goes on from here.
 
-**Step 7 — Sign in to Moodle and switch it on.** The installer checks your answers, then asks *"Sign in to
+**Step 5 — Sign in to Moodle and switch it on.** The installer checks your answers, then asks *"Sign in to
 Moodle and switch UniNotifier on now?"* — press **Enter**.
 1. A browser window opens on the Microsoft sign-in. If Microsoft asks, approve it on your phone (the
    Authenticator app or the code by SMS). The window closes by itself.
@@ -190,19 +199,29 @@ Moodle and switch UniNotifier on now?"* — press **Enter**.
    appears from now on is.
 3. *Switching it on* starts UniNotifier in the background, now and every time you sign in to Windows.
 
-**Step 8 — Pair your phone.** The installer shows a **square code** (a QR code) and a link under it.
+**Step 6 — Pair your phone.** The installer shows a **square code** (a QR code) and a link under it.
 1. Open your phone's **Camera** and point it at the square. Tap the link that appears.
    (The camera does not react? Send the link to yourself — for example in WhatsApp Web — and tap it on the
    phone.) The link works for 10 minutes, once.
 2. The page says **Pair this device**. Press **Pair this device**. The app opens.
+   (Opened inside WhatsApp or another app? Open the page in Safari or Chrome before pressing: the link works once.
+   *"This site can't be reached"*? A new address takes up to 10 minutes to work the first time: wait, then make a
+   new link with the command below.)
 
-**Step 9 — Put it on your Home Screen and turn on notifications.**
+**Step 7 — Put it on your Home Screen and turn on notifications.**
 - **iPhone** (in **Safari**): press the **Share** button (the square with an arrow) → **Add to Home Screen** →
   **Add**. Close Safari and open **UniNotifier** from your Home Screen — notifications only work from there.
 - **Android** (in **Chrome**): press the menu **⋮** → **Install app** (or **Add to Home screen**) → **Install**,
   then open **UniNotifier** from your Home Screen.
 - In the app, open **Me → Settings**, and under **Notifications** turn on **Phone notifications**. When the
   phone asks, press **Allow**.
+
+**Step 8 — Keep the PC awake.** A sleeping PC checks nothing. In Windows: **Settings → System → Power** (or
+**Power & battery**) **→ Screen and sleep**, and set *put my device to sleep*, when plugged in, to **Never**. On a
+laptop, keep it plugged in with the lid open. And once, so the app never stops opening: on
+[Tailscale's machines page](https://login.tailscale.com/admin/machines), press the three dots beside your PC →
+**Disable key expiry** (otherwise Tailscale signs the PC out after some months). The installer's check warns you
+about both.
 
 **That's it.** Everything UniNotifier finds now reaches the app, with a notification — and your timetable
 arrives by itself a few minutes from now. To pair another device (a second phone, a tablet, a laptop), type
@@ -456,7 +475,7 @@ powershell -ExecutionPolicy Bypass -File scripts\remove_tasks.ps1
 **Downloaded the ZIP instead of cloning?** `git pull` only works in a clone. Download and extract the
 new ZIP, copy `.env`, `schedule.json`, `assets\` and `data\` from your old folder into the new one,
 double-click `install.bat` there, then run `scripts\setup_tasks.ps1` from the new folder so the tasks
-point at it, and delete the old folder. Or switch to a clone once (*Before you start*, step 3): every later update is then
+point at it, and delete the old folder. Or switch to a clone once (*Getting started*, *Without the one line*): every later update is then
 the four lines above.
 
 To uninstall completely, remove the tasks, then delete the project folder (and your archive
@@ -469,6 +488,9 @@ Then look at `data\logs\monitor.log` and `data\logs\bot.log`.
 
 | Symptom | Fix |
 |---|---|
+| *"The password … was refused"* in the app | you changed your university password, or typed it wrong: run `.venv\Scripts\python -m uninotifier.setup`. After three refusals UniNotifier stops trying, so your account is not locked |
+| The app stopped opening after some months | Tailscale signed the PC out: open Tailscale (by the clock), sign in again, then disable key expiry (step 8 of *Getting started*) |
+| Messages arrive late, or only when you touch the PC | the PC is going to sleep: set sleep to **Never** when plugged in (step 8 of *Getting started*) |
 | *"UniNotifier can't start - some settings in .env need your attention"* | the list under it names each setting; fix `.env` and run the doctor |
 | The app does not open on the phone | is the PC on, and UniNotifier running (`Get-ScheduledTask UniNotifier*`)? Is Tailscale running (its icon by the clock)? Run `.venv\Scripts\python -m uninotifier.setup --app` again: it repeats only the steps still missing |
 | The app says it is not paired, or the link says it expired | make a new link: `.venv\Scripts\python -m uninotifier.web pair` (10 minutes, once) |
