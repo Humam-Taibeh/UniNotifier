@@ -7,6 +7,10 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Added
+- **Lecture slots in Register for me**: the time choices are the university's slots, an hour and a half each from
+  8:00 to 17:00, and *Another time* opens the phone's own time picker for other timetables.
+- *Mark as done by itself* also ticks new pages, labels and books, not only saved files and links. Assignments,
+  quizzes, forums and other work of your own are still never ticked.
 - **The installer finishes the job.** It reads your timetable while you wait (and asks for the portal password again
   if it was wrong), offers to keep the PC awake, helps switch off Tailscale's sign-out date, shows the phone's code
   until a phone really paired, and sends a test notification.
@@ -32,6 +36,12 @@ All notable changes to this project are documented here. The format follows
 ### Fixed
 - Thursday counts as a campus day for a student with a class on campus on it, and a blended course's day counts for
   the "next campus day" reminder.
+- An assignment or quiz the instructor hid is no longer a task and gets no reminder (it stayed listed because
+  Moodle keeps it in the calendar).
+- A marked quiz that left the course page keeps its mark: it was missing from the course's quizzes and from the grade
+  calculator.
+- The Marks filter in Updates shows Moodle's grades and the marks found in files; it showed nothing for them.
+- Absences are green while one more is allowed, orange when none is left and red over the limit (one left was orange).
 - "I changed my university password" asks for the portal's password too, when one is saved.
 - The installer passes over Anaconda's Python, whose environments fail outside Anaconda.
 - An empty course list, as between two semesters, is no longer announced as "Moodle looks different".
@@ -106,6 +116,9 @@ All notable changes to this project are documented here. The format follows
   is registered ahead. A friend's Registration tab lists what they registered for next term, open or closed.
 
 ### Removed
+- The noon *Your Open Tasks* message. Tasks stay listed in the app, and the reminders 24 h and 1 h ahead are
+  unchanged.
+- The note about passwords at the foot of Settings.
 - **One place for everything**: UniNotifier talks to you only in its own app now. The other ways messages could be
   delivered, with their setup, settings, caches, package, screens and the text builders only they used
   (`transcript.py`, `gpa_ui.py`, the plan, registration and portal text lines), are gone. Every feature stays, in
@@ -153,7 +166,7 @@ All notable changes to this project are documented here. The format follows
 - **Easier to read and to tap on a phone**: a long course name made a cell of the week up to eight lines tall (three now, whole in the list of changes); the (i) notes and the small links get a finger's worth of room around them, drawn the same; the absences card loses a gap above *Change allowed absences*; Arabic counts of weeks read as said (أسبوعين، 11 أسبوع).
 - **Each update has its own picture**: every Moodle item had the same file icon and every notice the same bell. An assignment, a quiz, a link, a video, an announcement, a folder and a page now each have theirs, and a notice shows its subject (balance, attendance, registration, a problem).
 - **Saving your choices shows the new options**: Save opened the course list, so the options made for the new choices (worked out at once since the last release) stayed out of sight; it now opens Schedule, scrolled to them, and says so. Save is off until something changed.
-- **My choices is one tidy list**: the choices were six stacked questions and ten cards (3,700 px on a phone, a time box cutting "Let the app choose" short). They are now a list like Settings: a group per subject, each row saying what it is set to and opening a sheet to change it (with its note, the count of weeks that fit as you change it, and Done); times are chips every half hour.
+- **My choices is one tidy list**: the choices were six stacked questions and ten cards (3,700 px on a phone, a time box cutting "Let the app choose" short). They are now a list like Settings: a group per subject, each row saying what it is set to and opening a sheet to change it (with its note, the count of weeks that fit as you change it, and Done); times are chips.
 - **Avoiding a teacher can be a must**: a teacher to avoid was only a wish, so a week with more hours could still take their section (saying so). A new switch, *Avoiding my teachers is a must*, leaves out every new section they give, labs included, matched by the whole name; one you already hold stays until you change it.
 - **A course you hold under an older name is never "still to take"**: the portal's schedule names some courses by the old study plan. One whose section is not on the course list (held, so locked) was shown on Register's Courses as a course you could take, with Choose on its sections; it is now yours there, under the list's code, saying it can only be changed on the portal. One whose old name and code nothing ties to the plan (the app never guesses which course it is) stayed "still to take" in the Degree plan and "missing" in Register's notes while you held it: the Degree plan's Next term now offers *Which plan course?* and lists the plan courses still to take with the same hours (first those of the department the old code moved to, as the other courses you hold show); your answer is kept (and can be taken back), and the course counts as that one in the Degree plan and in Register (its options and notes, at once when your choices are saved, else from the next look). A pair only says which course it is: the helper never moves or drops the course because of it, nor adds the plan course beside it.
 - **Register's buttons do what they show**: four faults made them look dead. The page reads the portal by itself every few minutes while registration is open, and that look threw away the week you were building (*Swap to S2*, Edit my week): it is now made again on the new look, and goes only when one of its sections is no longer listed. That look no longer starts while a sheet is open, and the Yes of the confirm sheet names the option it shows, so a look in between cannot put another option under it. An option that dropped a course you hold was registered as no change (the run kept the course, as the hours allowed): it now drops exactly what the option shows. And choosing fewer hours than you hold (12 while holding 18) found only your week as it is: the look and the live count now offer weeks that come down to the hours you chose, each saying which course it drops. A week the app found drops a course at once only where it would otherwise stay (a one-for-one swap happens in one step), and a week that waits for a closed seat never comes down below the hours you hold. The week you build goes when what you hold changed on the portal since, and stays aside through a look that shows no options.

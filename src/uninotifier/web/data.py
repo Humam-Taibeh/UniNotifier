@@ -667,16 +667,28 @@ def microsoft_signin() -> dict:
 
 # ---------------------------------------------------------------- courses, grades, the record
 
+def _quizzes(saved: dict, course: str) -> list[tuple[str, dict, tuple[float, float] | None]]:
+    """(key, the quiz, its mark) of one course: first the marked ones that have left the course page (an instructor
+    may close a quiz off once it is marked — the mark was still earned), then the page's own, in its order."""
+    grades = saved.get("grades") if isinstance(saved.get("grades"), dict) else {}
+    records = {k: v for k, v in grades.items() if isinstance(v, dict)}
+    content = [item for item in (saved.get("content") or {}).values() if isinstance(item, dict)]
+    shown = [(f'quiz-{moodle_cmid(str(item.get("url") or ""))}', item) for item in content
+             if item.get("type") == "quiz" and _course_matches(str(item.get("course") or ""), course)]
+    # this term's courses only: an earlier term's record of the same course is not this one's mark
+    current = {str(item.get("course")) for item in content if _course_matches(str(item.get("course") or ""), course)}
+    on_page = {key for key, _ in shown}
+    gone = [(key, record) for key, record in records.items() if key.startswith("quiz-") and key not in on_page
+            and str(record.get("course")) in current and not record.get("gone") and _quiz_mark(record)]
+    return [(key, quiz, _quiz_mark(records.get(key, {}))) for key, quiz in gone + shown]
+
+
 def course_quizzes(saved: dict, course: str) -> list[dict]:
     """Every quiz of one course on the e-learning site, marked or not ({"name", "url", "got", "out_of"}, the marks
     None while there is none), as the check last read them: the course page lists them, each opening on Moodle."""
     found = []
-    grades = saved.get("grades") if isinstance(saved.get("grades"), dict) else {}
-    for item in (saved.get("content") or {}).values():
-        if not isinstance(item, dict) or item.get("type") != "quiz" or not _course_matches(str(item.get("course") or ""), course):
-            continue
+    for _, item, mark in _quizzes(saved, course):
         url = str(item.get("url") or "")
-        mark = _quiz_mark((grades.get(f"quiz-{moodle_cmid(url)}") or {}) if isinstance(grades.get(f"quiz-{moodle_cmid(url)}"), dict) else {})
         found.append({"name": str(item.get("name") or "Quiz")[:80], "url": url if url.startswith("https://") else None,
                       "got": mark[0] if mark else None, "out_of": mark[1] if mark else None})
     return found
@@ -692,19 +704,9 @@ def _quiz_mark(record: dict) -> tuple[float, float] | None:
 def online_quizzes(saved: dict, course: str) -> list[dict]:
     """The quizzes of one course the e-learning site has marked, as the check read them from each quiz's page
     (saved_items.json: "content" for the quiz, "grades" for its mark, e.g. "8/10"); nothing new is read here.
-    Each {"key", "name", "got", "out_of"}, in the order of the course page."""
-    found = []
-    grades = saved.get("grades") if isinstance(saved.get("grades"), dict) else {}
-    for item in (saved.get("content") or {}).values():
-        if not isinstance(item, dict) or item.get("type") != "quiz" or not _course_matches(str(item.get("course") or ""), course):
-            continue
-        key = f'quiz-{moodle_cmid(str(item.get("url") or ""))}'
-        mark = (grades.get(key) or {}).get("grade") if isinstance(grades.get(key), dict) else None
-        numbers = re.fullmatch(r"(\d+(?:\.\d+)?)/(\d+(?:\.\d+)?)", str(mark or ""))
-        if numbers and 0 < float(numbers.group(2)) <= 100 and float(numbers.group(1)) <= float(numbers.group(2)):
-            found.append({"key": key, "name": str(item.get("name") or "Quiz")[:80],
-                          "got": float(numbers.group(1)), "out_of": float(numbers.group(2))})
-    return found
+    Each {"key", "name", "got", "out_of"}."""
+    return [{"key": key, "name": str(item.get("name") or "Quiz")[:80], "got": mark[0], "out_of": mark[1]}
+            for key, item, mark in _quizzes(saved, course) if mark]
 
 
 def _course_matches(moodle_name: str, course: str) -> bool:

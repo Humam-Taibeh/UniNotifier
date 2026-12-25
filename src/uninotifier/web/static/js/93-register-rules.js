@@ -124,18 +124,30 @@ function regFreeTimes(p) {
     return el;
   };
   const full = (p.free || []).length >= 6;
-  const can = f.from < f.to && !(p.free || []).some((x) => x.day === f.day && x.from === f.from && x.to === f.to);   // a time once
+  const can = () => !!f.from && f.from < f.to && !(p.free || []).some((x) => x.day === f.day && x.from === f.from && x.to === f.to);   // a time once
+  const add = h("button", { type: "button", class: "mini-btn", disabled: !can() || null, onClick: () => {
+    if (!can()) return;
+    p.free = [...(p.free || []), { day: f.day, from: f.from, to: f.to }];
+    if (f.fromOther || f.toOther) reg.freeNew = null;                    // the slots are offered again
+    regRedraw(); }, text: t("regAdd1") });
+  const clock = (end, slots, label) => {      // a lecture slot, or "Another time": then the list gives way to the picker
+    if (f[end + "Other"]) return regTimeInput(f[end], label, (v) => {
+      f[end] = v || (end === "from" ? "12:30" : "14:00");
+      if (!v) delete f[end + "Other"];                                   // cleared: back to the slots
+      add.disabled = !can();
+    });
+    return select(f[end], [...slots.map((x) => [x, x]), ["other", t("regOtherTime")]],
+      (v) => { if (v === "other") f[end + "Other"] = true; else f[end] = v; }, label);
+  };
   return h("div", { class: "reg-free" },
     (p.free || []).map((x, i) => h("div", { class: "reg-free-item" },
       h("span", { dir: "auto", text: `${days[x.day] || x.day} \u2066${x.from}–${x.to}\u2069` }),
       h("button", { type: "button", class: "mini-btn", "aria-label": t("regRemove"), onClick: () => { p.free.splice(i, 1); regRedraw(); }, text: "×" }))),
     full ? null : h("div", { class: "reg-free-add" },
       select(f.day, REG_ORDER.map((d) => [d, days[d]]), (v) => { f.day = v; }, t("regFreeDay")),
-      select(f.from, REG_TIMES.map((x) => [x, x]), (v) => { f.from = v; }, t("regFreeFrom")),
-      select(f.to, REG_TIMES.map((x) => [x, x]), (v) => { f.to = v; }, t("regFreeTo")),
-      h("button", { type: "button", class: "mini-btn", disabled: !can || null, onClick: () => {
-        if (!can) return;
-        p.free = [...(p.free || []), { day: f.day, from: f.from, to: f.to }]; regRedraw(); }, text: t("regAdd1") })));
+      clock("from", REG_STARTS, t("regFreeFrom")),
+      clock("to", REG_ENDS, t("regFreeTo")),
+      add));
 }
 
 function regTeachers(d, p) {
@@ -153,7 +165,8 @@ function regTeachers(d, p) {
 function regRedraw() {
   /* A choice changed: the page behind (each row's value, the count of weeks) and the sheet it is changed in follow. */
   render();
-  if (app.sheet && app.sheet.kind === "regpref") renderSheet();
+  const picking = document.activeElement && document.activeElement.matches("#sheet input[type=time]");   // drawing would close it
+  if (app.sheet && app.sheet.kind === "regpref" && !picking) renderSheet();
 }
 
 const REG_PREFS_EMPTY = { earliest: "", latest: "", max_days: null, style: "", avoid_days: [], prefer_days: [], never_days: [], free: [],

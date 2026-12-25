@@ -360,8 +360,8 @@ marks anything as read on Moodle. State: `data/inbox_watch.json`.
 
 | Item | Behaviour |
 |---|---|
-| Files, folders, links (saved or resolved) | Ticked **automatically** once kept for the app — only with `AUTO_MARK_DONE=true` in `.env` or Settings (off by default: the tick shows in the instructor's completion report); the update in the app can take it back. Without it, the update has *Mark as done* |
-| Forums and other activities | Never automatic; the update has *Mark as done* |
+| Files, folders, links (saved or resolved); pages, labels and books (once announced) | Ticked **automatically** — only with `AUTO_MARK_DONE=true` in `.env` or Settings (off by default: the tick shows in the instructor's completion report); the update in the app can take it back. Without it, the update has *Mark as done* |
+| Forums, feedback, choices, lessons and other work of your own | Never automatic; the update has *Mark as done* |
 | Assignments and quizzes | **Never touched** — Moodle completes them on submission/attempt |
 
 Only activities whose completion is manual on the portal can be marked. A press in Updates goes to
@@ -537,8 +537,9 @@ university's system (`regdriver.py` is the only place that does), so it is off u
   draft differs from what is saved (`regGoalKey`), and saving opens Schedule scrolled to the options made for the new
   choices. The choices: which courses (tick the ones your study plan lets you take now, or let the app choose among
   them) and how many hours; the days you like, would rather skip or never come, the most days on campus and how to
-  arrange the week; the earliest first lecture and the time you want to leave (chips every half hour), times kept
-  free and the longest wait; teachers to avoid; which of these are a must; what to do when nothing fits exactly (ask
+  arrange the week; the earliest first lecture and the time you want to leave (chips for the university's lecture slots, an hour and a
+  half each from 8:00 to 17:00, and "Another time", the phone's own time picker, for other timetables), times kept
+  free (the same slots and picker) and the longest wait; teachers to avoid; which of these are a must; what to do when nothing fits exactly (ask
   you first, the default, or take the closest and tell you). The hours follow the term (`hours_rule`, from the study plan's `registration.advise`):
   12 to 18 in a regular term and 21 in the graduation term; up to 9 in a summer term and 12 only in the last one. The
   term is the study plan's guess (the one after the last transcript term; a student may register for another) and the
@@ -1083,7 +1084,8 @@ a first visit is drawn whole. `web_smoke` checks all of this with motion on. Eac
   once; the PC answers 304 to its `ETag` when it did not change (`server._file`), so a new one replaces it only then.
 - **Courses**: each course of the term (the timetable's, then any other in `gpa.json`) with its next lecture, the
   one thing it needs from you (an absence limit close, or the nearest task) and its marks so far; the colour bar is
-  olive when fine, amber when it needs you soon. **One course** has everything about it on one page: the next
+  olive when fine, amber when it needs you soon. Absences are green while one more is allowed, orange when none is
+  left and red over the limit. **One course** has everything about it on one page: the next
   lecture, the absences with one more / one fewer (`attendance.adjust`), the marks part by part (`gpa.breakdown`:
   the coursework you copied from the site, the midterm from the Midterm Watch, or for a course marked "no midterm"
   the quizzes you typed (`gpa.set_parts`, up to 10, stored as `no_midterm` and `quizzes` in `gpa.json`),
@@ -1097,7 +1099,8 @@ a first visit is drawn whole. `web_smoke` checks all of this with motion on. Eac
   was lost in the midterm and every quiz; a coursework equal to the midterm is pointed out; an "i" explains it) with the best it can still reach (`gpa.ceiling`) and
   Change marks, its open tasks (each with Remind me), and the latest updates that name it.
 - **Updates**: what the bot told you lately (the feed below), grouped New / Today / Earlier, filtered by Messages,
-  Moodle, Marks or Other. Each update has the picture of what it is (`feedLook`): a Moodle item by the kind of page its
+  Moodle, Marks or Other (Marks is every mark: the exams sites' and, told by their headline, Moodle's grades posted
+  and marks found in a file). Each update has the picture of what it is (`feedLook`): a Moodle item by the kind of page its
   address names (assignment, quiz, link, video, announcement, folder, page, file), a notice of the bot by its subject
   (balance, attendance, registration, a problem). New holds what is unread: an update is read when you tap it (`markOneRead`, the ids kept on
   the device as `readUpdates`) or with Mark all read (`seenUpdates`, shown only while something is unread); opening
@@ -1294,7 +1297,7 @@ transcript sync and the app), `attendance.json` under `attendance.lock`.
   (`monitor/notify.deliver`, and its own messages through `alerts.send`: deadline reminders, closed
   assignments, a new course, health alerts), every Moodle message or notification the Inbox Watch forwarded, your
   reminders and lecture alerts (with the meeting link), Midterm and Finals Watch marks, the attendance question, a
-  check-in's result with its link (a silent one stays silent), the open-tasks summary, Cambridge One's assignments
+  check-in's result with its link (a silent one stays silent), Cambridge One's assignments
   and reminders, a tuition balance that changed, a timetable the portal changed, the daily news of a new version and
   a failsafe alert (never one about the feed itself) — as plain text, its leading emoji dropped, the last 200 only,
   https links only. Both processes write it under a file lock; an unreadable feed reads as empty and is never
@@ -1496,7 +1499,7 @@ UniNotifier/
 │   ├── moodle.py, httpctx.py, richtext.py, media.py, activities.py, probe.py, inbox.py   reading Moodle, wording messages
 │   ├── archive.py, grades.py                                           the archive and marks in files
 │   ├── lectures.py, lecturelinks.py, schedule.py, reminders.py, daily.py   time-based messages (daily.py: the once-only claims)
-│   ├── tasks.py              every open task: the Upcoming Tasks list and the noon digest
+│   ├── tasks.py              every open task, for the app's Tasks & Reminders
 │   ├── checkin.py            automatic attendance check-in for the online lectures
 │   ├── classtable.py         your weekly timetable, read from the portal (which days are online)
 │   ├── setup.py              the first-time setup: four questions, Tailscale for the phone; .env written and proved
@@ -1669,7 +1672,7 @@ alerts (`notifier.redact`). Before pushing anywhere, check that `git status` lis
 
 `bot.py` is a separate process (the scheduled `monitor.py` is unchanged), started at logon by the
 `UniNotifier_BotListener` task without a console window (`.venv\Scripts\pythonw.exe bot.py`). It serves the app
-(*The web app* above), runs the 20-second clock (lecture alerts, reminders, the noon digest), the watches (Midterm
+(*The web app* above), runs the 20-second clock (lecture alerts, reminders), the watches (Midterm
 and Finals Watch, the balance, the registration period, Cambridge One), automatic check-in, the 2-minute Moodle
 probe, and the phone's push thread. There is no manual-check button: the check every minute covers it, and a check
 started on request (`POST /api/check`, `checks.start_check`) launches `monitor.py`, which holds `monitor.lock`, so a
@@ -1683,10 +1686,9 @@ those without a due date — each with its course, countdown and link, then your
 
 **An assignment is over only when it is handed in.** One whose date has passed while Moodle still
 takes a submission (a due date left over from last year's copy of the course, or late work accepted)
-is read on every check and stays, marked `⚠️ Overdue — Moodle still accepts it` (its own block in
-the noon message). Its 24 h / 1 h reminders cannot be sent — that moment is already behind — so the
-noon message is its reminder, every day. Moodle's own *done* mark does not end it: opening the page
-can set that mark by itself. It leaves the list when it is handed in — or when it can no longer be:
+is read on every check and stays, marked overdue. Its 24 h / 1 h reminders cannot be sent — that moment
+is already behind. Moodle's own *done* mark does not end it: opening the page can set that mark by
+itself. It leaves the list when it is handed in — or when it can no longer be:
 
 - `🔒 Assignment Closed — Not Submitted` — Moodle stopped accepting it (told once, when it was open
   before or its date passed in the last two days);
@@ -1695,12 +1697,11 @@ can set that mark by itself. It leaves the list when it is handed in — or when
 
 A quiz whose closing time has passed leaves the list.
 
-**📋 Your Open Tasks** — every day at noon one message lists what can be worked on now,
-closest first, every day until it is done; anything due within 24 hours comes first under a
-loud **🚨 LAST DAY** heading. A quiz that has not opened yet is left out (its 24 h / 1 h
-reminders come before it opens), and a day with nothing open gets no message. The bot sends
-it on its clock; a check that runs later that day sends it if the bot could not (a claim file
-in `data/daily_sent/` makes sure it goes out once). A day the PC was off is not caught up.
+**Hidden by the instructor.** An assignment or quiz hidden after it was published stays in Moodle's
+calendar but leaves the course page. Asked for by its own address, it then leads back to the course (or
+answers that it does not exist): it is no task and gets no reminder, and it is one again the moment it is
+back on the course page (`scan.check_hidden`; one Moodle only restricts stays, and is asked about hourly).
+The mark of a quiz that left the course page stays in the course's quizzes and in the grade calculator.
 
 **Your reminders** (`reminders.py`; `POST /api/reminders`, `actions.reminder`). A note you type, or the bell on an
 update (the update's whole wording, up to `NOTE_LIMIT`, 1500 characters), for:

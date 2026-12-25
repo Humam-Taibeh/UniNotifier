@@ -26,8 +26,8 @@ def send_deadline_reminders(deadlines: dict, on_sent=None) -> None:
             if remaining <= 0:
                 continue
 
-            if d.get("submitted"):
-                continue  # handed in: no more nagging
+            if d.get("submitted") or d.get("hidden"):
+                continue  # handed in, or hidden by the instructor: no more nagging
 
             due = [(flag, window_seconds) for flag, window_seconds in config.REMINDER_WINDOWS
                    if remaining <= window_seconds and not d.get(f"reminded_{flag}")]

@@ -361,7 +361,7 @@ def test_another_device_can_be_named_and_signed_out_for_good():
 
 def test_what_the_bot_tells_reaches_the_phone():
     """Not only Moodle: a reminder, a lecture alert, a deadline from the check, a midterm or final mark, the attendance
-    question, a check-in, the open-tasks summary, an alert that something broke and a Microsoft sign-in that waits
+    question, a check-in, an alert that something broke and a Microsoft sign-in that waits
     all go to the app's feed (so to the phone) once they were kept — never one that was not; a silent one is kept
     but marked so (never pushed); an alert about the feed itself is not fed back into it (no loop). A Microsoft sign-in is pushed straight to the
     phone with its number, and neither it nor the number is written down. A sign-in and a reminder come through quiet
@@ -439,16 +439,6 @@ def test_what_the_bot_tells_reaches_the_phone():
             count = len(feed.recent(100))
             assert failsafe.report("feed:unreadable:x", "The Inbox stopped") and len(feed.recent(100)) == count, "no loop"
             assert failsafe.report("bot:push:x", "Phone notifications are failing") and len(feed.recent(100)) == count
-
-            from uninotifier import tasks
-            keep_tasks = (tasks.digest, tasks.open_tasks)
-            tasks.digest = lambda found, now: "📋 *Open tasks*\n\nHW"
-            tasks.open_tasks = lambda state, now=None: []
-            try:
-                assert tasks.send_digest({}, datetime(2031, 1, 6, 12, 0))
-            finally:
-                tasks.digest, tasks.open_tasks = keep_tasks
-            assert kinds()[-1] == ("other", "Open tasks"), "a summary: quiet hours hold it"
 
             mfa.read_number = lambda page: "47"
             mfa.SignIn._check_remember = lambda self, page: None
@@ -952,3 +942,31 @@ def test_the_settings_need_only_the_university_sign_in():
             else:
                 os.environ[n] = v
 
+
+def test_the_marks_filter_shows_every_mark():
+    """Updates, Marks: a mark from the exams sites, a grade posted on Moodle and marks found in a file Moodle
+    published are all marks, whichever part of the app told them; a plain Moodle file is not."""
+    import re
+    import shutil
+    import subprocess
+    from support import app_js
+    from uninotifier import feed, media
+    course = "20261-Compilers-AllSec-1"
+    item = {"type": "resource", "name": "Marks", "course": course, "url": "https://x/mod/resource/view.php?id=1"}
+    told = [feed.split(media.build_grade_message({**item, "type": "quiz"}, "4/5"))[0],
+            feed.split(media.build_item_message(item, None, grade={"summary": "18/20", "details": []}))[0],
+            feed.split(media.build_update_message(item, None, None, grade={"summary": "18/20", "details": []}))[0]]
+    entries = [{"kind": "grade", "title": "Final Mark"}] + [{"kind": "moodle", "title": t} for t in told]
+    entries += [{"kind": "moodle", "title": feed.split(media.build_item_message(item, None))[0]},
+                {"kind": "message", "title": "New Moodle Message"}, {"kind": "reminder", "title": "Grade Posted"}]
+    filters = re.search(r"const MARK_TITLE = .*?;\n.*?const FILTERS = \[.*?\]\];\n", app_js(), re.S).group(0)
+    node = shutil.which("node")
+    assert node
+    program = (filters + f"const entries = {json.dumps(entries)};\n"
+               "console.log(JSON.stringify(Object.fromEntries(FILTERS.map(([n, pass]) => "
+               "[n, entries.map((e, i) => pass(e) ? i : -1).filter((i) => i >= 0)]))));")
+    done = subprocess.run([node, "-"], input=program, capture_output=True, text=True, encoding="utf-8", timeout=180)
+    assert done.returncode == 0, done.stderr
+    shown = json.loads(done.stdout)
+    assert shown["marksFilter"] == [0, 1, 2, 3], shown
+    assert shown["moodle"] == [1, 2, 3, 4] and shown["messages"] == [5] and shown["other"] == [6], shown

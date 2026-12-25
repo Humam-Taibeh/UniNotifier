@@ -1013,3 +1013,18 @@ def test_the_register_tabs_stick_below_the_phones_clock_not_under_it():
     strip = strip[:strip.index("}")]
     assert "bottom: 100%; height: 8px;" in strip and "safe-area" not in strip
     assert ".reg-notes, .reg-option { scroll-margin-top: calc(env(safe-area-inset-top) + 72px); }" in css
+
+
+def test_absences_are_green_while_allowed_orange_when_none_is_left_red_over():
+    """One absence left is still allowed: green. None left: orange. Over the limit: red."""
+    from support import app_css
+    from uninotifier import attendance
+    assert attendance.MARK == {"ok": "\U0001F7E2", "last": "\U0001F7E2", "limit": "\U0001F7E0", "deprived": "\U0001F534"}
+    css, script = app_css(), app_js()
+    assert "state-last" not in css, "one left looks like any allowed one"
+    assert ".card.absence-card.state-limit { background: var(--amber-soft); color: var(--amber-ink); }" in css
+    assert ".state-limit .cells i.used { background: var(--amber); }" in css
+    assert ".abs-row.state-limit .count, .abs-row.state-limit .sub { color: var(--amber-ink); }" in css
+    assert ".abs-row.state-deprived .count, .abs-row.state-deprived .sub { color: var(--danger); }" in css
+    assert 'if (a && a.state === "limit") return "amber";' in script
+    assert 'a.state === "deprived" ? "danger" : a.state === "limit" ? "amber" : ""' in script

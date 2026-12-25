@@ -22,7 +22,6 @@ from uninotifier import mfa
 from uninotifier import moodle
 from uninotifier import notifier
 from uninotifier import signin_guard
-from uninotifier import tasks
 from uninotifier import watchdog
 from uninotifier.monitor import alerts, config, notify, scan, state, timed
 from uninotifier.notifier import escape_md
@@ -175,7 +174,7 @@ def run(announce: bool = False) -> None:
                    if not media.silent_container(it)],
         updated_files=len(updates),
         pending=sum(1 for d in deadlines.values()
-                    if d["timestamp"] > now and not d.get("submitted")),
+                    if d["timestamp"] > now and not d.get("submitted") and not d.get("hidden")),
         submitted=[d["name"] for k, d in deadlines.items() if submissions.get(k)],
     )
 
@@ -258,12 +257,6 @@ def run(announce: bool = False) -> None:
         log.exception("Building the timetable failed")
         failsafe.bug("monitor:timetable", "Your timetable could not be built from the portal's table", e,
                      "Lecture alerts and the drawn timetable use the last one that was built.")
-    try:
-        tasks.send_digest(saved)    # the noon digest, if the bot missed it
-    except Exception as e:
-        log.exception("Open-tasks digest failed")
-        failsafe.bug("monitor:tasks", "The daily open-tasks message failed", e,
-                     "The noon list of open assignments and quizzes may not arrive.")
     try:
         checkin.tick(checkin.Watch())   # attendance, if the bot is down
     except Exception as e:

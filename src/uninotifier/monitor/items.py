@@ -195,11 +195,11 @@ def auto_mark_done() -> bool:
 
 
 def auto_complete(context, sesskey: str, item: dict, artifact: dict) -> None:
-    """Tick "Mark as done" on static material that really landed: a downloaded
-    file or folder, a resolved link — only with AUTO_MARK_DONE=true. Assignments,
-    quizzes, forums, pages and labels are never ticked."""
+    """Tick "Mark as done" on material that really landed: a downloaded file or folder,
+    a resolved link, a page, label or book just read — only with AUTO_MARK_DONE=true. Assignments,
+    quizzes, forums and other work of the student's own are never ticked."""
     if (auto_mark_done() and item["type"] in media.AUTO_DONE_TYPES and item.get("manual") and not item.get("done")
-            and landed(artifact)
+            and (landed(artifact) or item["type"] in media.SHOWN_TYPES and artifact.get("kind") != "unknown")
             and moodle.set_completion(context, sesskey, item["cmid"], True)):
         item["done"] = True
         log.info("    marked as done on the portal")

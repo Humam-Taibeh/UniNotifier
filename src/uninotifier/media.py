@@ -76,12 +76,13 @@ TEXT_TYPES = {"label", "page", "section"}
 MEETING_TYPES = {"teamscheduler"}     # read by activities.py: details + join link
 ATTENDANCE_TYPES = {"attendance"}     # read by activities.py: the sessions
 
-# Completion policy. Only static material is ticked automatically: a file or
-# folder once it is saved in the archive, a link once it was resolved. Graded
-# work is never touched (Moodle ticks it on submission/attempt), and pages,
-# labels, books and forums are left for the student — they may ask for
-# something. Everything that isn't ticked gets Mark as done in the app.
-AUTO_DONE_TYPES = {"resource", "folder", "url"}
+# Completion policy. Material to read or watch is ticked automatically: a file or
+# folder once it is saved in the archive, a link once it was resolved, a page,
+# label or book once it is announced. Work of the student's own is never ticked:
+# assignments, quizzes (Moodle ticks those on submission/attempt), forums,
+# feedback and every other activity. Those get Mark as done in the app.
+SHOWN_TYPES = {"page", "label", "book", "imscp"}       # nothing to download: reading them is all there is
+AUTO_DONE_TYPES = {"resource", "folder", "url"} | SHOWN_TYPES
 NEVER_DONE_TYPES = {"assign", "quiz"}
 # A forum is only a container (every course has an empty "Announcements"):
 # it is never announced itself — only the posts published inside it are —
