@@ -4,6 +4,13 @@ What is new, in plain words, for the people who use UniNotifier. The bot shows t
 does not have yet when it tells its owner that a new version is ready (newest first; one entry is
 `## YYYY-MM-DD — Title`, then the text). The full list of changes is in [CHANGELOG.md](CHANGELOG.md).
 
+## 2026-12-25 — A menu instead of commands
+
+- In the UniNotifier folder, double-click **UniNotifier.bat**: connect a phone, check that everything works, type a
+  new password, restart or stop — with a number, no command to remember.
+- A new installation now checks each step: your timetable, the PC staying awake, your phone and its notifications.
+- Thursday counts as a campus day if you have a class there that day.
+
 ## 2026-12-25 — Easier to install, and safer for your account
 
 - If your university password changes, UniNotifier stops trying the old one after three times, so your account is not

@@ -173,7 +173,7 @@ def test_the_setup_asks_four_things_and_writes_the_settings_file():
     survived. Run again, Enter keeps what is saved; --demo tries it all and writes nothing; --answers takes a file of
     answers and refuses a wrong one, changing nothing."""
     from dotenv import dotenv_values
-    from uninotifier import setup
+    from uninotifier import envcheck, setup
 
     class Script(setup.Console):
         def __init__(self, answers):
@@ -237,20 +237,24 @@ def test_the_setup_asks_four_things_and_writes_the_settings_file():
         hidden_prompts = [prompt.strip() for prompt, hidden in console.asked if hidden]
         assert {p.split(":")[0].split(" [")[0] for p in hidden_prompts} == {"Password", "Portal password"}, hidden_prompts
         assert all(hidden for prompt, hidden in console.asked if "assword" in prompt), "never echoed"
-        # the portal is optional
-        values = setup.converse(Script(["209900001@std-zuj.edu.jo", "pw", ""]), offline=True, saved=nothing)
+        # the portal is optional: Enter takes the university number offered, Enter at its password skips it
+        values = setup.converse(Script(["209900001@std-zuj.edu.jo", "pw", "", ""]), offline=True, saved=nothing)
         assert (values["PORTAL_USERNAME"], values["PORTAL_PASSWORD"], values["AUTO_CHECK_IN"]) == ("", "", "")
+        console = Script(["209900001@std-zuj.edu.jo", "pw", "", "portal pw", "n"])
+        values = setup.converse(console, offline=True, saved=nothing)
+        assert (values["PORTAL_USERNAME"], values["PORTAL_PASSWORD"]) == ("209900001", "portal pw"), values
+        assert any("[209900001]" in prompt for prompt, _ in console.asked)
 
         # --- the slips a student makes: the number alone, a keyboard left on Arabic, an address that is not the
         # university's (asked about, never refused)
-        console = Script(["ضصث", "209900001", "صشسي", "pw one", ""])
+        console = Script(["ضصث", "209900001", "صشسي", "pw one", "", ""])
         values = setup.converse(console, offline=True, saved=nothing)
         assert (values["ZUJ_USERNAME"], values["ZUJ_PASSWORD"]) == ("209900001@std-zuj.edu.jo", "pw one"), values
         assert sum("keyboard is on Arabic" in line for line in console.said) == 2
-        console = Script(["209900001", "\x16", "pw one", ""])                # Ctrl+V in an old window: not a password
+        console = Script(["209900001", "\x16", "pw one", "", ""])                # Ctrl+V in an old window: not a password
         assert setup.converse(console, offline=True, saved=nothing)["ZUJ_PASSWORD"] == "pw one"
         assert any("right-click" in line for line in console.said)
-        console = Script(["me@example.com", "n", "209900001@std-zuj.edu.jo", "pw", ""])
+        console = Script(["me@example.com", "n", "209900001@std-zuj.edu.jo", "pw", "", ""])
         assert setup.converse(console, offline=True, saved=nothing)["ZUJ_USERNAME"] == "209900001@std-zuj.edu.jo"
         console = Script(["me@example.com", "y", "pw", ""])
         assert setup.converse(console, offline=True, saved=nothing)["ZUJ_USERNAME"] == "me@example.com"
@@ -263,6 +267,17 @@ def test_the_setup_asks_four_things_and_writes_the_settings_file():
             saved_now = dotenv_values(paths.ENV_FILE)
             assert saved_now["ZUJ_PASSWORD"] == "new pw" and saved_now["WEB_HOST"] == "a.tail1.ts.net"
             assert saved_now["PORTAL_USERNAME"] == "209900001"
+            # a saved portal password is asked about too: Enter keeps it, a new one replaces it
+            paths.ENV_FILE.write_text("ZUJ_USERNAME=209900001@std-zuj.edu.jo\nZUJ_PASSWORD=old\n"
+                                      "PORTAL_USERNAME=209900001\nPORTAL_PASSWORD=old portal\n", encoding="utf-8")
+            keep_value, envcheck.value = envcheck.value, lambda name: dotenv_values(paths.ENV_FILE).get(name) or ""
+            try:
+                console = Script(["", "new pw", "", "new portal", ""])
+                assert setup.main(["--account"], console) == 0 and console.answers == []
+            finally:
+                envcheck.value = keep_value
+            saved_now = dotenv_values(paths.ENV_FILE)
+            assert (saved_now["ZUJ_PASSWORD"], saved_now["PORTAL_PASSWORD"]) == ("new pw", "new portal"), saved_now
         finally:
             paths.ENV_FILE = keep_env
 
@@ -1069,10 +1084,211 @@ def test_the_doctor_warns_of_what_stops_the_app_later():
             assert words in text if words else text == "", (state, text)
         signin_guard.blocked = lambda site, now=None: site == "moodle"
         text = report_of(doctor.check_state)
-        assert "was refused" in text and "uninotifier.setup" in text, text
+        assert "was refused" in text and "I changed my university password" in text, text
     finally:
         doctor.subprocess, server.public_host, tunnel.find, tunnel.state, signin_guard.blocked = keep
 
     ran = lambda args, **kw: SimpleNamespace(returncode=0, stdout='{"BackendState": "Running", "Self": '
                                              '{"DNSName": "a.tail1.ts.net.", "KeyExpiry": "2027-06-01T10:00:00Z"}}')
     assert tunnel.state("C:/ts.exe", ran)["expires"] == "2027-06-01"
+
+
+def test_the_installer_finishes_the_last_steps_and_checks_each():
+    """tools/finish.py: the portal password is tried during the installation and asked again when refused; the PC is
+    kept awake and stays signed in to Tailscale; a phone counts as connected only when it paired; a test message goes
+    once notifications are on. Every step can be skipped and none ends the installation."""
+    from types import SimpleNamespace
+    from dotenv import dotenv_values
+    from uninotifier import classtable, doctor, maintenance, notifier, portal, setup
+    from uninotifier.tools import finish
+    from uninotifier.web import __main__ as pairing, auth, push, server, tunnel
+
+    class Script(setup.Console):
+        def __init__(self, answers):
+            self.answers, self.said, self.asked = list(answers), [], []
+
+        def say(self, text=""):
+            self.said.append(text)
+
+        def ask(self, prompt, secret=False):
+            self.asked.append(prompt)
+            if not self.answers:
+                raise EOFError
+            answer = self.answers.pop(0)
+            return answer() if callable(answer) else answer
+
+        def heard(self, words):
+            return any(words in line for line in self.said)
+
+    keep = (classtable.read, classtable.keep, classtable.known, classtable.announce, portal.credentials,
+            paths.ENV_FILE, doctor._plugged_in, finish._ran, finish.sys, finish.webbrowser, finish.app_answers,
+            tunnel.find, tunnel.state, auth.devices, push.devices, pairing.main, notifier.send_message,
+            server.public_host)
+    tmp = Path(tempfile.mkdtemp(prefix="finish-"))
+    try:
+        # --- the timetable: a wrong portal password is asked again, what was just typed offered (not what the process
+        # started with), and the right one's table is kept and told
+        paths.ENV_FILE = tmp / ".env"
+        paths.ENV_FILE.write_text("PORTAL_USERNAME=209900001\nPORTAL_PASSWORD=old\nAUTO_CHECK_IN=false\n",
+                                  encoding="utf-8")
+        refused = portal.PortalError(f"The portal refused the sign-in: {portal.WRONG_PASSWORD}")
+        outcomes, kept, told = [], [], []
+
+        def read():
+            outcome = outcomes.pop(0)
+            if isinstance(outcome, Exception):
+                raise outcome
+            return outcome
+        classtable.read, classtable.known, portal.credentials = read, (lambda: False), (lambda: ("209900001", "old"))
+        classtable.keep = lambda slots, unclear: kept.append(slots)
+        classtable.announce = told.append
+
+        outcomes = [refused, refused, ([{"day": "sun"}], [{"code": "0110"}])]
+        console = Script(["209900002", "second", "y", "", "third", ""])
+        finish.timetable(console)
+        now = dotenv_values(paths.ENV_FILE)
+        assert (now["PORTAL_USERNAME"], now["PORTAL_PASSWORD"], now["AUTO_CHECK_IN"]) == ("209900002", "third", "true"), \
+            (now, console.asked)
+        assert kept == [[{"day": "sun"}]] and len(told) == 1 and console.answers == []
+        assert any("[209900002]" in prompt for prompt in console.asked), "the new name is offered"
+        assert console.heard("did not accept") and console.heard("1 class day") and console.heard("could not be read:")
+
+        outcomes, console = [refused], Script(["", "", ""])      # Enter keeps the refused one: it is not sent again
+        finish.timetable(console)
+        assert console.heard("Nothing else is tried") and outcomes == [] and len(kept) == 1
+        outcomes = [refused, refused, refused]
+        console = Script(["", "a", "", "", "b", ""])
+        finish.timetable(console)
+        assert outcomes == [] and console.heard("Nothing else is tried") and console.answers == [], console.said
+        outcomes, console = [refused], Script(["", "has ${HOME} in it", ""])      # .env cannot keep it: said why
+        finish.timetable(console)
+        assert console.heard("[WARN]") and dotenv_values(paths.ENV_FILE)["PORTAL_PASSWORD"] == "b", console.said
+        for outcome, words in ((maintenance.PortalUnavailable("registration portal", "maintenance"), "could not be read"),
+                               (portal.PortalError("a code is needed"), "could not be read"), (([], []), "no timetable yet")):
+            outcomes, console = [outcome], Script([])
+            finish.timetable(console)
+            assert console.heard(words) and not console.asked and len(kept) == 1, (outcome, console.said)
+        classtable.known = lambda: True
+        console = Script([])
+        finish.timetable(console)
+        assert console.said == [], "read already"
+
+        # --- staying awake: asked only when the PC sleeps; no leaves it as it is
+        ran, sleeping = [], {"STANDBYIDLE": 1800, "LIDACTION": 1}
+        finish.sys = SimpleNamespace(platform="win32")
+        doctor._plugged_in = lambda group, setting: sleeping[setting]
+        finish._ran = ran.append
+        finish.keep_awake(Script(["n"]))
+        assert ran == []
+
+        def obey(args):
+            ran.append(args)
+            if "standby-timeout-ac" in args:
+                sleeping["STANDBYIDLE"] = 0
+            if "LIDACTION" in args:
+                sleeping["LIDACTION"] = 0
+        finish._ran = obey
+        console = Script([""])
+        finish.keep_awake(console)
+        assert console.heard("stays awake") and ["powercfg", "/setactive", "SCHEME_CURRENT"] in ran, (console.said, ran)
+        console = Script([])
+        finish.keep_awake(console)
+        assert console.said == [] and not console.asked, "nothing to change"
+        sleeping["STANDBYIDLE"], finish._ran = 600, lambda args: None          # Windows says no (a managed PC)
+        console = Script([""])
+        finish.keep_awake(console)
+        assert console.heard("did not let me")
+
+        # --- Tailscale's sign-out date: its page opened, checked again
+        opened, expires = [], {"expires": "2027-05-31"}
+        finish.webbrowser = SimpleNamespace(open=opened.append)
+        tunnel.find, tunnel.state = (lambda: "ts.exe"), (lambda exe: dict(expires))
+        console = Script([lambda: expires.clear() or ""])
+        finish.stay_signed_in(console)
+        assert opened == [finish.MACHINES] and console.heard("stays signed in")
+        console = Script([])
+        finish.stay_signed_in(console)
+        assert console.said == [] and len(opened) == 1
+
+        # --- the phone: connected only when a device really paired; a test message only once that device gets them
+        devices, links, subscribed, sent = [], [], [], []
+        finish.app_answers = lambda: True
+        auth.devices = lambda: list(devices)
+        push.devices = lambda: len(subscribed)
+        notifier.send_message = sent.append
+        pairing.main = lambda argv: links.append(argv) or 0
+        server.public_host = lambda: ""
+        console = Script([])
+        finish.connect(console, again=True)
+        assert console.heard("cannot reach this PC yet") and links == [] and console.asked == []
+        server.public_host = lambda: "your-pc.example.ts.net"
+
+        console = Script(["", "n", lambda: devices.append("phone") or "",        # not yet, a new code, paired
+                          "", lambda: subscribed.append(1) or ""])               # not on yet, then on
+        finish.connect(console)
+        assert links == [["pair"], ["pair"]] and console.heard("Not connected yet") and console.heard("is connected")
+        assert console.heard("Not on yet") and len(sent) == 1 and "ready" in sent[0]
+        console = Script([])
+        finish.connect(console)                              # the installer run again: all done, nothing sent twice
+        assert console.heard("already connected") and len(links) == 2 and len(sent) == 1
+
+        console = Script(["s"])                              # another device, skipped: nothing is claimed or sent
+        finish.connect(console, again=True)
+        assert len(links) == 3 and not console.heard("is connected") and len(sent) == 1
+        console = Script([lambda: devices.append("laptop") or "", "", "s"])     # the first phone's count is not enough
+        finish.connect(console, again=True)
+        assert console.heard("Not on yet") and len(sent) == 1
+
+        subscribed.clear()                                   # connected before, notifications never switched on
+        console = Script([lambda: subscribed.append(1) or ""])
+        finish.connect(console)
+        assert len(sent) == 2
+        finish.app_answers = lambda: False
+        console = Script([])
+        finish.connect(console, again=True)
+        assert console.heard("did not start") and len(links) == 4
+
+        # --- the whole of it: a closed window or an unexpected error never fails the installation
+        finish.app_answers = lambda: (_ for _ in ()).throw(RuntimeError("boom"))
+        console = Script([""])
+        assert finish.main(["phone"], console) == 0 and console.heard("could not be done")
+        finish.app_answers = lambda: True
+        devices.clear()
+        console = Script([])                                    # closed at the first question
+        assert finish.main(["pair"], console) == 0 and console.heard("UniNotifier menu")
+        assert finish.main(["nonsense"], Script([])) == 2
+    finally:
+        (classtable.read, classtable.keep, classtable.known, classtable.announce, portal.credentials,
+         paths.ENV_FILE, doctor._plugged_in, finish._ran, finish.sys, finish.webbrowser, finish.app_answers,
+         tunnel.find, tunnel.state, auth.devices, push.devices, pairing.main, notifier.send_message,
+         server.public_host) = keep
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+def test_the_menu_and_the_desktop_icon_open_real_commands():
+    """UniNotifier.bat opens scripts/menu.ps1; every command of the menu and of the installer's last steps exists,
+    so a renamed module cannot leave a student with a number that does nothing."""
+    import importlib
+    menu = (paths.ROOT / "scripts" / "menu.ps1").read_text(encoding="utf-8")
+    installer = (paths.ROOT / "scripts" / "install.ps1").read_text(encoding="utf-8")
+    assert "menu.ps1" in (paths.ROOT / "UniNotifier.bat").read_text(encoding="utf-8")
+    assert "'UniNotifier.bat'" in installer and "AddDesktopIcon" in installer
+    for text in (menu, installer):
+        for module in re.findall(r"-m (uninotifier[\w.]*)", text):
+            importlib.import_module(module if module != "uninotifier.web" else "uninotifier.web.__main__")
+        for script in re.findall(r"'(\w+\.ps1)'", text):
+            assert (paths.ROOT / "scripts" / script).is_file(), script
+    for number in "0123456":
+        assert f"'{number}' {{" in menu and f"  {number}  " in menu, number
+
+
+def test_the_doctor_says_when_the_clock_is_another_countrys():
+    """The timetable's times are Jordan's: a PC set to another zone reminds at the wrong hour."""
+    import contextlib
+    import io
+    from uninotifier import doctor
+    for offset, warned in ((3 * 3600, False), (2 * 3600, True), (0, True)):
+        report, out = doctor.Report(), io.StringIO()
+        with contextlib.redirect_stdout(out):
+            doctor.check_clock(report, offset)
+        assert ("Amman" in out.getvalue()) is warned and report.failed == 0, offset

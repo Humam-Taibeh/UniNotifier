@@ -286,10 +286,11 @@ lists it under the week without a time row. A live Teams lecture (ك) in that ro
 older version is read the same way when it is loaded, without a new look at the portal.
 
 The table keeps every day the portal lists, a Saturday lab included: the timetable shows them.
-For the check-in only the university days count — Sunday to Wednesday (`reminders.CAMPUS_DAYS`). A student's
+For the check-in only the university days count — Sunday to Wednesday, and Thursday for a student with a class on
+campus that day (`reminders.campus_days`: not every faculty keeps it free). A student's
 courses are split over them: Sunday + Tuesday, Monday + Wednesday, or all four, each course on
 two of those days with its own mode on each (a blended course: in person one day and an
-activity the other, in either order), or on one day only. Thursday to Saturday (a Saturday
+activity the other, in either order), or on one day only. Friday and Saturday (a Saturday
 lab) are never checked in. A row with a code the bot does not know — an unknown day or mode letter,
 no codes at all — is never dropped silently: the message names its course and says the
 check-in uses the codes in Moodle and `schedule.json` for those days. It signs in with your own portal session (never while
@@ -1308,7 +1309,7 @@ transcript sync and the app), `attendance.json` under `attendance.lock`.
   the base class's 5 made Windows refuse the last scripts, shown as 502 and a page stuck on its spinner).
 - **Only your devices.** `python -m uninotifier.web pair` prints a one-time link (10 minutes, once): this PC's
   own address until the tunnel gives the app its https name (`WEB_HOST`), then that one, drawn above it as a QR
-  code for the phone's camera (`segno`). `install.ps1` runs it at its end. The link opens a page
+  code for the phone's camera (`segno`). The installer and the UniNotifier menu run it through `tools.finish`. The link opens a page
   with a Pair button, and only the press spends the code: a link preview or a scanner that fetches the link
   cannot use it up or take the session. The device then holds a long random token in an HttpOnly,
   SameSite=Strict cookie (behind https also Secure, under the `__Host-` name), renewed while it is used.
@@ -1499,6 +1500,7 @@ UniNotifier/
 │   ├── checkin.py            automatic attendance check-in for the online lectures
 │   ├── classtable.py         your weekly timetable, read from the portal (which days are online)
 │   ├── setup.py              the first-time setup: four questions, Tailscale for the phone; .env written and proved
+│   │                         (its last steps, each one checked: tools/finish.py)
 │   ├── autoschedule.py       the schedule built from it and Moodle's course list, when there is no schedule.json
 │   ├── timetable_image.py    the weekly timetable drawn as a picture and a PDF
 │   ├── gpa.py, gradebook.py, portal.py, portal_pages.py, finals.py, guest.py   grades, GPA, the portal (portal_pages: its pages read, no browser)
@@ -1515,11 +1517,12 @@ UniNotifier/
 │   ├── coursenames.py                                     a course known by its Moodle id when Moodle renames it
 │   ├── envcheck.py, doctor.py                             the settings checked before a run; the setup check
 │   ├── zuj_auth.py, mfa.py, notifier.py, paths.py                      sign-in, keeping messages for the app, where files live
-│   └── tools/                login_refresh · record_pages · readme_shots · register · resend_post ·
+│   └── tools/                finish · login_refresh · record_pages · readme_shots · register · resend_post ·
 │                             migrate_archive · tidy_archive · web_smoke · driver_smoke   (python -m uninotifier.tools.<name>)
 ├── install.bat               the double-click installer (runs scripts/install.ps1)
+├── UniNotifier.bat           the everyday menu, what the desktop icon opens (runs scripts/menu.ps1)
 ├── backup_usb.bat            double-click: copies the whole project to a USB drive (runs scripts/backup_usb.ps1)
-├── scripts/                  get.ps1 · install.ps1 · backup_usb.ps1 · setup_tasks.ps1 · remove_tasks.ps1 · windows_recovery.ps1
+├── scripts/                  get.ps1 · install.ps1 · menu.ps1 · backup_usb.ps1 · setup_tasks.ps1 · remove_tasks.ps1 · windows_recovery.ps1
 ├── tests/                    test_architecture.py (the runner) · support.py (the isolated home, guards,
 │                             helpers) · test_<topic>.py, one per topic; fixtures/ (a fixed tracker and timetable);
 │                             recorded/ (your real pages, kept out of Git)
@@ -1558,7 +1561,9 @@ everything else works (with the login, the bot reads the timetable itself; see *
 optional portal login (and whether to check you in to online lectures), then the phone link. Everything typed is saved
 before the phone link, the one long step. The university number alone is completed to the student address; a login
 typed with the keyboard on Arabic is asked again (it is hidden, so it would not be seen), and an address that is not
-the university's is confirmed. `--account` asks only the e-mail and password. The phone link
+the university's is confirmed. The portal user name offered is the university number of a student address, and
+Enter at its password skips the portal. `--account` asks only the e-mail and password, and the portal's when one is
+saved. The phone link
 (`converse_tunnel`, also alone as `setup --app`) does Tailscale's steps itself through `web/tunnel.py`: finds
 `tailscale.exe` or installs it with `winget` (Windows asks to allow it), runs `tailscale up` when it is not signed
 in (a browser page; your own Google, Microsoft or GitHub account — a university sign-in would put every
@@ -1582,14 +1587,25 @@ the first check and the scheduled tasks — so a new student's whole installatio
 refused e-mail or password is asked for again (up to 3 tries); a first check that does not finish is a warning, as the
 task runs it again every minute; a phone step left unfinished is done again by running the installer once more.
 `install.ps1` offers to install Python with `winget` when there is none, and finds one installed without "Add to
-PATH"; a 32-bit Python is passed over (some packages are not published for it). `scripts/get.ps1` (the README's one line) installs Git when it is missing, clones into `%USERPROFILE%\UniNotifier`
+PATH"; a 32-bit Python and Anaconda's are passed over (packages or environments fail with them). `scripts/get.ps1` (the README's one line) installs Git when it is missing, clones into `%USERPROFILE%\UniNotifier`
 (or updates the copy there) and runs `install.ps1`; `UNINOTIFIER_DIR` and `UNINOTIFIER_REPO` name another folder or copy.
+
+**The last steps** (`tools/finish.py`) are checked, not described. `finish timetable` (before the tasks start) reads
+the timetable from the portal once and, when the portal refuses the login, asks for it again (up to 3 tries).
+`finish phone` (after they start) offers to keep the PC awake while plugged in (`powercfg`: sleep, hibernate and the
+lid), opens Tailscale's machines page when the PC has a sign-out date and looks again, waits for the app to answer on
+this PC, shows the pairing code until a device has really paired (`n` for a new code, `s` to skip), then waits for
+phone notifications and sends a test message. Every step can be skipped and none fails the installation. The
+installer also writes `UniNotifier.cmd` on the desktop (a `.cmd`, since a Windows shortcut cannot be saved for a
+folder named in Arabic), which opens `UniNotifier.bat` → `scripts/menu.ps1`: connect a phone, check, change the
+password, change the settings, restart, stop.
 
 `python -m uninotifier.doctor` checks the whole installation — Python, `.env`, `schedule.json`, the
 archive folder (written to), Chromium, the app (its https name, the paired devices and those that get
 notifications; `--send` keeps a test message in Updates, `--offline` looks at nothing over the network), Tailscale
 (signed in, not with a university account, and the day it would sign this PC out), whether the PC sleeps when
-plugged in or when its lid is closed, a refused password, the
+plugged in or when its lid is closed, a clock set to another time zone than Jordan's (the timetable's times are
+Jordan's), a refused password, the
 Moodle session, the state backup and the scheduled tasks — and prints one
 `[ OK ]` / `[FAIL]` / `[WARN]` line each, with the fix under every failure. Exit code 0 means nothing
 blocks a run; `scripts/setup_tasks.ps1` runs it before registering anything. A `schedule.json` whose
@@ -1689,9 +1705,9 @@ in `data/daily_sent/` makes sure it goes out once). A day the PC was off is not 
 **Your reminders** (`reminders.py`; `POST /api/reminders`, `actions.reminder`). A note you type, or the bell on an
 update (the update's whole wording, up to `NOTE_LIMIT`, 1500 characters), for:
 
-- **Next Campus Day** — an hour before your first in-person class of the next campus day (Sunday to Wednesday
-  only; Thursday to Saturday, weekend labs included, never count);
-- **Before Next Lecture** — 30 minutes before your next *in-person* lecture (online sessions and activity slots are
+- **Next Campus Day** — an hour before your first class on campus (in person or a blended course's day) of the next
+  campus day: Sunday to Wednesday, and Thursday for a student with such a class on it; weekend labs never count;
+- **Before Next Lecture** — 30 minutes before your next lecture *on campus* (online sessions and activity slots are
   ignored);
 - or a day and time you pick, up to 400 days ahead.
 

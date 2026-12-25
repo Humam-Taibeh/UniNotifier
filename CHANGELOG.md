@@ -7,6 +7,12 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Added
+- **The installer finishes the job.** It reads your timetable while you wait (and asks for the portal password again
+  if it was wrong), offers to keep the PC awake, helps switch off Tailscale's sign-out date, shows the phone's code
+  until a phone really paired, and sends a test notification.
+- **A UniNotifier menu**, opened by an icon on the desktop: connect a phone, check everything, change your password,
+  change your settings, restart or stop, with no command to type.
+- The doctor warns when the PC's clock is set to another time zone than Jordan's.
 - The setup warns when Tailscale is signed in with a university account, which shares one network with every other
   student who did the same, and offers to switch to your own. The doctor warns of it too, and of a laptop that sleeps
   when its lid is closed.
@@ -24,6 +30,11 @@ All notable changes to this project are documented here. The format follows
   section it adds can be had.
 
 ### Fixed
+- Thursday counts as a campus day for a student with a class on campus on it, and a blended course's day counts for
+  the "next campus day" reminder.
+- "I changed my university password" asks for the portal's password too, when one is saved.
+- The installer passes over Anaconda's Python, whose environments fail outside Anaconda.
+- An empty course list, as between two semesters, is no longer announced as "Moodle looks different".
 - A password that must be changed is no longer reported as a wrong one, and the sign-in window waits 15 minutes, so
   setting up Microsoft's sign-in protection for the first time is not cut off. A password changed in that window
   is asked for, so the next sign-in does not use the old one.

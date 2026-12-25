@@ -1143,3 +1143,20 @@ def test_an_exam_reminder_is_one_reminder_that_tells_three_times():
             assert reminders.send_due(due - hour) == 1 and "1 hour to go" in sent[0][0]
         finally:
             reminders.CLAIM_DIR, reminders.load, notifier.send_message, feed.record = keep
+
+
+def test_thursday_counts_for_a_student_who_is_on_campus_that_day():
+    """Some faculties teach on Thursday: the next campus day includes it for a student with a class in person on it,
+    and stays Sunday to Wednesday for everyone else."""
+    from datetime import datetime
+    from uninotifier import reminders
+
+    def week(**days):
+        return {"days": {day: [{"start": "10:00", "mode": mode}] for day, mode in days.items()}}
+    wednesday_evening = datetime(2026, 11, 4, 20, 0)                       # 1 Nov 2026 is a Sunday
+    assert reminders.next_campus_day(wednesday_evening, week(sun="In-Person", thu="Online")).day == 8
+    assert reminders.next_campus_day(wednesday_evening, week(sun="In-Person", thu="In-Person")).day == 5
+    assert reminders.campus_days({"thu": [{"mode": "Activity"}]}) == reminders.CAMPUS_DAYS
+    assert reminders.campus_days({"thu": [{"mode": "Blended"}]})[-1] == "thu"
+    # a blended course's day (the portal's mark for its campus lecture) is a day you are there
+    assert reminders.next_campus_day(wednesday_evening, week(sun="In-Person", thu="Blended")).day == 5

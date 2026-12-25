@@ -1786,7 +1786,7 @@ def test_a_refused_password_is_not_tried_again_and_again():
         assert not OUTBOX
         signin_guard.refused("moodle", now)
         assert signin_guard.blocked("moodle", now) and not signin_guard.blocked("portal", now)
-        assert len(OUTBOX) == 1 and "uninotifier.setup" in OUTBOX[-1].replace("\\", ""), OUTBOX
+        assert len(OUTBOX) == 1 and "I changed my university password" in OUTBOX[-1], OUTBOX
         assert "made-up-secret" not in signin_guard.FILE.read_text(encoding="utf-8")
         assert not signin_guard.blocked("moodle", now + signin_guard.WAIT + 1), "one try every few hours"
         os.utime(paths.ENV_FILE, (now + 100, now + 100))
@@ -1899,7 +1899,7 @@ def test_register_for_me_and_midterm_watch_leave_a_refused_password_alone():
             regdriver._own_sign_in(object(), ("209900001", "made up"))
             raise AssertionError("the helper signed in with a refused password")
         except regdriver.RegistrationRefused as e:
-            assert "uninotifier.setup" in str(e) and tried == []
+            assert "I changed my university password" in str(e) and tried == []
         signin_guard.blocked = lambda site, now=None: False
         regdriver._own_sign_in(object(), ("209900001", "made up"))
         assert tried == ["portal"]

@@ -2,8 +2,8 @@
 Personal reminders: notes you set in the app (Reminders, or the bell on an update), told in the app and on your
 phone at the exact minute.
 
-When: Next Campus Day (an hour before the first in-person class of the next campus day — Sunday to Wednesday, the
-university's regular days), Before Next Lecture (30 min before the course's next in-person lecture on those days;
+When: Next Campus Day (an hour before the first class on campus of the next campus day — Sunday to Wednesday, and
+Thursday for a student who is on campus then), Before Next Lecture (30 min before the course's next lecture there;
 online sessions, activity slots and weekend labs don't count), or a day and time you pick.
 
 Delivery: the bot's 20-second clock sends what is due; the scheduled monitor
@@ -34,8 +34,8 @@ CLAIM_DIR = paths.DATA / "reminders_sent"
 KEEP_DELIVERED_SECONDS = 7 * 86400
 CAMPUS_LEAD = timedelta(hours=1)          # before the first in-person class of the day
 LECTURE_LEAD = timedelta(minutes=30)      # before the next class
-CAMPUS_DAYS = ("sun", "mon", "tue", "wed")   # the regular university days; Thu–Sat never count
-CAMPUS_MODE = "In-Person"                    # online sessions and activity slots are not on campus
+CAMPUS_DAYS = ("sun", "mon", "tue", "wed")   # the regular university days; Fri and Sat never count, Thu see below
+CAMPUS_MODES = ("In-Person", "Blended")      # online sessions and activity slots are not on campus
 SNOOZE = timedelta(hours=1)
 NOTE_LIMIT = 1500                        # a note made from an update keeps its whole wording
 # An exam-like reminder is kept once but tells you three times: 24 hours before, 1 hour before, and when it starts.
@@ -145,15 +145,22 @@ def pending(now: float | None = None) -> list[dict]:
 def _class_starts(sch: dict, now: datetime, days: int = 14):
     """(start datetime, lecture) for every in-person class on a campus day in
     the coming `days`."""
+    counted = campus_days(sch.get("days", {}))
     for offset in range(days):
         day = (now + timedelta(days=offset)).date()
         key = schedule.DAY_KEYS[day.weekday()]
-        if key not in CAMPUS_DAYS:
+        if key not in counted:
             continue
         for lec in sch.get("days", {}).get(key, []):
-            if lec["mode"] == CAMPUS_MODE:
+            if lec["mode"] in CAMPUS_MODES:
                 h, m = map(int, lec["start"].split(":"))
                 yield datetime.combine(day, datetime.min.time()).replace(hour=h, minute=m), lec
+
+
+def campus_days(week: dict) -> tuple[str, ...]:
+    """CAMPUS_DAYS, and Thursday for a student who has a class in person on it (not every faculty keeps it free)."""
+    on_campus = any(lec.get("mode") in CAMPUS_MODES for lec in week.get("thu", []))
+    return (*CAMPUS_DAYS, "thu") if on_campus else CAMPUS_DAYS
 
 
 def next_campus_day(now: datetime | None = None, sch: dict | None = None) -> datetime | None:

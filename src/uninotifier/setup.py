@@ -8,7 +8,7 @@ The first-time setup as a short conversation in the console — no file to edit.
                                                (automated installs; nothing is asked)
   python -m uninotifier.setup --app            the app on your phone from anywhere: Tailscale installed, signed
                                                in and opened to the app, step by step
-  python -m uninotifier.setup --account        only the university e-mail and password again (a wrong or new one)
+  python -m uninotifier.setup --account        only the university e-mail and password again, and the portal's if saved (a wrong or new one)
   python -m uninotifier.setup --demo           try it with made-up answers: the same questions, Tailscale
                                                played by the setup itself, nothing contacted, nothing
                                                written — at the end it shows what WOULD be in .env
@@ -204,17 +204,23 @@ def _ask_university(console: Console, values: dict[str, str], saved, of: int = 4
 def _ask_portal(console: Console, values: dict[str, str], saved, step: str = "3/4") -> None:
     console.say(f"{step}  The registration portal (portal.zuj.edu.jo) - optional. With it the bot reads your")
     console.say("     timetable by itself and draws it, and shows your transcript and balance when you ask.")
+    number = values.get("ZUJ_USERNAME", "").partition("@")[0]
+    number = number if number.isdigit() else ""                 # a student address starts with the number
     values["PORTAL_USERNAME"] = _ask(console, "PORTAL_USERNAME", "Portal user name (usually your university number)",
-                                     saved("PORTAL_USERNAME"), optional=True)
+                                     saved("PORTAL_USERNAME") or number, optional=True)
+    password = ""
     if values["PORTAL_USERNAME"]:
-        values["PORTAL_PASSWORD"] = _ask(console, "PORTAL_PASSWORD", "Portal password", saved("PORTAL_PASSWORD"), secret=True)
+        password = _ask(console, "PORTAL_PASSWORD", "Portal password", saved("PORTAL_PASSWORD"), secret=True,
+                        optional=True)
+    if password:
+        values["PORTAL_PASSWORD"] = password
         console.say("     Automatic check-in marks you Present whether or not you attend - your responsibility;")
         console.say("     your attendance is always what your instructor decides (see DISCLAIMER.md).")
         on = _yes(console, "Check you in to your ONLINE lectures automatically (with a screenshot as proof)?",
                   saved("AUTO_CHECK_IN").lower() == "true")
         values["AUTO_CHECK_IN"] = "true" if on else "false"
     else:
-        values["PORTAL_PASSWORD"], values["AUTO_CHECK_IN"] = "", ""
+        values["PORTAL_USERNAME"], values["PORTAL_PASSWORD"], values["AUTO_CHECK_IN"] = "", "", ""
         console.say("   Skipped: you can run this setup again later to add it.")
 
 
@@ -386,7 +392,10 @@ def main(argv: list[str], console: Console | None = None) -> int:
             values = converse_tunnel(console)
         elif "--account" in argv:
             values = {}
-            _ask_university(console, values, envcheck.value, of=2)
+            portal = bool(envcheck.value("PORTAL_PASSWORD"))      # asked only of who has it: it may have changed too
+            _ask_university(console, values, envcheck.value, of=3 if portal else 2)
+            if portal:
+                _ask_portal(console, values, envcheck.value, step="3/3")
         elif "--answers" in argv:
             source = argv[argv.index("--answers") + 1:][:1]
             if not source:

@@ -45,7 +45,8 @@ def check_python(r: Report) -> None:
 def check_env(r: Report) -> None:
     if not paths.ENV_FILE.is_file():
         r.line(FAIL, f"No settings file ({paths.ENV_FILE})",
-               f"copy {paths.ENV_EXAMPLE.name} to .env and fill it in:  copy .env.example .env")
+               f"open UniNotifier and choose 4, or copy {paths.ENV_EXAMPLE.name} to .env and fill it in:  "
+               "copy .env.example .env")
         return
     found = envcheck.problems()
     for problem in found:
@@ -84,7 +85,7 @@ def check_schedule(r: Report) -> None:
         else:
             # the portal is optional, so this never stops the installation: everything but the timetable works
             r.line(WARN, "No timetable: lecture reminders stay off until there is one (everything else works)",
-                   "add your portal login with  .venv\\Scripts\\python -m uninotifier.setup  (the bot then reads your "
+                   "open UniNotifier and choose 4 to add your portal login (the bot then reads your "
                    f"timetable), or copy {paths.SCHEDULE_EXAMPLE.name} to {name} and enter your own classes")
         return
     try:
@@ -152,7 +153,8 @@ def check_app(r: Report, send: bool) -> None:
         r.line(OK, f"The app: https://{host}")
     else:
         r.line(WARN, "The app opens on this PC only (no tunnel yet: WEB_HOST is empty)",
-               "run .venv\\Scripts\\python -m uninotifier.setup --app to open it from your phone anywhere")
+               "to open it from your phone anywhere: open UniNotifier and choose 4 "
+               "(or .venv\\Scripts\\python -m uninotifier.setup --app)")
     try:
         paired, notified = len(auth.devices()), push.devices()
     except Exception as e:                            # unreadable files are the app's own to report; say so here too
@@ -162,7 +164,8 @@ def check_app(r: Report, send: bool) -> None:
         r.line(OK, f"{paired} device(s) paired with the app")
     else:
         r.line(WARN, "No device is paired with the app yet",
-               "run .venv\\Scripts\\python -m uninotifier.web pair and scan the code with your phone's camera")
+               "open UniNotifier and choose 1 (or .venv\\Scripts\\python -m uninotifier.web pair), then scan the "
+               "code with your phone's camera")
     if notified:
         r.line(OK, f"{notified} device(s) get phone notifications")
     elif paired:
@@ -180,7 +183,7 @@ def check_tunnel(r: Report) -> None:
     from uninotifier.web import server, tunnel
     if not server.public_host():
         return                                        # check_app already said it
-    again = "run .venv\\Scripts\\python -m uninotifier.setup --app"
+    again = "open UniNotifier and choose 4 (or .venv\\Scripts\\python -m uninotifier.setup --app)"
     exe = tunnel.find()
     if not exe:
         r.line(WARN, "Tailscale is not on this PC: your phone cannot reach the app", again)
@@ -230,6 +233,14 @@ def check_power(r: Report) -> None:
                "Windows Settings -> System -> Power -> Screen and sleep: set 'put my device to sleep' (plugged in) to Never")
     else:
         r.line(OK, "This PC stays awake when plugged in")
+
+
+def check_clock(r: Report, offset: int | None = None) -> None:
+    """The timetable's times are Jordan's (UTC+3 all year): a PC set to another zone reminds at the wrong hour."""
+    offset = time.localtime().tm_gmtoff if offset is None else offset
+    if offset != 3 * 3600:
+        r.line(WARN, "This PC's time zone is not Jordan's: reminders and lecture alerts come at the wrong hour",
+               "Windows Settings -> Time & language -> Date & time -> Time zone: (UTC+03:00) Amman")
 
 
 def check_state(r: Report) -> None:
@@ -289,7 +300,7 @@ def check_cambridge(r: Report) -> None:
 def check_tasks(r: Report) -> None:
     if sys.platform != "win32":
         return
-    fix = "powershell -ExecutionPolicy Bypass -File scripts\\setup_tasks.ps1"
+    fix = "open UniNotifier and choose 5 (or powershell -ExecutionPolicy Bypass -File scripts\\setup_tasks.ps1)"
     # PowerShell, not schtasks: schtasks prints in the console code page, which garbles a non-ASCII path
     script = ("[Console]::OutputEncoding = [Text.Encoding]::UTF8; foreach ($n in '" + "','".join(TASKS) + "') {"
               " $t = Get-ScheduledTask -TaskName $n -ErrorAction SilentlyContinue;"
@@ -326,6 +337,7 @@ def main(argv: list[str]) -> int:
     if not offline:
         check_tunnel(r)
     check_power(r)
+    check_clock(r)
     check_state(r)
     check_cambridge(r)
     check_tasks(r)
