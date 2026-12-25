@@ -1700,7 +1700,9 @@ A quiz whose closing time has passed leaves the list.
 **Hidden by the instructor.** An assignment or quiz hidden after it was published stays in Moodle's
 calendar but leaves the course page. Asked for by its own address, it then leads back to the course (or
 answers that it does not exist): it is no task and gets no reminder, and it is one again the moment it is
-back on the course page (`scan.check_hidden`; one Moodle only restricts stays, and is asked about hourly).
+back on the course page (`scan.check_hidden`; one with a date that Moodle only restricts stays, and is asked
+about hourly). The 6-hourly look at the activity indexes adds only what opens for you (`scan.drop_closed`): work
+kept for another group is never listed, and anything closed to you comes in the moment it opens.
 The mark of a quiz that left the course page stays in the course's quizzes and in the grade calculator.
 
 **Your reminders** (`reminders.py`; `POST /api/reminders`, `actions.reminder`). A note you type, or the bell on an

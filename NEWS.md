@@ -7,6 +7,7 @@ does not have yet when it tells its owner that a new version is ready (newest fi
 ## 2026-12-25 — Tidier tasks, marks and registration times
 
 - A quiz or assignment your instructor hid leaves your tasks.
+- Work closed to you, such as another group's assignment, is not listed.
 - A marked quiz stays in your course's marks even after it disappears from the course page.
 - Updates → Marks now shows every mark, Moodle's too.
 - Register for me offers the real lecture slots (8:00 to 17:00), or pick any other time.

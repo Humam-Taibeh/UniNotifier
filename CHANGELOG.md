@@ -36,6 +36,7 @@ All notable changes to this project are documented here. The format follows
 ### Fixed
 - Thursday counts as a campus day for a student with a class on campus on it, and a blended course's day counts for
   the "next campus day" reminder.
+- Work closed to you (another group's assignment) is no longer listed for one run after each 6-hourly check.
 - An assignment or quiz the instructor hid is no longer a task and gets no reminder (it stayed listed because
   Moodle keeps it in the calendar).
 - A marked quiz that left the course page keeps its mark: it was missing from the course's quizzes and from the grade
