@@ -26,7 +26,7 @@ import logging
 import re
 import time
 
-from uninotifier import failsafe, portal
+from uninotifier import failsafe, portal, signin_guard
 from uninotifier import regsections as rs
 
 log = logging.getLogger("uninotifier")
@@ -62,6 +62,13 @@ _TOTAL = re.compile(r"مجموع\s*الساعات\s*(\d+(?:\.\d+)?)")
 
 class RegistrationRefused(Exception):
     """The portal said no, or the page was not what we expected. The message is safe to show (no password)."""
+
+
+def _own_sign_in(page, creds: tuple[str, str]) -> None:
+    """Sign in with your saved login — never with a password the portal has been refusing."""
+    if signin_guard.blocked("portal"):
+        raise RegistrationRefused("The saved portal password was refused: " + signin_guard.FIX)
+    portal.login(page, creds[0], creds[1], lambda attempt, rejected: _need_code())
 
 
 class PartUnavailable(RegistrationRefused):
@@ -161,7 +168,7 @@ class Driver:
             creds = portal.credentials()
             if not creds:
                 raise RegistrationRefused("The portal user name and password are not set in .env.")
-            portal.login(page, creds[0], creds[1], lambda attempt, rejected: _need_code())
+            _own_sign_in(page, creds)
         self._settle()
         for attempt in range(2):
             page.goto(portal.SITE + REGISTRATION_PATH, wait_until="domcontentloaded", timeout=45000)
@@ -169,8 +176,7 @@ class Driver:
             if page.locator("#lognForm").count():                 # the session ended on the way
                 if self.guest:
                     raise RegistrationRefused("their sign-in ended before the registration page was reached")
-                creds = portal.credentials()
-                portal.login(page, creds[0], creds[1], lambda a, r: _need_code())
+                _own_sign_in(page, portal.credentials())
                 self._settle()
                 continue
             break

@@ -63,6 +63,16 @@ The banner goes when a check signs in.
 `python -m uninotifier.tools.login_refresh` remains as a last resort: it opens a real, visible
 browser window so you can complete the sign-in yourself.
 
+### A refused password
+
+A mistyped or changed password sent every few minutes can lock the account, so `signin_guard.py` counts refusals in a
+row for the Moodle sign-in, the portal's and the exams site's (your own, never a friend's look-up). After 3, the
+unattended sign-ins stop (the check, the balance, registration and timetable watches, Midterm Watch, Register for me)
+and the app says what to do. One try is made every 6 hours and at once after `.env` is saved; a new check or **Read
+from the portal** that you ask for tries all the same. A sign-in that works forgets the count.
+`data/signin_refused.json` holds only the count and the times. The bot reads a new password from `.env` without a
+restart: the portal login is read from the file first, and a check it starts is given no login of the bot's own.
+
 ## Silent operation
 
 The scheduled run is fully silent: headless browser, no windows. Updates reach

@@ -147,6 +147,24 @@ def test_the_portal_sign_in_relays_the_code_and_gives_up_cleanly():
         page = _SignInPage(clock, error="اسم المستخدم / كلمة المرور غير صحيحة")
         raised = refusal(page, ask([None])[0], portal.PortalError)
         assert str(raised) == "The portal refused the sign-in: Incorrect username or password."
+        # ... counted against your own saved password only, and forgotten once it signs in
+        from uninotifier import signin_guard
+        kept = portal.credentials, signin_guard.refused, signin_guard.accepted
+        counted = []
+        signin_guard.refused = lambda site, now=None: counted.append(("refused", site))
+        signin_guard.accepted = lambda site: counted.append(("accepted", site))
+        try:
+            wrong = "اسم المستخدم / كلمة المرور غير صحيحة"
+            portal.credentials = lambda: ("209900002", "another")          # a friend's look-up
+            refusal(_SignInPage(clock, error=wrong), ask([None])[0], portal.PortalError)
+            portal.login(_SignInPage(clock), "209900001", secret, ask([None])[0])
+            assert counted == []
+            portal.credentials = lambda: ("209900001", secret)
+            refusal(_SignInPage(clock, error=wrong), ask([None])[0], portal.PortalError)
+            portal.login(_SignInPage(clock), "209900001", secret, ask([None])[0])
+            assert counted == [("refused", "portal"), ("accepted", "portal")], counted
+        finally:
+            portal.credentials, signin_guard.refused, signin_guard.accepted = kept
 
         # a maintenance notice after the password is maintenance, not a refusal
         page = _SignInPage(clock, error="Service temporarily unavailable")

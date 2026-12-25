@@ -4,6 +4,11 @@ What is new, in plain words, for the people who use UniNotifier. The bot shows t
 does not have yet when it tells its owner that a new version is ready (newest first; one entry is
 `## YYYY-MM-DD — Title`, then the text). The full list of changes is in [CHANGELOG.md](CHANGELOG.md).
 
+## 2026-12-25 — Safer for your account
+
+- If your university password changes, UniNotifier stops trying the old one after three times, so your account is not
+  locked, and the app tells you how to type the new one.
+
 ## 2026-12-24 — Register for me says "activity", not "online"
 
 - The day of a blended course with no lecture now says *activity*, as your timetable does. *Online* is only for a live

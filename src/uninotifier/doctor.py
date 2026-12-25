@@ -175,7 +175,11 @@ def check_app(r: Report, send: bool) -> None:
 
 
 def check_state(r: Report) -> None:
-    from uninotifier import gitsync
+    from uninotifier import gitsync, signin_guard
+    for site, what in signin_guard.SITES.items():
+        if signin_guard.blocked(site):
+            r.line(WARN, f"The password for {what} was refused: not tried again for now",
+                   "run .venv\\Scripts\\python -m uninotifier.setup and type the new password")
     if (paths.DATA / "auth_state.json").is_file():
         r.line(OK, "Moodle session saved")
     else:

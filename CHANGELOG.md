@@ -7,6 +7,8 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Added
+- A password the university refuses three times in a row is not tried again by itself (one try every 6 hours, or at
+  once after you save a new one), so a changed or mistyped password cannot lock the account. The app says what to do.
 - **Labs between two times** in Register for me (My choices, Times): *Labs not before* and *Labs end by*. A lab that
   is a class of its own is offered only when it starts and ends inside them, and "none fits" suggests letting a lab
   go outside them. Always a must; a lab you hold can stay.

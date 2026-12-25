@@ -12,7 +12,7 @@ import logging
 import threading
 import time
 
-from uninotifier import exams, exams_watch, failsafe, gpa, notifier, portal
+from uninotifier import exams, exams_watch, failsafe, gpa, notifier, portal, signin_guard
 from uninotifier.notifier import escape_md
 
 log = logging.getLogger("uninotifier")
@@ -54,6 +54,10 @@ def check_once(manual: bool = False) -> int:
     creds = portal.credentials()
     if creds is None:
         return 0
+    # the portal's login: a password either site refuses is left alone
+    if not manual and (signin_guard.blocked("portal") or signin_guard.blocked("exams")):
+        exams_watch.skipped()
+        return 0
     state = exams_watch.load()
     try:
         known = {name: found for name, found in state["courses"].items()       # a graded course kept before marks were stored is read again
@@ -61,10 +65,13 @@ def check_once(manual: bool = False) -> int:
         courses = exams.read(*creds, known=known)
     except exams.ExamsError as e:
         log.info("Midterm watch: not read (%s)", notifier.redact(str(e)))
+        if "did not accept the sign-in" in str(e):           # the login, not the site being away
+            signin_guard.refused("exams")
         exams_watch.skipped()
         if manual:
             notifier.send_message(f"⚠️ *Midterm Watch couldn't read the exams site*\n\n{escape_md(notifier.redact(str(e)))}")
         return 0
+    signin_guard.accepted("exams")
     first = not state.get("started")
     news, new_state = exams_watch.compare(state, courses)
     exams_watch.apply_to_gpa(new_state)                       # the marks are known to the calculator before you are told
