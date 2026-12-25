@@ -250,7 +250,7 @@ def warning(course: str, kind: str, data: dict | None = None) -> str | None:
     return f"{MARK[info['state']]} *{course}* — {info['count']} of {info['allowed']} · {state_text(info)}"
 
 
-MARK = {"ok": "🟢", "last": "🟠", "limit": "🔴", "deprived": "🚫"}
+MARK = {"ok": "🟢", "last": "🟢", "limit": "🟠", "deprived": "🔴"}      # green: allowed; orange: none left; red: over
 
 
 def state_text(info: dict) -> str:

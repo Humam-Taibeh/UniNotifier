@@ -229,9 +229,10 @@ def test_tidy_archive():
             archive.ARCHIVE_ROOT, archive._ARCHIVE_ROOT_RESOLVED = old
 
 
-def test_auto_done_only_for_saved_files_and_links():
+def test_auto_done_for_material_never_for_work_of_yours():
     """"Mark as done" is ticked automatically only when the student chose it (AUTO_MARK_DONE=true; off by
-    default), and only on static material that really landed; graded work, forums, pages and labels are never ticked."""
+    default), on material to read or watch (a saved file, a resolved link, a page, a label, a book); never on what
+    you do yourself: assignments, quizzes, forums, feedback and the like."""
     from support import _with_env
     monitor = _package("uninotifier.monitor")
     ticked = []
@@ -258,9 +259,13 @@ def test_auto_done_only_for_saved_files_and_links():
             assert not tick("resource", {"kind": "file", "path": str(Path(tmp) / "gone.pdf")}, 4)
             assert not tick("resource", {"kind": "unknown"}, 5)          # download failed
             assert not tick("url", {"kind": "unknown"}, 6)               # link not resolved
-            for n, kind in enumerate(("assign", "quiz", "forum", "page", "label", "book"), 10):
+            assert tick("page", {"kind": "text"}, 7) and tick("label", {"kind": "text"}, 8)
+            assert tick("book", {"kind": "activity"}, 9)
+            assert not tick("page", {"kind": "unknown"}, 19)             # it could not be read: not announced whole
+            for n, kind in enumerate(("assign", "quiz", "forum", "feedback", "choice", "lesson", "scorm", "h5pactivity",
+                                      "workshop", "questionnaire", "attendance", "lti"), 30):
                 assert not tick(kind, {"kind": "file", "path": str(saved)}, n), kind
-            assert ticked == ["1", "2", "3"], ticked
+            assert ticked == ["1", "2", "3", "7", "8", "9"], ticked
     finally:
         monitor.moodle.set_completion = orig
         if keep_env is None:

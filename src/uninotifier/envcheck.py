@@ -47,7 +47,7 @@ VARIABLES = (
         r"(?i)true|false", "true or false"),
     Var("AUTO_REGISTER", (), "true = the bot registers the schedule in data/register_goal.json when registration opens "
         "(only while that file also says armed)", r"(?i)true|false", "true or false"),
-    Var("AUTO_MARK_DONE", (), "true = a lecture file the bot saved is ticked \"Mark as done\" on Moodle for you",
+    Var("AUTO_MARK_DONE", (), "true = new files, links and pages are ticked \"Mark as done\" on Moodle for you",
         r"(?i)true|false", "true or false"),
     Var("WEB_HOST", (), "this PC's Tailscale name, to open the app from anywhere (the setup finds it)",
         r"(?i)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,}", "a name such as my-pc.tail1234.ts.net"),

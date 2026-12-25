@@ -272,6 +272,70 @@ def check_overdue(http, content: dict, deadlines: dict, undated: dict | None = N
     return still_open
 
 
+def check_hidden(http, content: dict, deadlines: dict) -> None:
+    """An assignment or quiz the instructor hid stays in Moodle's calendar but leaves the course page: asked for by its
+    own address, and while that leads away from it (moodle.activity_state) it is "hidden" — no task, no reminder.
+    Back on the course page, or shown again, it is one once more. One Moodle still shows off the page (a restricted
+    one) is asked about once an hour, not every minute."""
+    now = time.time()
+    on_page = {f'{item["type"]}-{moodle.extract_cmid(item["url"])}' for item in content.values()
+               if item["type"] in ("assign", "quiz")}
+    ask = []
+    for key, deadline in deadlines.items():
+        if deadline.get("type") not in ("assign", "quiz"):
+            continue
+        if key in on_page:
+            deadline.pop("hidden", None)
+            deadline.pop("asked", None)
+            continue
+        if now - deadline.get("asked", 0) < config.HIDDEN_CHECK_SECONDS:
+            continue
+        closes = moodle.quiz_times(deadline)[1] if deadline["type"] == "quiz" else None
+        if (not deadline.get("submitted") and not deadline.get("notice")
+                and ((closes or deadline.get("timestamp", 0)) > now or deadline.get("late_open"))):
+            ask.append((key, deadline))
+    for (key, deadline), answer, error in pmap(
+            lambda w: moodle.activity_state(http, w[1].get("url", "").split("&")[0]), ask):
+        if isinstance(error, moodle.SessionExpiredError):
+            raise error
+        if answer is None:
+            continue                                    # could not be told: asked again on the next run
+        deadline["asked"] = now
+        if answer == "shown":
+            deadline.pop("hidden", None)
+        elif not deadline.get("hidden"):
+            deadline["hidden"] = True
+            log.info("  %s is hidden on Moodle: not a task", deadline.get("name"))
+
+
+def check_removed_marks(http, content: dict, records: dict) -> None:
+    """A marked quiz that left the course page keeps its mark (web/data.py) unless the instructor deleted it (a quiz
+    set again in its place would be counted twice): its address then answers that it does not exist. Asked once a day."""
+    now = time.time()
+    on_page = {f'quiz-{moodle.extract_cmid(item["url"])}' for item in content.values() if item["type"] == "quiz"}
+    current = {item["course"] for item in content.values()}
+    ask = []
+    for key, record in records.items():
+        if not key.startswith("quiz-"):
+            continue
+        if key in on_page:
+            record.pop("gone", None)
+            record.pop("asked", None)
+        elif (record.get("grade") and record.get("url") and record.get("course") in current
+                and now - record.get("asked", 0) >= config.GRADE_RECHECK_SECONDS):
+            ask.append((key, record))
+    for (key, record), answer, error in pmap(lambda w: moodle.activity_state(http, w[1]["url"]), ask):
+        if isinstance(error, moodle.SessionExpiredError):
+            raise error
+        if answer is None:
+            continue
+        record["asked"] = now
+        if answer == "gone":
+            record["gone"] = True
+        else:
+            record.pop("gone", None)
+
+
 def _grade_due(kind: str, deadline: dict | None, done: bool, record: dict, now: float) -> bool:
     """Is it time to look for this task's mark? Only once there can be one — a
     quiz that has opened, an assignment handed in or past its due date — for
@@ -300,6 +364,10 @@ def check_grades(http, content: dict, deadlines: dict, saved: dict) -> dict:
     undated = saved.setdefault("undated", {})
     tasks = {f'{item["type"]}-{moodle.extract_cmid(item["url"])}': item
              for item in content.values() if item["type"] in ("assign", "quiz")}
+    for key, record in records.items():         # named while it is still known: it may leave the course page
+        source = tasks.get(key) or deadlines.get(key)
+        if source and source.get("name") and source.get("course"):
+            record.update(name=source["name"], course=source["course"], url=source.get("url"))
     wanted = []
     for key, item in tasks.items():
         deadline = deadlines.get(key)
@@ -315,7 +383,7 @@ def check_grades(http, content: dict, deadlines: dict, saved: dict) -> dict:
         if attempted is None and grade is None and item["type"] == "quiz":
             continue                                    # unreadable: try again next run
         record = records.setdefault(key, {"since": now})
-        record["checked"] = now
+        record.update(checked=now, name=item["name"], course=item["course"], url=item["url"])
         if attempted and key in deadlines and not deadlines[key].get("submitted"):
             deadlines[key]["submitted"] = True
             log.info("  quiz %s: attempted", item["name"])
@@ -450,6 +518,7 @@ def run_scan(saved: dict, notify_new: bool, mfa_handler=None) -> dict:
 
         submissions = check_submissions(http, content, deadlines, saved)
         check_overdue(http, content, deadlines, saved.setdefault("undated", {}))
+        check_hidden(http, content, deadlines)
         grades = {}
         for key, item in check_grades(http, content, deadlines, saved).items():
             grades[key] = {"item": item, "grade": saved["grades"][key]["grade"], "shots": []}
@@ -458,6 +527,7 @@ def run_scan(saved: dict, notify_new: bool, mfa_handler=None) -> dict:
                     grades[key]["shots"], _ = items.capture_screens(browser.page, item["url"], "#region-main")
                 except Exception:
                     log.exception("Could not picture the grade of %s", item["name"])
+        check_removed_marks(http, content, saved["grades"])
         try:
             refresh_teachers(browser, courses, saved)
         except Exception as e:

@@ -81,7 +81,7 @@
 .card.absence-card { background: var(--accent-soft); box-shadow: none; }
 .card.absence-card .grow strong { font-size: 16px; }
 .card.absence-card .grow span { font-size: 13px; }
-.card.absence-card.state-last, .card.absence-card.state-limit { background: var(--amber-soft); color: var(--amber-ink); }
+.card.absence-card.state-limit { background: var(--amber-soft); color: var(--amber-ink); }
 .card.absence-card.state-deprived { background: var(--danger-soft); color: var(--danger); }
 .stepper { display: flex; gap: 6px; flex-shrink: 0; }
 .stepper button {
@@ -93,13 +93,13 @@
 .cells { display: flex; gap: 4px; }
 .cells i { flex: 1; height: 6px; border-radius: 3px; background: var(--line-2); max-width: 64px; }
 .cells i.used { background: var(--accent); }
-.state-last .cells i.used, .state-limit .cells i.used { background: var(--amber); }
+.state-limit .cells i.used { background: var(--amber); }
 .cells i.over, .state-deprived .cells i.used { background: var(--danger); }
 .card.marks-card .head strong { font-size: 16px; }
 .abs-row .body { gap: 6px; }
 .abs-row .line .count { font-size: 13px; font-weight: 600; }
-.abs-row.state-last .count, .abs-row.state-limit .count { color: var(--amber-ink); }
-.abs-row.state-deprived .count, .abs-row.state-limit .sub { color: var(--danger); }
+.abs-row.state-limit .count, .abs-row.state-limit .sub { color: var(--amber-ink); }
+.abs-row.state-deprived .count, .abs-row.state-deprived .sub { color: var(--danger); }
 
 /* ------------------------------------------------------------------ Updates */
 .feed-list { display: flex; flex-direction: column; gap: 8px; }

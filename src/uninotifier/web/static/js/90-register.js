@@ -10,7 +10,9 @@
 const reg = { tab: "", began: false, draft: null, busy: "", sure: -1, timer: null, watch: 24, openCourse: new Set(), showBlocked: false, view: {}, filter: "all", fitOnly: false, pick: "" };
 const REG_DAYS = { en: { Sun: "Sun", Mon: "Mon", Tue: "Tue", Wed: "Wed", Thu: "Thu", Sat: "Sat" },
                    ar: { Sun: "الأحد", Mon: "الاثنين", Tue: "الثلاثاء", Wed: "الأربعاء", Thu: "الخميس", Sat: "السبت" } };
-const REG_TIMES = (() => { const out = []; for (let m = 7 * 60; m <= 19 * 60; m += 30) out.push(`${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`); return out; })();
+// The university's lecture slots, an hour and a half each: when one starts, when one ends. Other timetables: "Another time".
+const REG_STARTS = ["08:00", "09:30", "11:00", "12:30", "14:00", "15:30"];
+const REG_ENDS = ["09:30", "11:00", "12:30", "14:00", "15:30", "17:00"];
 
 function infoButton(key) {
   return h("button", { type: "button", class: "info-btn", "aria-label": t("regInfo"),
@@ -199,11 +201,33 @@ function regChips(key, p, noneLabel) {
     text: days[day] || day })));
 }
 
+function regTimeInput(value, label, set) {
+  /* The phone's own time picker. It reports every turn of its wheel, so nothing is drawn again while it is open (that
+     would close it): `set` keeps each value, and the screen follows a moment after it is left (late enough for the tap
+     that left it to land). */
+  const el = h("input", { type: "time", class: "field reg-time-input", value: value || "", "aria-label": label });
+  el.addEventListener("input", () => set(el.value));
+  el.addEventListener("blur", () => setTimeout(() => {
+    const moved = document.activeElement && document.activeElement.matches("#sheet select, #sheet input");
+    if (moved) render(); else regRedraw();                   // drawing the sheet now would close what was just opened
+  }, 400));
+  return el;
+}
+
 function regTimeChips(p, key, none) {
-  /* A time as chips (the app chooses, or one every half hour): each easy to reach, none cut short. */
-  return h("div", { class: "chips reg-times" }, [["", none || t("regLetApp")], ...REG_TIMES.map((x) => [x, x])].map(([v, text]) =>
+  /* A time as chips (the app chooses, or a lecture slot's start or end), and any other time from the phone's picker. */
+  const slots = key === "latest" || key === "lab_to" ? REG_ENDS : REG_STARTS;
+  const chips = [["", none || t("regLetApp")], ...slots.map((x) => [x, x])].map(([v, text]) =>
     h("button", { type: "button", class: "chip" + (v ? " num" : " app") + ((p[key] || "") === v ? " on" : ""), "aria-pressed": String((p[key] || "") === v),
-      dir: v ? "ltr" : "auto", onClick: () => { p[key] = v; regRedraw(); }, text })));
+      dir: v ? "ltr" : "auto", onClick: () => { p[key] = v; regRedraw(); }, text }));
+  const custom = !!p[key] && !slots.includes(p[key]);
+  const other = h("label", { class: "chip reg-other" + (custom ? " on" : "") }, h("span", { dir: "auto", text: t("regOtherTime") }),
+    regTimeInput(custom ? p[key] : "", t("regOtherTime"), (v) => {
+      p[key] = v;
+      chips.forEach((chip) => chip.classList.remove("on"));
+      other.classList.toggle("on", !!v);
+    }));
+  return h("div", { class: "chips reg-times" }, chips, other);
 }
 
 function regRules(g, d) {

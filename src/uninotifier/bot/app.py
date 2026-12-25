@@ -1,7 +1,6 @@
 """
 The bot: the always-on part of UniNotifier on this PC. It serves the app (web/server.py) and its phone notifications
-(web/push.py), and runs every clock that watches for you, each in its own thread: lectures, reminders and the noon
-digest (every 20 s), Finals Watch, Midterm Watch, the balance, registration, attendance, the 2-minute look at Moodle,
+(web/push.py), and runs every clock that watches for you, each in its own thread: lectures and reminders (every 20 s), Finals Watch, Midterm Watch, the balance, registration, attendance, the 2-minute look at Moodle,
 a new version, check-in, the timetable and Cambridge One. The main thread only says the bot is alive.
 """
 
@@ -25,7 +24,6 @@ from uninotifier import cambridge          # temporary (this semester): remove w
 from uninotifier import reminders
 from uninotifier import schedule
 from uninotifier import selfheal
-from uninotifier import tasks
 from uninotifier.web import push as web_push
 from uninotifier.web import server as web_server
 from uninotifier.bot import (attendance_flow, autoregister_flow, balance_flow, exams_flow, finals_flow, portal_flow,
@@ -71,11 +69,10 @@ LECTURE_TICK = 20   # seconds between looks at the clock
 def lecture_loop() -> None:
     """Lecture messages on the minute: an hour before and at the start (the meeting link, the course page). The
     scheduled monitor sends the same messages as a fallback when this bot is down; lectures.py makes sure each goes
-    out once. Personal reminders the same way (reminders.py). At noon, the open-tasks digest (tasks.py)."""
+    out once. Personal reminders the same way (reminders.py)."""
     while True:
         for name, job in (("lectures", lambda: lectures.send_due()),
-                          ("reminders", lambda: reminders.send_due()),
-                          ("tasks", lambda: tasks.send_digest(_load_state()))):
+                          ("reminders", lambda: reminders.send_due())):
             try:
                 job()
             except Exception as e:

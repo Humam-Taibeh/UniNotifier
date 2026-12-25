@@ -507,7 +507,7 @@ def test_the_bots_clocks_keep_turning_and_report_failures():
         raise Stop
     from types import SimpleNamespace
     told, beats, pings, calls = [], [], [], []
-    keep = (app.failsafe.report, app.time, app.lectures.send_due, app.reminders.send_due, app.tasks.send_digest,
+    keep = (app.failsafe.report, app.time, app.lectures.send_due, app.reminders.send_due,
             app.heartbeat.beat, app.heartbeat.fresh_in_memory, app.healthcheck.ping_bot)
     clock = SimpleNamespace(time=time.time, sleep=one_round)   # the module's own clock: never the process-wide time.sleep
     app.failsafe.report = lambda kind, headline, detail="", **k: told.append((kind, headline, detail)) or True
@@ -515,13 +515,12 @@ def test_the_bots_clocks_keep_turning_and_report_failures():
         app.time = clock
         app.lectures.send_due = lambda *a: 1 / 0
         app.reminders.send_due = lambda *a: calls.append("reminders")
-        app.tasks.send_digest = lambda *a: calls.append("tasks")
         app.heartbeat.beat = lambda name: beats.append(name)
         try:
             app.lecture_loop()
         except Stop:
             pass
-        assert calls == ["reminders", "tasks"], "one failing job does not stop the others"
+        assert calls == ["reminders"], "one failing job does not stop the others"
         assert told and told[0][0].startswith("bot:ticker:lectures:") and beats == ["ticker"]
 
         app.heartbeat.fresh_in_memory = lambda: True
@@ -538,7 +537,7 @@ def test_the_bots_clocks_keep_turning_and_report_failures():
             pass
         assert pings == [], "a hung bot stops pinging, so healthchecks.io alerts"
     finally:
-        (app.failsafe.report, app.time, app.lectures.send_due, app.reminders.send_due, app.tasks.send_digest,
+        (app.failsafe.report, app.time, app.lectures.send_due, app.reminders.send_due,
          app.heartbeat.beat, app.heartbeat.fresh_in_memory, app.healthcheck.ping_bot) = keep
 
 

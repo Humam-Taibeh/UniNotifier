@@ -2,7 +2,7 @@
 What the bot does by itself, switched on and off in the app's Settings — no file to edit.
 
   Auto Check-In       AUTO_CHECK_IN in .env   checks you in to your online lectures (marks you Present)
-  Auto Mark as Done   AUTO_MARK_DONE in .env  ticks a lecture file the bot saved as done on Moodle
+  Auto Mark as Done   AUTO_MARK_DONE in .env  ticks new material as done on Moodle
 
 (Midterm Watch and Finals Watch are switched on the app's Grades — not here.)
 
@@ -26,7 +26,8 @@ SWITCHES = (
      "checks you in to your *online* lectures by itself. It marks you Present whether or not you attend — "
      "turn it off for a lecture you will miss."),
     ("AUTO_MARK_DONE", "Auto Mark as Done",
-     "ticks *Mark as done* on Moodle for a lecture file it saved. Your instructor's completion report shows it."),
+     "ticks *Mark as done* on Moodle for new files, links and pages, never for assignments or quizzes. "
+     "Your instructor's completion report shows it."),
 )
 
 

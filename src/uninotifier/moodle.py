@@ -278,8 +278,8 @@ def update_deadlines(saved_deadlines: dict, events: list) -> dict:
                 "reminded_1h": existing.get("reminded_1h", False),
                 "submitted": existing.get("submitted", False),
             }
-            for kept in ("late_open", "notice"):        # an overdue assignment that still takes a submission;
-                if kept in existing:                    # a "closed" / "removed" notice still to be delivered
+            for kept in ("late_open", "notice", "hidden", "asked"):   # an overdue assignment that still takes one;
+                if kept in existing:                    # a "closed" / "removed" notice still to be delivered; hidden
                     entry[kept] = existing[kept]
             if modname == "quiz":
                 opens, closes = quiz_times(existing) if existing else (None, None)
@@ -657,6 +657,22 @@ def activity_exists(context, url: str) -> bool | None:
     if "/login/" in resp.url:
         raise SessionExpiredError(f"redirected to login while fetching {url}")
     return False if resp.status == 404 else True if resp.ok else None
+
+
+def activity_state(context, url: str) -> str | None:
+    """What an activity's own address says: "gone" (deleted: 404), "hidden" (it leads back to the course page),
+    "shown" (Moodle still has it for you; a restricted one too: it may open later). None when that could not be told."""
+    try:
+        resp = context.request.get(url, timeout=30000)
+    except Exception:
+        return None
+    if "/login/" in resp.url:
+        raise SessionExpiredError(f"redirected to login while fetching {url}")
+    if resp.status == 404:
+        return "gone"
+    if "/course/view.php" in resp.url:
+        return "hidden"
+    return "shown" if resp.ok else None
 
 
 def quiz_attempted(html: str) -> bool | None:

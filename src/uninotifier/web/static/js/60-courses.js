@@ -6,14 +6,14 @@
 function courseTone(c, now) {
   const a = c.absences;
   if (a && a.state === "deprived") return "danger";
-  if (a && a.state !== "ok") return "amber";
+  if (a && a.state === "limit") return "amber";
   if ((c.tasks || []).some((task) => task.late || (task.due && task.due - now < 24 * 3600))) return "amber";
   return "olive";
 }
 
 function courseNote(c, now) {
   const a = c.absences;
-  if (a && a.state !== "ok") return [`${t("absOf", { n: a.count, m: a.allowed })}: ${absenceText(a)}`, a.state === "deprived" ? "danger" : "amber"];
+  if (a && a.state !== "ok") return [`${t("absOf", { n: a.count, m: a.allowed })}: ${absenceText(a)}`, a.state === "deprived" ? "danger" : a.state === "limit" ? "amber" : ""];
   const task = (c.tasks || [])[0];
   if (task) {
     const seconds = task.due ? task.due - now : null;
@@ -208,8 +208,12 @@ function feedTile(e) {
 /* What each kind of update offers. A reminder: from a university notification, a doctor's message or a Moodle item,
    never from a problem of the bot, a lecture about to start, or a reminder itself. */
 const FEED_REMIND = new Set(["message", "notification", "moodle", "grade", "other"]);
+/* Marks is every mark: the exams sites' (kind "grade"), and Moodle's own, told by their headline (media.py): a grade
+   posted, or your mark found in a file. */
+const MARK_TITLE = /^(Grade Posted|Marks Detected)/;
 const FILTERS = [["all", () => true], ["messages", (e) => e.kind === "message"], ["moodle", (e) => e.kind === "moodle"],
-                 ["marksFilter", (e) => e.kind === "grade"], ["other", (e) => !["message", "moodle", "grade"].includes(e.kind)]];
+                 ["marksFilter", (e) => e.kind === "grade" || (e.kind === "moodle" && MARK_TITLE.test(e.title || ""))],
+                 ["other", (e) => !["message", "moodle", "grade"].includes(e.kind)]];
 
 const feedOpen = new Set();                 // the cards opened with "Read more": kept across redraws, forgotten on reload
 

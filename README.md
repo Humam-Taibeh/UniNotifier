@@ -74,7 +74,7 @@ Every behaviour is described in depth in **[docs/REFERENCE.md](docs/REFERENCE.md
 | 💬 **Moodle messages, never missed** | A doctor's message on Moodle, or a notification from the bell (an assignment graded, a quiz opening), reaches the app within 2 minutes, with the text and a link that opens it on Moodle — even when the phone's Moodle app stays silent. It reads nothing extra: it rides on the 2-minute look. |
 | 🗂️ **A tidy archive** | Every file lands in `<Course>\01_Lectures`, `02_Assignments` or `03_Exams`, never twice; an instructor's new version takes its place and the old one moves to `_Old_Versions`. |
 | 📅 **Your timetable, read and drawn for you** | With the portal login in `.env`, the bot reads your weekly timetable from the registration portal by itself — every day, time, section, room and mode — builds its lecture alerts from it, and draws it as a picture and a PDF for the app's timetable. No file to write; a `schedule.json` or a timetable picture of your own still wins. |
-| ⏰ **Deadlines & lectures** | Assignment and quiz reminders 24 h and 1 h ahead (stopped by your submission), and every day at noon a list of every open task — Cambridge One too — with a loud 🚨 on the last day; online-lecture alerts an hour before and at the start, opening the meeting itself — and, if you switch it on, automatic attendance check-in with a screenshot as proof (or a 🚨 to do it by hand). Checking in does not replace attending: [you must be in the lecture](#disclaimer). |
+| ⏰ **Deadlines & lectures** | Assignment and quiz reminders 24 h and 1 h ahead (stopped by your submission, or by the instructor hiding the item), and every open task — Cambridge One too — listed in the app; online-lecture alerts an hour before and at the start, opening the meeting itself — and, if you switch it on, automatic attendance check-in with a screenshot as proof (or a 🚨 to do it by hand). Checking in does not replace attending: [you must be in the lecture](#disclaimer). |
 | 📌 **Your own reminders** | The bell on any update, or a note you type — for the next campus day, before the next lecture, or any time you pick; told at the exact minute, and an exam three times (a day, an hour, and when it starts). |
 | 🎉 **Your marks, found for you** | The mark of a quiz or assignment the moment Moodle shows it, with a picture of the page; and your row in any marks file an instructor uploads (Excel, Word, PDF, text) — found by the `STUDENT_ID` in your `.env`. A marks file it could not read says so. |
 | 📊 **Grades & GPA** | Grade Needed for a semester or cumulative target; enter a course's coursework total once (42 of 60) to see the best mark it can still reach and what the final needs. Transcript and balance when you ask, Finals Watch announcing each released grade. |
@@ -388,9 +388,10 @@ what your instructor decides (see [DISCLAIMER.md](DISCLAIMER.md)).
 
 **Mark as done by itself** — **Settings** in the app, or `AUTO_MARK_DONE=true` in `.env` (off by default):
 when the bot has saved a
-lecture file or opened a link for you, it ticks *Mark as done* on Moodle. Your instructor's completion
-report then shows it as done, so it is your choice. Without it, every such update in the app still
-has a Mark as done button you can press yourself. Assignments, quizzes and forums are never ticked.
+new file, opened a new link or read a new page for you, it ticks *Mark as done* on Moodle. Your
+instructor's completion report then shows it as done, so it is your choice. Without it, every such
+update in the app still has a Mark as done button you can press yourself. Assignments, quizzes, forums
+and other work of your own are never ticked.
 
 **Health monitoring** — a free [healthchecks.io](https://healthchecks.io) account tells you when your
 PC is off or the program stopped. Create two checks and put their ping URLs in `HEALTHCHECK_URL`
@@ -579,7 +580,7 @@ fresh clone passes exactly like a configured PC. Architecture, every module and 
 - **No personal file is tracked.** `.env`, `schedule.json`, `assets\`, `data\` and logs are all
   git-ignored, and a test fails if one ever is. Before you `git push`, `git status` should list none of them.
 - **It reads; it changes only what you switch on.** On Moodle it presses nothing by itself unless you
-  chose it: *Mark as done* for saved files (`AUTO_MARK_DONE`) and online-lecture check-in
+  chose it: *Mark as done* for new material (`AUTO_MARK_DONE`) and online-lecture check-in
   (`AUTO_CHECK_IN`) — both off by default. The *Mark as done* button you press yourself always works.
   Assignments and quizzes are never touched. On the portal it only reads, unless you switch on Register
   for me (`AUTO_REGISTER`, off by default), which registers only the week you chose and said yes to.

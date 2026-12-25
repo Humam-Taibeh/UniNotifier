@@ -4,6 +4,16 @@ What is new, in plain words, for the people who use UniNotifier. The bot shows t
 does not have yet when it tells its owner that a new version is ready (newest first; one entry is
 `## YYYY-MM-DD — Title`, then the text). The full list of changes is in [CHANGELOG.md](CHANGELOG.md).
 
+## 2026-12-25 — Tidier tasks, marks and registration times
+
+- A quiz or assignment your instructor hid leaves your tasks.
+- A marked quiz stays in your course's marks even after it disappears from the course page.
+- Updates → Marks now shows every mark, Moodle's too.
+- Register for me offers the real lecture slots (8:00 to 17:00), or pick any other time.
+- Mark as done by itself (if you turned it on) now includes new pages too.
+- Absences: green while you still have one, orange when none is left, red over the limit.
+- No more "Your Open Tasks" message at noon.
+
 ## 2026-12-25 — A menu instead of commands
 
 - In the UniNotifier folder, double-click **UniNotifier.bat**: connect a phone, check that everything works, type a

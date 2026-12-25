@@ -126,8 +126,7 @@ function viewSettings(s) {
       h("div", { class: "row" }, rowText(t("motion"), t("motionSub")),
         switchButton(prefs.motion === "reduce", t("motion"), false, () => { prefs.motion = prefs.motion === "reduce" ? "full" : "reduce"; savePrefs(); }))], 5),
     group(t("devices"), deviceList(s, devices), 6),
-    app.version && (app.version.state === "ready" || app.version.state === "installing") ? group(t("versionTitle"), versionRows(), 7) : null,
-    h("p", { class: "foot", text: t("footNote") }));
+    app.version && (app.version.state === "ready" || app.version.state === "installing") ? group(t("versionTitle"), versionRows(), 7) : null);
 }
 
 async function lookForVersion() {

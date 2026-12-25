@@ -1133,10 +1133,31 @@ def _walk_register(page, where: str, problems: list, shots: Path | None, name: s
     page.wait_for_timeout(150)
     if not page.locator("#sheet .reg-free-add .mini-btn").is_disabled():
         problems.append(f"{where}: Add stays on for a free time that ends before it starts")
-    page.locator("#sheet .reg-free-add select").nth(2).select_option("15:00")
+    page.locator("#sheet .reg-free-add select").nth(2).select_option("15:30")
     page.wait_for_timeout(150)
     if page.locator("#sheet .reg-free-add .mini-btn").is_disabled():
         problems.append(f"{where}: Add stays off for a free time that is right")
+    page.locator("#sheet .reg-free-add select").nth(1).select_option("other")   # another timetable: the phone's picker
+    page.wait_for_timeout(200)
+    own = page.locator("#sheet .reg-free-add .reg-time-input")
+    if own.count() != 1:
+        problems.append(f"{where}: Another time gives no time picker for a free time")
+    else:
+        own.fill("10:15")
+        if shots:
+            page.screenshot(path=str(shots / f"{name}-sheet-free.png"))
+        if own.evaluate("(el) => el.scrollWidth - el.clientWidth") > 1:
+            problems.append(f"{where}: the free time picked is cut short")
+        page.locator("#sheet .reg-free-add .mini-btn").click()          # tapped with the picker still focused
+        page.wait_for_timeout(600)
+        added = page.locator("#sheet .reg-free-item", has_text="10:15")
+        if added.count() != 1:
+            problems.append(f"{where}: a free time of another timetable is not added by one tap")
+        else:
+            added.locator(".mini-btn").click()
+            page.wait_for_timeout(200)
+        if page.locator("#sheet .reg-free-add select").count() != 3:
+            problems.append(f"{where}: after adding, the lecture slots are not offered again")
     done()
     if "12:30" not in page.locator(".reg-pref[data-pref=free] .sub").inner_text():
         problems.append(f"{where}: the free times row does not say the time kept free")
@@ -1153,7 +1174,7 @@ def _walk_register(page, where: str, problems: list, shots: Path | None, name: s
             problems.append(f"{where}: No breaks does not stay chosen when tapped")
     done()
     open_pref("earliest")
-    chip = page.locator("#sheet .reg-times .chip", has_text="09:00")
+    chip = page.locator("#sheet .reg-times .chip", has_text="09:30")
     chip.click()
     page.wait_for_timeout(200)
     if chip.get_attribute("aria-pressed") != "true":
@@ -1161,6 +1182,22 @@ def _walk_register(page, where: str, problems: list, shots: Path | None, name: s
     cut = page.evaluate("[...document.querySelectorAll('#sheet .reg-times .chip')].filter((c) => c.scrollWidth > c.clientWidth + 1).length")
     if cut:
         problems.append(f"{where}: {cut} time chips are cut short")
+    other = page.locator("#sheet .reg-time-input")                     # another timetable: the phone's own picker
+    other.fill("10:15")
+    kept = page.evaluate("""(() => { const el = document.querySelector('#sheet .reg-time-input'); el.focus(); regRedraw();
+        return el.isConnected && document.activeElement === el; })()""")     # the count answering while the wheel turns
+    if not kept:
+        problems.append(f"{where}: the screen drew again over an open time picker")
+    other.blur()
+    page.wait_for_timeout(700)                                         # the screen follows a moment after it is left
+    if other.input_value() != "10:15" or "on" not in (page.locator("#sheet .reg-other").get_attribute("class") or "").split():
+        problems.append(f"{where}: another time does not stay chosen")
+    if chip.get_attribute("aria-pressed") != "false" or "10:15" not in page.locator(".reg-pref[data-pref=earliest] .sub").inner_text():
+        problems.append(f"{where}: another time is not the first-lecture time")
+    if shots:
+        page.screenshot(path=str(shots / f"{name}-sheet-times.png"))
+    chip.click()
+    page.wait_for_timeout(200)
     done()
     for key, at in (("lab_from", "14:00"), ("lab_to", "17:00")):          # labs only between two times: a firm rule, chips like the others
         open_pref(key)
@@ -1190,7 +1227,7 @@ def _walk_register(page, where: str, problems: list, shots: Path | None, name: s
     saved_prefs = autoregister._read(autoregister.GOAL_FILE).get("prefs") or {}
     if saved_prefs.get("max_gap") != 0:
         problems.append(f"{where}: No breaks was not saved as a longest wait of zero")
-    if saved_prefs.get("earliest") != "09:00":
+    if saved_prefs.get("earliest") != "09:30":
         problems.append(f"{where}: the first-lecture time was not saved")
     if (saved_prefs.get("lab_from"), saved_prefs.get("lab_to")) != ("14:00", "17:00"):
         problems.append(f"{where}: the lab times were not saved")

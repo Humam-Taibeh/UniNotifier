@@ -1,4 +1,4 @@
-"""What is due: deadlines, quizzes, the task list, the noon digest, reminders."""
+"""What is due: deadlines, quizzes, the task list, reminders."""
 
 from support import (_FIXTURES, _legacy_markdown_ok, _package)
 
@@ -218,10 +218,9 @@ def test_quizzes_keep_their_opening_and_closing_times():
         moodle.fetch_task_page = keep
 
 
-def test_open_tasks_and_the_noon_digest():
-    """Every open task — assignments, quizzes, Cambridge One — in the app's Tasks screen and in a
-    message every day at noon until it is done: anything due within a day comes first,
-    loudly; a quiz that has not opened yet waits; nothing open, no message; once a day."""
+def test_open_tasks_are_listed_and_never_sent_as_a_message():
+    """Every open task — assignments, quizzes, Cambridge One — in the app's Tasks screen, closest first; no
+    daily message lists them."""
     from datetime import datetime
     from uninotifier import cambridge, tasks
     from uninotifier.web import data
@@ -273,25 +272,6 @@ def test_open_tasks_and_the_noon_digest():
                                                   "Reading notes"], found
             assert found[2]["progress"] == "0 of 15 activities done — 15 left" and found[2]["kind"] == "cambridge"
 
-            text = tasks.digest(found, t)
-            assert _legacy_markdown_ok(text), text
-            last_day, still = text.split("⏳ *Still open*")
-            assert "LAST DAY" in last_day and "Quiz 10" in last_day and "Report 1" in last_day and "Project" in still
-            assert "Quiz 9" not in text, "a quiz that has not opened yet waits for its own reminders"
-            assert "*Closes:*" in last_day and "5h 0m left" in last_day and "20h 0m left" in last_day, last_day
-            assert "No due date set" in still and "0 of 15 activities done — 15 left" in still
-            assert tasks.digest([], t) is None and tasks.digest([found[3]], t) is None, "nothing to do today: silence"
-
-            sent, ok = [], {"v": True}
-            notifier.send_message = lambda text, picture=None: sent.append(text) or ok["v"]
-            assert not tasks.send_digest(state, datetime(2030, 3, 4, 11, 59)) and not sent, "before noon"
-            ok["v"] = False
-            assert not tasks.send_digest(state, noon) and len(sent) == 1
-            ok["v"] = True
-            assert tasks.send_digest(state, datetime(2030, 3, 4, 12, 0, 20)), "a failed send is tried again"
-            assert not tasks.send_digest(state, datetime(2030, 3, 4, 18, 0)), "bot + monitor: once a day"
-            assert tasks.send_digest(state, datetime(2030, 3, 5, 12, 0)), "and again the next day"
-            assert sent[-1].startswith("📋 *Your Open Tasks*")
 
             data._saved_state = lambda: at(time.time())     # the app's screen counts from the real clock
             screen = data.tasks_screen()
@@ -306,8 +286,8 @@ def test_open_tasks_and_the_noon_digest():
 
     import inspect
     from uninotifier.monitor import run
-    assert "tasks.send_digest" in inspect.getsource(bot.lecture_loop), "the bot's clock sends it at noon"
-    assert "tasks.send_digest" in inspect.getsource(run.run), "a check sends it when the bot could not"
+    for source in (inspect.getsource(bot.lecture_loop), inspect.getsource(run.run)):
+        assert "tasks." not in source, "no daily message of open tasks: the screen lists them"
 
 
 def test_an_overdue_assignment_that_still_accepts_work_is_a_task():
@@ -358,10 +338,6 @@ def test_an_overdue_assignment_that_still_accepts_work_is_a_task():
     state = {"deadlines": deadlines, "content": content}
     listed = tasks.open_tasks(state, now)
     assert [(t["name"], t["late"]) for t in listed] == [("Activity 4", True), ("Ahead", False)]
-    lines = tasks.task_lines(1, listed[0], now)
-    assert any("Overdue — Moodle still accepts it" in line for line in lines) and not any("left" in line for line in lines)
-    text = tasks.digest(listed, now)
-    assert text.index("LAST DAY") < text.index("Ahead") < text.index("Overdue — still accepted") < text.index("Activity 4")
     content["c-5"]["done"] = True
     assert [t["name"] for t in tasks.open_tasks(state, now)] == ["Activity 4", "Ahead"], \
         "Moodle's done mark (opening the page can set it) never ends an assignment that is not handed in"
@@ -1160,3 +1136,96 @@ def test_thursday_counts_for_a_student_who_is_on_campus_that_day():
     assert reminders.campus_days({"thu": [{"mode": "Blended"}]})[-1] == "thu"
     # a blended course's day (the portal's mark for its campus lecture) is a day you are there
     assert reminders.next_campus_day(wednesday_evening, week(sun="In-Person", thu="Blended")).day == 5
+
+
+def test_a_quiz_the_instructor_hid_is_no_longer_a_task():
+    """A hidden quiz stays in Moodle's calendar but leaves the course page, and its own address leads to the course
+    page: it is no task, gets no reminder, and comes back when it is shown again. One Moodle only restricts, or one
+    that cannot be asked about, stays."""
+    from types import SimpleNamespace
+    from uninotifier import tasks
+    monitor = _package("uninotifier.monitor")
+    scan, timed, alerts = monitor.scan, monitor.timed, monitor.alerts
+
+    def quiz(cmid, opens):
+        return {"name": f"Quiz {cmid}", "course": "20261-Compilers-AllSec-1", "type": "quiz", "timestamp": opens,
+                "opens": opens, "closes": opens + 3600, "event": "open", "submitted": False,
+                "url": f"https://x/mod/quiz/view.php?id={cmid}"}
+
+    now = time.time()
+    shown = {"c-1": {"type": "quiz", "name": "Quiz 1", "url": "https://x/mod/quiz/view.php?id=1", "done": False}}
+    deadlines = {f"quiz-{n}": quiz(n, now + 1800) for n in (1, 2, 3, 4)}
+    deadlines["quiz-9"] = quiz(9, now - 86400)                                  # over: nothing left to ask about
+    answers = {"2": "https://x/course/view.php?id=5", "3": "https://x/r.php/course/cms/3/restricted", "4": None}
+    asked = []
+
+    def get(url, **kwargs):
+        cmid = url.rsplit("=", 1)[1]
+        asked.append(cmid)
+        if answers[cmid] is None:
+            raise ConnectionError("no network")
+        return SimpleNamespace(url=answers[cmid], status=200, ok=True)
+
+    http = SimpleNamespace(request=SimpleNamespace(get=get))
+    scan.check_hidden(http, shown, deadlines)
+    assert sorted(asked) == ["2", "3", "4"], "one on the course page is not asked about, nor one that is over"
+    assert [k for k, d in deadlines.items() if d.get("hidden")] == ["quiz-2"]
+    listed = [t["name"] for t in tasks.open_tasks({"deadlines": deadlines, "content": shown}, now)]
+    assert listed == ["Quiz 1", "Quiz 3", "Quiz 4"], listed
+    sent, keep = [], alerts.send
+    alerts.send = lambda text, *a, **k: sent.append(text) or True
+    try:
+        timed.send_deadline_reminders(deadlines)
+    finally:
+        alerts.send = keep
+    assert len(sent) == 3 and not any("Quiz 2" in text for text in sent), sent
+    assert moodle.update_deadlines(deadlines, [{"modulename": "quiz", "eventtype": "open", "timesort": now + 1800,
+                                                "action": {"url": "https://x/mod/quiz/view.php?id=2"}, "name": "Quiz 2"}
+                                               ])["quiz-2"]["hidden"], "the calendar still lists it: still hidden"
+
+    shown["c-2"] = {"type": "quiz", "name": "Quiz 2", "url": "https://x/mod/quiz/view.php?id=2", "done": False}
+    asked.clear()
+    scan.check_hidden(http, shown, deadlines)
+    assert not deadlines["quiz-2"].get("hidden"), "shown again"
+    assert asked == ["4"], "one Moodle answered about is left for an hour; one it could not answer is asked again"
+    import inspect
+    run = inspect.getsource(scan)
+    assert "        check_hidden(http, content, deadlines)" in run, "the scheduled check asks"
+    assert '        check_removed_marks(http, content, saved["grades"])' in run
+
+
+def test_a_marked_quiz_that_left_the_course_page_keeps_its_mark():
+    """A quiz the instructor closed off after marking it is no longer on the course page, but the mark was earned:
+    it stays in the course's quizzes and in the grade calculator's sum. Not one of another term's course, and not
+    one the instructor deleted."""
+    from types import SimpleNamespace
+    from uninotifier.web import data
+    scan = _package("uninotifier.monitor").scan
+    course = "20261-Compilers-AllSec-1"
+
+    def quiz(cmid, name):
+        return {"type": "quiz", "name": name, "course": course, "url": f"https://x/mod/quiz/view.php?id={cmid}", "done": True}
+
+    saved = {"content": {"c-2": quiz(2, "Quiz 2")}, "undated": {},
+             "deadlines": {"quiz-1": {**quiz(1, "Quiz 1"), "timestamp": 0, "submitted": True}},
+             "grades": {"quiz-1": {"grade": "3/8", "told": "3/8"}, "quiz-2": {"grade": "7/8", "told": "7/8"},
+                        "quiz-7": {"grade": "9/10", "name": "Old quiz", "course": "20251-Compilers-AllSec-2"},
+                        "quiz-8": {"grade": "1/5"}, "assign-9": {"grade": "3/5", "name": "Report", "course": course},
+                        "quiz-5": {"grade": "2/8", "name": "Set again", "course": course,
+                                   "url": "https://x/mod/quiz/view.php?id=5"}}}
+    asked = SimpleNamespace(request=SimpleNamespace(get=lambda url, **k: (_ for _ in ()).throw(ConnectionError("x"))))
+    scan.check_grades(asked, saved["content"], saved["deadlines"], saved)
+    assert saved["grades"]["quiz-1"]["name"] == "Quiz 1" and saved["grades"]["quiz-1"]["course"] == course
+    assert saved["grades"]["quiz-2"]["name"] == "Quiz 2"
+    saved["deadlines"].clear()                                        # the record alone is enough from here on
+
+    def get(url, **kwargs):
+        deleted = url.endswith("=5")
+        return SimpleNamespace(url=url if deleted else "https://x/r.php/course/cms/1/restricted",
+                               status=404 if deleted else 200, ok=not deleted)
+
+    scan.check_removed_marks(SimpleNamespace(request=SimpleNamespace(get=get)), saved["content"], saved["grades"])
+    assert saved["grades"]["quiz-5"]["gone"] and not saved["grades"]["quiz-1"].get("gone")
+    assert [(q["name"], q["got"], q["out_of"]) for q in data.course_quizzes(saved, "Compilers")] == \
+        [("Quiz 1", 3.0, 8.0), ("Quiz 2", 7.0, 8.0)]
+    assert [(q["key"], q["got"]) for q in data.online_quizzes(saved, "Compilers")] == [("quiz-1", 3.0), ("quiz-2", 7.0)]
