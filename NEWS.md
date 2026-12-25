@@ -9,6 +9,9 @@ does not have yet when it tells its owner that a new version is ready (newest fi
 - If your university password changes, UniNotifier stops trying the old one after three times, so your account is not
   locked, and the app tells you how to type the new one.
 - A new student installs it by pasting one line into PowerShell.
+- Sign in to Tailscale with your own account, never your university one: the setup and the check now tell you if you
+  did, because students of one university would share a network.
+- A new semester's timetable is picked up by itself, a few hours after its courses appear on Moodle.
 
 ## 2026-12-24 — Register for me says "activity", not "online"
 

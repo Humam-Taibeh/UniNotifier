@@ -104,7 +104,7 @@ It takes about 15 minutes, once.
 
 > **While you type a password in the installer, nothing appears on the screen.** That is normal: it is
 > hidden so nobody can read it over your shoulder. Type it, then press **Enter**. To paste in the installer's
-> window, press **Ctrl+V** (or right-click).
+> window, **right-click** (in newer windows **Ctrl+V** works too).
 
 ### Before you start
 
@@ -179,8 +179,10 @@ open it.
 1. *"Tailscale is not on this PC yet. Install it now?"* — press **Enter** (yes). If Windows asks
    **"Do you want to allow this app to make changes?"**, press **Yes**. Wait until it says
    `[ OK ] Tailscale is installed.`
-2. **A page opens in your browser to sign in to Tailscale.** Choose **Google**, **Microsoft** or **GitHub** and
-   sign in with an account you already have (a personal one is simplest). If Tailscale asks
+2. **A page opens in your browser to sign in to Tailscale.** Use **your own** account: **Google** is the easiest,
+   and GitHub or a personal Microsoft account also work. **Do not use your university e-mail:** Tailscale puts
+   everyone who signs in with the same university into one shared network, where other students' devices can try
+   to reach your PC. (The installer tells you if that happened and offers to switch.) If Tailscale asks
    to **Connect** this device, press it. Then go back to the installer's window — it goes on by itself.
    (No page opened? The window shows a link starting with `https://login.tailscale.com/` — hold **Ctrl** and
    click it.)
@@ -195,6 +197,8 @@ If this step stops half-way, nothing you typed is lost: double-click `install.ba
 Moodle and switch UniNotifier on now?"* — press **Enter**.
 1. A browser window opens on the Microsoft sign-in. If Microsoft asks, approve it on your phone (the
    Authenticator app or the code by SMS). The window closes by itself.
+   The first time, Microsoft may ask you to set up this protection or to change your password: do it in that
+   window (it waits 15 minutes). After a password change, the installer asks you to type the new one.
 2. *The first check* records what is on Moodle now, quietly (a minute or two). Nothing is announced: only what
    appears from now on is.
 3. *Switching it on* starts UniNotifier in the background, now and every time you sign in to Windows.
@@ -218,7 +222,8 @@ Moodle and switch UniNotifier on now?"* — press **Enter**.
 
 **Step 8 — Keep the PC awake.** A sleeping PC checks nothing. In Windows: **Settings → System → Power** (or
 **Power & battery**) **→ Screen and sleep**, and set *put my device to sleep*, when plugged in, to **Never**. On a
-laptop, keep it plugged in with the lid open. And once, so the app never stops opening: on
+laptop, keep it plugged in, and either leave the lid open or set closing it to *Do nothing* (**Control Panel →
+Power Options → Choose what closing the lid does**, the *Plugged in* column). And once, so the app never stops opening: on
 [Tailscale's machines page](https://login.tailscale.com/admin/machines), press the three dots beside your PC →
 **Disable key expiry** (otherwise Tailscale signs the PC out after some months). The installer's check warns you
 about both.
@@ -489,6 +494,8 @@ Then look at `data\logs\monitor.log` and `data\logs\bot.log`.
 | Symptom | Fix |
 |---|---|
 | *"The password … was refused"* in the app | you changed your university password, or typed it wrong: run `.venv\Scripts\python -m uninotifier.setup`. After three refusals UniNotifier stops trying, so your account is not locked |
+| *"'irm' is not recognized"* | you are in **Command Prompt**: press **Start**, type `PowerShell`, open **Windows PowerShell**, and paste the line there |
+| You signed in to Tailscale with your university e-mail | click the Tailscale icon by the clock and sign out, then run `.venv\Scripts\python -m uninotifier.setup --app` and sign in with your own account |
 | The app stopped opening after some months | Tailscale signed the PC out: open Tailscale (by the clock), sign in again, then disable key expiry (step 8 of *Getting started*) |
 | Messages arrive late, or only when you touch the PC | the PC is going to sleep: set sleep to **Never** when plugged in (step 8 of *Getting started*) |
 | *"UniNotifier can't start - some settings in .env need your attention"* | the list under it names each setting; fix `.env` and run the doctor |

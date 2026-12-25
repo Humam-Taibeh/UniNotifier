@@ -33,6 +33,11 @@ class InvalidCredentialsError(LoginError):
     a screenshot can't explain better than its own message."""
 
 
+class PasswordChangeError(InvalidCredentialsError):
+    """Microsoft wants a new password before it lets you in. Counted like a refused one (signin_guard.py), so the
+    old one is not sent again and again."""
+
+
 class MFARequiredError(LoginError):
     # True when the user was already told in the app (by mfa.SignIn),
     # so the monitor must not send a second alert about it.
@@ -91,8 +96,9 @@ def login_via_sso(
     interactive: bool = False,
     timeout_seconds: int = 45,
     mfa_handler=None,
-) -> None:
-    """Drive the Microsoft sign-in flow to completion.
+) -> bool:
+    """Drive the Microsoft sign-in flow to completion. True when you were made to change your password on the way
+    (the saved one is then out of date).
 
     mfa_handler (used by the unattended monitor): an object whose step(page)
     is called while the second-factor page is showing — mfa.SignIn
@@ -115,11 +121,11 @@ def login_via_sso(
         # Moodle's own session had lapsed but Microsoft's had not: signed in again silently
         if mfa_handler is not None:
             mfa_handler.succeeded()
-        return
+        return False
     page.fill('input[type="email"]', username)
     page.click('input[type="submit"]')
 
-    password_filled = False
+    password_filled = changing = False
     deadline = time.monotonic() + timeout_seconds
 
     while time.monotonic() < deadline:
@@ -132,7 +138,7 @@ def login_via_sso(
         if back_on_portal(page):          # past the site's own sign-in pages too: its "sign-in failed" page is one
             if mfa_handler is not None:
                 mfa_handler.succeeded()
-            return
+            return changing
 
         if _is_mfa_challenge(page):
             if mfa_handler is not None:
@@ -153,6 +159,15 @@ def login_via_sso(
 
         pw_input = page.locator('input[type="password"]')
         if pw_input.count() and pw_input.first.is_visible():
+            # "Update your password" asks for several at once: not a refusal, and only you can do it
+            if password_filled and page.locator('input[type="password"]:visible').count() > 1:
+                if not interactive:
+                    raise PasswordChangeError("Microsoft asks you to change your password: sign in to Moodle in your "
+                                              "browser and change it first.")
+                changing = True
+                continue
+            if changing:                       # asked for the new one: yours to type, not a refusal
+                continue
             if password_filled:
                 error_el = page.locator("#usernameError, #passwordError, #errorText")
                 message = error_el.first.text_content() if error_el.count() else None

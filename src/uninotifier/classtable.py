@@ -10,8 +10,9 @@ are made from.
 
 When   for every student whose PORTAL_USERNAME / PORTAL_PASSWORD are in .env — putting them
        there is what lets the bot sign in to the portal for you. ONCE: as soon as there is no
-       table (a new student, or the first look of a new semester, when the old table is
-       STALE_AFTER old), and again whenever you press Read from the portal in the app (Transcript &
+       table (a new student, or the first look of a new semester: Moodle lists a course of a term
+       newer than the table's — then once every NEW_TERM_RETRY until the portal shows that term's
+       classes — or the table is STALE_AFTER old), and again whenever you press Read from the portal in the app (Transcript &
        balance) — the way to tell the bot that your courses changed. After a failed look it waits RETRY_AFTER.
        It never starts while a command of yours is using the portal.
 Tells  what it found, on the first look and whenever the timetable changed: the online
@@ -35,7 +36,9 @@ Reads  every "(x)" in a row's time must be understood: a row with a code the bot
 
 import json
 import logging
+import re
 import time
+from collections import Counter
 from datetime import datetime, timedelta
 
 from uninotifier import failsafe, fileio, notifier, paths, schedule
@@ -44,8 +47,11 @@ from uninotifier.reminders import CAMPUS_DAYS
 log = logging.getLogger("uninotifier")
 
 CACHE_FILE = paths.DATA / "class_table.json"
+STATE_FILE = paths.DATA / "saved_items.json"        # the monitor's state: the Moodle courses
+_TERM = re.compile(r"^(\d{5})-")                     # "20262-Big Data-AllSec-3": the year, then the semester
 RETRY_AFTER = 6 * 3600              # a failed look is tried again this long after
 STALE_AFTER = 120 * 86400           # a table this old is a past semester's: not trusted, read again
+NEW_TERM_RETRY = 24 * 3600          # Moodle is a term ahead of the table: look again this often
 MATCH = timedelta(minutes=30)       # a session this close to a class's start is that class
 TICK = 600                          # seconds between the bot thread's looks
 
@@ -91,6 +97,35 @@ def load() -> dict:
     return cache
 
 
+def _moodle_courses() -> list[tuple[str, str]]:
+    """(the portal's course code, the term) of each course Moodle lists with a term in its name."""
+    found = []
+    try:
+        for course in fileio.read_json_cached(STATE_FILE)["courses"].values():
+            term = _TERM.match(str(course.get("name", "")))
+            if term:        # Moodle's idnumber is the portal's code, "_<section>" after it (autoschedule.course_code)
+                found.append((str(course.get("code") or "").split("_", 1)[0].strip(), term.group(1)))
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return []
+    return found
+
+
+def moodle_term() -> str:
+    """The newest term Moodle lists a course of ("20262"); "" when it lists none."""
+    return max((term for _, term in _moodle_courses()), default="")
+
+
+def table_term(slots: list[dict]) -> str:
+    """The term these classes belong to: Moodle's for the same course codes, never just its newest — the portal can
+    still show last term's table when Moodle has moved on. "" when Moodle lists none of them."""
+    listed = _moodle_courses()
+    if not any(code for code, _ in listed):
+        return moodle_term()
+    codes = {str(slot.get("code") or "") for slot in slots}
+    matched = Counter(term for code, term in listed if code and code in codes)
+    return matched.most_common(1)[0][0] if matched else ""
+
+
 def known(now: float | None = None) -> bool:
     """A table is on file and recent enough to trust."""
     cache = load()
@@ -131,8 +166,15 @@ def checks_in() -> bool:
 
 
 def due(now: float) -> bool:
-    """No table (or a past semester's) and not tried lately."""
-    return not known(now) and now - load().get("tried", 0) >= RETRY_AFTER
+    """No table (or a past semester's), or Moodle a term ahead of it — and not tried lately."""
+    cache = load()
+    if cache.get("slots") and "term" not in cache:              # kept by an older version
+        cache["term"] = table_term(cache["slots"])
+        fileio.write_json_atomic(CACHE_FILE, cache)
+    since = now - cache.get("tried", 0)
+    if not known(now):
+        return since >= RETRY_AFTER
+    return moodle_term() > str(cache.get("term", "")) and since >= NEW_TERM_RETRY
 
 
 def _no_code(attempt: int, rejected: bool) -> None:
@@ -172,7 +214,7 @@ def refresh(now: float | None = None, unattended: bool = False) -> bool:
                                f"{RETRY_AFTER // 3600} hours.", wait=False)
     else:
         if slots:
-            cache.update(read=now, slots=slots, unreadable=unclear)
+            cache.update(read=now, slots=slots, unreadable=unclear, term=table_term(slots))
             log.info("Timetable: read %d class day(s) from the portal%s", len(slots),
                      f", {len(unclear)} row(s) not understood" if unclear else "")
             fileio.write_json_atomic(CACHE_FILE, cache)

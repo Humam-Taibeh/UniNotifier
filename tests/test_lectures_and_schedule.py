@@ -1656,3 +1656,48 @@ def test_a_section_held_only_in_the_virtual_hall_is_not_a_day_at_the_university(
     finally:
         classtable.CACHE_FILE = keep
         shutil.rmtree(tmp, ignore_errors=True)
+
+
+def test_a_new_term_on_moodle_reads_the_timetable_again():
+    """A student who installs between two semesters would keep the old timetable for months: the table remembers the
+    term of its own courses, and a newer term on Moodle has it read again, once a day until the portal shows that
+    term's classes (the portal can lag Moodle). The table stays in use meanwhile."""
+    from uninotifier import classtable
+
+    keep = classtable.CACHE_FILE, classtable.STATE_FILE
+    folder = Path(tempfile.mkdtemp(prefix="uninotifier-term-"))
+    classtable.CACHE_FILE, classtable.STATE_FILE = folder / "class_table.json", folder / "saved_items.json"
+    old, new = ("0900111_1", "20261-Big Data-AllSec-3"), ("0900222", "20262-Operating Systems-Sec1-3-F")
+    old_slots, new_slots = [{"day": "sun", "code": "0900111"}], [{"day": "mon", "code": "0900222"}]
+
+    def moodle(*courses):
+        classtable.STATE_FILE.write_text(json.dumps(
+            {"courses": {str(i): {"code": code, "name": name} for i, (code, name) in enumerate(courses)}}),
+            encoding="utf-8")
+
+    def table(**more):
+        classtable.CACHE_FILE.write_text(json.dumps({"read": 1000.0, "tried": 1000.0, "slots": old_slots, **more}),
+                                         encoding="utf-8")
+    try:
+        assert classtable.moodle_term() == "" == classtable.table_term(old_slots), "no state yet"
+        moodle(old, ("x", "A course with no term"))
+        assert classtable.moodle_term() == "20261" == classtable.table_term(old_slots)
+        table(term="20261")
+        later = 1000.0 + classtable.NEW_TERM_RETRY
+        assert classtable.known(later) and not classtable.due(later)
+        # Moodle moves on while the portal still shows last term: the old table is not taken for the new one
+        for listed in ((old, new), (new,)):
+            moodle(*listed)
+            assert classtable.table_term(old_slots) != "20262", listed
+        assert classtable.known(later) and classtable.due(later) and not classtable.due(later - 60), "once a day"
+        assert classtable.table_term(new_slots) == "20262"
+        table(term="20262")
+        assert not classtable.due(later)
+        moodle(old)
+        table()                                          # an older version's: its term adopted, nothing read
+        assert not classtable.due(later) and classtable.load()["term"] == "20261"
+        moodle()                                         # no courses at all between terms: nothing changes
+        assert classtable.known(later) and not classtable.due(later)
+    finally:
+        classtable.CACHE_FILE, classtable.STATE_FILE = keep
+        shutil.rmtree(folder, ignore_errors=True)

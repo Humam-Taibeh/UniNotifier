@@ -247,6 +247,9 @@ def test_the_setup_asks_four_things_and_writes_the_settings_file():
         values = setup.converse(console, offline=True, saved=nothing)
         assert (values["ZUJ_USERNAME"], values["ZUJ_PASSWORD"]) == ("209900001@std-zuj.edu.jo", "pw one"), values
         assert sum("keyboard is on Arabic" in line for line in console.said) == 2
+        console = Script(["209900001", "\x16", "pw one", ""])                # Ctrl+V in an old window: not a password
+        assert setup.converse(console, offline=True, saved=nothing)["ZUJ_PASSWORD"] == "pw one"
+        assert any("right-click" in line for line in console.said)
         console = Script(["me@example.com", "n", "209900001@std-zuj.edu.jo", "pw", ""])
         assert setup.converse(console, offline=True, saved=nothing)["ZUJ_USERNAME"] == "209900001@std-zuj.edu.jo"
         console = Script(["me@example.com", "y", "pw", ""])
@@ -736,18 +739,27 @@ def test_the_setup_opens_the_app_to_the_phone():
         box["on"] = box["can_sign_in"]
         return box["on"]
 
+    def sign_out(exe):
+        calls.append("out")
+        if not box.get("stuck"):                                  # "stuck": the browser signs the same one in again
+            box["on"], box["account"] = False, "me@example.com"
+        return True
+
     def open_funnel(exe, port):
         calls.append(("funnel", port))
         return box["funnel"]
 
     def fresh(**kw):
         box.clear()
-        box.update({"exe": None, "on": False, "can_sign_in": True, "funnel": True, "name": "my-pc.tail1234.ts.net", **kw})
+        box.update({"exe": None, "on": False, "can_sign_in": True, "funnel": True, "name": "my-pc.tail1234.ts.net",
+                    "account": "me@example.com", **kw})
         calls.clear()
 
-    keep = (tunnel.find, tunnel.install, tunnel.state, tunnel.sign_in, tunnel.open_funnel, setup.restrict, paths.ENV_FILE)
+    keep = (tunnel.find, tunnel.install, tunnel.state, tunnel.sign_in, tunnel.open_funnel, setup.restrict, paths.ENV_FILE,
+            tunnel.sign_out)
     tunnel.find, tunnel.install, tunnel.sign_in, tunnel.open_funnel = lambda: box["exe"], install, sign_in, open_funnel
-    tunnel.state = lambda exe: {"on": box["on"], "name": box["name"] if box["on"] else ""}
+    tunnel.sign_out = sign_out
+    tunnel.state = lambda exe: {"on": box["on"], "name": box["name"] if box["on"] else "", "account": box["account"]}
     setup.restrict = lambda path: True
     tmp = Path(tempfile.mkdtemp(prefix="uninotifier-app-"))
     try:
@@ -777,6 +789,22 @@ def test_the_setup_opens_the_app_to_the_phone():
         console = Script([])
         assert setup.main(["--app", "--from-installer"], console) == 0
         assert not any("uninotifier.web pair" in l for l in console.said)
+        # signed in with a university account (every student who does so shares one network): told, and offered
+        # the way out; "no" is the student's to say
+        student = "209900001@std-zuj.edu.jo"
+        fresh(exe="C:/ts.exe", on=True, account=student)
+        console = Script([""])                                             # "use your own account instead?" yes
+        assert setup.converse_tunnel(console, saved=lambda n: "")["WEB_HOST"] == "my-pc.tail1234.ts.net"
+        assert calls == ["out", "up", ("funnel", server.port())], calls
+        assert any("university account" in l for l in console.said)
+        assert any("NOT your university e-mail" in l for l in console.said), "said before signing in too"
+        fresh(exe="C:/ts.exe", on=True, account=student, stuck=True)
+        console = Script([""])
+        assert setup.converse_tunnel(console, saved=lambda n: "") == {}, "still the university one: not saved"
+        assert any("still signed in with the university account" in l for l in console.said)
+        fresh(exe="C:/ts.exe", on=True, account=student)
+        assert setup.converse_tunnel(Script(["n"]), saved=lambda n: "")["WEB_HOST"]
+        assert calls == [("funnel", server.port())], calls
         # already installed and signed in: nothing is installed again, nothing extra is asked
         fresh(exe="C:/ts.exe", on=True)
         values = setup.converse_tunnel(Script([]), saved=lambda n: "")
@@ -800,7 +828,8 @@ def test_the_setup_opens_the_app_to_the_phone():
         assert (saved["PORTAL_USERNAME"], saved["WEB_HOST"]) == ("209900001", "my-pc.tail1234.ts.net")
         assert any("uninotifier.web pair" in l for l in console.said)
     finally:
-        (tunnel.find, tunnel.install, tunnel.state, tunnel.sign_in, tunnel.open_funnel, setup.restrict, paths.ENV_FILE) = keep
+        (tunnel.find, tunnel.install, tunnel.state, tunnel.sign_in, tunnel.open_funnel, setup.restrict, paths.ENV_FILE,
+         tunnel.sign_out) = keep
         shutil.rmtree(tmp, ignore_errors=True)
 
     # the real calls: argument lists, fixed programs, the port a number; a name that is not Tailscale's is refused
@@ -818,6 +847,13 @@ def test_the_setup_opens_the_app_to_the_phone():
                                              input=raw, **{k: v for k, v in kw.items() if k != "text"},
                                              text=True)                            # noqa: E731
     assert tunnel.state("C:/ts.exe", real)["name"] == "pc.tail1.ts.net"
+    box_out[0] = ('{"BackendState": "Running", "User": {"7": {"LoginName": "209900001@std-zuj.edu.jo"}}, '
+                  '"Self": {"DNSName": "pc.tail1.ts.net.", "UserID": 7}}')
+    assert tunnel.shared_account(tunnel.state("C:/ts.exe", run))
+    for login, shared in (("x@zuj.edu.jo", True), ("x@STD-ZUJ.EDU.JO", True), ("me@gmail.com", False),
+                          ("x@notzuj.edu.jo", False), ("someone@github", False), ("", False)):
+        assert tunnel.shared_account({"account": login}) is shared, login
+    assert tunnel.sign_out("C:/ts.exe", run) and ran[-1][0] == ["C:/ts.exe", "logout"]
     for odd in ('{"BackendState": "Running", "Self": {"DNSName": "evil.example.com."}}',
                 '{"BackendState": "Running", "Self": {"DNSName": "x.ts.net/../y"}}', "not json", "[]"):
         box_out[0] = odd
@@ -926,6 +962,7 @@ def test_the_sign_in_tool_never_sends_an_example_value_and_says_why_it_failed():
     or no internet."""
     import contextlib
     import io
+    from unittest.mock import MagicMock
     from uninotifier.tools import login_refresh
     from uninotifier.zuj_auth import InvalidCredentialsError
 
@@ -949,6 +986,28 @@ def test_the_sign_in_tool_never_sends_an_example_value_and_says_why_it_failed():
         code, text = run()
         assert code == 1 and "could not finish (RuntimeError)" in text and "Traceback" not in text, text
         assert login_refresh.REFUSED == 2 and issubclass(InvalidCredentialsError, Exception)
+        # a password changed in the window: signed in, and its own exit code so the installer asks for the new one
+        login_refresh.sign_in = keep
+        kept = (login_refresh.sync_playwright, login_refresh.login_via_sso, login_refresh.install_virtual_authenticator,
+                login_refresh.SESSION_FILE)
+        folder = Path(tempfile.mkdtemp(prefix="uninotifier-signin-"))
+        try:
+            browser = MagicMock()
+            browser.new_context.return_value.storage_state.return_value = {"cookies": []}
+            playwright = MagicMock()
+            playwright.return_value.__enter__.return_value.chromium.launch.return_value = browser
+            login_refresh.sync_playwright, login_refresh.SESSION_FILE = playwright, folder / "auth_state.json"
+            login_refresh.install_virtual_authenticator = lambda context, page: None
+            for changed, code in ((False, 0), (True, login_refresh.CHANGED)):
+                login_refresh.login_via_sso = lambda *a, _changed=changed, **k: _changed
+                got, text = run()
+                assert got == code and ("save the new one" in text) is changed, (got, text)
+            installer = (paths.ROOT / "scripts" / "install.ps1").read_text(encoding="utf-8")
+            assert f"$signed -eq {login_refresh.CHANGED}" in installer
+        finally:
+            (login_refresh.sync_playwright, login_refresh.login_via_sso, login_refresh.install_virtual_authenticator,
+             login_refresh.SESSION_FILE) = kept
+            shutil.rmtree(folder, ignore_errors=True)
     finally:
         login_refresh.sign_in = keep
 
@@ -976,13 +1035,19 @@ def test_the_doctor_warns_of_what_stops_the_app_later():
         assert args[0] == "powercfg"
         if said["power"] is None:
             raise OSError("no powercfg")
-        return SimpleNamespace(stdout=said["power"])
+        return SimpleNamespace(stdout=said["lid" if args[-1] == "LIDACTION" else "power"])
     try:
         doctor.subprocess = SimpleNamespace(run=powercfg, SubprocessError=Exception)
         # the words are the PC's language (Arabic here), the numbers are not
         arabic = "الحد الأدنى: 0x00000000\nالأقصى: 0xffffffff\nالزيادة: 0x00000001\n".encode("utf-8")
+        said["lid"] = b"Power Scheme GUID: made-up\n"                   # a PC with no lid says nothing about it
         said["power"] = arabic + "التيار: 0x00000708\nالبطارية: 0x00000258\n".encode("utf-8")
-        assert "sleeps after 30 minutes" in report_of(doctor.check_power)
+        text = report_of(doctor.check_power)
+        assert "sleeps after 30 minutes" in text and "lid" not in text, text
+        said["lid"] = b"Current AC: 0x00000001\nCurrent DC: 0x00000001\n"     # closing it sleeps
+        assert "Closing the lid" in report_of(doctor.check_power)
+        said["lid"] = b"Current AC: 0x00000000\nCurrent DC: 0x00000001\n"     # plugged in: do nothing
+        assert "lid" not in report_of(doctor.check_power)
         said["power"] = arabic + b"AC: 0x00000000\nDC: 0x00000258\n"
         assert "stays awake" in report_of(doctor.check_power)
         for nothing in (b"", None):
@@ -997,7 +1062,8 @@ def test_the_doctor_warns_of_what_stops_the_app_later():
         tunnel.find = lambda: "C:/ts.exe"
         for state, words in (({"on": False, "name": ""}, "signed out"),
                              ({"on": True, "name": "x", "expires": "2027-06-01"}, "Disable key expiry"),
-                             ({"on": True, "name": "x"}, "stays signed in"), ({}, "")):
+                             ({"on": True, "name": "x"}, "stays signed in"), ({}, ""),
+                             ({"on": True, "name": "x", "account": "a@std-zuj.edu.jo"}, "university account")):
             tunnel.state = lambda exe, state=state: state
             text = report_of(doctor.check_tunnel)
             assert words in text if words else text == "", (state, text)

@@ -164,6 +164,9 @@ def _ask(console: Console, name: str, prompt: str, current: str = "", secret: bo
            " [Enter to skip]" if optional else ""
     while True:
         answer = console.ask(f"   {prompt}{kept}: ", secret) or current
+        if answer != current and name in _LOGINS and any(ord(c) < 32 for c in answer):   # Ctrl+V in an old window
+            console.say("   The paste did not work in this window: right-click to paste, or type it.")
+            continue
         if answer != current and name in _LOGINS and _ARABIC.search(answer):
             console.say("   Your keyboard is on Arabic: switch it to English (Alt+Shift) and type it again.")
             continue
@@ -220,6 +223,7 @@ def converse_tunnel(console: Console, saved=envcheck.value, tunnel=None) -> dict
     done here. Returns WEB_HOST once this PC's https name is known; when a step cannot be done the app still opens on
     this PC, and the setup says how to finish (`--app` runs this part again)."""
     from uninotifier.web import server
+    from uninotifier.web.tunnel import shared_account
     if tunnel is None:
         from uninotifier.web import tunnel
     values: dict[str, str] = {}
@@ -247,13 +251,30 @@ def converse_tunnel(console: Console, saved=envcheck.value, tunnel=None) -> dict
                 break
             time.sleep(2)
     now = tunnel.state(exe)
-    if not now.get("on"):
+
+    def sign_in() -> dict:
         console.say("     Sign in to Tailscale: a page opens in your browser (if not, open the link shown below).")
-        console.say("     Use any account you already have - Google, Microsoft or GitHub - then come back here.")
+        console.say("     Use your OWN account (Google is the easiest; GitHub or a personal Microsoft one also work),")
+        console.say("     NOT your university e-mail: everyone who signs in with it shares one network.")
         tunnel.sign_in(exe)
-        now = tunnel.state(exe)
+        return tunnel.state(exe)
+
+    if not now.get("on"):
+        now = sign_in()
         if not now.get("on"):
             return later("Tailscale is not signed in yet.")
+    if shared_account(now):
+        console.say("   [WARN] Tailscale is signed in with a university account. You share one private network with")
+        console.say("          every student who did the same, and their devices can try to reach this PC.")
+        if _yes(console, "Sign out and use your own account instead?", True):
+            console.say("     If the page still shows the university account, sign out there first.")
+            tunnel.sign_out(exe)
+            now = sign_in()
+            if not now.get("on"):
+                return later("Tailscale is not signed in yet.")
+            if shared_account(now):
+                return later("Tailscale is still signed in with the university account: sign out on "
+                             "login.tailscale.com in your browser first.")
     console.say("   [ OK ] Tailscale is signed in.")
     console.say("     Opening the app to your phone. The first time only, Tailscale shows a link below: open it,")
     console.say("     press Enable (HTTPS and Funnel), and come back - this window goes on by itself.")

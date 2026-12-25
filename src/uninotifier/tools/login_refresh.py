@@ -10,7 +10,8 @@ window. Once you land on the dashboard, the session — including Microsoft's
 auth_state.json, which monitor.py's scheduled runs then reuse automatically
 without prompting for MFA again until it expires.
 
-Exit code: 0 signed in, 2 the e-mail or password was refused (the installer asks for them again), 1 anything else.
+Exit code: 0 signed in, 2 the e-mail or password was refused (the installer asks for them again), 4 signed in
+after changing your password (the installer asks for the new one), 1 anything else.
 """
 
 import sys
@@ -22,6 +23,7 @@ from uninotifier import envcheck, fileio, paths, signin_guard
 
 SESSION_FILE = paths.DATA / "auth_state.json"
 REFUSED = 2
+CHANGED = 4
 
 
 def sign_in(username: str, password: str) -> int:
@@ -33,8 +35,10 @@ def sign_in(username: str, password: str) -> int:
 
         print("Opening the sign-in window...")
         print("If asked for a second factor, approve it on your phone or enter the code.")
+        print("If Microsoft asks you to set up sign-in protection or to change your password, do it in that")
+        print("window: it waits up to 15 minutes.")
         try:
-            login_via_sso(page, username, password, interactive=True, timeout_seconds=300)
+            changed = login_via_sso(page, username, password, interactive=True, timeout_seconds=900)
         except InvalidCredentialsError as e:
             print(f"Login failed: {e}")
             browser.close()
@@ -49,6 +53,9 @@ def sign_in(username: str, password: str) -> int:
         signin_guard.accepted("moodle")
         print(f"\nSession saved to {SESSION_FILE.name} — monitor.py will reuse it from now on.")
         browser.close()
+    if changed:
+        print("You changed your password: save the new one with  .venv\\Scripts\\python -m uninotifier.setup")
+        return CHANGED
     return 0
 
 

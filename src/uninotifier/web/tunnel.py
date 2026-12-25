@@ -5,7 +5,9 @@ each step for the student instead of sending them to a manual:
 
   find()         tailscale.exe, wherever Windows put it (None: not installed)
   install()      installs it with winget, Windows' own installer (Windows asks the student to allow it)
-  state()        signed in or not, this PC's https name, and the day Tailscale will sign it out (when it will)
+  state()        signed in or not, as whom, this PC's https name, and the day Tailscale will sign it out
+  shared_account() a university sign-in: Tailscale puts everyone with that domain in one network
+  sign_out()     `tailscale logout`, to sign in with another account
   sign_in()      `tailscale up`: a browser page opens to sign in (any Google, Microsoft or GitHub account)
   open_funnel()  `tailscale funnel --bg PORT`: the first time, it prints a link to allow Funnel and waits for it
 
@@ -24,6 +26,7 @@ WAIT = 600                    # seconds a step may wait for the student (a sign-
 INSTALL_WAIT = 900
 WINGET = ["winget", "install", "--id", "Tailscale.Tailscale", "-e",
           "--accept-package-agreements", "--accept-source-agreements"]
+UNIVERSITY = ("zuj.edu.jo", "std-zuj.edu.jo")       # staff, students
 _NAME = re.compile(r"(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+ts\.net")
 
 
@@ -62,6 +65,10 @@ def state(exe: str, run=subprocess.run) -> dict:
     me = data.get("Self") if isinstance(data.get("Self"), dict) else {}
     name = str(me.get("DNSName") or "").rstrip(".").lower()
     found = {"on": data.get("BackendState") == "Running", "name": name if _NAME.fullmatch(name) else ""}
+    users = data.get("User") if isinstance(data.get("User"), dict) else {}
+    user = users.get(str(me.get("UserID")))
+    if isinstance(user, dict) and user.get("LoginName"):
+        found["account"] = str(user["LoginName"])
     if re.match(r"\d{4}-\d{2}-\d{2}", str(me.get("KeyExpiry") or "")):    # the day Tailscale signs this PC out
         found["expires"] = str(me["KeyExpiry"])[:10]
     return found
@@ -69,6 +76,16 @@ def state(exe: str, run=subprocess.run) -> dict:
 
 def sign_in(exe: str, run=subprocess.run) -> bool:
     return _ran([exe, "up"], WAIT, run)
+
+
+def shared_account(now: dict) -> bool:
+    """Signed in with a university address: every student who does the same lands in one network with this PC."""
+    domain = str(now.get("account") or "").rpartition("@")[2].lower()
+    return any(domain == u or domain.endswith("." + u) for u in UNIVERSITY)
+
+
+def sign_out(exe: str, run=subprocess.run) -> bool:
+    return _ran([exe, "logout"], 60, run)
 
 
 def open_funnel(exe: str, port: int, run=subprocess.run) -> bool:

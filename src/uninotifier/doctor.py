@@ -191,6 +191,9 @@ def check_tunnel(r: Report) -> None:
     if not now.get("on"):
         r.line(WARN, "Tailscale is signed out or switched off: your phone cannot reach the app",
                f"open Tailscale (its icon by the clock) and sign in, or {again}")
+    elif tunnel.shared_account(now):
+        r.line(WARN, "Tailscale is signed in with a university account: other students' devices share your network",
+               "sign out from the Tailscale icon by the clock, sign in with your own account (Google), then " + again)
     elif now.get("expires"):
         r.line(WARN, f"Tailscale will sign this PC out on {now['expires']}, and the app will stop opening on the phone",
                "switch that off once: https://login.tailscale.com/admin/machines -> the three dots beside this PC "
@@ -199,20 +202,29 @@ def check_tunnel(r: Report) -> None:
         r.line(OK, "Tailscale is signed in and stays signed in")
 
 
+def _plugged_in(group: str, setting: str) -> int | None:
+    """The current power plan's value of one setting while plugged in; None when Windows does not say."""
+    try:
+        out = subprocess.run(["powercfg", "/q", "SCHEME_CURRENT", group, setting], capture_output=True,
+                             timeout=30, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)).stdout
+    except (OSError, subprocess.SubprocessError):
+        return None
+    # the words are in the PC's language; the numbers are not: the last two are "plugged in" and "on battery"
+    values = re.findall(rb"0x[0-9a-fA-F]{8}", out or b"")
+    return int(values[-2], 16) if len(values) >= 2 else None
+
+
 def check_power(r: Report) -> None:
     """A PC that sleeps checks nothing: the most common reason a message never comes."""
     if sys.platform != "win32":
         return
-    try:
-        out = subprocess.run(["powercfg", "/q", "SCHEME_CURRENT", "SUB_SLEEP", "STANDBYIDLE"], capture_output=True,
-                             timeout=30, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)).stdout
-    except (OSError, subprocess.SubprocessError):
+    lid = _plugged_in("SUB_BUTTONS", "LIDACTION")      # nothing on a PC with no lid; 0 is "do nothing"
+    if lid:
+        r.line(WARN, "Closing the lid puts this laptop to sleep: nothing is checked while it is closed",
+               "Control Panel -> Power Options -> 'Choose what closing the lid does': set 'Plugged in' to Do nothing")
+    seconds = _plugged_in("SUB_SLEEP", "STANDBYIDLE")
+    if seconds is None:
         return
-    # the words are in the PC's language; the numbers are not: the last two are "plugged in" and "on battery"
-    values = re.findall(rb"0x[0-9a-fA-F]{8}", out or b"")
-    if len(values) < 2:
-        return
-    seconds = int(values[-2], 16)
     if seconds:
         r.line(WARN, f"This PC sleeps after {max(1, seconds // 60)} minutes when plugged in: nothing is checked while it sleeps",
                "Windows Settings -> System -> Power -> Screen and sleep: set 'put my device to sleep' (plugged in) to Never")
@@ -224,8 +236,7 @@ def check_state(r: Report) -> None:
     from uninotifier import gitsync, signin_guard
     for site, what in signin_guard.SITES.items():
         if signin_guard.blocked(site):
-            r.line(WARN, f"The password for {what} was refused: not tried again for now",
-                   "run .venv\\Scripts\\python -m uninotifier.setup and type the new password")
+            r.line(WARN, f"The password for {what} was refused: not tried again for now", signin_guard.advice(site))
     if (paths.DATA / "auth_state.json").is_file():
         r.line(OK, "Moodle session saved")
     else:

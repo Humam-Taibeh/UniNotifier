@@ -7,6 +7,9 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Added
+- The setup warns when Tailscale is signed in with a university account, which shares one network with every other
+  student who did the same, and offers to switch to your own. The doctor warns of it too, and of a laptop that sleeps
+  when its lid is closed.
 - **One-line install**: `irm .../scripts/get.ps1 | iex` in PowerShell installs Git and Python when they are missing,
   downloads UniNotifier and runs the installer.
 - A password the university refuses three times in a row is not tried again by itself (one try every 6 hours, or at
@@ -21,6 +24,15 @@ All notable changes to this project are documented here. The format follows
   section it adds can be had.
 
 ### Fixed
+- A password that must be changed is no longer reported as a wrong one, and the sign-in window waits 15 minutes, so
+  setting up Microsoft's sign-in protection for the first time is not cut off. A password changed in that window
+  is asked for, so the next sign-in does not use the old one.
+- The timetable is read from the portal again when Moodle lists a course of a new semester. It was kept for four
+  months from the day it was read, so someone who installed between two semesters kept the old one.
+- Switching away from a university Tailscale account is checked: a browser that signs the same one in again is told.
+- Ctrl+V in an older PowerShell window no longer saves a stray character as your password.
+- An exams site that does not know your account no longer tells you to change a password that works.
+- The installer passes over a 32-bit Python, which some packages are not published for.
 - Installing without the registration portal login, which is optional, no longer stops the installer: a missing
   timetable is a warning, and UniNotifier is switched on.
 - Running the installer again finishes a phone (Tailscale) step that did not finish. It was skipped, so the phone
