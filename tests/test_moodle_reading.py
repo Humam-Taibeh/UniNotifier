@@ -191,7 +191,9 @@ def test_mfa_flow():
 class _MicrosoftPage:
     """Microsoft's sign-in, screen by screen, for zuj_auth.login_via_sso. Screens: "portal" (back on Moodle),
     "email", "pick" (Use my password), "password", "wrong" (the password again, with an error), "kmsi" (Stay signed in?),
-    "mfa" (the second-factor page, approved after `approve_after` waits), "blank" (nothing to press).
+    "mfa" (the second-factor page, approved after `approve_after` waits), "change" (Update your password: three
+    password boxes, left after `approve_after` waits), "again" (one password box, typed by the person, left the same
+    way), "blank" (nothing to press).
     wait_for_timeout moves `clock`, so the time limits pass at once."""
 
     def __init__(self, clock, screens, approve_after=None):
@@ -222,14 +224,15 @@ class _MicrosoftPage:
 
     def wait_for_timeout(self, ms):
         self.clock.now += ms / 1000
-        if self.screen == "mfa" and self.approve_after is not None:
+        if self.screen in ("mfa", "change", "again") and self.approve_after is not None:
             self.mfa_waits += 1
             if self.mfa_waits >= self.approve_after:
                 self.advance()
 
     def locator(self, selector):
         shown = {'meta[name="PageID"]': self.screen == "mfa",
-                 'input[type="password"]': self.screen in ("password", "wrong"),
+                 'input[type="password"]': self.screen in ("password", "wrong", "change", "again"),
+                 'input[type="password"]:visible': {"password": 1, "wrong": 1, "change": 3, "again": 1}.get(self.screen, 0),
                  "#usernameError, #passwordError, #errorText": self.screen == "wrong",
                  "#idSIButton9": self.screen == "kmsi"}
         return _MicrosoftLocator(self, shown.get(selector, False))
@@ -246,7 +249,7 @@ class _MicrosoftLocator:
         return int(self.shown)
 
     def is_visible(self):
-        return self.shown
+        return bool(self.shown)
 
     def is_enabled(self):
         return True
@@ -308,6 +311,23 @@ def test_the_microsoft_sign_in_reacts_to_each_screen():
             raise AssertionError("a refused password must raise")
         except zuj_auth.InvalidCredentialsError as raised:
             assert str(raised) == "Your account or password is incorrect." and secret not in str(raised)
+
+        # "Update your password" after a right one: never counted as a refusal; a person at the window does it
+        try:
+            sign_in(["email", "password", "change"])
+            raise AssertionError("nobody there to change it: the sign-in must stop")
+        except zuj_auth.PasswordChangeError as raised:
+            assert "change your password" in str(raised) and "incorrect" not in str(raised)
+        assert issubclass(zuj_auth.PasswordChangeError, zuj_auth.InvalidCredentialsError), "counted: not sent for ever"
+
+        def walk(screens, waits=None):
+            page = _MicrosoftPage(clock, screens, waits)
+            changed = zuj_auth.login_via_sso(page, "student@example.edu", secret, interactive=True, timeout_seconds=900)
+            return page.screen, changed
+
+        assert walk(["email", "password", "change", "portal"], 30) == ("portal", True)
+        assert walk(["email", "password", "change", "again", "portal"], 30) == ("portal", True), "the new one is yours"
+        assert walk(["email", "password", "portal"]) == ("portal", False)
 
         try:
             sign_in(["email", "password", "mfa"])

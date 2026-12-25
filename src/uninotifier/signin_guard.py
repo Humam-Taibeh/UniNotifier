@@ -18,6 +18,13 @@ LIMIT = 3
 WAIT = 6 * 3600
 SITES = {"moodle": "your university e-mail (Moodle)", "portal": "the registration portal", "exams": "the exams site"}
 FIX = "Run  .venv\\Scripts\\python -m uninotifier.setup  on the PC, in the UniNotifier folder, and type the new password."
+# the exams site uses the portal's login and may not know every account: that is not a wrong password
+EXAMS = ("If the rest of UniNotifier works, your password is fine and there is nothing to change: the exams site may "
+         "not know your account. You can switch Midterm Watch off on the app's Grades screen.")
+
+
+def advice(site: str) -> str:
+    return EXAMS if site == "exams" else FIX
 
 
 def _load() -> dict:
@@ -60,7 +67,7 @@ def refused(site: str, now: float | None = None) -> None:
     log.warning("The password for %s was refused (%d in a row)", SITES[site], count)
     if count >= LIMIT:
         failsafe.report(f"signin:{site}", f"The password for {SITES[site]} was refused",
-                        detail=f"I stopped trying, so your account is not locked. {FIX}", wait=False)
+                        detail=f"I stopped trying, so your account is not locked. {advice(site)}", wait=False)
 
 
 def accepted(site: str) -> None:

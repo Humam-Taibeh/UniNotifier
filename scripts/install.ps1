@@ -60,10 +60,11 @@ function Run([string]$what, [string]$exe, [string[]]$arguments) {
     if ($LASTEXITCODE -ne 0) { Fail "$what failed (exit code $LASTEXITCODE)" 'check your internet connection and run the installer again' }
 }
 
-# A Python's version, or $null when the command is missing, broken, or the Microsoft Store placeholder.
+# A 64-bit Python's version, or $null when the command is missing, broken, the Microsoft Store placeholder, or
+# 32-bit (some packages are not published for it).
 function VersionOf([string]$exe, [string[]]$prefix) {
     try {
-        $out = & $exe @prefix -c "import sys; print('%d.%d.%d' % sys.version_info[:3])" 2>$null
+        $out = & $exe @prefix -c "import sys; sys.maxsize > 2**32 or sys.exit(1); print('%d.%d.%d' % sys.version_info[:3])" 2>$null
         if ($LASTEXITCODE -eq 0 -and $out -match '^\d+\.\d+\.\d+$') { return [version]$out }
     } catch { }
     return $null
@@ -111,7 +112,7 @@ Step 'Looking for Python 3.11 or newer'
 $base = $null
 if ($Python) {
     $v = VersionOf $Python @()
-    if (-not $v -or $v -lt $MinVersion) { Fail "$Python is not Python 3.11 or newer" }
+    if (-not $v -or $v -lt $MinVersion) { Fail "$Python is not a 64-bit Python 3.11 or newer" }
     $base = @{ Exe = $Python; Prefix = @(); Version = $v }
 } else {
     $base = FindPython
@@ -124,7 +125,7 @@ if (-not $base -and -not $NoEditor -and (Get-Command winget -ErrorAction Silentl
     }
 }
 if (-not $base) {
-    Fail 'Python 3.11 or newer was not found' ('install it from https://www.python.org/downloads/ (the Python install manager, ' +
+    Fail '64-bit Python 3.11 or newer was not found' ('install it from https://www.python.org/downloads/ (the Python install manager, ' +
          'or the classic installer with "Add python.exe to PATH" ticked) or run:  winget install -e --id Python.Python.3.13  - ' +
          'then run this installer again')
 }
@@ -206,8 +207,14 @@ if ($healthy -and -not $NoEditor) {
         $stopped = 'double-click install.bat again to go on - nothing is lost'
         for ($try = 1; ; $try++) {
             & $VenvPython -m uninotifier.tools.login_refresh
-            if ($LASTEXITCODE -eq 0) { break }
-            $refused = $LASTEXITCODE -eq 2          # the e-mail or the password was not accepted
+            $signed = $LASTEXITCODE
+            if ($signed -eq 4) {                    # changed in the window: the saved one is out of date
+                Write-Host ''
+                Write-Host 'Type your NEW password here too, so UniNotifier can sign in by itself later.'
+                & $VenvPython -m uninotifier.setup --account
+            }
+            if ($signed -eq 0 -or $signed -eq 4) { break }
+            $refused = $signed -eq 2                # the e-mail or the password was not accepted
             if ($try -ge 3) { Fail 'The Moodle sign-in did not finish' $stopped }
             Write-Host ''
             if ($refused) {

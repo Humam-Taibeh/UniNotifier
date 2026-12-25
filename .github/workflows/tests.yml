@@ -89,6 +89,18 @@ jobs:
           if (-not (Test-Path .env)) { Write-Error 'the settings file is missing'; exit 1 }
           if (Test-Path schedule.json) { Write-Error 'the installer writes no timetable: the bot reads it from the portal'; exit 1 }
 
+      - name: The README's one line downloads this copy and installs it (in Windows PowerShell, as a student has it)
+        shell: powershell
+        run: |
+          git checkout -q -B one-line
+          $env:UNINOTIFIER_REPO = "$PWD"
+          $env:UNINOTIFIER_DIR = Join-Path $env:RUNNER_TEMP 'UniNotifier'
+          & ([scriptblock]::Create((Get-Content -Raw scripts\get.ps1))) -NoEditor
+          foreach ($file in '.venv\Scripts\python.exe', '.env') {
+            if (-not (Test-Path (Join-Path $env:UNINOTIFIER_DIR $file))) { Write-Error "$file is missing"; exit 1 }
+          }
+          exit $LASTEXITCODE
+
       - name: Running it again keeps everything
         run: powershell -NoProfile -ExecutionPolicy Bypass -File scripts\install.ps1 -NoEditor
 

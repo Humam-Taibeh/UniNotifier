@@ -61,7 +61,10 @@ runs on request (`POST /api/check`, which sets `UNINOTIFIER_MANUAL`) and that al
 The banner goes when a check signs in.
 
 `python -m uninotifier.tools.login_refresh` remains as a last resort: it opens a real, visible
-browser window so you can complete the sign-in yourself. A value still copied from `.env.example` never reaches
+browser window so you can complete the sign-in yourself. The window waits 15 minutes, enough to
+set up sign-in protection for the first time; Microsoft's *Update your password* page is left to you, and it then
+ends with 4, so the installer asks for the new password. Unattended, that page counts like a refused password, so
+the old one is not sent for ever. A value still copied from `.env.example` never reaches
 Microsoft, and it ends with 0 (signed in), 2 (the e-mail or password was refused) or 1 (anything else).
 
 ### A refused password
@@ -69,7 +72,9 @@ Microsoft, and it ends with 0 (signed in), 2 (the e-mail or password was refused
 A mistyped or changed password sent every few minutes can lock the account, so `signin_guard.py` counts refusals in a
 row for the Moodle sign-in, the portal's and the exams site's (your own, never a friend's look-up). After 3, the
 unattended sign-ins stop (the check, the balance, registration and timetable watches, Midterm Watch, Register for me)
-and the app says what to do. One try is made every 6 hours and at once after `.env` is saved; a new check or **Read
+and the app says what to do (for the
+exams site: that it may not know your account, and that Midterm Watch can be switched off). One try is made every
+6 hours and at once after `.env` is saved; a new check or **Read
 from the portal** that you ask for tries all the same. A sign-in that works forgets the count.
 `data/signin_refused.json` holds only the count and the times. The bot reads a new password from `.env` without a
 restart: the portal login is read from the file first, and a check it starts is given no login of the bot's own.
@@ -267,7 +272,7 @@ order). Each session's day is decided by, in order:
 **The portal's timetable.** The portal's home page lists every section you take with its
 meetings in those codes. For every student whose `PORTAL_USERNAME` / `PORTAL_PASSWORD` are in
 `.env` — automatic check-in on or off — the bot reads that table by itself, as soon as there is
-none (a new student, a new semester), and keeps it in `data/class_table.json`, so nothing needs
+none (a new student, or a new semester: Moodle lists a course of a newer term than the table's; then once a day until the portal shows that term), and keeps it in `data/class_table.json`, so nothing needs
 to be typed in for it. Once is enough: it is not read again until you press **Read from the portal** in the app (the
 way to tell the bot that your courses changed) or the table is 120 days old (a past semester's). It
 tells you what it found — the online lectures, and how many days are in person or activities —
@@ -1556,7 +1561,9 @@ typed with the keyboard on Arabic is asked again (it is hidden, so it would not 
 the university's is confirmed. `--account` asks only the e-mail and password. The phone link
 (`converse_tunnel`, also alone as `setup --app`) does Tailscale's steps itself through `web/tunnel.py`: finds
 `tailscale.exe` or installs it with `winget` (Windows asks to allow it), runs `tailscale up` when it is not signed
-in (a browser page; any Google, Microsoft or GitHub account), `tailscale funnel --bg WEB_PORT` (the first time
+in (a browser page; your own Google, Microsoft or GitHub account — a university sign-in would put every
+student who uses one into a single shared network, so the setup says so and offers `tailscale logout` and a second
+sign-in), `tailscale funnel --bg WEB_PORT` (the first time
 Tailscale prints a link to enable HTTPS and Funnel, and waits), then reads the PC's name from
 `tailscale status --json` — only a `*.ts.net` name is taken — and writes it as `WEB_HOST`. Every call is an
 argument list with fixed programs and a numeric port. A step that cannot be done leaves the app on this PC and says
@@ -1575,13 +1582,14 @@ the first check and the scheduled tasks — so a new student's whole installatio
 refused e-mail or password is asked for again (up to 3 tries); a first check that does not finish is a warning, as the
 task runs it again every minute; a phone step left unfinished is done again by running the installer once more.
 `install.ps1` offers to install Python with `winget` when there is none, and finds one installed without "Add to
-PATH". `scripts/get.ps1` (the README's one line) installs Git when it is missing, clones into `%USERPROFILE%\UniNotifier`
+PATH"; a 32-bit Python is passed over (some packages are not published for it). `scripts/get.ps1` (the README's one line) installs Git when it is missing, clones into `%USERPROFILE%\UniNotifier`
 (or updates the copy there) and runs `install.ps1`; `UNINOTIFIER_DIR` and `UNINOTIFIER_REPO` name another folder or copy.
 
 `python -m uninotifier.doctor` checks the whole installation — Python, `.env`, `schedule.json`, the
 archive folder (written to), Chromium, the app (its https name, the paired devices and those that get
 notifications; `--send` keeps a test message in Updates, `--offline` looks at nothing over the network), Tailscale
-(signed in, and the day it would sign this PC out), whether the PC sleeps when plugged in, a refused password, the
+(signed in, not with a university account, and the day it would sign this PC out), whether the PC sleeps when
+plugged in or when its lid is closed, a refused password, the
 Moodle session, the state backup and the scheduled tasks — and prints one
 `[ OK ]` / `[FAIL]` / `[WARN]` line each, with the fix under every failure. Exit code 0 means nothing
 blocks a run; `scripts/setup_tasks.ps1` runs it before registering anything. A `schedule.json` whose

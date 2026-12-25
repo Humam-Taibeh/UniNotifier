@@ -1798,6 +1798,12 @@ def test_a_refused_password_is_not_tried_again_and_again():
         assert len(OUTBOX) == 2 and "works" in OUTBOX[-1], "told once that it is over"
         signin_guard.accepted("moodle")
         assert len(OUTBOX) == 2
+        # the exams site may not know an account at all: it must not send the student to change a working password
+        for n in range(signin_guard.LIMIT):
+            signin_guard.refused("exams", now)
+        said = OUTBOX[-1].replace("\\", "")
+        assert "nothing to change" in said and "Midterm Watch off" in said and "uninotifier.setup" not in said, said
+        assert signin_guard.advice("moodle") == signin_guard.advice("portal") == signin_guard.FIX
     finally:
         signin_guard.FILE, paths.ENV_FILE = keep
         shutil.rmtree(tmp, ignore_errors=True)
