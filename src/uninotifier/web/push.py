@@ -391,7 +391,7 @@ def _record(what: str, took: int, unreachable: int) -> None:
         log.warning('Push: "%s" reached no device - none subscribed, or the push service refused it', what)
         failsafe.report("bot:push-nobody", "Phone notifications reach no device",
                         detail="Open UniNotifier on your phone: Me - Settings - Phone notifications. If it asks to be "
-                               "paired, make a new link on the PC: .venv\\Scripts\\python -m uninotifier.web pair",
+                               "paired, on the PC open UniNotifier and choose 1 (or .venv\\Scripts\\python -m uninotifier.web pair).",
                         wait=False)
 
 

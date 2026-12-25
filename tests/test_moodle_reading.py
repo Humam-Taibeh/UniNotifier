@@ -1810,3 +1810,11 @@ def test_mark_as_done_and_the_readers_fail_safely():
         assert moodle.fetch_teachers(Closed(), "5") is None
     finally:
         moodle.ajax_call, moodle.fetch_html, moodle.HttpContext.from_state_file = keep
+
+
+def test_an_empty_course_list_is_not_called_a_changed_page():
+    """Between two semesters Moodle may list no course at all: the message says that, not that the site changed."""
+    from uninotifier import watchdog
+    empty = watchdog.alert_text([watchdog.NO_COURSES])
+    assert "lists none of your courses" in empty and "looks different" not in empty
+    assert "looks different" in watchdog.alert_text(["Big Data: 2 item(s) read, 40 known"])

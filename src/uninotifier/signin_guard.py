@@ -17,7 +17,8 @@ FILE = paths.DATA / "signin_refused.json"
 LIMIT = 3
 WAIT = 6 * 3600
 SITES = {"moodle": "your university e-mail (Moodle)", "portal": "the registration portal", "exams": "the exams site"}
-FIX = "Run  .venv\\Scripts\\python -m uninotifier.setup  on the PC, in the UniNotifier folder, and type the new password."
+FIX = ("On your PC, open UniNotifier (the desktop icon, or UniNotifier.bat in its folder) and choose "
+       "\"I changed my university password\".")
 # the exams site uses the portal's login and may not know every account: that is not a wrong password
 EXAMS = ("If the rest of UniNotifier works, your password is fine and there is nothing to change: the exams site may "
          "not know your account. You can switch Midterm Watch off on the app's Grades screen.")

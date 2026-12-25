@@ -60,11 +60,11 @@ function Run([string]$what, [string]$exe, [string[]]$arguments) {
     if ($LASTEXITCODE -ne 0) { Fail "$what failed (exit code $LASTEXITCODE)" 'check your internet connection and run the installer again' }
 }
 
-# A 64-bit Python's version, or $null when the command is missing, broken, the Microsoft Store placeholder, or
-# 32-bit (some packages are not published for it).
+# A usable Python's version, or $null when the command is missing, broken, the Microsoft Store placeholder, 32-bit
+# (some packages are not published for it), or Anaconda's (its environments fail outside Anaconda's own window).
 function VersionOf([string]$exe, [string[]]$prefix) {
     try {
-        $out = & $exe @prefix -c "import sys; sys.maxsize > 2**32 or sys.exit(1); print('%d.%d.%d' % sys.version_info[:3])" 2>$null
+        $out = & $exe @prefix -c "import os, sys, ssl, venv; (sys.maxsize > 2**32 and not os.path.isdir(os.path.join(sys.base_prefix, 'conda-meta'))) or sys.exit(1); print('%d.%d.%d' % sys.version_info[:3])" 2>$null
         if ($LASTEXITCODE -eq 0 -and $out -match '^\d+\.\d+\.\d+$') { return [version]$out }
     } catch { }
     return $null
@@ -107,6 +107,19 @@ function HasSetting([string]$name) {
 
 function Yes([string]$question) { return (Read-Host "$question [Y/n]") -notmatch '^\s*[nN]' }
 
+# The desktop icon: a tiny file that opens the menu. Not a shortcut: Windows cannot save one into a folder whose
+# name is in another alphabet. chcp makes cmd read such a path.
+function AddDesktopIcon {
+    try {
+        $desktop = [Environment]::GetFolderPath('Desktop')
+        $text = "@echo off`r`nchcp 65001 >nul`r`ncall `"$(Join-Path $Root 'UniNotifier.bat')`"`r`n"
+        [IO.File]::WriteAllText((Join-Path $desktop 'UniNotifier.cmd'), $text, (New-Object Text.UTF8Encoding($false)))
+        Ok 'A UniNotifier icon is on your desktop: connect a phone, check, change your password, stop'
+    } catch {
+        Write-Host "[WARN] No desktop icon could be made: double-click UniNotifier.bat in $Root instead." -ForegroundColor Yellow
+    }
+}
+
 # -- 1. Python ---------------------------------------------------------------------------------
 Step 'Looking for Python 3.11 or newer'
 $base = $null
@@ -141,7 +154,20 @@ if ((Test-Path $VenvPython) -and (VersionOf $VenvPython @())) {
 if ($whole) {
     Ok '.venv already exists - reusing it'
 } else {
-    if (Test-Path $Venv) { Remove-Item -Recurse -Force $Venv }    # a broken or half-made one
+    if (Test-Path $Venv) {                                       # a broken, half-made or unusable one
+        # installed before and running: the bot and the check hold its files
+        foreach ($name in 'UniNotifier', 'UniNotifier_BotListener') {
+            $task = Get-ScheduledTask -TaskName $name -ErrorAction SilentlyContinue
+            if ($task -and $task.State -eq 'Running' -and $task.Actions[0].WorkingDirectory -eq $Root) {
+                Stop-ScheduledTask -TaskName $name
+                if ($name -eq 'UniNotifier_BotListener') { $script:StoppedBot = $true }
+                Start-Sleep -Seconds 2
+            }
+        }
+        try { Remove-Item -Recurse -Force $Venv } catch {
+            Fail 'The old Python environment (.venv) could not be removed' 'restart the PC, then double-click install.bat again'
+        }
+    }
     Run 'Creating .venv' $base.Exe ($base.Prefix + @('-m', 'venv', $Venv))
     Ok '.venv created'
 }
@@ -230,21 +256,19 @@ if ($healthy -and -not $NoEditor) {
             Write-Host '[WARN] The first check did not finish. It runs again by itself, and the app tells you if' -ForegroundColor Yellow
             Write-Host '       something is wrong (the details are in data\logs\monitor.log).' -ForegroundColor Yellow
         }
+        & $VenvPython -m uninotifier.tools.finish timetable
         Step 'Switching it on (two Windows scheduled tasks - no administrator rights needed)'
         & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'setup_tasks.ps1') -SkipCheck
         if ($LASTEXITCODE -ne 0) { Fail 'The scheduled tasks could not be registered' 'run it by hand: powershell -ExecutionPolicy Bypass -File scripts\setup_tasks.ps1' }
-        Step 'Pairing your phone with the app (only devices you pair yourself can open it)'
-        & $VenvPython -m uninotifier.web pair
-        Write-Host ''
-        Write-Host 'On the phone, once the app is open: Share -> Add to Home Screen (iPhone, in Safari),'
-        Write-Host 'or the menu -> Install app (Android, in Chrome). Open it from the Home Screen and allow notifications.'
-        Write-Host 'A new link at any time: .venv\Scripts\python -m uninotifier.web pair'
+        AddDesktopIcon
+        Step 'Your phone and this PC'
+        & $VenvPython -m uninotifier.tools.finish phone
         Write-Host ''
         if (HasSetting 'WEB_HOST') {
             Write-Host '===================================================================================' -ForegroundColor Green
             Write-Host 'UniNotifier is running. Everything it finds reaches the app on your phone.' -ForegroundColor Green
             if (HasSetting 'PORTAL_USERNAME') {
-                Write-Host 'Your timetable arrives by itself a few minutes from now, read from the portal.' -ForegroundColor Green
+                Write-Host 'Your timetable is in the app''s Updates (when it was not read just now, it arrives by itself).' -ForegroundColor Green
             }
             Write-Host 'Keep this PC on and awake: while it sleeps, nothing is checked.' -ForegroundColor Green
             Write-Host '===================================================================================' -ForegroundColor Green

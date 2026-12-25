@@ -99,8 +99,8 @@ Every behaviour is described in depth in **[docs/REFERENCE.md](docs/REFERENCE.md
 
 UniNotifier lives on **your own Windows PC** and reaches you in the **UniNotifier app**: an app on your
 phone's Home Screen (and on the PC), with notifications, in English or Arabic. **You paste one line**, the
-installer sets up everything — the app's way to your phone included — and asks you four short questions.
-It takes about 15 minutes, once.
+installer sets up everything — the app's way to your phone included — asks you a few short questions, and checks
+each step before it goes on. It takes about 15 minutes, once.
 
 > **While you type a password in the installer, nothing appears on the screen.** That is normal: it is
 > hidden so nobody can read it over your shoulder. Type it, then press **Enter**. To paste in the installer's
@@ -109,7 +109,7 @@ It takes about 15 minutes, once.
 ### Before you start
 
 - A **Windows 10 or 11** PC that is on and online for most of the day. UniNotifier runs on it: while the PC is
-  off or asleep nothing is checked (it catches up when it wakes).
+  off or asleep nothing is checked (it catches up when it wakes). Windows in **S mode** cannot run it.
 - Your **university Microsoft account** — the e-mail and password you open Moodle with — and your phone, if
   Microsoft asks you to approve sign-ins.
 - Your phone (iPhone with iOS 16.4 or newer, or Android).
@@ -170,8 +170,8 @@ open it.
 **Step 3 — The registration portal (optional, but recommended).**
 - *3/4 The registration portal*: type your portal user name (usually your university number) and press
   **Enter**, then its password. With it, UniNotifier reads your timetable by itself, and shows your transcript,
-  balance and marks. (Press **Enter** without typing to skip it — you can add it later.) The installer does not try
-  this password: if it is wrong, the app tells you within a few minutes.
+  balance and marks. (Press **Enter** at the password to skip it — you can add it later.) The installer tries this
+  password after signing in to Moodle, and asks again if the portal refuses it.
 - *"Check you in to your ONLINE lectures automatically?"* — press **Enter** for no, or type `y` for yes. Read
   the note on the screen first: a check-in by the bot does not replace being in the lecture.
 
@@ -201,50 +201,51 @@ Moodle and switch UniNotifier on now?"* — press **Enter**.
    window (it waits 15 minutes). After a password change, the installer asks you to type the new one.
 2. *The first check* records what is on Moodle now, quietly (a minute or two). Nothing is announced: only what
    appears from now on is.
-3. *Switching it on* starts UniNotifier in the background, now and every time you sign in to Windows.
+3. *Your timetable* is read from the registration portal (about a minute), if you gave its password.
+4. *Switching it on* starts UniNotifier in the background, now and every time you sign in to Windows, and puts a
+   **UniNotifier** icon on your desktop.
 
-**Step 6 — Pair your phone.** The installer shows a **square code** (a QR code) and a link under it.
+**Step 6 — This PC.** A sleeping PC checks nothing, so the installer asks *"Keep it awake while it is plugged
+in?"* — press **Enter** (the screen still turns off). On a laptop, leave the charger in. Then it may open
+[Tailscale's machines page](https://login.tailscale.com/admin/machines): press the three dots beside your PC →
+**Disable key expiry** (otherwise Tailscale signs the PC out after some months), and press **Enter** in the
+installer's window.
+
+**Step 7 — Pair your phone.** The installer shows a **square code** (a QR code) and a link under it.
 1. Open your phone's **Camera** and point it at the square. Tap the link that appears.
    (The camera does not react? Send the link to yourself — for example in WhatsApp Web — and tap it on the
    phone.) The link works for 10 minutes, once.
 2. The page says **Pair this device**. Press **Pair this device**. The app opens.
    (Opened inside WhatsApp or another app? Open the page in Safari or Chrome before pressing: the link works once.
-   *"This site can't be reached"*? A new address takes up to 10 minutes to work the first time: wait, then make a
-   new link with the command below.)
+   *"This site can't be reached"*? A new address takes up to 10 minutes to work the first time: wait, then type
+   `n` and **Enter** in the installer's window for a new code.)
+3. Press **Enter** in the installer's window: it says `[ OK ] Your device is connected.`
 
-**Step 7 — Put it on your Home Screen and turn on notifications.**
+**Step 8 — Put it on your Home Screen and turn on notifications.**
 - **iPhone** (in **Safari**): press the **Share** button (the square with an arrow) → **Add to Home Screen** →
   **Add**. Close Safari and open **UniNotifier** from your Home Screen — notifications only work from there.
 - **Android** (in **Chrome**): press the menu **⋮** → **Install app** (or **Add to Home screen**) → **Install**,
   then open **UniNotifier** from your Home Screen.
 - In the app, open **Me → Settings**, and under **Notifications** turn on **Phone notifications**. When the
   phone asks, press **Allow**.
+- Press **Enter** in the installer's window: a test message arrives on your phone.
 
-**Step 8 — Keep the PC awake.** A sleeping PC checks nothing. In Windows: **Settings → System → Power** (or
-**Power & battery**) **→ Screen and sleep**, and set *put my device to sleep*, when plugged in, to **Never**. On a
-laptop, keep it plugged in, and either leave the lid open or set closing it to *Do nothing* (**Control Panel →
-Power Options → Choose what closing the lid does**, the *Plugged in* column). And once, so the app never stops opening: on
-[Tailscale's machines page](https://login.tailscale.com/admin/machines), press the three dots beside your PC →
-**Disable key expiry** (otherwise Tailscale signs the PC out after some months). The installer's check warns you
-about both.
+**That's it.** Everything UniNotifier finds now reaches the app, with a notification. A step you skipped is never
+lost: the **UniNotifier** icon on your desktop does it any time.
 
-**That's it.** Everything UniNotifier finds now reaches the app, with a notification — and your timetable
-arrives by itself a few minutes from now. To pair another device (a second phone, a tablet, a laptop), type
-this in PowerShell in the project folder and open the new link on it:
+### The UniNotifier menu
 
-```powershell
-.venv\Scripts\python -m uninotifier.web pair
-```
+Double-click the **UniNotifier** icon on your desktop (or `UniNotifier.bat` in the project folder), type a number
+and press **Enter**:
 
-### Changing your answers later
-
-- **Any answer** (a new password, the portal login, automatic check-in): run
-  `.venv\Scripts\python -m uninotifier.setup` — **Enter** keeps every answer you gave before — then restart
-  UniNotifier with `powershell -ExecutionPolicy Bypass -File scripts\setup_tasks.ps1 -SkipCheck`.
-- **Only the phone part** (Tailscale stopped in the middle, or a new PC):
-  `.venv\Scripts\python -m uninotifier.setup --app` repeats only the steps still missing.
-
-Type these in PowerShell in the project folder (`cd $HOME\UniNotifier` first).
+| Number | What it does |
+|---|---|
+| **1** | Connect a phone, a tablet or another laptop |
+| **2** | Check that everything works, and say what to do if not |
+| **3** | You changed your university password (or the portal's): type the new one |
+| **4** | Change your answers: portal login, phone, automatic online check-in (**Enter** keeps each one) |
+| **5** | Restart UniNotifier |
+| **6** | Stop UniNotifier from running on this PC (your files stay; **5** starts it again) |
 
 > The first check never floods you: everything already on Moodle becomes the baseline. Only what appears
 > afterwards is announced.
@@ -453,10 +454,11 @@ Details in [docs/REFERENCE.md](docs/REFERENCE.md).
 | `src\uninotifier\` | the code | yes |
 | `monitor.py`, `bot.py` | the two launchers the scheduled tasks start | yes |
 | `install.bat` | the double-click installer (runs `scripts\install.ps1`) | yes |
-| `scripts\` | `install.ps1`, `setup_tasks.ps1`, `remove_tasks.ps1`, `windows_recovery.ps1` | yes |
+| `UniNotifier.bat` | the menu the desktop icon opens (runs `scripts\menu.ps1`) | yes |
+| `scripts\` | `get.ps1`, `install.ps1`, `menu.ps1`, `setup_tasks.ps1`, `remove_tasks.ps1`, `windows_recovery.ps1` | yes |
 
 `data\` and `data\logs\` are created automatically on the first run. You can move the whole
-project folder: run `scripts\setup_tasks.ps1` again afterwards so the tasks point at the new place.
+project folder: double-click `install.bat` there again, so the tasks and the desktop icon point at the new place.
 
 ## Updating, pausing, uninstalling
 
@@ -483,24 +485,26 @@ double-click `install.bat` there, then run `scripts\setup_tasks.ps1` from the ne
 point at it, and delete the old folder. Or switch to a clone once (*Getting started*, *Without the one line*): every later update is then
 the four lines above.
 
-To uninstall completely, remove the tasks, then delete the project folder (and your archive
-folder, if you no longer want the course files).
+To uninstall completely: choose **6** in the UniNotifier menu (it removes the two tasks), run
+`tailscale funnel reset` to close the app's public address (or uninstall Tailscale, if nothing else of yours uses
+it), then delete the project folder, the **UniNotifier** icon on your desktop, and your archive folder if you no
+longer want the course files.
 
 ## Troubleshooting
 
-Start with `.venv\Scripts\python -m uninotifier.doctor` — it checks everything and says what to do.
-Then look at `data\logs\monitor.log` and `data\logs\bot.log`.
+Start with **2** in the UniNotifier menu (or `.venv\Scripts\python -m uninotifier.doctor`) — it checks everything
+and says what to do. Then look at `data\logs\monitor.log` and `data\logs\bot.log`.
 
 | Symptom | Fix |
 |---|---|
-| *"The password … was refused"* in the app | you changed your university password, or typed it wrong: run `.venv\Scripts\python -m uninotifier.setup`. After three refusals UniNotifier stops trying, so your account is not locked |
+| *"The password … was refused"* in the app | you changed your university password, or typed it wrong: choose **3** in the UniNotifier menu. After three refusals UniNotifier stops trying, so your account is not locked |
 | *"'irm' is not recognized"* | you are in **Command Prompt**: press **Start**, type `PowerShell`, open **Windows PowerShell**, and paste the line there |
-| You signed in to Tailscale with your university e-mail | click the Tailscale icon by the clock and sign out, then run `.venv\Scripts\python -m uninotifier.setup --app` and sign in with your own account |
-| The app stopped opening after some months | Tailscale signed the PC out: open Tailscale (by the clock), sign in again, then disable key expiry (step 8 of *Getting started*) |
-| Messages arrive late, or only when you touch the PC | the PC is going to sleep: set sleep to **Never** when plugged in (step 8 of *Getting started*) |
+| You signed in to Tailscale with your university e-mail | click the Tailscale icon by the clock and sign out, then choose **4** in the UniNotifier menu and sign in with your own account |
+| The app stopped opening after some months | Tailscale signed the PC out: open Tailscale (by the clock), sign in again, then disable key expiry (step 6 of *Getting started*) |
+| Messages arrive late, or only when you touch the PC | the PC is going to sleep: **Settings → System → Power**, set sleep when plugged in to **Never**; on a laptop keep the charger in, and set closing the lid to *Do nothing* (**Control Panel → Power Options**) |
 | *"UniNotifier can't start - some settings in .env need your attention"* | the list under it names each setting; fix `.env` and run the doctor |
-| The app does not open on the phone | is the PC on, and UniNotifier running (`Get-ScheduledTask UniNotifier*`)? Is Tailscale running (its icon by the clock)? Run `.venv\Scripts\python -m uninotifier.setup --app` again: it repeats only the steps still missing |
-| The app says it is not paired, or the link says it expired | make a new link: `.venv\Scripts\python -m uninotifier.web pair` (10 minutes, once) |
+| The app does not open on the phone | is the PC on, and UniNotifier running (`Get-ScheduledTask UniNotifier*`)? Is Tailscale running (its icon by the clock)? Choose **4** in the UniNotifier menu: it repeats only the steps still missing |
+| The app says it is not paired, or the link says it expired | choose **1** in the UniNotifier menu for a new code (10 minutes, once) |
 | No notifications from the app | iPhone: open the app from the Home Screen, not Safari. Then **Me → Settings → Phone notifications**; if the phone refused, allow UniNotifier in the phone's Settings → Notifications |
 | The app shows nothing new, or says the bot is not running | is `UniNotifier_BotListener` running? (`Get-ScheduledTask UniNotifier*`) — `data\logs\bot.log` says why it stopped |
 | *"running scripts is disabled on this system"* | start the script as shown: `powershell -ExecutionPolicy Bypass -File scripts\setup_tasks.ps1` |

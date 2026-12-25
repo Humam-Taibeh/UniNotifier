@@ -30,7 +30,7 @@ Decisions already taken — do not reopen them without the owner:
   owner uses; it must never change the owner's account language.
 - The bot speaks English; everything a student sees from the bot is English.
 - Campus days are Sunday to Wednesday (`reminders.CAMPUS_DAYS`) for the automatic check-in and the
-  lecture alerts. The timetable itself (the built schedule, the drawn picture, the course list) shows
+  lecture alerts, and Thursday only for a student with a class on campus on it (`reminders.campus_days`). The timetable itself (the built schedule, the drawn picture, the course list) shows
   every day the portal lists, a Saturday lab included.
 - The university's logo is not shipped with the project; a student's own `assets\logo.png` is used
   in the drawn timetable when it is there.

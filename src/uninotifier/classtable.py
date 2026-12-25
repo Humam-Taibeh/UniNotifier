@@ -26,10 +26,11 @@ Use    mode_at(start): the mode of the class that day and time, whatever its cou
        lecture is never two courses at once, so the day and the time are enough.
 Days   the table keeps every day the portal lists — a Saturday lab is part of your week and
        is shown in the timetable. mode_at(), which decides the check-in, counts the university
-       days only (reminders.CAMPUS_DAYS: Sunday to Wednesday): a student's courses are split
+       days only (reminders.campus_days: Sunday to Wednesday, and Thursday for a student with a
+       class in person on it): a student's courses are split
        over them — Sun + Tue, Mon + Wed, or all four, each course on two of them with its own
        mode on each (a blended course: in person one day, an activity the other, in either
-       order). Thursday to Saturday never count there.
+       order). Friday and Saturday never count there.
 Reads  every "(x)" in a row's time must be understood: a row with a code the bot does not
        know is not silently dropped — it is listed in the message and in data/class_table.json.
 """
@@ -42,7 +43,7 @@ from collections import Counter
 from datetime import datetime, timedelta
 
 from uninotifier import failsafe, fileio, notifier, paths, schedule
-from uninotifier.reminders import CAMPUS_DAYS
+from uninotifier.reminders import campus_days
 
 log = logging.getLogger("uninotifier")
 
@@ -140,8 +141,10 @@ def mode_at(start: datetime, now: float | None = None) -> str | None:
         return None
     day = schedule.DAY_KEYS[start.weekday()]
     best = None
-    for slot in load()["slots"]:
-        if slot.get("day") != day or day not in CAMPUS_DAYS:      # a table kept by an older version may hold a Saturday
+    slots = load()["slots"]
+    counted = campus_days({"thu": [slot for slot in slots if slot.get("day") == "thu"]})
+    for slot in slots:
+        if slot.get("day") != day or day not in counted:          # a table kept by an older version may hold a Saturday
             continue
         try:
             at = datetime.combine(start.date(), datetime.strptime(slot["start"], "%H:%M").time())
@@ -190,6 +193,16 @@ def read(unattended: bool = False) -> tuple[list[dict], list[dict]]:
     return slots_from_rows(rows), unreadable(rows)
 
 
+def keep(slots: list[dict], unclear: list[dict], now: float | None = None) -> None:
+    """Keep a table just read, and build the schedule from it."""
+    now = time.time() if now is None else now
+    fileio.write_json_atomic(CACHE_FILE, {**load(), "tried": now, "read": now, "slots": slots, "unreadable": unclear,
+                                          "term": table_term(slots)})
+    log.info("Timetable: read %d class day(s) from the portal%s", len(slots),
+             f", {len(unclear)} row(s) not understood" if unclear else "")
+    build_schedule()
+
+
 def refresh(now: float | None = None, unattended: bool = False) -> bool:
     """Read the portal and keep the table. True when a table was saved."""
     from uninotifier import maintenance, portal
@@ -214,11 +227,7 @@ def refresh(now: float | None = None, unattended: bool = False) -> bool:
                                f"{RETRY_AFTER // 3600} hours.", wait=False)
     else:
         if slots:
-            cache.update(read=now, slots=slots, unreadable=unclear, term=table_term(slots))
-            log.info("Timetable: read %d class day(s) from the portal%s", len(slots),
-                     f", {len(unclear)} row(s) not understood" if unclear else "")
-            fileio.write_json_atomic(CACHE_FILE, cache)
-            build_schedule()
+            keep(slots, unclear, now)
             return True
         log.warning("Timetable: the portal's home page showed no timetable")
     fileio.write_json_atomic(CACHE_FILE, cache)
@@ -291,17 +300,22 @@ def update(lock=None, now: float | None = None, force: bool = False) -> bool:
         before = load()
         if not refresh(now, unattended=not force):
             return False
-        after = load()
-        if (after["slots"], after.get("unreadable")) != (before.get("slots"), before.get("unreadable")):
-            told = summary(after["slots"], first=not before.get("slots"), unclear=after.get("unreadable"),
-                           check_in=checks_in())
-            if notifier.send_message(told, drawn_picture):
-                from uninotifier import feed
-                feed.record("other", told)              # told on the phone now
+        announce(before)
         return True
     finally:
         if lock is not None:
             lock.release()
+
+
+def announce(before: dict) -> None:
+    """Tell what the table kept now says, when it is new or changed from `before`."""
+    after = load()
+    if (after.get("slots"), after.get("unreadable")) != (before.get("slots"), before.get("unreadable")):
+        told = summary(after["slots"], first=not before.get("slots"), unclear=after.get("unreadable"),
+                       check_in=checks_in())
+        if notifier.send_message(told, drawn_picture):
+            from uninotifier import feed
+            feed.record("other", told)                  # told on the phone now
 
 
 def loop(lock=None) -> None:
