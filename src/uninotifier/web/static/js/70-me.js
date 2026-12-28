@@ -301,6 +301,7 @@ const TITLES_AR = {
   "New Moodle Notification": "إشعار جديد على Moodle",
   "Submission Received": "وصل تسليمك", "Instructor Feedback": "ملاحظة من المدرّس",
   "New on Moodle": "جديد على Moodle", "Changed on Moodle": "تعديل على Moodle",
+  "Time Changed": "تغيّر الموعد", "Times Changed": "تغيّرت المواعيد",
   "Reminder": "تذكير", "Reminder — 1 hour to go": "تذكير — باقي ساعة",
   "Checked In — Attendance Recorded": "انسجل حضورك", "Class Ended — Cambridge One": "خلصت الحصة — Cambridge One",
   "Overdue — still accepted": "متأخر — لسا بيقبل", "Midterm Watch": "مراقبة الميد", "Registration": "التسجيل",

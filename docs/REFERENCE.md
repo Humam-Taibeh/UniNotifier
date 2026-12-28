@@ -1710,6 +1710,16 @@ itself. It leaves the list when it is handed in — or when it can no longer be:
 
 A quiz whose closing time has passed leaves the list.
 
+**A moved time.** Moodle sends nothing when an instructor moves a quiz or a due date, so the check compares the
+dates each activity's own page shows (the page it already reads for the submission or the attempt: no extra
+request) with what it showed before (`monitor/times.py`, kept under `times`) and sends `⏰ Time Changed`: the new
+times and what they were. A time added where there was none is told too, as is an opening time taken away, a date
+pulled back into the past, and closed work that is extended; more than three changes in one check are
+one message. Nothing is told the first time an activity is seen, for work already handed in or attempted, or when
+both the old and the new time are past. A change not delivered stays owed (`time_changes`). Once told, the 24 h /
+1 h reminders count to the new time. Not covered: a closing or due date the instructor removes altogether (or the only
+date it had), and a time moved on a quiz that had already closed and is missing from Moodle's calendar.
+
 **Hidden by the instructor.** An assignment or quiz hidden after it was published stays in Moodle's
 calendar but leaves the course page. Asked for by its own address, it then leads back to the course (or
 answers that it does not exist): it is no task and gets no reminder, and it is one again the moment it is

@@ -182,6 +182,31 @@ def _fields(item: dict, deadline: dict | None = None, status: str | None = None)
     return lines
 
 
+_TIME_LABELS = (("opens", "Opens"), ("closes", "Closes"), ("due", "Due Date"))
+
+
+def build_time_change_message(changes: list[dict]) -> str:
+    """Quizzes and assignments whose times the instructor moved (monitor/times.py): the new times, and under each
+    one that moved, what it was."""
+    now = time.time()
+    lines = ["⏰ *Time Changed*" if len(changes) == 1 else "⏰ *Times Changed*"]
+    for change in changes:
+        lines += ["", f'📌 *{escape_md(change["name"])}*', f'📘 {escape_md(clean_course_name(change["course"]))}']
+        for field, label in _TIME_LABELS:
+            at, moved = change["now"].get(field), field in change["was"]
+            if moved and not at:                        # the opening time was taken away
+                lines += [f"🕐 *{label}:* open now", f"↩️ was {format_timestamp(change['was'][field])}"]
+                continue
+            if not at or not (moved or at > now):       # "Opened last week" says nothing
+                continue
+            passed = " · ⚠️ already passed" if field != "opens" and at <= now else ""
+            lines.append(f"🕐 *{label}:* {format_timestamp(at)}{passed}")
+            if moved:
+                was = change["was"][field]
+                lines.append(f"↩️ was {format_timestamp(was)}" if was else "↩️ was not set")
+    return "\n".join(lines)
+
+
 def build_assignment_notice(deadline: dict, kind: str) -> str:
     """An assignment that closed ("closed") or was taken out of the course ("removed") before it was handed in."""
     head, tail = {

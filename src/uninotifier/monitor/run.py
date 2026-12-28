@@ -23,7 +23,7 @@ from uninotifier import moodle
 from uninotifier import notifier
 from uninotifier import signin_guard
 from uninotifier import watchdog
-from uninotifier.monitor import alerts, config, notify, scan, state, timed
+from uninotifier.monitor import alerts, config, notify, scan, state, timed, times
 from uninotifier.notifier import escape_md
 from uninotifier.zuj_auth import InvalidCredentialsError, LoginError, MFARequiredError
 
@@ -242,6 +242,8 @@ def run(announce: bool = False) -> None:
             forums[iid] = sorted(known, key=int)
     state.SUMMARY.update(new_posts=sum(len(p) for p in result["posts"].values()),
                    edited=len(result["edits"]))
+
+    times.tell(saved, on_sent=lambda: state.save_data(saved))     # a quiz or a due date the instructor moved
 
     for change in result["link_changes"]:
         notify.notify_lecture_link(change)

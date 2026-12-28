@@ -34,6 +34,8 @@ All notable changes to this project are documented here. The format follows
   section it adds can be had.
 
 ### Fixed
+- A quiz or due date the instructor moves is now told (**Time Changed**, with what it was), and its reminders
+  count to the new time. Before, the new time was taken silently and no reminder came for it.
 - An assignment that is not open yet says when it opens, in Tasks and in its message.
 - Moodle notifications are a few lines: no breadcrumbs, addresses or settings link, and Moodle's own notice of a
   new item is not told again when the check has told it.
