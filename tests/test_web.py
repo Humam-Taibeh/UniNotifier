@@ -1766,7 +1766,8 @@ def test_the_arabic_app_says_updates_and_terms_in_arabic():
     arabic = dict(re.findall(r'"([^"]+)": "([^"]+)"', table))
     headings = {re.sub(r"^[^\w]+", "", h).strip("*") for h in media.NEW_ITEM_HEADINGS.values()}
     headings |= {"New Content", "Content Updated", "Grade Posted", "Marks Detected", "New Forum Reply",
-                 "New Forum Topic", "New Moodle Message", "New Moodle Notification", "Reminder"}
+                 "New Forum Topic", "New Moodle Message", "New Moodle Notification", "Reminder",
+                 "Submission Received", "Instructor Feedback", "New on Moodle", "Changed on Moodle"}
     assert headings <= set(arabic), headings - set(arabic)
     assert all(re.search("[\u0600-\u06ff]", v) for v in arabic.values()), "each title is Arabic"
     assert "function feedTitle(" in script and "rowText(e.title" not in script and "remindSheet(e.title)" not in script

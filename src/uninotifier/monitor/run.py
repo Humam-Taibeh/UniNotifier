@@ -30,6 +30,19 @@ from uninotifier.zuj_auth import InvalidCredentialsError, LoginError, MFARequire
 log = logging.getLogger("uninotifier")
 
 
+def same_named(items: dict) -> list[list[tuple[str, dict]]]:
+    """New items as the messages that tell them: pages of one course, section and name go
+    together — one instructor splits a unit into seven pages of one name, and seven equal messages help nobody.
+    Anything with a file, and any work of yours, is told by itself."""
+    groups: dict = {}
+    for iid, item in items.items():
+        key = iid
+        if item["type"] == "page" and (item.get("done") or not item.get("manual")):
+            key = (item.get("course_id") or item.get("course"), item["type"], item.get("section"), item["name"])
+        groups.setdefault(key, []).append((iid, item))
+    return list(groups.values())
+
+
 def run(announce: bool = False) -> None:
     """One check. `announce` (monitor.py --announce) makes a first run with an
     empty state report everything it finds, instead of saving it silently as
@@ -149,18 +162,22 @@ def run(announce: bool = False) -> None:
             else:
                 undelivered_courses.add(cid)
                 failed[f"course:{cid}"] = f"New course: {media.clean_course_name(course['name'])}"
-        for iid, item in new_content.items():
+        for same in same_named(new_content):
+            iid, item = same[0]
             if media.silent_container(item):               # an empty forum: its posts are reported below
                 saved["content"][iid] = state.public(item)
                 state.save_data(saved)
                 continue
             deadline = deadlines.get(f'{item["type"]}-{moodle.extract_cmid(item["url"])}')
             submitted = submissions.get(f'assign-{moodle.extract_cmid(item["url"])}')
-            if notify.notify_new_item(item, deadline, artifacts.get(iid, {}), submitted):
-                saved["content"][iid] = state.public(item)
+            # several pages of one name are one message; Open goes to the course, where all of them are
+            told = item if len(same) == 1 else {**item, "_copies": len(same),
+                                                "url": moodle.course_url(item.get("course_id") or "")}
+            if notify.notify_new_item(told, deadline, artifacts.get(iid, {}), submitted):
+                saved["content"].update({key: state.public(one) for key, one in same})
                 state.save_data(saved)
             else:
-                undelivered_content.add(iid)
+                undelivered_content.update(key for key, _ in same)
                 failed[f"item:{iid}"] = f"{item['name']} — {media.clean_course_name(item['course'])}"
         if not new_courses and not new_content:
             log.info("No new content.")

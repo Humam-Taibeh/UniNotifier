@@ -24,7 +24,7 @@ function plusButton() {
 function taskRow(task, now) {
   const seconds = task.due ? task.due - now : null;
   const urgent = task.late || (seconds !== null && seconds < 24 * 3600);
-  const end = task.late ? t("overdue") : seconds !== null ? fmtLeft(seconds) : task.opens ? t("opens", { x: fmtSpan(task.opens - now) }) : "";
+  const end = task.late ? t("overdue") : task.opens > now ? t("opens", { x: fmtSpan(task.opens - now) }) : seconds !== null ? fmtLeft(seconds) : "";
   return row({ href: safeUrl(task.url) },
     h("span", { class: "tile" + (urgent ? " amber" : "") }, icon(task.kind === "quiz" ? "clock" : "task", 18)),
     rowText(task.name, inLang(task.course, task.course_ar)),

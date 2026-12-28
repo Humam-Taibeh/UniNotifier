@@ -26,8 +26,11 @@ def test_media():
     item = {"name": "Lecture_1", "course": "Big Data", "url": "https://x/mod/url/view.php?id=1", "type": "url"}
     assert "🎥" in media.build_link_message(item, "https://youtu.be/abc")
     assert "Unclassified Item" in media.build_unclassified_message(item)
-    assert "*Type:* Video / Lecture Recording" in media.build_link_message(item, "https://youtu.be/abc")
-    assert "*Type:* Assignment" in media.build_item_message({**item, "type": "assign"}, None)
+    for message in (media.build_link_message(item, "https://youtu.be/abc"),
+                    media.build_item_message({**item, "type": "assign"}, None)):
+        assert "*Type:*" not in message and "*Title:*" not in message, "the heading says the kind: no field names"
+        assert "📌 *Lecture\\_1*\n📘 Big Data" in message, message
+    assert "📖 Book" in media.build_item_message({**item, "type": "book"}, None), "a generic heading keeps the kind"
     assert "File Updated" in media.build_update_message({**item, "type": "resource"}, 1.0, 2.0)
     upd = media.build_update_message({**item, "type": "resource"}, 1_700_000_000, 1_700_000_000 + 3 * 86400 + 4 * 3600,
                                      old_name="Chapter 1.pdf", new_name="Chapter 1 (updated 2026-10-12).pdf",
@@ -52,7 +55,7 @@ def test_ui():
         msg = media.build_item_message({**base, "type": kind}, None)
         assert head in msg and "New Content" not in msg, msg
         assert "تم رصد عنصر جديد" not in msg, msg          # the duplicated footer is gone
-        assert "*Course:* Big Data\n" in msg and "20261" not in msg and "AllSec" not in msg, msg
+        assert "📘 Big Data" in msg and "20261" not in msg and "AllSec" not in msg, msg
     assert "New Video" in media.build_link_message(base, "https://youtu.be/abc")
     assert "*Course:* Arabic Communication Skills" in media.course_line("20261-الاتصال والتواصل باللغة العربية-ش31-3-ك")
     assert media.clean_course_name("20261-Linear Algebra (1)-AllSec-3-F") == "Linear Algebra (1)"
@@ -61,7 +64,7 @@ def test_ui():
     for message in (media.build_item_message({**base, "type": "assign"}, due),
                     media.build_item_message({**base, "type": "assign"}, {**due, "submitted": True}),
                     media.build_item_message({**base, "type": "assign"}, None, status=media.STATUS_SUBMITTED)):
-        assert "Status" not in message and "Detected" not in message and "*Course:*" in message
+        assert "Status" not in message and "Detected" not in message and "📘 Big Data" in message
 
 
 def test_messages_stay_short():

@@ -1055,7 +1055,7 @@ def test_notifications_do_not_say_when_they_were_detected_or_their_status():
                  media.build_item_message(item, None), media.build_content_update_message(item),
                  media.build_unclassified_message(item), media.build_grade_message(item, "9/10")):
         assert "Detected" not in text and "Status" not in text and not text.endswith("\n"), text
-    assert "*Course:*" in media.build_item_message(item, deadline) and "Opens" in media.build_item_message(item, deadline)
+    assert "📘 Zeta Studies" in media.build_item_message(item, deadline) and "Opens" in media.build_item_message(item, deadline)
 
 
 def test_an_exam_reminder_is_one_reminder_that_tells_three_times():
@@ -1256,3 +1256,50 @@ def test_the_index_check_never_lists_what_is_closed_to_you_and_never_hides_what_
     assert sorted(content) == ["9-4", "9-5", "9-6", "9-7"], sorted(content)
     assert moodle.activity_state(http, "https://x/mod/assign/view.php?id=1") == "restricted"
     assert "drop_closed(http, content, " in inspect.getsource(scan.run_scan), "the scheduled check uses it"
+
+
+def test_an_assignment_that_is_not_open_yet_says_when_it_opens():
+    """An assignment with an opening time still ahead is listed (it is the student's), but says when it opens: in
+    Tasks and in its "New Assignment" message. Once that time has passed it is an ordinary task."""
+    from uninotifier import tasks
+    from uninotifier.monitor import scan, state
+    url = "https://x/mod/assign/view.php?id=31"
+    page = ('<div data-region="activity-dates"><div><span>Opens:</span> Monday, 28 December 2037, 7:00 PM</div></div>'
+            '<div class="submissionstatustable">Submission status No submissions have been made yet</div>')
+    opens = datetime(2037, 12, 28, 19, 0).timestamp()
+    item = {"name": "Homework 3", "type": "assign", "course": "20261-Zeta Studies-AllSec-3", "url": url, "cmid": "31"}
+    keep = moodle.fetch_html
+    moodle.fetch_html = lambda http, u: page
+    try:
+        content, saved = {"9-31": dict(item)}, {"content": {}}
+        assert scan.check_submissions(None, content, {}, saved) == {"assign-31": False}
+        assert saved["opens"] == {"assign-31": opens} and content["9-31"]["_opens"] == opens
+        assert "🕐 *Opens:*" in media.build_item_message(content["9-31"], None)
+        held = {"content": {"9-31": item}, "undated": saved["undated"], "opens": saved["opens"]}
+        assert tasks.open_tasks(held, opens - 3600)[0]["opens"] == opens
+        assert tasks.open_tasks(held, opens + 1)[0]["opens"] is None, "open now: an ordinary task"
+        due = {"assign-31": {"type": "assign", "name": "Homework 3", "url": url, "timestamp": opens + 86400}}
+        dated = tasks.open_tasks({"deadlines": due, "opens": saved["opens"]}, opens - 60)[0]
+        assert (dated["opens"], dated["due"]) == (opens, opens + 86400)
+        # the instructor takes the opening time away: forgotten
+        page = '<div class="submissionstatustable">Submission status No submissions have been made yet</div>'
+        scan.check_submissions(None, {"9-31": dict(item)}, {}, saved)
+        assert saved["opens"] == {}
+    finally:
+        moodle.fetch_html = keep
+    assert "opens" in state.STATE_KEYS
+
+
+def test_pages_of_one_name_are_told_as_one():
+    """One instructor splits a unit into seven pages of one name: one message with their number, not seven equal
+    ones. Files and work of the student's own are told one by one."""
+    from uninotifier.monitor import run
+    page = {"name": "Unit 12", "type": "page", "section": "Unit 12", "course_id": "7", "manual": True, "done": True}
+    items = {f"7-{n}": dict(page) for n in range(7)}
+    items.update({"7-20": {**page, "type": "resource"}, "7-21": {**page, "type": "resource"},
+                  "7-30": {**page, "type": "assign", "done": False}, "7-31": {**page, "type": "assign", "done": False},
+                  "7-40": {**page, "done": False}, "7-50": {**page, "name": "Unit 13"}})
+    groups = run.same_named(items)
+    assert [len(g) for g in groups] == [7, 1, 1, 1, 1, 1, 1], "only the read-and-done pages of one name go together"
+    message = media.build_item_message({**page, "course": "Big Data", "_copies": 7}, None)
+    assert "📌 *Unit 12* (7)" in message and message.count("Unit 12") == 1, message

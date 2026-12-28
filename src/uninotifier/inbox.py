@@ -9,7 +9,11 @@ you in the app (and on your phone) — the phone's Moodle app does not always te
                 request), so several messages sent between two looks all arrive.
   what is told  every message someone else wrote (your own replies are not news), and every notification
                 except a forum post's (the scheduled check tells each post) and a due-date reminder
-                (the bot's own reminders tell those).
+                (the bot's own reminders tell those). "Something is new in the course" is the check's to
+                tell: it is dropped once the check knows the item, and told only when the check has not
+                within WAIT_FOR_CHECK seconds, so nothing is lost.
+  how it reads  a notification is told in a few lines: what it is about, and the file, the person or the
+                date that matters; Moodle's breadcrumbs, addresses and settings links are left out.
   what it is not  an action on Moodle: reading never marks anything as read, nothing is ever sent there.
 
 The first look only remembers what is there (no flood of old messages), and a message older than that look is
@@ -19,7 +23,7 @@ not remembered, so the next look tries it again. Needs the Moodle user id (read 
 that carries the session key); without it the watch waits.
 
 State: data/inbox_watch.json — {"started": when, "conversations": {conversation id: newest message id told},
-"notification": newest notification id told}.
+"notification": newest notification id told, "waiting": [new-item notifications the check has not told yet]}.
 """
 
 import json
@@ -29,6 +33,8 @@ import time
 from datetime import datetime
 
 import requests
+from lxml import etree
+from lxml import html as lxml_html
 
 from uninotifier import fileio, moodle, paths, richtext
 from uninotifier.notifier import escape_md
@@ -37,6 +43,7 @@ from uninotifier.zuj_auth import BASE_URL
 log = logging.getLogger("uninotifier")
 
 STATE_FILE = paths.DATA / "inbox_watch.json"
+CHECKED_FILE = paths.DATA / "saved_items.json"      # the scheduled check's state: read only
 CONVERSATIONS = 20                 # conversations read per look (newest first)
 NOTIFICATIONS = 20                 # notifications read per look (newest first)
 MESSAGES_PER_CONVERSATION = 10     # at most this many new messages of one conversation are told at once
@@ -179,15 +186,123 @@ def message_url(item: dict) -> str:
     return f"{BASE_URL}/message/index.php?convid={item['conversation']}"
 
 
-def notification_text(item: dict) -> str:
-    subject = str(item.get("subject") or item.get("shortenedsubject") or "Moodle notification").strip()
-    body = _plain(item.get("fullmessagehtml")) or _cut(str(item.get("smallmessage") or item.get("fullmessage") or ""))
-    lines = ["🔔 *New Moodle Notification*", "", f"📌 *{escape_md(subject)}*"]
-    if _when(_id(item.get("timecreated"))):
-        lines.append(f"🕒 *Sent:* {escape_md(_when(_id(item.get('timecreated'))))}")
-    if body and body != subject:
-        lines += ["", escape_md(body)]
-    return "\n".join(lines)
+RECEIPT = "Assignment submission confirmation - "
+FEEDBACK_RE = re.compile(r"(.+?) has given feedback for assignment (.+)", re.S)
+COURSE_UPDATES = {"new content": "🆕 *New on Moodle*", "content change": "✏️ *Changed on Moodle*"}
+DATE_LINE_RE = re.compile(r"(?:Opens|Closes|Due):\s.+")
+FILE_LINE_RE = re.compile(r"^\s*(?:•|\*)\s*(.+?\.\w{1,5}\b.*)$", re.M)
+WAIT_FOR_CHECK = 600      # seconds the check has to tell a new item before Moodle's own notice of it is told
+OLD = 3600                # a notification told this long after Moodle sent it says when that was
+
+
+def _subject(item: dict) -> str:
+    return str(item.get("subject") or item.get("shortenedsubject") or "Moodle notification").strip()
+
+
+def _page(item: dict):
+    """The notification's HTML as a tree; None when there is none or it cannot be read."""
+    try:
+        return lxml_html.fragment_fromstring(str(item.get("fullmessagehtml") or ""), create_parent="div")
+    except (ValueError, TypeError, etree.ParserError):
+        return None
+
+
+def _course_update(item: dict) -> str | None:
+    """"new content" / "content change" for Moodle's notice that something in a course is new or edited."""
+    if item.get("eventtype") != "coursecontentupdated":
+        return None
+    return next((kind for kind in COURSE_UPDATES if _subject(item).endswith(kind)), None)
+
+
+def _words(item: dict) -> str:
+    """A notification's own text without Moodle's furniture: its links read as their words, and the breadcrumb
+    trail, the rule lines and the link to the notification settings are gone. An address outside Moodle stays.
+    With no HTML, or none with words in it, the plain text it carries."""
+    plain = str(item.get("smallmessage") or item.get("fullmessage") or "")
+    page = _page(item)
+    text = ""
+    if page is not None:
+        for link in page.xpath(".//a[@href]"):
+            if "notificationpreferences" in link.get("href"):
+                link.text = ""
+                link.drop_tree()
+            elif link.get("href").startswith(BASE_URL + "/"):
+                link.drop_tag()
+        text = _plain(lxml_html.tostring(page, encoding="unicode"))
+    text = text if text.strip() else plain
+    moodle_address = re.escape(BASE_URL)
+    text = re.sub(rf" ?\({moodle_address}[^\s)]*\)|{moodle_address}\S*", "", text)     # written out, not linked
+    kept = [line.strip() for line in text.splitlines() if line.strip().strip("-=_ ")]
+    steps = 0
+    while steps < len(kept) and kept[steps].endswith("->"):
+        steps += 1
+    if steps >= 2:                                  # "course -> Assignment -> name", on top
+        kept = kept[steps + 1:]
+    return _cut("\n".join(kept))
+
+
+def _short(item: dict) -> tuple[str, list[str]] | None:
+    """(heading, lines) for the notifications that say one thing; None for any other, told in its own words."""
+    subject = _subject(item)
+    if subject.startswith(RECEIPT):
+        files = FILE_LINE_RE.findall(_words(item))
+        return "✅ *Submission Received*", [f"📌 *{escape_md(subject[len(RECEIPT):])}*",
+                                           *(f"📎 {escape_md(name)}" for name in files[:5]),
+                                           *([f"… and {len(files) - 5} more"] if len(files) > 5 else [])]
+    feedback = FEEDBACK_RE.fullmatch(subject)
+    if feedback:
+        return "📝 *Instructor Feedback*", [f"📌 *{escape_md(feedback.group(2))}*", f"👤 {escape_md(feedback.group(1))}"]
+    update, page = _course_update(item), _page(item)
+    if update is None or page is None:
+        return None
+    links = {("course" if "/course/view.php" in a.get("href") else "activity" if "/mod/" in a.get("href") else ""):
+             a.text_content().strip() for a in page.xpath(".//a[@href]")}
+    if not links.get("activity"):
+        return None
+    lines = [f"📌 *{escape_md(links['activity'])}*"]
+    if links.get("course"):
+        from uninotifier import media
+        lines.append(f"📘 {escape_md(media.clean_course_name(links['course']))}")
+    for block in page.xpath(".//div"):
+        said = " ".join(block.text_content().split())
+        if DATE_LINE_RE.fullmatch(said):
+            lines.append(f"🕐 {escape_md(said)}")
+    return COURSE_UPDATES[update], lines
+
+
+def notification_text(item: dict, now: float | None = None) -> str:
+    short = _short(item)
+    if short is None:
+        subject, body = _subject(item), _words(item)
+        short = "🔔 *New Moodle Notification*", [f"📌 *{escape_md(subject)}*",
+                                                *([escape_md(body)] if body and body != subject else [])]
+    head, lines = short
+    sent = _id(item.get("timecreated"))
+    if _when(sent) and (time.time() if now is None else now) - sent > OLD:
+        lines.append(f"🕒 *Sent:* {escape_md(_when(sent))}")
+    return "\n".join([head, "", *lines])
+
+
+def check_key(item: dict) -> str | None:
+    """"courseid-cmid", as the scheduled check names an item, for Moodle's notice of a new one; else None."""
+    if _course_update(item) != "new content":
+        return None
+    try:
+        course = _id(json.loads(item.get("customdata") or "{}").get("courseid"))
+    except (ValueError, TypeError, AttributeError):
+        return None
+    cmid = re.search(r"/mod/\w+/view\.php\?id=(\d+)", str(item.get("contexturl") or ""))
+    return f"{course}-{cmid.group(1)}" if course and cmid else None
+
+
+def known_to_check() -> set[str]:
+    """The items the scheduled check has told (or recorded on its first run); empty when that cannot be read,
+    and then Moodle's own notice is told after its wait."""
+    try:
+        saved = fileio.read_json_cached(CHECKED_FILE)
+        return set(saved.get("announced") or {}) | set(saved.get("content") or {})
+    except (OSError, ValueError, AttributeError, TypeError):
+        return set()
 
 
 def notification_url(item: dict) -> str:
@@ -234,9 +349,10 @@ def handle(http, sesskey: str, me: int, answers: list, send=_send, now: float | 
     if conversations is None and notifications is None:
         return 0                                     # both refused (an older Moodle, an ended session): nothing learnt
     state = load()
+    looked = time.time() if now is None else now
     first = not state.get("started")
     if first:
-        state["started"] = time.time() if now is None else now
+        state["started"] = looked
     started = _id(state.get("started"))
     sent, down = 0, False
     if conversations is not None:
@@ -283,12 +399,27 @@ def handle(http, sesskey: str, me: int, answers: list, send=_send, now: float | 
                 if skipped(item) or _id(item.get("timecreated")) < started:
                     state["notification"] = _id(item.get("id"))
                     continue
+                key = check_key(item)
+                if key:                              # the check's to tell: kept aside until it has, or cannot
+                    state.setdefault("waiting", []).append(
+                        {"key": key, "since": looked, "text": notification_text(item), "url": notification_url(item)})
+                    state["notification"] = _id(item.get("id"))
+                    continue
                 if down or not send(notification_text(item), notification_url(item)):
                     down = True
                     break                            # told again (with the ones after it) next look
                 sent += 1
                 state["notification"] = _id(item.get("id"))
                 save(state)
+    if state.get("waiting"):
+        told = known_to_check()                          # what the check has said needs no saying again
+        state["waiting"] = [w for w in state["waiting"] if isinstance(w, dict) and w.get("key") not in told]
+        for one in list(state["waiting"]):
+            if down or looked - _id(one.get("since")) < WAIT_FOR_CHECK or not send(one.get("text"), one.get("url")):
+                continue
+            sent += 1
+            state["waiting"].remove(one)
+            save(state)
     if first:
         log.info("Moodle inbox watch: on (%d conversation(s) known)", len(state["conversations"]))
     elif sent:

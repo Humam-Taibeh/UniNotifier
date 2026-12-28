@@ -139,9 +139,7 @@ def notify_new_item(item: dict, deadline: dict | None, artifact: dict,
     saved_path = Path(artifact["path"]) if artifact.get("path") else None
     # the same file under a second Moodle item: it was already told, say where it is
     duplicate = bool(artifact.get("duplicate"))
-    where = archive.destination(saved_path) if saved_path else None
     notes = ["📎 Same file as an item already told." if duplicate else "",
-             f"📂 *Saved to:* {where}" if where else "",
              marks_note(saved_path, item, grade) if kind == "file" else "",
              midterm_note(item.get("course", ""), [saved_path.name if saved_path else "", item.get("name", "")], grade) if kind == "file" else ""]
     header = media.build_item_message(item, deadline, "\n".join(n for n in notes if n), grade, status)

@@ -180,6 +180,12 @@ def check_submissions(http, content: dict, deadlines: dict, saved: dict) -> dict
         if error or status is None:
             continue
         submissions[key] = status
+        if item["type"] == "assign" and item["url"] in moodle.ASSIGN_OPENS:
+            opens = moodle.ASSIGN_OPENS.pop(item["url"])
+            if opens and opens > now:            # not open yet: Tasks and the message say when it does
+                saved.setdefault("opens", {})[key] = item["_opens"] = opens
+            else:
+                saved.setdefault("opens", {}).pop(key, None)
         if key in deadlines:
             deadlines[key]["submitted"] = status
         else:

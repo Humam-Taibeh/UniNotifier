@@ -34,6 +34,12 @@ All notable changes to this project are documented here. The format follows
   section it adds can be had.
 
 ### Fixed
+- An assignment that is not open yet says when it opens, in Tasks and in its message.
+- Moodle notifications are a few lines: no breadcrumbs, addresses or settings link, and Moodle's own notice of a
+  new item is not told again when the check has told it.
+- Messages about new items dropped the field names, the kind the heading already says, the folder line and the
+  "marked as done" line.
+- Several pages of one name (one unit split into pages) are one message, not one each.
 - Thursday counts as a campus day for a student with a class on campus on it, and a blended course's day counts for
   the "next campus day" reminder.
 - Work closed to you (another group's assignment) is no longer listed for one run after each 6-hourly check.
