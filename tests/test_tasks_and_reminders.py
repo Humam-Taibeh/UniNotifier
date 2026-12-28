@@ -1303,3 +1303,316 @@ def test_pages_of_one_name_are_told_as_one():
     assert [len(g) for g in groups] == [7, 1, 1, 1, 1, 1, 1], "only the read-and-done pages of one name go together"
     message = media.build_item_message({**page, "course": "Big Data", "_copies": 7}, None)
     assert "📌 *Unit 12* (7)" in message and message.count("Unit 12") == 1, message
+
+
+def _dated_page(**dates) -> str:
+    """An activity page as Moodle prints it: its dates block, then an assignment's status or a quiz's facts."""
+    labels = {"opens": "Opens", "closes": "Closes", "due": "Due"}
+    block = "".join(f"<div><strong>{labels[k]}:</strong> {datetime.fromtimestamp(at):%A, %d %B %Y, %I:%M %p}</div>"
+                    for k, at in dates.items() if k != "quiz")
+    body = ('<div role="main"><div class="quizinfo">Attempts allowed: 1</div></div>' if "quiz" in dates else
+            '<div class="submissionstatustable">Submission status No submissions have been made yet</div>')
+    return f'<div data-region="activity-dates">{block}</div>{body}'
+
+
+def _watched(pages: dict):
+    """(content, a look) for invented activities whose pages are `pages`: {cmid: (type, page)}."""
+    from uninotifier.monitor import scan
+    content = {f"9-{cmid}": {"name": f"Task {cmid}", "type": kind, "course": "20261-Zeta Studies-AllSec-3", "cmid": cmid,
+                             "url": f"https://x/mod/{kind}/view.php?id={cmid}"} for cmid, (kind, _) in pages.items()}
+
+    def look(deadlines, saved):
+        keep = moodle.fetch_html
+        moodle.fetch_html = lambda http, url: pages[url.rsplit("=", 1)[1]][1]
+        try:
+            return scan.check_submissions(None, content, deadlines, saved)
+        finally:
+            moodle.fetch_html = keep
+    return content, look
+
+
+def test_a_time_the_instructor_moves_is_told_once_and_the_reminders_follow_it():
+    """An instructor moves a quiz or a due date: Moodle sends nothing, so the check compares what each page shows with
+    what it showed before, tells it once (again only if it could not be told), and the reminders count to the new time."""
+    from uninotifier.monitor import times
+    opens, closes, due = (datetime(2037, 3, 10, 9, 40).timestamp(), datetime(2037, 3, 10, 14, 50).timestamp(),
+                          datetime(2037, 3, 20, 23, 59).timestamp())
+    pages = {"1": ("quiz", _dated_page(opens=opens, closes=closes, quiz=True)), "2": ("assign", _dated_page(due=due))}
+    content, look = _watched(pages)
+    quiz = {"type": "quiz", "name": "Task 1", "url": content["9-1"]["url"], "opens": opens, "closes": closes,
+            "timestamp": opens, "event": "open", "reminded_24h": True, "reminded_1h": True}
+    homework = {"type": "assign", "name": "Task 2", "url": content["9-2"]["url"], "timestamp": due,
+                "reminded_24h": False, "reminded_1h": False}
+    deadlines, saved = {"quiz-1": quiz, "assign-2": homework}, {"content": dict(content)}
+    look(deadlines, saved)
+    assert saved["time_changes"] == {}, "what is there when first looked at is not a change"
+
+    # the quiz moves (the calendar still says the old time: the page wins)
+    later = opens + 3 * 86400
+    pages["1"] = ("quiz", _dated_page(opens=later, closes=later + 600, quiz=True))
+    look(deadlines, saved)
+    assert list(saved["time_changes"]) == ["quiz-1"], saved["time_changes"]
+    assert (quiz["opens"], quiz["closes"], quiz["timestamp"]) == (later, later + 600, later)
+
+    keep, sent, ok = notifier.send_message, [], [False]
+    notifier.send_message = lambda text, picture=None: sent.append(text) or ok[0]
+    try:
+        saved["deadlines"] = deadlines
+        times.tell(saved)
+        assert list(saved["time_changes"]) == ["quiz-1"], "not sent: still owed"
+        assert quiz["reminded_24h"] is True, "nothing is re-armed before you are told"
+        ok[0] = True
+        sent.clear()
+        times.tell(saved)
+        times.tell(saved)
+    finally:
+        notifier.send_message = keep
+    assert len(sent) == 1 and saved["time_changes"] == {}, sent
+    assert quiz["reminded_24h"] is False and quiz["reminded_1h"] is False, "the reminders are about the new time"
+    message = sent[0]
+    assert message.startswith("⏰ *Time Changed*") and "Task 1" in message and "Zeta Studies" in message, message
+    assert f"🕐 *Opens:* {notifier.format_timestamp(later)}" in message, message
+    assert f"was {notifier.format_timestamp(opens)}" in message and f"was {notifier.format_timestamp(closes)}" in message
+    look(deadlines, saved)
+    assert saved["time_changes"] == {}, "told once"
+
+    # a calendar that lags behind never makes it go back and forth
+    quiz.update(opens=opens, closes=closes, timestamp=opens)
+    look(deadlines, saved)
+    assert saved["time_changes"] == {} and quiz["timestamp"] == later
+
+    # moved and moved back before it was told: nothing happened
+    pages["2"] = ("assign", _dated_page(due=due + 86400))
+    look(deadlines, saved)
+    assert list(saved["time_changes"]) == ["assign-2"]
+    pages["2"] = ("assign", _dated_page(due=due))
+    look(deadlines, saved)
+    assert saved["time_changes"] == {} and homework["timestamp"] == due
+
+
+def test_a_moved_time_that_asks_nothing_of_you_is_not_told():
+    """Handed in, or wholly in the past: kept, not told. A date added to work that had none, and a closed assignment
+    that is extended, are told (and the extended one is open again)."""
+    from uninotifier.monitor import times
+    now = time.time()
+    day = 86400
+    due = datetime(2037, 3, 20, 23, 59).timestamp()
+    past = datetime(2020, 3, 20, 23, 59).timestamp()
+    pages = {"3": ("assign", _dated_page(due=due)), "4": ("assign", _dated_page(due=past)), "5": ("assign", _dated_page())}
+    content, look = _watched(pages)
+
+    def entry(cmid, at, **extra):
+        return {"type": "assign", "name": f"Task {cmid}", "url": content[f"9-{cmid}"]["url"], "timestamp": at, **extra}
+    deadlines = {"assign-3": entry("3", due), "assign-4": entry("4", past)}
+    saved = {"content": {}}                                    # new to the check: every one is read
+    look(deadlines, saved)
+    pages["3"] = ("assign", _dated_page(due=due + day).replace("No submissions have been made yet", "Submitted for grading"))
+    pages["4"] = ("assign", _dated_page(due=past + day))
+    look(deadlines, saved)
+    assert saved["time_changes"] == {}, saved["time_changes"]
+
+    pages["5"] = ("assign", _dated_page(due=due))              # no date before, one now
+    look(deadlines, saved)
+    assert list(saved["time_changes"]) == ["assign-5"] and saved["time_changes"]["assign-5"]["was"] == {"due": None}
+    message = media.build_time_change_message([saved["time_changes"]["assign-5"]])
+    assert f"🕐 *Due Date:* {notifier.format_timestamp(due)}" in message and "was not set" in message, message
+
+    closed = deadlines["assign-4"]                              # closed, then extended to next week
+    closed.update(timestamp=now + 7 * day, late_open=False, notice="told", reminded_24h=True, reminded_1h=True)
+    pages["4"] = ("assign", _dated_page(due=(now + 7 * day) // 60 * 60))
+    saved["time_changes"] = {}
+    # the run is tried again after a dropped connection: it starts from the deadlines as they were, and still re-arms
+    as_before = dict(closed)
+    look(deadlines, saved)
+    assert list(saved["time_changes"]) == ["assign-4"], saved["time_changes"]
+    again = {"assign-3": deadlines["assign-3"], "assign-4": as_before}
+    look(again, saved)
+    saved["deadlines"] = again
+    keep = notifier.send_message
+    notifier.send_message = lambda text, picture=None: True
+    try:
+        times.tell(saved)
+    finally:
+        notifier.send_message = keep
+    assert "late_open" not in as_before and "notice" not in as_before and as_before["reminded_24h"] is False
+
+
+def test_many_moved_times_are_one_message():
+    """An instructor who shifts a whole course does not send a message per task."""
+    from uninotifier.monitor import times
+    due = datetime(2037, 3, 20, 23, 59).timestamp()
+    change = {"type": "assign", "course": "20261-Zeta Studies-AllSec-3", "url": "https://x/a",
+              "was": {"due": due}, "now": {"due": due + 86400}}
+    saved = {"time_changes": {f"assign-{n}": dict(change, name=f"Task {n}") for n in range(5)}}
+    keep, sent = notifier.send_message, []
+    notifier.send_message = lambda text, picture=None: sent.append(text) or True
+    try:
+        times.tell(saved)
+    finally:
+        notifier.send_message = keep
+    assert len(sent) == 1 and saved["time_changes"] == {}, sent
+    assert sent[0].startswith("⏰ *Times Changed*") and all(f"Task {n}" in sent[0] for n in range(5)), sent[0]
+    assert _legacy_markdown_ok(sent[0]), sent[0]
+
+
+def test_the_scheduled_check_tells_a_moved_time():
+    """Through the whole run: the first one keeps the times silently, the next tells a moved one, the third nothing."""
+    monitor = _package("uninotifier.monitor")
+    due = datetime(2037, 3, 20, 23, 59).timestamp()
+    pages = {"6": ("assign", _dated_page(due=due))}
+    content, look = _watched(pages)
+    course = content["9-6"]["course"]
+
+    def fake_scan(saved, notify_new, mfa_handler=None):
+        deadlines = {k: dict(v) for k, v in saved["deadlines"].items()} or {
+            "assign-6": {"type": "assign", "name": "Task 6", "url": content["9-6"]["url"], "timestamp": due,
+                         "course": course, "reminded_24h": False, "reminded_1h": False}}
+        submissions = look(deadlines, saved)
+        return {"courses": {"9": {"name": course, "url": "https://x/c"}}, "content": {k: dict(v) for k, v in content.items()},
+                "deadlines": deadlines, "artifacts": {}, "submissions": submissions, "link_changes": [], "seconds": 1.0,
+                "browser_used": False, "updates": {}, "edits": {}, "grades": {}, "posts": {}, "forum_posts": {}}
+    sent = []
+    with tempfile.TemporaryDirectory() as tmp:
+        names = ("DATA_FILE", "USERNAME", "PASSWORD", "run_scan", "notify_new_item", "notify_new_course",
+                 "send_schedule_messages", "mfa_allowed")
+        keep = {k: getattr(monitor, k) for k in names}
+        send = notifier.send_message
+        monitor.DATA_FILE = Path(tmp) / "saved_items.json"
+        monitor.USERNAME = monitor.PASSWORD = "x"
+        monitor.send_schedule_messages = lambda saved: None
+        monitor.mfa_allowed = lambda saved: False
+        monitor.notify_new_course = monitor.notify_new_item = lambda *a, **k: True
+        monitor.run_scan = fake_scan
+        notifier.send_message = lambda text, picture=None: sent.append(text) or True
+        try:
+            monitor.run()
+            pages["6"] = ("assign", _dated_page(due=due - 86400))
+            monitor.run()
+            monitor.run()
+        finally:
+            notifier.send_message = send
+            for k, v in keep.items():
+                setattr(monitor, k, v)
+    told = [t for t in sent if "Time Changed" in t]
+    assert len(told) == 1 and notifier.format_timestamp(due - 86400) in told[0], sent
+
+
+def test_an_activity_page_gives_every_date_it_shows():
+    from lxml import html as lxml_html
+    page = ('<div data-region="activity-dates"><div><strong>Opened:</strong> Monday, 28 December 2037, 10:00 AM</div>'
+            '<div><strong>Closed:</strong> Monday, 28 December 2037, 10:10 AM</div>'
+            '<div><strong>Due:</strong> Tuesday, 29 December 2037, 11:59 PM</div></div>'
+            '<div>Opens: Monday, 1 January 2038, 8:00 AM (written by the instructor)</div>')
+    assert moodle.page_dates(lxml_html.fromstring(page)) == {
+        "opens": datetime(2037, 12, 28, 10, 0).timestamp(), "closes": datetime(2037, 12, 28, 10, 10).timestamp(),
+        "due": datetime(2037, 12, 29, 23, 59).timestamp()}
+    assert moodle.page_dates(lxml_html.fromstring("<div>Due: Tuesday, 29 December 2037, 11:59 PM</div>")) == {}, \
+        "only the page's own dates block: never a date the instructor typed"
+
+
+def test_a_moved_time_is_caught_at_the_edges():
+    """Closed work that is extended before it was ever looked at, a closing time pulled back into the past, and an
+    opening time taken away: each is told, and the entry follows."""
+    from uninotifier.monitor import times
+    now = time.time() // 60 * 60
+    day = 86400
+
+    def told(saved, deadlines):
+        saved["deadlines"], keep, sent = deadlines, notifier.send_message, []
+        notifier.send_message = lambda text, picture=None: sent.append(text) or True
+        try:
+            times.tell(saved)
+        finally:
+            notifier.send_message = keep
+        return sent
+
+    # closed and not handed in when this check first saw the course, then extended
+    pages = {"7": ("assign", _dated_page(due=now + 7 * day))}
+    content, look = _watched(pages)
+    closed = {"type": "assign", "name": "Task 7", "url": content["9-7"]["url"], "timestamp": now - day,
+              "late_open": False, "notice": "told", "reminded_24h": True, "reminded_1h": True}
+    saved = {"content": dict(content), "deadlines": {"assign-7": closed}}
+    moved = {"assign-7": dict(closed, timestamp=now + 7 * day)}                  # the calendar says the new date
+    look(moved, saved)
+    assert saved["time_changes"]["assign-7"]["was"] == {"due": now - day}, saved["time_changes"]
+    assert len(told(saved, moved)) == 1
+    assert moved["assign-7"]["reminded_24h"] is False and "late_open" not in moved["assign-7"]
+
+    # a closing time pulled back to an hour ago: the quiz is over, and you are told
+    pages = {"8": ("quiz", _dated_page(closes=now + 5 * day, quiz=True))}
+    content, look = _watched(pages)
+    quiz = {"type": "quiz", "name": "Task 8", "url": content["9-8"]["url"], "opens": None, "closes": now + 5 * day,
+            "timestamp": now + 5 * day, "event": "close", "reminded_24h": False, "reminded_1h": False}
+    saved = {"content": dict(content), "deadlines": {"quiz-8": dict(quiz)}}
+    look(saved["deadlines"] | {}, saved)
+    pages["8"] = ("quiz", _dated_page(closes=now - 3600, quiz=True))
+    moved = {"quiz-8": dict(quiz, closes=now - 3600, timestamp=now - 3600)}
+    look(moved, saved)
+    sent = told(saved, moved)
+    assert len(sent) == 1 and "already passed" in sent[0], sent
+
+    # the opening time is taken away: the quiz is open now, and the reminders count to its closing
+    opens, closes = now + 3 * day, now + 5 * day
+    pages = {"9": ("quiz", _dated_page(opens=opens, closes=closes, quiz=True))}
+    content, look = _watched(pages)
+    quiz = {"type": "quiz", "name": "Task 9", "url": content["9-9"]["url"], "opens": opens, "closes": closes,
+            "timestamp": opens, "event": "open", "reminded_24h": True, "reminded_1h": True}
+    deadlines = {"quiz-9": quiz}
+    saved = {"content": dict(content), "deadlines": {"quiz-9": dict(quiz)}}
+    look(deadlines, saved)
+    pages["9"] = ("quiz", _dated_page(closes=closes, quiz=True))
+    look(deadlines, saved)
+    assert (quiz["opens"], quiz["timestamp"], quiz["event"]) == (None, closes, "close"), quiz
+    sent = told(saved, deadlines)
+    assert len(sent) == 1 and f"🕐 *Opens:* open now{chr(10)}↩️ was {notifier.format_timestamp(opens)}" in sent[0], sent
+    assert quiz["reminded_24h"] is False and quiz["reminded_1h"] is False
+    look(deadlines, saved)
+    assert saved["time_changes"] == {}, "told once"
+    quiz.update(opens=opens, timestamp=opens, event="open")          # a calendar that still lists the old opening
+    look(deadlines, saved)
+    assert saved["time_changes"] == {} and (quiz["opens"], quiz["timestamp"]) == (None, closes), quiz
+
+
+def test_an_opening_taken_away_never_repeats_a_reminder_while_the_calendar_still_lists_it():
+    """The real run, over and over: the calendar (update_deadlines), the page, the change message, the reminders. A
+    calendar that goes on listing an opening the page no longer shows must not re-arm the reminders every time."""
+    from uninotifier.monitor import timed, times
+    now = time.time() // 60 * 60
+    opens, closes = now + 7200, now + 18000
+    pages = {"10": ("quiz", _dated_page(opens=opens, closes=closes, quiz=True))}
+    content, look = _watched(pages)
+
+    def event(kind, at):
+        return {"modulename": "quiz", "eventtype": kind, "timesort": at, "name": "Task 10",
+                "action": {"url": content["9-10"]["url"]}, "course": {"fullname": "c"}}
+    calendar = [event("close", closes), event("open", opens)]
+    saved, sent = {"content": dict(content), "deadlines": {}}, []
+
+    def run():
+        deadlines = moodle.update_deadlines(saved["deadlines"], calendar)
+        look(deadlines, saved)
+        saved["deadlines"] = deadlines
+        times.tell(saved)
+        timed.send_deadline_reminders(deadlines)
+        return deadlines["quiz-10"]
+    keep = notifier.send_message
+    notifier.send_message = lambda text, picture=None: sent.append(text) or True
+    try:
+        run()
+        sent.clear()
+        pages["10"] = ("quiz", _dated_page(closes=closes, quiz=True))
+        for _ in range(4):
+            quiz = run()
+        assert len(sent) == 1 and "Time Changed" in sent[0], sent
+        assert (quiz["opens"], quiz["timestamp"], quiz["event"]) == (None, closes, "close"), quiz
+
+        later = now + 10800                                  # an opening is set again, a new one
+        calendar[1] = event("open", later)
+        pages["10"] = ("quiz", _dated_page(opens=later, closes=closes, quiz=True))
+        sent.clear()
+        for _ in range(3):
+            quiz = run()
+        assert len(sent) == 1 and "Time Changed" in sent[0], sent
+        assert (quiz["opens"], quiz["timestamp"]) == (later, later), quiz
+    finally:
+        notifier.send_message = keep

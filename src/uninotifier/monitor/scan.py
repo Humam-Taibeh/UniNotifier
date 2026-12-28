@@ -24,7 +24,7 @@ from uninotifier import schedule
 from uninotifier import signin_guard
 from uninotifier import watchdog
 from uninotifier.httpctx import HttpContext
-from uninotifier.monitor import alerts, config, items, notify, state
+from uninotifier.monitor import alerts, config, items, notify, state, times
 from uninotifier.zuj_auth import InvalidCredentialsError, LoginError, MFARequiredError, back_on_portal, install_virtual_authenticator, is_authenticated, login_via_sso
 
 log = logging.getLogger("uninotifier")
@@ -163,25 +163,31 @@ def check_submissions(http, content: dict, deadlines: dict, saved: dict) -> dict
     now = time.time()
     readers = {"assign": moodle.fetch_submission_status, "quiz": moodle.fetch_quiz_attempted}
     wanted = []
+    previous = saved.get("deadlines") or {}                 # as the last run left them
     for item_id, item in content.items():
         if item["type"] not in readers:
             continue
         key = f'{item["type"]}-{moodle.extract_cmid(item["url"])}'
         if key in deadlines:
-            if _still_open(deadlines[key], now) or item_id not in saved["content"]:
+            # open by its dates, now or until this run: a date pulled back into the past is still read, and told
+            if (_still_open(deadlines[key], now) or (key in previous and _still_open(previous[key], now))
+                    or item_id not in saved["content"]):
                 wanted.append((key, item))
         elif not item.get("done"):
             wanted.append((key, item))
-    submissions = {}
+    submissions, pages = {}, {}
     undated = saved.setdefault("undated", {})
     for (key, item), status, error in pmap(lambda w: readers[w[1]["type"]](http, w[1]["url"]), wanted):
+        dates = moodle.PAGE_DATES.pop(item["url"], None)
         if isinstance(error, moodle.SessionExpiredError):
             raise error
         if error or status is None:
             continue
         submissions[key] = status
-        if item["type"] == "assign" and item["url"] in moodle.ASSIGN_OPENS:
-            opens = moodle.ASSIGN_OPENS.pop(item["url"])
+        if dates is not None:
+            pages[key] = (item, dates)
+        if item["type"] == "assign" and dates is not None:
+            opens = dates.get("opens")
             if opens and opens > now:            # not open yet: Tasks and the message say when it does
                 saved.setdefault("opens", {})[key] = item["_opens"] = opens
             else:
@@ -194,6 +200,7 @@ def check_submissions(http, content: dict, deadlines: dict, saved: dict) -> dict
         log.info("  %s %s: %s", "assignment" if item["type"] == "assign" else "quiz", item["name"], done[status])
     quiz_dates_from_pages([(k, i) for k, i in wanted if i["type"] == "quiz" and k not in deadlines],
                           http, deadlines, undated, submissions, now)
+    times.watch(saved, deadlines, pages, {key for key, done in submissions.items() if done})
     return submissions
 
 
@@ -202,10 +209,10 @@ def quiz_dates_from_pages(quizzes: list, http, deadlines: dict, undated: dict, s
     """A quiz the calendar does not list (yet — it can lag behind a quiz published a minute ago) is
     dated from what its own page says, so it is announced with its times and reminded like any
     other. The calendar's entry replaces this one on a later check; its reminder flags carry over."""
-    for (key, item), times, error in pmap(lambda q: moodle.fetch_quiz_times(http, q[1]["url"]), quizzes):
+    for (key, item), dated, error in pmap(lambda q: moodle.fetch_quiz_times(http, q[1]["url"]), quizzes):
         if isinstance(error, moodle.SessionExpiredError):
             raise error
-        opens, closes = times if error is None else (None, None)
+        opens, closes = dated if error is None else (None, None)
         if (closes or opens or 0) <= now:
             continue
         log.info("  quiz %s: dates read from its page", item["name"])

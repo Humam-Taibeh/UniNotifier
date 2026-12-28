@@ -268,6 +268,8 @@ def update_deadlines(saved_deadlines: dict, events: list) -> dict:
             key = f"{modname}-{cmid}"
             course = ev.get("course") or {}
             existing = deadlines.get(key, {})
+            if eventtype == "open" and abs(existing.get("no_opening", 0) - timestamp) < 60:
+                continue        # the quiz's page no longer shows this opening (monitor/times.py): the calendar is behind
             entry = {
                 "name": _event_title(ev.get("name")) or existing.get("name") or UNTITLED,
                 "course": course.get("fullname") or existing.get("course") or "",
@@ -278,7 +280,7 @@ def update_deadlines(saved_deadlines: dict, events: list) -> dict:
                 "reminded_1h": existing.get("reminded_1h", False),
                 "submitted": existing.get("submitted", False),
             }
-            for kept in ("late_open", "notice", "hidden", "asked"):   # an overdue assignment that still takes one;
+            for kept in ("late_open", "notice", "hidden", "asked", "no_opening"):   # an overdue assignment that still takes one;
                 if kept in existing:                    # a "closed" / "removed" notice still to be delivered; hidden
                     entry[kept] = existing[kept]
             if modname == "quiz":
@@ -312,16 +314,13 @@ def _event_title(name: str | None) -> str:
 
 
 _QUIZ_TIME_RE = re.compile(
-    r"(Opens|Closes):\s*(?:[A-Za-z]+,\s*)?(\d{1,2})\s+([A-Za-z]+)\s+(\d{4}),?\s+(\d{1,2}):(\d{2})\s*([AaPp][Mm])?")
+    r"(Opens|Opened|Closes|Closed|Due):\s*(?:[A-Za-z]+,\s*)?(\d{1,2})\s+([A-Za-z]+)\s+(\d{4}),?\s+(\d{1,2}):(\d{2})\s*([AaPp][Mm])?")
 
 
-def quiz_page_times(html: str) -> tuple[float | None, float | None]:
-    """(opens, closes) as a quiz page prints them — "Opens: Monday, 16 November 2026, 8:00 PM"
-    (in the portal's own time zone, which is this PC's) — each None when not printed or not readable.
-    The calendar can lag behind a quiz that was only just published; the page never does."""
-    text = re.sub(r"\s+", " ", lxml_html.fromstring(html).text_content())
+def _printed_times(text: str) -> dict:
+    """{"Opens" | "Opened" | "Closes" | "Closed" | "Due": when} for the first of each printed in `text`."""
     found = {}
-    for label, day, month, year, hour, minute, half in _QUIZ_TIME_RE.findall(text):
+    for label, day, month, year, hour, minute, half in _QUIZ_TIME_RE.findall(re.sub(r"\s+", " ", text)):
         try:
             clock = f"{hour}:{minute} {half.upper()}" if half else f"{hour}:{minute}"
             when = datetime.strptime(f"{day} {month} {year} {clock}",
@@ -329,6 +328,14 @@ def quiz_page_times(html: str) -> tuple[float | None, float | None]:
         except ValueError:
             continue
         found.setdefault(label, when.timestamp())
+    return found
+
+
+def quiz_page_times(html: str) -> tuple[float | None, float | None]:
+    """(opens, closes) as a quiz page prints them — "Opens: Monday, 16 November 2026, 8:00 PM"
+    (in the portal's own time zone, which is this PC's) — each None when not printed or not readable.
+    The calendar can lag behind a quiz that was only just published; the page never does."""
+    found = _printed_times(lxml_html.fromstring(html).text_content())
     return found.get("Opens"), found.get("Closes")
 
 
@@ -597,15 +604,20 @@ def _with_class(tree, *classes: str) -> list:
         f"contains(concat(' ', normalize-space(@class), ' '), ' {c} ')" for c in classes) + "]")
 
 
-# assignment address -> when its page says it opens (None: it says nothing), as fetch_submission_status last read it
-ASSIGN_OPENS: dict[str, float | None] = {}
+# activity address -> the dates its page shows, as the submission or attempt reading last saw it
+PAGE_DATES: dict[str, dict] = {}
+
+_DATE_FIELDS = {"Opens": "opens", "Opened": "opens", "Closes": "closes", "Closed": "closes", "Due": "due"}
 
 
-def assign_opens(tree) -> float | None:
-    """When an assignment's page says it opens ("Opens: Monday, 28 December 2026, 7:00 PM"), from its dates block;
-    None when it gives no opening time (most don't)."""
+def page_dates(tree) -> dict:
+    """{"opens" | "closes" | "due": when} from an activity page's own dates block ("Opened: … Due: …"); empty when
+    the page has none."""
     blocks = tree.xpath('//*[@data-region="activity-dates"]')
-    return quiz_page_times(lxml_html.tostring(blocks[0], encoding="unicode"))[0] if blocks else None
+    if not blocks:
+        return {}
+    text = " ".join(blocks[0].itertext())
+    return {_DATE_FIELDS[label]: at for label, at in _printed_times(text).items()}
 
 
 def fetch_submission_status(context, assign_url: str) -> bool | None:
@@ -620,7 +632,7 @@ def fetch_submission_status(context, assign_url: str) -> bool | None:
         blocks = _with_class(tree, "submissionstatustable", "submissionsummarytable")
         if not blocks:
             return None
-        ASSIGN_OPENS[assign_url] = assign_opens(tree)
+        PAGE_DATES[assign_url] = page_dates(tree)
         text = " ".join(b.text_content() for b in blocks)
         return parse_submission_status(text, bool(_with_class(tree, "submissionstatussubmitted")))
     except SessionExpiredError:
@@ -758,7 +770,10 @@ def fetch_quiz_attempted(context, quiz_url: str) -> bool | None:
     """Whether a quiz has been attempted (see quiz_attempted); None = unreadable."""
     try:
         html = fetch_html(context, quiz_url)
-        return quiz_attempted(html) if html else None
+        if not html:
+            return None
+        PAGE_DATES[quiz_url] = page_dates(lxml_html.fromstring(html))
+        return quiz_attempted(html)
     except SessionExpiredError:
         raise
     except Exception as e:

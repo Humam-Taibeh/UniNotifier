@@ -18,6 +18,7 @@ Tests live in `tests/`, one file per topic; `python tests/test_architecture.py` 
 | Bot | The always-on process: serves the app, its clocks (lectures, reminders, watches), self-heal | `bot.py`, `src/uninotifier/bot/` | `test_bot` |
 | Manual check | Looks at everything now (the app's `/api/check`): Moodle, Cambridge One, Midterm marks, timetable, final grades, balance, registration | `src/uninotifier/bot/checks.py` | `test_bot` |
 | Tasks and reminders | Open assignments and quizzes, personal reminders, exam reminders | `src/uninotifier/tasks.py`, `src/uninotifier/reminders.py` | `test_tasks_and_reminders` |
+| Moved times | Tells when an instructor moves a quiz or a due date, and re-arms its reminders | `src/uninotifier/monitor/times.py` | `test_tasks_and_reminders` |
 | Cambridge One | English course assignments, read from its feed | `src/uninotifier/cambridge.py` | `test_cambridge` |
 | Lectures and schedule | Timetable, lecture alerts, meeting links, automatic schedule | `src/uninotifier/schedule.py`, `src/uninotifier/lectures.py`, `src/uninotifier/lecturelinks.py`, `src/uninotifier/autoschedule.py`, `src/uninotifier/classtable.py` | `test_lectures_and_schedule` |
 | Check-in and attendance | Online-lecture check-in with proof (a check-in that never opened is kept quietly); absences counted | `src/uninotifier/checkin.py`, `src/uninotifier/attendance.py`, `src/uninotifier/bot/attendance_flow.py` | `test_lectures_and_schedule` |
