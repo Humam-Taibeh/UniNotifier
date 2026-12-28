@@ -72,9 +72,12 @@ def test_display_names_and_completion_policy():
     assert moodle._display_name({**item, "type": "label", "name": "x ..."}, "<p>Office hours</p>") == "Office hours"
     assert moodle._display_name({**item, "name": "Week 1"}, "") == "Week 1"
     assert "quiz" in media.NEVER_DONE_TYPES and "assign" not in media.AUTO_DONE_TYPES
-    msg = media.build_item_message({"name": "n", "type": "page", "course": "c", "url": "u",
-                                    "manual": True, "done": True}, None)
-    assert "Progress:* ✅ Marked as done" in msg
+    from uninotifier.monitor import notify
+    read = {"name": "n", "type": "page", "course": "c", "url": "u", "cmid": "1", "manual": True, "done": True,
+            "section": "n"}
+    msg = media.build_item_message(read, None)
+    assert msg.splitlines() == ["📃 *New Page*", "", "📌 *n*", "📘 c"], "no section that repeats the name, no tick line"
+    assert notify.app_extra(read) == {"cmid": "1", "done": True}, "the app still knows it is done"
 
 
 def test_forum_messages_and_state():
@@ -1818,3 +1821,96 @@ def test_an_empty_course_list_is_not_called_a_changed_page():
     empty = watchdog.alert_text([watchdog.NO_COURSES])
     assert "lists none of your courses" in empty and "looks different" not in empty
     assert "looks different" in watchdog.alert_text(["Big Data: 2 item(s) read, 40 known"])
+
+
+def test_moodle_notifications_are_told_in_a_few_lines():
+    """Moodle's notification is a page of breadcrumbs, addresses and settings links. What reaches the phone is what
+    it is about, and the file, the person or the date that matters; an address outside Moodle stays."""
+    from uninotifier import inbox
+    base, now = inbox.BASE_URL, 3_000_100
+
+    def note(subject, html, **extra):
+        return {"id": 1, "subject": subject, "fullmessagehtml": html, "timecreated": 3_000_000, **extra}
+
+    crumbs = (f'<p><a href="{base}/course/view.php?id=7">0100</a> -&gt;<br/><a href="{base}/mod/assign/index.php?id=7">'
+              f'Assignment</a> -&gt;<br/><a href="{base}/mod/assign/view.php?id=5">Phase 3</a></p><hr/>')
+    receipt = inbox.notification_text(note(
+        "Assignment submission confirmation - Phase 3", crumbs +
+        "<p>Your assignment submission has been submitted.</p><p>Your submission contains:</p>"
+        "<ul><li>Report_v2.zip (619.0 KB)</li></ul>"), now)
+    assert receipt == "✅ *Submission Received*\n\n📌 *Phase 3*\n📎 Report\\_v2.zip (619.0 KB)", receipt
+    feedback = inbox.notification_text(note(
+        "Dr. Invented Person has given feedback for assignment Essay 1", crumbs + "<p>...posted some feedback</p>"), now)
+    assert feedback == "📝 *Instructor Feedback*\n\n📌 *Essay 1*\n👤 Dr. Invented Person", feedback
+    new = note("20261-Zeta Studies-Sec12-3-E new content",
+               f'<p>Assignment <a href="{base}/mod/assign/view.php?id=5">Homework</a> is new in the course '
+               f'<a href="{base}/course/view.php?id=7">20261-Zeta Studies-Sec12-3-E</a>.</p>'
+               f'<p><a href="{base}/message/notificationpreferences.php?userid=1">Change your notification preferences</a>'
+               f"</p><div>Opens: Monday, 28 December 2037, 7:00 PM</div>",
+               eventtype="coursecontentupdated", customdata='{"courseid": "7"}',
+               contexturl=f"{base}/mod/assign/view.php?id=5")
+    said = inbox.notification_text(new, now)
+    assert said == ("🆕 *New on Moodle*\n\n📌 *Homework*\n📘 Zeta Studies\n"
+                    "🕐 Opens: Monday, 28 December 2037, 7:00 PM"), said
+    assert inbox.check_key(new) == "7-5" and inbox.check_key({**new, "eventtype": "other"}) is None
+    other = inbox.notification_text(note(
+        "Badge awarded", crumbs + f'<p>Well done. <a href="{base}/badges/view.php">See it</a> or '
+        f'<a href="https://example.org/x">the guide</a>.</p><p><a href="{base}/message/notificationpreferences.php">'
+        f"Change your notification preferences</a></p>"), now)
+    assert "https://example.org/x" in other and base not in other and "->" not in other, other
+    assert "notification preferences" not in other and "Well done. See it" in other and "Sent" not in other, other
+    assert "🕒 *Sent:*" in inbox.notification_text(note("Late", "<p>x</p>"), 3_000_000 + 2 * inbox.OLD)
+    for empty in ("", "<p> </p>"):
+        bare = inbox.notification_text(note("Room changed", empty, fullmessage="Exam moved to hall 204"), now)
+        assert "Exam moved to hall 204" in bare, bare
+    arrow = inbox.notification_text(note("Room", "<p>New room -&gt;</p><p>Hall 204</p>"), now)
+    assert "New room ->" in arrow and "Hall 204" in arrow, arrow
+    many = "".join(f"<li>part{n}.zip</li>" for n in range(7))
+    full = inbox.notification_text(note("Assignment submission confirmation - X", f"<ul>{many}</ul>"), now)
+    assert full.count("📎") == 5 and "and 2 more" in full, full
+    typed = inbox.notification_text(note("Note", f"<p>Call main() first ({base}/a) then {base}/b</p>"), now)
+    assert "main()" in typed and base not in typed and "()" not in typed.replace("main()", ""), typed
+
+
+def test_moodles_new_item_notice_is_not_told_twice():
+    """"X is new in the course" is the scheduled check's to tell. Moodle's notice of it waits: dropped once the check
+    knows the item, told after WAIT_FOR_CHECK when the check still does not."""
+    from uninotifier import inbox
+    base = inbox.BASE_URL
+
+    def new(nid, cmid):
+        return {"id": nid, "subject": "Zeta new content", "eventtype": "coursecontentupdated", "component": "moodle",
+                "timecreated": 3_000_000, "customdata": '{"courseid": "7"}', "read": False,
+                "contexturl": f"{base}/mod/assign/view.php?id={cmid}", "smallmessage": "new"}
+
+    sent, known = [], set()
+    keep = (inbox.STATE_FILE, inbox.known_to_check, inbox.CHECKED_FILE)
+    with tempfile.TemporaryDirectory() as tmp:
+        inbox.CHECKED_FILE = Path(tmp) / "saved_items.json"
+        assert inbox.known_to_check() == set(), "no state yet: nothing is taken for told"
+        inbox.CHECKED_FILE.write_text("{damaged", encoding="utf-8")
+        assert inbox.known_to_check() == set()
+        inbox.CHECKED_FILE.write_text('{"announced": {"7-1": 1}, "content": {"7-2": {}}}', encoding="utf-8")
+        assert inbox.known_to_check() == {"7-1", "7-2"}
+        inbox.STATE_FILE = Path(tmp) / "inbox_watch.json"
+        inbox.known_to_check = lambda: known
+        try:
+            look = lambda notes, now: inbox.handle(None, "k", 5, [{"error": True}, {"data": {"notifications": notes}}],
+                                                   send=lambda text, url: sent.append(url) or True, now=now)
+            look([], 2_000_000)
+            known.add("7-1")                                             # told by the check before Moodle's notice
+            assert look([new(1, 1), new(2, 2), new(3, 3)], 3_000_000) == 0 and not sent
+            known.add("7-2")                                             # told by the check meanwhile
+            assert look([], 3_000_000 + inbox.WAIT_FOR_CHECK - 1) == 0 and not sent
+            assert look([], 3_000_000 + inbox.WAIT_FOR_CHECK) == 1 and sent == [f"{base}/mod/assign/view.php?id=3"]
+            assert look([], 3_000_000 + 2 * inbox.WAIT_FOR_CHECK) == 0 and inbox.load()["waiting"] == []
+            # two due at once, the second fails: the first is written off, the second waits for the next look
+            assert look([new(4, 4), new(5, 5)], 4_000_000) == 0
+            answers = [True, False]
+            due = 4_000_000 + inbox.WAIT_FOR_CHECK
+            assert inbox.handle(None, "k", 5, [{"error": True}, {"data": {"notifications": []}}],
+                                send=lambda text, url: answers.pop(0), now=due) == 1
+            assert [w["key"] for w in inbox.load()["waiting"]] == ["7-5"]
+            assert look([], due + 1) == 1 and sent[-1].endswith("id=5") and inbox.load()["waiting"] == []
+        finally:
+            inbox.STATE_FILE, inbox.known_to_check, inbox.CHECKED_FILE = keep

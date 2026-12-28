@@ -162,20 +162,23 @@ def course_line(full_name: str) -> str:
     return f"📘 *Course:* {escape_md(clean_course_name(full_name))}"
 
 
-def _fields(item: dict, type_label: str, emoji: str, deadline: dict | None,
-            status: str | None) -> list[str]:
-    lines = [
-        course_line(item["course"]),
-        f"{emoji} *Type:* {type_label}",
-        f'📌 *Title:* {escape_md(item["name"])}',
-    ]
-    if item.get("section"):
-        lines.append(f'🗓️ *Section:* {escape_md(item["section"])}')
+def _fields(item: dict, deadline: dict | None = None, status: str | None = None) -> list[str]:
+    """What a message about an item says, and no more: its name, its course, its section when that says something
+    else, its dates and whether it is handed in. The heading above already says what kind of thing it is."""
+    name = item["name"]
+    copies = item.get("_copies", 1)          # several items of one name, told as one (monitor/run.py)
+    lines = [f'📌 *{escape_md(name)}*' + (f" ({copies})" if copies > 1 else ""),
+             f"📘 {escape_md(clean_course_name(item['course']))}"]
+    section = str(item.get("section") or "").strip()
+    if section and section.casefold() != str(name).strip().casefold():
+        lines.append(f"🗓️ {escape_md(section)}")
+    if item.get("_opens") and item["type"] == "assign":
+        lines.append(f'🕐 *Opens:* {format_timestamp(item["_opens"])}')
     if deadline:
         lines += deadline_lines(deadline)
         status = status or (STATUS_SUBMITTED if deadline.get("submitted") else STATUS_PENDING)
-    if item.get("manual") and item["type"] not in NEVER_DONE_TYPES:
-        lines.append(f'☑️ *Progress:* {"✅ Marked as done" if item.get("done") else "⬜ Not done yet"}')
+    if status:
+        lines.append(status)
     return lines
 
 
@@ -216,7 +219,8 @@ def build_item_message(item: dict, deadline: dict | None, note: str = "",
         head = f'🎉 *Marks Detected:* *{escape_md(grade["summary"])}*'
     else:
         head = NEW_ITEM_HEADINGS.get(item["type"], "🆕 *New Content*")
-    lines = [head, "", *_fields(item, label, emoji, deadline, status), *grade_details(grade)]
+    kind = [] if item["type"] in NEW_ITEM_HEADINGS else [f"{emoji} {label}"]      # a generic heading says no kind
+    lines = [head, "", *_fields(item, deadline, status), *kind, *grade_details(grade)]
     if note:
         lines += ["", note]
     return "\n".join(lines)
@@ -257,20 +261,18 @@ def change_lines(old: str | None, new: str | None) -> str:
 def build_content_update_message(item: dict) -> str:
     """An instructor edited a label, a page or a description; what changed follows as the body
     and the picture shows the current version."""
-    emoji, label = _label(item)
-    return "\n".join(["✏️ *Content Updated*", "", *_fields(item, label, emoji, None, None)])
+    return "\n".join(["✏️ *Content Updated*", "", *_fields(item)])
 
 
 def build_grade_message(item: dict, grade: str) -> str:
     """Your mark appeared on an assignment's or a quiz's own page."""
-    emoji, label = _label(item)
     got, _, top = grade.partition("/")
     try:
         percent = f" ({float(got) / float(top) * 100:.0f}%)" if float(top) else ""
     except ValueError:
         percent = ""
-    return "\n".join(["🎉 *Grade Posted*", "", course_line(item["course"]), f"{emoji} *Type:* {label}",
-                      f'📌 *Title:* {escape_md(item["name"])}',
+    return "\n".join(["🎉 *Grade Posted*", "", f'📌 *{escape_md(item["name"])}*',
+                      f"📘 {escape_md(clean_course_name(item['course']))}",
                       f"🏆 *Grade:* *{escape_md(grade)}*{percent}"])
 
 
@@ -282,16 +284,14 @@ def build_forum_post_message(forum: dict, post: dict) -> str:
         head = "💬 *New Forum Reply*"
     else:
         head = "📢 *New Announcement*" if is_news else "🗣️ *New Forum Topic*"
+    where = clean_course_name(forum["course"]) + ("" if is_news else f' · {forum["name"]}')
     lines = [
         head, "",
-        course_line(forum["course"]),
-        f'📂 *Forum:* {escape_md(forum["name"])}',
-        f'📌 *Subject:* {escape_md(post["subject"] or "(no subject)")}',
+        f'📌 *{escape_md(post["subject"] or "(no subject)")}*',
+        f"📘 {escape_md(where)}",
     ]
     if post.get("author"):
-        lines.append(f'👤 *By:* {escape_md(post["author"])}')
-    if post.get("time"):
-        lines.append(f'🕐 *Posted:* {format_timestamp(post["time"])}')
+        lines.append(f'👤 {escape_md(post["author"])}')
     if post.get("attachments"):
         lines.append(f'📎 *Attachments:* {len(post["attachments"])}')
     return "\n".join(lines)
@@ -320,9 +320,8 @@ def build_update_message(item: dict, old_modified: float | None, new_modified: f
     """A re-uploaded document: the previous file, the new file and where it was
     saved, where the previous one went (retired_to: its _Old_Versions folder),
     and how long after the previous version the change was made."""
-    emoji, label = _label(item)
     lines = [f'🎉 *Marks Detected:* *{escape_md(grade["summary"])}*', "🔄 *File Updated*"] if grade else ["🔄 *File Updated*"]
-    lines += ["", *_fields(item, label, emoji, None, None), *grade_details(grade), ""]
+    lines += ["", *_fields(item), *grade_details(grade), ""]
     previous = f"⏮️ *Previous file:* {_file_name(old_name)}" if old_name else "⏮️ *Previous version*"
     lines.append(previous + (f" — {audit_timestamp(old_modified)}" if old_modified else ""))
     if new_name:
@@ -345,11 +344,8 @@ def build_update_message(item: dict, old_modified: float | None, new_modified: f
 
 def build_link_message(item: dict, target: str, deadline: dict | None = None) -> str:
     video = is_video_url(target)
-    if video:
-        head, emoji, label = "🎥 *New Video*", "🎥", "Video / Lecture Recording"
-    else:
-        head, emoji, label = "🔗 *New Link*", "🔗", "Link"
-    lines = [head, "", *_fields(item, label, emoji, deadline, None)]
+    head = "🎥 *New Video*" if video else "🔗 *New Link*"
+    lines = [head, "", *_fields(item, deadline)]
     lines.append(f"{'▶️ *Watch:*' if video else '🌐 *URL:*'} "
                  f"[{escape_md(urlparse(target).netloc or 'open')}]({target})")
     return "\n".join(lines)
@@ -360,7 +356,7 @@ def build_meeting_message(item: dict, meeting: dict | None) -> str:
     is the message's own link (Open), never raw text."""
     from uninotifier import activities
     meeting = meeting or {}
-    lines = [NEW_ITEM_HEADINGS["teamscheduler"], "", *_fields(item, "Microsoft Teams Meeting / Online Lecture", "👥", None, None)]
+    lines = [NEW_ITEM_HEADINGS["teamscheduler"], "", *_fields(item)]
     if meeting.get("details"):
         lines.append("")
         lines += [f"{activities.meeting_icon(k)} *{escape_md(k)}:* {escape_md(v)}" for k, v in meeting["details"]]
@@ -373,7 +369,7 @@ def build_attendance_message(item: dict, sessions: list[dict] | None, now: datet
     """An attendance activity: the next session and what checking in means.
     The instructor's own note (e.g. "الرجاء تأكيد الحضور …") follows as the body."""
     from uninotifier import activities
-    lines = [NEW_ITEM_HEADINGS["attendance"], "", *_fields(item, "Attendance Check-in", "⏱️", None, None)]
+    lines = [NEW_ITEM_HEADINGS["attendance"], "", *_fields(item)]
     upcoming = activities.next_session(sessions or [], now)
     if upcoming:
         lines.append(f'🗓️ *Next session:* {escape_md(upcoming["date"])}'
@@ -413,7 +409,7 @@ def build_unclassified_message(item: dict) -> str:
     return "\n".join([
         "⚠️ *Unclassified Item*", "",
         course_line(item["course"]),
-        f'📌 *Title:* {escape_md(item["name"])}',
+        f'📌 *Title:* {escape_md(item["name"])}' + (f" ({item['_copies']})" if item.get("_copies", 1) > 1 else ""),
         f'🏷️ *Type:* `{item["type"]}`',
         item["url"],
     ])

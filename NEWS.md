@@ -4,6 +4,13 @@ What is new, in plain words, for the people who use UniNotifier. The bot shows t
 does not have yet when it tells its owner that a new version is ready (newest first; one entry is
 `## YYYY-MM-DD — Title`, then the text). The full list of changes is in [CHANGELOG.md](CHANGELOG.md).
 
+## 2026-12-28 — Short notifications
+
+- Messages are shorter: the name, the course and the date that matters.
+- Several pages of the same name arrive as one message with their number.
+- Moodle's own notifications lost the long links, and no longer repeat what you were already told.
+- An assignment that is not open yet says when it opens.
+
 ## 2026-12-25 — Tidier tasks, marks and registration times
 
 - A quiz or assignment your instructor hid leaves your tasks.

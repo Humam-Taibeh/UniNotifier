@@ -597,6 +597,17 @@ def _with_class(tree, *classes: str) -> list:
         f"contains(concat(' ', normalize-space(@class), ' '), ' {c} ')" for c in classes) + "]")
 
 
+# assignment address -> when its page says it opens (None: it says nothing), as fetch_submission_status last read it
+ASSIGN_OPENS: dict[str, float | None] = {}
+
+
+def assign_opens(tree) -> float | None:
+    """When an assignment's page says it opens ("Opens: Monday, 28 December 2026, 7:00 PM"), from its dates block;
+    None when it gives no opening time (most don't)."""
+    blocks = tree.xpath('//*[@data-region="activity-dates"]')
+    return quiz_page_times(lxml_html.tostring(blocks[0], encoding="unicode"))[0] if blocks else None
+
+
 def fetch_submission_status(context, assign_url: str) -> bool | None:
     """True = submitted for grading, False = still pending, None = the page
     could not be read (the caller keeps the previous knowledge). The status
@@ -609,6 +620,7 @@ def fetch_submission_status(context, assign_url: str) -> bool | None:
         blocks = _with_class(tree, "submissionstatustable", "submissionsummarytable")
         if not blocks:
             return None
+        ASSIGN_OPENS[assign_url] = assign_opens(tree)
         text = " ".join(b.text_content() for b in blocks)
         return parse_submission_status(text, bool(_with_class(tree, "submissionstatussubmitted")))
     except SessionExpiredError:

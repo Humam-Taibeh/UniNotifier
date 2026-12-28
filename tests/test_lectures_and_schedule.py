@@ -758,10 +758,10 @@ def test_teams_meeting_and_attendance_items():
 
     # the messages: no raw URL (Open carries it); nothing leaks the session key
     text = media.build_meeting_message(teams, meeting)
-    assert text.startswith("💻 *New Online Lecture*") and "Microsoft Teams Meeting" in text
+    assert text.startswith("💻 *New Online Lecture*") and "meeting in Teams" in text
     assert "📆 *Repeat on:* Monday, Wednesday" in text and "teams.microsoft.com" not in text
     text = media.build_attendance_message(attend, sessions, datetime(2026, 10, 13, 9, 0))
-    assert text.startswith("📝 *Attendance Check-in*") and "⏱️ *Type:* Attendance Check-in" in text
+    assert text.startswith("📝 *Attendance Check-in*") and "📌 *" in text
     assert "Next session:* Wed 14 Oct 2026 · 7PM - 8:30PM" in text and "SECRET" not in text
     for t in (text, media.build_meeting_message(teams, meeting), media.build_meeting_message(teams, None)):
         assert _legacy_markdown_ok(t), t

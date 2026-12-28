@@ -17,7 +17,7 @@ function courseNote(c, now) {
   const task = (c.tasks || [])[0];
   if (task) {
     const seconds = task.due ? task.due - now : null;
-    const end = task.late ? t("overdue") : seconds !== null ? fmtLeft(seconds) : task.opens ? t("opens", { x: fmtSpan(task.opens - now) }) : "";
+    const end = task.late ? t("overdue") : task.opens > now ? t("opens", { x: fmtSpan(task.opens - now) }) : seconds !== null ? fmtLeft(seconds) : "";
     return [[task.name, end].filter(Boolean).join(" · "), seconds !== null && seconds < 24 * 3600 ? "amber" : ""];
   }
   return [t("nothingDue"), ""];

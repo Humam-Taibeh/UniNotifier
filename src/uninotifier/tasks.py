@@ -29,6 +29,7 @@ def _task(kind: str, name: str, course: str, url: str | None, due: float | None,
 def _moodle(state: dict, now: float) -> list[dict]:
     deadlines = state.get("deadlines") or {}
     undated = state.get("undated") or {}
+    later = {key: at for key, at in (state.get("opens") or {}).items() if at > now}     # assignments not open yet
     found = []
     for key, d in deadlines.items():
         if d.get("submitted") or d.get("notice") == "removed" or d.get("hidden"):
@@ -36,7 +37,7 @@ def _moodle(state: dict, now: float) -> list[dict]:
         name, course, url = d.get("name", "?"), d.get("course", ""), d.get("url")
         if d.get("type") == "assign":
             if d.get("timestamp", 0) > now:
-                found.append(_task("assign", name, course, url, d["timestamp"]))
+                found.append(_task("assign", name, course, url, d["timestamp"], later.get(key)))
             elif d.get("late_open"):                                 # overdue, and Moodle still takes it
                 found.append(_task("assign", name, course, url, d["timestamp"], late=True))
         elif d.get("type") == "quiz":
@@ -54,7 +55,7 @@ def _moodle(state: dict, now: float) -> list[dict]:
             continue
         if item.get("done") and (kind != "assign" or key not in undated):
             continue        # a quiz marked done; an assignment marked done and not read yet (the next check reads it)
-        found.append(_task(kind, item.get("name", "?"), item.get("course", ""), item.get("url"), None))
+        found.append(_task(kind, item.get("name", "?"), item.get("course", ""), item.get("url"), None, later.get(key)))
     return found
 
 

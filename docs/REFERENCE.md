@@ -181,7 +181,7 @@ section summaries, and which activities have a manual "Mark as done" toggle.
 
 | Item kind | Handling |
 |---|---|
-| Files (PDF, Word, PPTX, Zip…) and folders | Downloaded, filed into the course's archive folder by type (lectures & slides, assignments, exams); the update says `📂 Saved to: <course>/<folder>` and opens the file |
+| Files (PDF, Word, PPTX, Zip…) and folders | Downloaded, filed into the course's archive folder by type (lectures & slides, assignments, exams); the message opens the file (an edited file's also says where it was saved) |
 | URL / video links | Not downloaded. `🎥 New Video` (video hosts) or `🔗 New Link` with the direct link |
 | Labels, pages, section summaries | Full formatted text **plus** screenshots of exactly that part of the portal |
 | Assignments, quizzes, other activities | Screenshots of the activity page + deadline + its description as text |
@@ -341,8 +341,15 @@ there: switch it off (`false`) for a lecture you will miss.
 
 A doctor's private message on Moodle, a group conversation, or a notification from the bell (an
 assignment graded, a quiz opening, ...) is forwarded as **💬 New Moodle Message** (who, when, the text)
-or **🔔 New Moodle Notification** (the subject and its text), opening it on Moodle
-(`inbox.py`). The phone's Moodle app does not always ring; this does.
+or as a notification in a few lines, opening it on Moodle (`inbox.py`): **✅ Submission Received** (the
+assignment and your files), **📝 Instructor Feedback** (the assignment and who wrote), **✏️ Changed on
+Moodle** / **🆕 New on Moodle** (the item, the course, its dates), and **🔔 New Moodle Notification** for
+anything else, without Moodle's breadcrumbs, addresses or settings link. The phone's Moodle app does not
+always ring; this does.
+
+Moodle's notice that something is *new* in a course is the scheduled check's to tell, so it is not told
+twice: it waits, is dropped once the check knows the item, and is told after ten minutes when the check
+still does not.
 
 It costs no request of its own: the two reads (`core_message_get_conversations`,
 `message_popup_get_popup_notifications`) ride on the 2-minute probe's batched request, last, so a
@@ -1683,6 +1690,12 @@ manual check and the scheduled task never overlap.
 The app's Tasks & Reminders (`data.tasks_screen`) lists every open task (`tasks.py`) — assignments not submitted,
 quizzes not attempted (with their opening and closing times), Cambridge One assignments with activities left, and
 those without a due date — each with its course, countdown and link, then your own reminders.
+An assignment whose page gives an opening time still ahead says when it opens (kept under `opens`), as a
+quiz does, and so does its `New Assignment` message.
+
+A message about an item says its name, its course, its section when that differs from the name, and its
+dates. Several new pages of one name in one section (an instructor splitting a unit) are one message with
+their number, opening the course.
 
 **An assignment is over only when it is handed in.** One whose date has passed while Moodle still
 takes a submission (a due date left over from last year's copy of the course, or late work accepted)
