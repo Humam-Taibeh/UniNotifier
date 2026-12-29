@@ -94,8 +94,6 @@
   .nav.pressing a:not(.under) { opacity: .72; color: var(--ink); font-weight: 500; }
   .nav.pressing a.under { transform: scale(1.12); opacity: 1; color: var(--accent); font-weight: 600; }
 }
-[data-motion="reduce"] .nav-lens, [data-motion="reduce"] .nav.pressing .nav-lens { transition: opacity .1s linear; }
-@media (prefers-reduced-motion: reduce) { .nav-lens, .nav.pressing .nav-lens { transition: opacity .1s linear; } }
 .nav.compact { height: 52px; left: 48px; right: 48px; max-width: 300px; }
 .nav.compact a { height: 42px; border-radius: 21px; }
 .nav.compact a span:not(.badge) { opacity: 0; max-height: 0; }
@@ -142,4 +140,9 @@
     border-radius: 14px; background: var(--sunk); }
   .badge { position: static; margin-inline-start: auto; }
   .main { max-width: 1120px; padding: 34px 40px 48px; flex: 1; min-width: 0; }
+  html { scrollbar-gutter: stable; }      /* a long screen's scroll bar never shifts the page sideways */
+  /* the scroll bar's room is outside a sheet's shade: the page behind it is shaded to match */
+  html:has(body.sheet-open) { background: linear-gradient(var(--scrim), var(--scrim)), var(--bg); }
 }
+[data-motion="reduce"] .nav-lens, [data-motion="reduce"] .nav.pressing .nav-lens { transition: opacity .1s linear; }
+@media (prefers-reduced-motion: reduce) { .nav-lens, .nav.pressing .nav-lens { transition: opacity .1s linear; } }

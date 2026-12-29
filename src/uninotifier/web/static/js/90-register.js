@@ -386,7 +386,7 @@ function viewRegister(d) {
   regWatch();
   const head = pageHead(t("register"), t("registerSub"));
   if (!d.goal && !reg.began) {
-    return h("div", { class: "page narrow" }, head, h("div", { class: "reg-body" },
+    return h("div", { class: "page narrow single" }, head, h("div", { class: "reg-body" },
       card({ class: "card padded" }, h("div", { class: "reg-head" }, h("strong", { text: t("regIntro") }), infoButton("regIntro"))),
       h("button", { type: "button", class: "btn primary reg-begin", text: t("regBegin"), onClick: () => { reg.began = true; reg.tab = "choices"; render(); } })));
   }
@@ -395,7 +395,7 @@ function viewRegister(d) {
   regAutoLook(d);
   return h("div", { class: "page narrow" }, head, h("div", { class: "reg-body" },
     h("div", { class: "reg-tabs" }, segmented(t("register"), [["courses", t("regTabCourses")], ["schedule", t("regTabSchedule")], ["choices", t("regTabChoices")]], tab,
-      (v) => { reg.tab = v; reg.sure = -1; render(); })),
+      (v) => turn(() => { reg.tab = v; reg.sure = -1; }, ".reg-tabs"))),
     d.status === "off" ? null : regStatusCard(d), regAskCard(d), regWatchCard(d), tab === "choices" ? null : regStateCard(d),
     d.looking && regReady(d) && tab !== "choices" ? h("div", { class: "reg-updating", role: "status" },
       h("span", { class: "spinner small", "aria-hidden": "true" }), h("span", { text: t("regUpdating") })) : null,

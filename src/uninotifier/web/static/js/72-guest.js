@@ -334,7 +334,7 @@ function viewGuest(g) {
       guestForm.code = "";
       guestAct({ action: "code", code: value });
     };
-    parts.push(enter(card({ class: "card padded form" },
+    parts.push(enter(card({ class: "card padded form entry" },
       h("strong", { text: t("guestCodeTitle") }),
       h("p", { class: "muted", dir: "auto", text: t("guestCodeSub", { u: g.user }) }),
       g.rejected ? h("div", { class: "note amber", text: t("guestCodeRejected") }) : null,
@@ -355,7 +355,7 @@ function viewGuest(g) {
     const password = guestField({ type: masked ? "text" : "password", class: "field" + (masked ? " masked" : ""),
       name: "guest-secret", maxlength: 128, inputmode: "text", "aria-label": t("guestPassword") }, "password");
     password.addEventListener("keydown", (e) => { if (e.key === "Enter") guestStart(); });
-    parts.push(enter(card({ class: "card padded form" },
+    parts.push(enter(card({ class: "card padded form entry" },
       h("p", { class: "muted", text: t("guestLead") }),
       h("label", { class: "label" }, t("guestId"), user),
       h("label", { class: "label" }, t("guestPassword"), password),

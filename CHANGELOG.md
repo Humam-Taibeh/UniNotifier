@@ -12,10 +12,21 @@ All notable changes to this project are documented here. The format follows
   written, and messages already in Updates are shown the same way.
 - The message about a new version of a file is a few facts: the new file, where it was saved, where the previous one
   is kept and how long after it changed.
+- **A new look on a computer**: a sidebar in the theme's colours that never moves, its screens in three groups with your photo
+  and Settings at the bottom; every screen starts at one edge in the middle of the window; courses are a card each;
+  the switches that repeated the sidebar are gone.
+- **New motion on a computer**: the old screen leaves quickly and the new one settles into place, the title first and
+  then everything under it together; a day, a filter or a tab eases in the same way; cards lift under the pointer and
+  boxes open over a softened page. Cards no longer rise one by one, and nothing moves with *Reduce motion*.
 
 ### Fixed
 - A mark found in a line of a file is told as the mark, not as your number and name.
 - Folder and file names keep their `_` in Updates (`01_Lectures` was shown as `01Lectures`).
+- On a computer, Updates was squeezed into the right half of the window: it is one column in time order.
+- On a computer titles start at the same place on every screen: long screens no longer shift sideways, and the
+  sidebar's screens have no Back link.
+- *Me* is in the computer's sidebar, a sheet shades the whole window, blocked notifications say where to allow them
+  in the browser (not in a phone's Settings), and Reminders no longer says "0 coming up".
 
 ### Added
 - **Files inside assignments are downloaded**: what the instructor attaches to an assignment (the brief, a template,

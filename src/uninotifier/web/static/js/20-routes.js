@@ -68,7 +68,9 @@ const ROUTES = {
 };
 const ALIASES = { inbox: "updates", tasks: "reminders", degree: "plan", finals: "grades", code: "today", signin: "today" };   // old addresses; #code, #signin: sign-in notifications
 const PLACES = ["today", "courses", "updates", "me"];
-const DESK = ["today", "week", "courses", "updates", null, "grades", "attendance", "plan", "register", "reminders", "record", "guest"];
+const DESK_GROUPS = [["navStudy", ["today", "week", "courses", "updates"]], ["meAcademic", ["grades", "attendance", "plan", "record"]],
+                     ["meTools", ["reminders", "register", "guest"]]];          // a computer's sidebar
+const DESK = DESK_GROUPS.flatMap(([, names]) => names);
 const EXTRA = { inbox: "/api/inbox", degree: "/api/degree", settings: "/api/settings", tasks: "/api/tasks", week: "/api/week",
                 courses: "/api/courses", grades: "/api/grades", plan: "/api/plan", record: "/api/record", guest: "/api/guest", register: "/api/register" };
 const REFRESH_MS = 60 * 1000;

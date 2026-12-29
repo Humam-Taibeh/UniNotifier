@@ -4,15 +4,20 @@
 .cols, .col { display: flex; flex-direction: column; gap: 16px; }
 @media (min-width: 960px) {
   .cols { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); gap: 24px; align-items: start; }
-  .page.narrow { margin: 0 auto; width: 100%; }
+  .page.narrow { max-width: none; }        /* every screen starts at one edge: none is centred on its own */
+  /* a title with no line over it keeps that line's room, so every screen's title sits at one height */
+  .page-head:not(:has(.back)) .head-text > h1:first-child { margin-top: calc(14px * 1.45 + 2px); }
+  /* a form is a form's width, not the window's */
+  .page.narrow > .card.entry { max-width: 560px; }
+  .reg-begin { align-self: flex-start; min-width: 220px; }
 }
 /* a wide screen: the main column grows, and a page's cards are laid into two columns (app.js flowColumns: each run
    of cards between the page's title, tabs and anything .wide is split in two, balanced, and the two columns' first
-   cards start level); a page of one thing (a form, an empty state) stays one centred column */
+   cards start level); a page of one thing (a list in time order, a form, an empty state) stays one column, starting
+   at the same edge as every other screen, so the title never jumps sideways */
 @media (min-width: 1280px) {
   .main { max-width: 1320px; padding: 40px 48px 56px; }
-  .page.narrow { max-width: none; }
-  .page.narrow.single { max-width: 720px; margin: 0 auto; }
+  .page.narrow.single > * { max-width: 880px; }
   .flow-pair { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); column-gap: 24px; align-items: start; }
   .flow-col { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
   .page.narrow > .btn { width: fit-content; }
