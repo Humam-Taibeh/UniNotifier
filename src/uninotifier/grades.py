@@ -7,7 +7,8 @@ student's university number and, if present, extracts that row's marks.
 Returns {"summary": "18/20", "details": [(header, value), ...]} or None.
 In a table the number sits in a cell of its own and the marks get their column
 titles. Where it is only part of a line — a PDF, whose tables come out as plain
-lines, or a sentence in a document — that whole line is the summary. A scanned
+lines, or a sentence in a document — the summary is the one number on that line
+beside yours, else the line without your number. A scanned
 PDF (pictures of pages) has no text to search.
 """
 
@@ -103,6 +104,22 @@ def _with_max(header: str, value: str) -> str:
     return value
 
 
+def _from_line(row: list[str], student_id: str) -> str:
+    """What a line that holds your number says about you, without that number (and without the list's serial number
+    at its start). It is told as a bare mark only when it is the line's one number and stands last, after yours: in
+    any other order a number may be a serial, a section or part of a sentence, so the line is shown instead."""
+    number = rf"(?<!\d){re.escape(student_id)}(?!\d)"
+    line = " | ".join(c for c in row if c)
+    line = re.sub(rf"^\s*\d{{1,3}}[\s|.)-]+(?={number}[\s|]*[^\s|])", "", line)
+    before, after = (re.split(number, line, maxsplit=1) + [""])[:2]
+    rest = " ".join(f"{before} {after}".split()).strip(" |:-")
+    mark = r"\d+(?:\.\d+)?(?:\s*/\s*\d+(?:\.\d+)?)?"
+    alone = re.search(rf"(?<![\d.])({mark})[\s|.]*$", after)
+    if alone and len(re.findall(rf"(?<![\d.]){mark}(?![\d.])", rest)) == 1:
+        return alone.group(1)
+    return rest[:120] or "in this file"
+
+
 def extract_grade(path: Path, student_id: str) -> dict | None:
     if path.suffix.lower() not in SCANNABLE_SUFFIXES:
         return None
@@ -116,7 +133,7 @@ def extract_grade(path: Path, student_id: str) -> dict | None:
     for idx, row in enumerate(rows):
         if student_id not in row and not any(student_id == c.replace(".0", "") for c in row):
             if any(inside.search(c) for c in row):       # part of a line, not a cell of its own
-                return {"summary": " | ".join(c for c in row if c)[:120], "details": []}
+                return {"summary": _from_line(row, student_id), "details": []}
             continue
         header = _find_header(rows, idx)
         details = []
@@ -132,8 +149,7 @@ def extract_grade(path: Path, student_id: str) -> dict | None:
 
         if not details:
             # e.g. a plain text line: report the raw row.
-            raw = " | ".join(c for c in row if c)
-            return {"summary": raw[:80], "details": []}
+            return {"summary": _from_line(row, student_id), "details": []}
 
         totals = [(h, v) for h, v in details if _TOTAL_HEADER.search(h)]
         h, v = (totals[-1] if totals else details[-1])
@@ -158,7 +174,7 @@ def unread_note(path: Path | None, title: str, found: dict | None) -> str:
             scanned = True
     why = ("it is a scanned file, which I cannot read" if scanned
            else "your number is not in it, or it is written in a way I cannot read")
-    return f"🔎 *This looks like a marks list* — I could not find your mark: {why}. Open it to check."
+    return f"*This looks like a marks list* — I could not find your mark: {why}. Open it to check."
 
 
 def scan_paths(path: Path, student_id: str) -> dict | None:

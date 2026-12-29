@@ -124,6 +124,8 @@
   display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden;
 }
 .feed-text.open { display: block; -webkit-line-clamp: unset; overflow: visible; }
+.feed-lead { font-weight: 600; color: var(--ink); }
+.feed-text a { padding-block: 0; margin-block: 0; }          /* a link inside the text adds no height to it */
 .feed-more { align-self: flex-start; min-height: 30px; padding: 0; font-size: 13px; font-weight: 600; color: var(--accent); }
 .feed-more[hidden] { display: none; }
 .feed .row-actions { margin-top: 4px; }

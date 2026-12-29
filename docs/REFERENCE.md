@@ -39,7 +39,7 @@ written down.
 
 | Microsoft shows | You get |
 |---|---|
-| Authenticator number matching | `🔐 Approve the Microsoft sign-in` with the number. Enter it in Authenticator; the check carries on by itself |
+| Authenticator number matching | `Approve the Microsoft sign-in` with the number. Enter it in Authenticator; the check carries on by itself |
 | A plain "approve" push | The same, asking you to tap **Approve** |
 | An SMS / app code | The app's **Microsoft sign-in** sheet asks for the digits |
 | "We didn't hear from you" | One fresh request is sent automatically |
@@ -96,7 +96,7 @@ the app **only** when:
 4. an error has **persisted**: a network outage is reported after 3
    consecutive failed checks, any other unexpected error after 2, and an
    expired session / manual verification at once. Repeats are throttled to
-   one per 6 hours, and a `✅ Back to normal` message follows once checks
+   one per 6 hours, and a `Back to normal` message follows once checks
    succeed again;
    a portal **under maintenance** (`maintenance.py` recognises "قيد الصيانة", "تحت الصيانة",
    "Under Maintenance", "Service Unavailable", "Bad Gateway", …) is reported at once with a
@@ -187,12 +187,12 @@ section summaries, and which activities have a manual "Mark as done" toggle.
 | Item kind | Handling |
 |---|---|
 | Files (PDF, Word, PPTX, Zip…) and folders | Downloaded, filed into the course's archive folder by type (lectures & slides, assignments, exams); the message opens the file (an edited file's also says where it was saved) |
-| URL / video links | Not downloaded. `🎥 New Video` (video hosts) or `🔗 New Link` with the direct link |
+| URL / video links | Not downloaded. `New Video` (video hosts) or `New Link` with the direct link |
 | Labels, pages, section summaries | Full formatted text **plus** screenshots of exactly that part of the portal |
 | Assignments, quizzes, other activities | Screenshots of the activity page + deadline + its description as text |
 | Files inside an assignment | Saved in the course's Assignments folder (`monitor/attachments.py`, never twice), each with a line in Updates that opens it. Only the instructor's files, never a submission. An assignment is looked at once; after that only when its page is read anyway for the submission status, so a file added (or uploaded again) while it can still be done is saved and pushed. A download or a page that fails is tried on the next three checks, then every six hours |
 | Forum topics and replies | Subject, author, time and the full post. Each attachment is saved in the course's folder (`archive.save_attachment`, filed like any course file, never twice) and gets a line of its own in Updates that opens it; one that holds your mark (or might) says so and is pushed, the others are kept without a notification |
-| Unrecognised type, or a file/link that couldn't be handled | `⚠️ Unclassified Item` with the link |
+| Unrecognised type, or a file/link that couldn't be handled | `Unclassified Item` with the link |
 
 In the app an address in an update's text shows as its site and opens when pressed; a phone notification carries
 the site only, and an error message never carries the browser's call log (the log files do).
@@ -208,13 +208,13 @@ label under its first line.
 
 Each label / page / description / section summary is fingerprinted (its
 visible text and image files). When an instructor edits one — e.g. fills in
-the empty "lecture time" in a bio card — you get `✏️ Content Updated` with a
-picture of the current version and what changed, line by line: *Was* (➖) and
-*Now* (➕). The item's wording is kept between runs for this (up to 6000
+the empty "lecture time" in a bio card — you get `Content Updated` with a
+picture of the current version and what changed, line by line: *Was* (−) and
+*Now* (+). The item's wording is kept between runs for this (up to 6000
 characters, in `saved_items.json`); an edit of a picture or the layout alone
 says so. Every forum (including each course's Announcements) is read on each
-run; new topics arrive as `📢 New Announcement` (Announcements forum) or
-`🗣️ New Forum Topic`, replies as `💬 New Forum Reply` — each as a picture of
+run; new topics arrive as `New Announcement` (Announcements forum) or
+`New Forum Topic`, replies as `New Forum Reply` — each as a picture of
 the post itself.
 
 Messages stay short: what an instructor wrote is in the picture, not typed out
@@ -237,12 +237,12 @@ made or anything is named in a message.
 Two activity types ZUJ uses for online teaching are read from their own pages
 (`activities.py`):
 
-* **Teams meeting** (`teamscheduler`) — `💻 New Online Lecture` with the meeting's
+* **Teams meeting** (`teamscheduler`) — `New Online Lecture` with the meeting's
   details (repeat days, period, time, organizer); the update opens the meeting itself (the
   raw link is never pasted). The join link also becomes the course's lecture link, so the
   lecture alerts open the meeting too. A meeting
   saved before its link was read is read again, quietly, until the link is known.
-* **Attendance** (`attendance`) — `📝 Attendance Check-in` with the next session; the
+* **Attendance** (`attendance`) — `Attendance Check-in` with the next session; the
   update opens the attendance page, where check-in opens during each session.
 
 ### Automatic check-in
@@ -261,7 +261,7 @@ each day's letter with that day's mode in brackets (`schedule.parse_codes`):
 
 | Mode | Means | Checked in |
 |---|---|---|
-| **ك** إلكتروني | a live lecture on Teams | ✅ |
+| **ك** إلكتروني | a live lecture on Teams | yes |
 | **و** وجاهي | at the university | — |
 | **م** مدمج | the in-person day of a blended course (its other day is **ن**) | — |
 | **ن** نشاط | an activity day: no class, work the instructor sets | — |
@@ -311,10 +311,10 @@ its attendance page is not read again until the table changes. `python -m uninot
 reads it now.
 
 **Said up front.** Once the attendance pages have been read, you get one message —
-**🤖 Auto Check-In — Your Online Courses** — with every online course and whether the check-in can
-work for it: ✅ its attendance page lists online sessions (and how many are ahead); ⚠️ the course has
-no attendance activity on Moodle (the instructor takes attendance another way); ⚠️ its attendance
-activity has not one online session by the timetable; ⏳ it lists no session yet (the instructor adds
+**Auto Check-In — Your Online Courses** — with every online course and whether the check-in can
+work for it: its attendance page lists online sessions (and how many are ahead); the course has
+no attendance activity on Moodle (the instructor takes attendance another way); its attendance
+activity has not one online session by the timetable; it lists no session yet (the instructor adds
 them — it is looked at again every 6 hours). What can only be known when a session opens — a password or a QR code —
 is said in the message. It is sent again only when a course's state changes (a course added, sessions
 added); sessions running out at the end of a term change nothing. `data/checkin_told.json` keeps what
@@ -328,14 +328,14 @@ Then:
    minute. When the instructor opens check-in (the *Submit attendance* link in your row),
    the form behind it is filled in as you would: **Present**, then *Save changes*.
 3. The page is read again — only Moodle showing you as taken counts — and you get
-   **✅ Checked In** with a screenshot of your row (highlighted), or **⚠️ Recorded as
+   **Checked In** with a screenshot of your row (highlighted), or **Recorded as
    Late/Absent/…** when it was taken some other way.
 4. When it cannot be done for you — the session asks for a password or a QR code, the
    form has no *Present* choice, Moodle does not record it, or the page cannot be read
-   for 10 minutes — you get **🚨 Check In by Hand** at once: why, and the page it saw; the
-   update opens the attendance page. It goes on watching, so ✅
+   for 10 minutes — you get **Check In by Hand** at once: why, and the page it saw; the
+   update opens the attendance page. It goes on watching, and a confirmation
    follows once you have checked in yourself.
-5. An online lecture whose check-in never opened ends with **ℹ️ No Check-in Opened**, kept
+5. An online lecture whose check-in never opened ends with **No Check-in Opened**, kept
    in Updates without a phone notification. In-person and activity days are never touched or reported,
    even when check-in opens there.
 
@@ -349,10 +349,10 @@ there: switch it off (`false`) for a lecture you will miss.
 ### Moodle messages and notifications
 
 A doctor's private message on Moodle, a group conversation, or a notification from the bell (an
-assignment graded, a quiz opening, ...) is forwarded as **💬 New Moodle Message** (who, when, the text)
-or as a notification in a few lines, opening it on Moodle (`inbox.py`): **✅ Submission Received** (the
-assignment and your files), **📝 Instructor Feedback** (the assignment and who wrote), **✏️ Changed on
-Moodle** / **🆕 New on Moodle** (the item, the course, its dates), and **🔔 New Moodle Notification** for
+assignment graded, a quiz opening, ...) is forwarded as **New Moodle Message** (who, when, the text)
+or as a notification in a few lines, opening it on Moodle (`inbox.py`): **Submission Received** (the
+assignment and your files), **Instructor Feedback** (the assignment and who wrote), **Changed on
+Moodle** / **New on Moodle** (the item, the course, its dates), and **New Moodle Notification** for
 anything else, without Moodle's breadcrumbs, addresses or settings link. The phone's Moodle app does not
 always ring; this does.
 
@@ -390,14 +390,14 @@ after every run).
 Every downloaded `.xlsx/.xls/.docx/.pdf/.txt/.csv` (and every such file inside
 an extracted folder) is searched for the student number (`STUDENT_ID` in
 `.env`, else `PORTAL_USERNAME`; without either, files aren't searched). If found, the row's marks are put in the
-notification: `🎉 Marks Detected: 36/40` with the row's columns. So are a new version an instructor
+notification: `Marks Detected: 36/40` with the row's columns. So are a new version an instructor
 uploads over a file, and a file attached to a forum post. In a PDF (whose tables come out as plain
 lines) and anywhere else the number is only part of a line, that whole line is shown. A scanned PDF
 — pictures of pages — has no text to search.
 
 The mark of a quiz or an assignment needs no file: its own page is read once there can be a mark
 (a quiz that has opened, an assignment handed in or past its due date), every 50 seconds (so every one-minute check looks) for 45
-days, and the mark is told once as `🎉 Grade Posted`.
+days, and the mark is told once as `Grade Posted`.
 
 ### Class schedule
 
@@ -405,7 +405,7 @@ Each online lecture produces two alerts in the app (`lectures.py`, sent on the
 minute by the bot and, as a fallback when the bot is down, by the monitor — a
 claim file guarantees each goes out once):
 
-1. **One hour before** — words only: `⏰ Reminder: <course> starts in 1 hour`.
+1. **One hour before** — words only: `Reminder: <course> starts in 1 hour`.
 2. **At the start** — the alert opens the meeting itself, with a screenshot of the post
    where the link was published beside it (or a note that no link has been posted yet),
    and says when automatic check-in will check you in. A late start (PC was off) says
@@ -446,7 +446,7 @@ Courses with an `"Online"` slot in `schedule.json` get a meeting link for
 the semester (`lecturelinks.py`). Every run looks for Teams / Zoom /
 Google Meet links in everything that course publishes — labels, section
 summaries, descriptions, pages, URL activities and forum posts. The first
-time a link appears it is saved and announced (`📌 Lecture Link Saved`), and
+time a link appears it is saved and announced (`Lecture Link Saved`), and
 from then on each lecture alert opens the meeting (Teams / Zoom directly), with a
 screenshot of the post, section or item the link was found in beside it, so you can
 check the context at a glance. The screenshot is taken during the run
@@ -869,9 +869,9 @@ asked for signs in again once and opens the page again (a second end fails the r
 While **finals mode** is on, the bot signs in every 15 minutes (`finals.py`) and tells you
 (the portal's other unattended looks are listed under *Official portal data* below):
 
-* `🎓 Grade Released` — one message per course the moment its mark appears
-  (`✏️ Grade Updated` if the portal changes it), marking a retake and what it replaces;
-* `🏁 Semester Results` — once every course has a mark: the semester average and
+* `Grade Released` — one message per course the moment its mark appears
+  (`Grade Updated` if the portal changes it), marking a retake and what it replaces;
+* `Semester Results` — once every course has a mark: the semester average and
   your **new cumulative GPA**, which becomes the base of *What do I need?* by itself.
 
 It is on inside the finals window of `schedule.json` (`"finals": {"from": "2027-01-04", "to": "2027-01-31",
@@ -883,7 +883,7 @@ app asks for the code, and the sign-in it makes is kept for the next checks.
 
 Each reading is compared with the last one kept in `finals.json` (`seen`: course code →
 mark), so a new or changed grade is announced exactly once. When every course of the term
-has its grade, Finals Watch **pauses itself** (`⏸️ Finals Watch Paused`) and stops signing in
+has its grade, Finals Watch **pauses itself** (`Finals Watch Paused`) and stops signing in
 to the portal; switching it on again in Grades resumes it — a late correction
 isn't noticed while paused. A `schedule.json` window with a new `from` date arms it again.
 
@@ -900,13 +900,13 @@ newest finished semester that prints a cumulative average is recomputed from the
 it, and the two must agree to the portal's one printed decimal. When they do, the bot's finer
 figure is shown and becomes the Grade Needed base. When they do not — a record with a kind of
 course or a regulation the rule has not met — the transcript shows the **portal's own** figure
-with a ⚠️ line saying the bot's calculation does not match, and the Grade Needed base is left
+with a line saying the bot's calculation does not match, and the Grade Needed base is left
 as it was. A term whose marks are all in while the portal's field still shows last term's
 figure is not a disagreement: the comparison moves to the semester before it.
 
 The study plan's hours (the degree, passed, left, per category — electives and free courses
 included) are never computed: they are the portal's own totals for the signed-in student. A
-course whose status there is a word the bot does not know is shown with that word (❔), is not
+course whose status there is a word the bot does not know is shown with that word, is not
 counted as this term's or as failed, and is never offered in the Registration Plan.
 
 ### Grade Needed and Course Adjustments
@@ -924,7 +924,7 @@ grade × hours.
   the target equally over the courses still open: the mark each needs, the semester average
   and CGPA it leads to, and — for a course with a coursework total — the final-exam mark it takes.
   A course that already lost marks is never asked for more than it can still reach (coursework
-  30 of 50 leaves 80 at best: 🔝 Best possible); it is asked for that, and the other courses for
+  30 of 50 leaves 80 at best: Best possible); it is asked for that, and the other courses for
   the difference. A target is out of reach when the courses' best marks together fall short.
   When the graded courses alone reach it, it is secured: any final does, so no average or CGPA
   "at that pace" is shown (every final at zero is no pace). On the app, when the open courses
@@ -1004,8 +1004,8 @@ A changed page rarely raises an error — it just reads as *less*. After every c
 suddenly reads far fewer items (under half of at least 4), page text that is no longer
 readable, forums that can't be read, or an empty course list. Such a course is treated as
 unreadable for that run — its known items are kept, so nothing goes missing and nothing is
-announced twice later — and you get **🧩 Moodle looks different** (repeated at most every
-6 hours), then **✅ Moodle reads normally again**. A shortfall that lasts 3 days is taken
+announced twice later — and you get **Moodle looks different** (repeated at most every
+6 hours), then **Moodle reads normally again**. A shortfall that lasts 3 days is taken
 as real (the instructor removed the items) and said so. An empty course list fails the run
 and leaves the state untouched. Only a course that was read is judged: one whose page did not load at all (a timeout,
 a reset connection) is not a changed page; it keeps its items, raises no alert, keeps its 3-day clock as it was, and
@@ -1094,7 +1094,7 @@ a first visit is drawn whole. `web_smoke` checks all of this with motion on. Eac
   banner; once every mark is out it stays so while the timetable is the one in force when the season began
   (`term_end.json`), so a next term's timetable published during the exams shows only after the last final.
 - **Week**: the timetable one day at a time (a day picker, today marked), each lecture with its room or online.
-  🖼️ Timetable picture opens the timetable's files (`/api/timetable.png` and `.pdf`,
+  Timetable picture opens the timetable's files (`/api/timetable.png` and `.pdf`,
   `data.timetable_file`: yours in `assets/` when you keep one, else the drawn one, never one of each): the picture
   in a sheet (press and hold to save it on a phone) and Save as PDF. The picture is kept on the device and shown at
   once; the PC answers 304 to its `ETag` when it did not change (`server._file`), so a new one replaces it only then.
@@ -1151,7 +1151,7 @@ a first visit is drawn whole. `web_smoke` checks all of this with motion on. Eac
   friend and Settings. A transcript term with no courses (postponed) says Postponed instead of a GPA.
 - **Grades**: the GPA and with this term so far; this term's marks as bars (each opens its course); + Add or change
   a mark yourself (your marks before the final and what they are out of — the final is the rest of the 100 —
-  `gpa.set_coursework`); 🏁 Finals Watch in the finals season (`GET /api/finals`: this term's grades as
+  `gpa.set_coursework`); Finals Watch in the finals season (`GET /api/finals`: this term's grades as
   last read; each reading through `finals_flow.run_finals_check`, one portal reading at a time).
 - **What do I need?**: in one course, the final mark needed for 50…90 from your marks before the final (worked out
   on the device as you type); for a GPA, what this term's courses without a grade need for a target — this term or
@@ -1162,7 +1162,7 @@ a first visit is drawn whole. `web_smoke` checks all of this with motion on. Eac
   fewer than 12 allowed; a summer 6 or 9, 12 only when it is the last). It starts from the quickest plan without
   summer terms (No summer) or with them (Fastest); each term ahead offers only the hours it may take, says what is
   left after it, and the term where nothing is left is the graduation term. Nothing is saved; it assumes every
-  course passed and offered when needed. The 🗓️ Registration Plan for the next term (a suggestion for each number of
+  course passed and offered when needed. The Registration Plan for the next term (a suggestion for each number of
   hours offered; the courses not open yet with their reasons — pure rules over the saved plan, `registration.py`;
   nothing is ever registered), Open the registration portal, and, folded away, everything still to take, this
   term's courses and the placement exams. **Next term** (`data._registered_next`, `degree_of(registered=)`): the
@@ -1180,7 +1180,7 @@ a first visit is drawn whole. `web_smoke` checks all of this with motion on. Eac
   the transcript lists only under a term still ahead is next term's (also shown without any look), never this term's.
   A list you open or close stays so when the screen is drawn anew
   and when you come back (`keepLists`, by screen and list); opening pours it in, closing folds it away.
-- **Reminders**: today's and later ones (✏️ change the words or the time — `reminders.update`: a
+- **Reminders**: today's and later ones (change the words or the time — `reminders.update`: a
   new time is a new delivery, the same time keeps its notices — snooze an hour past its own time or from now, whichever
   is later, delete; a time up to 400 days ahead, the picker and the server agree), + New reminder in a sheet with quick times (in an
   hour, tonight, tomorrow, before it is due, the next campus day, before the next lecture, or one you pick), kept
@@ -1434,7 +1434,7 @@ healthchecks.io tells you if it takes long.
 
 Bugs no longer fail silently (`failsafe.py`). A handler that raises, a background clock that
 keeps failing, a check that crashes on a bug, or a launcher that cannot import its code sends
-you *🚨 UniNotifier needs attention* with the error and where it happened — each kind of
+you *UniNotifier needs attention* with the error and where it happened — each kind of
 problem at most once per 6 hours (and again at once if it is a different problem; the
 hold-back record is `data/failsafe.json`). A button that fails still answers you with
 *"Something went wrong"*, and what you typed is never written to the log.
@@ -1712,16 +1712,16 @@ is read on every check and stays, marked overdue. Its 24 h / 1 h reminders canno
 is already behind. Moodle's own *done* mark does not end it: opening the page can set that mark by
 itself. It leaves the list when it is handed in — or when it can no longer be:
 
-- `🔒 Assignment Closed — Not Submitted` — Moodle stopped accepting it (told once, when it was open
+- `Assignment Closed — Not Submitted` — Moodle stopped accepting it (told once, when it was open
   before or its date passed in the last two days);
-- `🗑️ Assignment Removed` — the instructor took it out of the course while it was still to do (the
+- `Assignment Removed` — the instructor took it out of the course while it was still to do (the
   assignment's own address answers that it does not exist; an unreachable page is never taken for that).
 
 A quiz whose closing time has passed leaves the list.
 
 **A moved time.** Moodle sends nothing when an instructor moves a quiz or a due date, so the check compares the
 dates each activity's own page shows (the page it already reads for the submission or the attempt: no extra
-request) with what it showed before (`monitor/times.py`, kept under `times`) and sends `⏰ Time Changed`: the new
+request) with what it showed before (`monitor/times.py`, kept under `times`) and sends `Time Changed`: the new
 times and what they were. A time added where there was none is told too, as is an opening time taken away, a date
 pulled back into the past, and closed work that is extended; more than three changes in one check are
 one message. Nothing is told the first time an activity is seen, for work already handed in or attempted, or when
@@ -1746,7 +1746,7 @@ update (the update's whole wording, up to `NOTE_LIMIT`, 1500 characters), for:
   ignored);
 - or a day and time you pick, up to 400 days ahead.
 
-At the exact minute the bot keeps `⏰ Reminder` for the app and tells the phone (a reminder comes through quiet
+At the exact minute the bot keeps `Reminder` for the app and tells the phone (a reminder comes through quiet
 hours). A note that speaks of an exam, a midterm or a quiz (`reminders.is_exam`) is told three times: 24 hours
 before, an hour before and when it starts — each notice once, a notice whose time had already passed when it was
 set never, and after a time the bot was off only the latest one that is due. In the app a reminder is changed (its
@@ -1779,7 +1779,7 @@ or name) is flagged with its old recorded grade, so its new mark replaces the ol
 hours count once. A retake set by hand is left alone.
 
 Submitted assignments are detected from the portal's submission-status
-table; they are marked `✅ Submitted` and their 24h / 1h reminders stop.
+table; they are marked `Submitted` and their 24h / 1h reminders stop.
 
 Instructor names come from each course's participants page (refreshed weekly). Courses that
 don't list a teacher can be filled in by hand in `schedule.json`:

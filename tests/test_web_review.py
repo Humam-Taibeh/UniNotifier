@@ -1019,7 +1019,8 @@ def test_absences_are_green_while_allowed_orange_when_none_is_left_red_over():
     """One absence left is still allowed: green. None left: orange. Over the limit: red."""
     from support import app_css
     from uninotifier import attendance
-    assert attendance.MARK == {"ok": "\U0001F7E2", "last": "\U0001F7E2", "limit": "\U0001F7E0", "deprived": "\U0001F534"}
+    assert "no absences left" in attendance.state_text({"state": "limit", "left": 0})       # the words say it too
+    assert "Deprived" in attendance.state_text({"state": "deprived", "left": 0})
     css, script = app_css(), app_js()
     assert "state-last" not in css, "one left looks like any allowed one"
     assert ".card.absence-card.state-limit { background: var(--amber-soft); color: var(--amber-ink); }" in css

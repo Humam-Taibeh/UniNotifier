@@ -231,7 +231,7 @@ class SignIn:
             self.started, self.deadline = time.time(), now + self.wait_seconds
             log.info("Microsoft verification requested — handing it to the app")
         if now > self.deadline:
-            self._fail("⌛ *Sign-in request expired*\n\nNo answer within "
+            self._fail("*Sign-in request expired*\n\nNo answer within "
                        f"{self.wait_seconds // 60} minutes. {AGAIN}", "verification timed out")
 
         response = self._take_response()
@@ -251,12 +251,12 @@ class SignIn:
             self._handle_code(page, response)
         elif screen == "timeout":
             if self.resent or not _visible(page, RESEND):
-                self._fail(f"⌛ *No response to the Authenticator request.*\n\n{AGAIN}", "push request timed out")
+                self._fail(f"*No response to the Authenticator request.*\n\n{AGAIN}", "push request timed out")
             page.locator(RESEND).first.click()
             self.resent, self.shown = True, None
             log.info("No answer in Authenticator yet: sent a fresh request")
         elif screen == "denied":
-            self._fail("🚫 *Sign-in request denied* in Authenticator.\n\n"
+            self._fail("*Sign-in request denied* in Authenticator.\n\n"
                        "Tapped the wrong number? Open the app and press *Try now* on Today for a new one.\n"
                        "If you did not ask to sign in, change your university password.", "request denied")
         else:
@@ -269,7 +269,7 @@ class SignIn:
         self.shown = (screen, number)
         self._check_remember(page)
         self._expect("choice", number=bool(number))
-        _tell_app(f"🔐 Type {number} in Microsoft Authenticator" if number else "🔐 Approve the Microsoft sign-in",
+        _tell_app(f"Type {number} in Microsoft Authenticator" if number else "Approve the Microsoft sign-in",
                   "Your portal session expired. Open Microsoft Authenticator"
                   + (f" and type {number}." if number else " and tap Approve."))
         log.info("Told the phone about the sign-in %s", "number" if number else "approval request")
@@ -294,7 +294,7 @@ class SignIn:
         if rejected:
             self.submitted_code = None               # the app's sheet says it was refused and asks again
         else:
-            _tell_app("🔐 Microsoft sign-in needs a code",
+            _tell_app("Microsoft sign-in needs a code",
                       "Microsoft sent you a verification code. Tap to type it in the app.")
         self.awaiting_code = True
         self._expect("code", rejected=bool(rejected))
@@ -307,7 +307,7 @@ class SignIn:
             link.first.click()
         else:
             self.want_sms = False
-            _tell_app("🔐 Approve the Microsoft sign-in in Authenticator",
+            _tell_app("Approve the Microsoft sign-in in Authenticator",
                       "Microsoft didn't offer a text message on this screen. Open Microsoft Authenticator instead.")
 
     def _choose_method(self, page) -> None:
@@ -346,7 +346,7 @@ class SignIn:
             log.exception("Could not save the unrecognised sign-in page")
         log.warning("Unrecognised Microsoft verification screen (saved to %s)", DEBUG_DIR.name)
         self._expect("choice")
-        _tell_app("🔐 Approve the Microsoft sign-in",
+        _tell_app("Approve the Microsoft sign-in",
                   "Microsoft is asking for verification on an unfamiliar screen. Open Microsoft Authenticator.")
 
     # ----------------------------------------------------------- outcome

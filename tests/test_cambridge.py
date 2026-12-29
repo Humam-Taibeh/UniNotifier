@@ -18,7 +18,7 @@ def test_cambridge_one_assignments():
     """Cambridge One (temporary): the feed's address comes from the page's; the watch needs
     CAMBRIDGE_UNTIL and stops after it. The parser finds an assignment's fields under the usual
     names (or one level down), dates as ms / s / ISO, and falls back to a fingerprint id. The
-    first feed is a baseline; a new assignment is a 🚨 alert with the screenshot and 🔗 Open in
+    first feed is a baseline; a new assignment is a alert with the screenshot and Open in
     Cambridge One, seen only once it reached you; a moved due date and a removal (missing
     twice) are told; the 24 h reminder goes once per due date and only for "not submitted". A
     refused session is renewed once in the browser, else the owner is told once to --login and
@@ -63,11 +63,11 @@ def test_cambridge_one_assignments():
     assert a["submitted"] is False, "not started: not submitted"
     text = cambridge.new_message(a, cambridge.class_title(real), 1_792_540_000)
     lines = text.splitlines()
-    assert lines[:6] == ["🚨 *New Assignment — Cambridge One*", "📘 *Course:* English Communication Skills",
-                         "🏫 *Class:* Ross. B2. sec. 27 . 3:30-5:00", "📌 *Title:* Assignment 1",
-                         f"🗓️ *Opens:* {notifier.format_timestamp(a['start'])}",
-                         f"🕐 *Due Date:* {notifier.format_timestamp(a['due'])}"], lines[:6]
-    assert lines[6:8] == ["", "📋 *Activities (15):*"] and lines[8] == "• Vocabulary: Character adjectives 1"
+    assert lines[:6] == ["*New Assignment — Cambridge One*", "*Assignment 1*",
+                         "English Communication Skills", "*Class:* Ross. B2. sec. 27 . 3:30-5:00",
+                         f"Opens {notifier.format_timestamp(a['start'])}",
+                         f"Due {notifier.format_timestamp(a['due'])}"], lines[:6]
+    assert lines[6:8] == ["", "*Activities (15):*"] and lines[8] == "• Vocabulary: Character adjectives 1"
     assert lines[22] == "• Writing: An article" and not any("Detected" in line for line in lines)
     for raw in ("rule_id", "sub-type", "tags", "assigned_path_id", "__analytics", "•  "):
         assert raw not in text, raw
@@ -135,8 +135,8 @@ def test_cambridge_one_assignments():
             counts = cambridge.apply(feed(a1, a4), t + 60, page, shoot)
             assert counts["new"] == 1 and counts["reminded"] == 0 and shots == [1], counts
             kind, caption, link = sent.pop()
-            assert kind == "png" and caption.startswith("🚨 *New Assignment — Cambridge One*") and "Unit 4" in caption
-            assert "📘 *Course:* English Communication Skills" in caption and "uuid" not in caption
+            assert kind == "png" and caption.startswith("*New Assignment — Cambridge One*") and "Unit 4" in caption
+            assert "English Communication Skills" in caption and "uuid" not in caption
             assert link == page and not sent, "Open in the app goes to the assignments page"
 
             # the app could not keep it (its file busy): not seen, so the next check sends it
@@ -153,8 +153,8 @@ def test_cambridge_one_assignments():
             a1_moved = {**a1, "due_date": ms(t + 20 * 3600)}
             counts = cambridge.apply(feed(a1_moved, a4, a5), t + 300, page, shoot)
             assert counts["moved"] == 1 and counts["reminded"] == 1, counts
-            assert "Due Date Changed" in sent[0][1] and "↩️ *Was:*" in sent[0][1]
-            assert sent[1][1].startswith("🚨 *Reminder — Cambridge One*") and "not submitted yet" in sent[1][1]
+            assert "Due Date Changed" in sent[0][1] and "*Was:*" in sent[0][1]
+            assert sent[1][1].startswith("*Reminder — Cambridge One*") and "not submitted yet" in sent[1][1]
             assert sent[1][2] == page
             sent.clear()
             assert cambridge.apply(feed(a1_moved, a4, a5), t + 360, page, shoot)["reminded"] == 0 and not sent

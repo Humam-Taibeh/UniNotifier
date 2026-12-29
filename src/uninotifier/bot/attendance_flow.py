@@ -1,5 +1,5 @@
 """
-🎒 The attendance question after your last lecture ("did you go today?"), told in the app: Today answers it in one
+The attendance question after your last lecture ("did you go today?"), told in the app: Today answers it in one
 tap, and Attendance shows every course's count and its limit (attendance.py has the rules).
 """
 
@@ -7,7 +7,7 @@ import logging
 import time
 from datetime import date, datetime
 
-from uninotifier import attendance, failsafe, media, notifier
+from uninotifier import attendance, failsafe, notifier
 
 log = logging.getLogger("uninotifier")
 
@@ -36,7 +36,7 @@ def question(day: date) -> str:
         asked = "Did you go to your lecture?" if campus else "Did you attend your online lecture?"
     else:
         asked = "Did you go to university today?" if campus else "Did you attend your online lectures today?"
-    return "\n".join([f"🎒 *Attendance* — {_day_name(day)}", media.DIVIDER, *_course_lines(day), "", asked,
+    return "\n".join([f"*Attendance* — {_day_name(day)}", "", *_course_lines(day), "", asked,
                       "Answer it on Today in the app."])
 
 

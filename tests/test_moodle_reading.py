@@ -76,7 +76,7 @@ def test_display_names_and_completion_policy():
     read = {"name": "n", "type": "page", "course": "c", "url": "u", "cmid": "1", "manual": True, "done": True,
             "section": "n"}
     msg = media.build_item_message(read, None)
-    assert msg.splitlines() == ["📃 *New Page*", "", "📌 *n*", "📘 c"], "no section that repeats the name, no tick line"
+    assert msg.splitlines() == ["*New Page*", "", "*n*", "c"], "no section that repeats the name, no tick line"
     assert notify.app_extra(read) == {"cmid": "1", "done": True}, "the app still knows it is done"
 
 
@@ -791,7 +791,7 @@ def test_sign_in_needs_no_form_when_microsoft_still_remembers_you():
 
 def test_layout_watchdog():
     """A page that suddenly reads short (the site changed) keeps its known items and is
-    reported once; ✅ when it reads normally again; a shortfall that lasts 3 days is
+    reported once; when it reads normally again; a shortfall that lasts 3 days is
     accepted as the new normal; an empty course list fails the run without touching state."""
     monitor = _package("uninotifier.monitor")
     from uninotifier import watchdog
@@ -866,9 +866,9 @@ def test_layout_watchdog():
             assert run() == 0
             saved = json.loads(monitor.DATA_FILE.read_text(encoding="utf-8"))
             assert len(saved["content"]) == 46 and announced == [], "known items kept, nothing announced"
-            assert said[-1].startswith("🧩 *Moodle looks different*") and "2 item(s) read, 46 known" in said[-1]
+            assert said[-1].startswith("*Moodle looks different*") and "2 item(s) read, 46 known" in said[-1]
             def alerts_said() -> int:      # the layout alert only: with the clock moved on by hours, the run
-                return sum(1 for text in said if text.startswith("🧩 *Moodle looks different*"))   # may say other things too
+                return sum(1 for text in said if text.startswith("*Moodle looks different*"))   # may say other things too
             n = alerts_said()
             clock["now"] += 3600
             run()
@@ -897,7 +897,7 @@ def test_layout_watchdog():
             for _ in range(13):                                 # 3 days of checks, 6 h apart
                 clock["now"] += 6 * 3600
                 run()
-            assert any(t.startswith("ℹ️ *Accepted as the new normal:* Numerical Analysis (1)") for t in said)
+            assert any(t.startswith("*Accepted as the new normal:* Numerical Analysis (1)") for t in said)
             assert len(json.loads(monitor.DATA_FILE.read_text(encoding="utf-8"))["content"]) == 10
 
             before = monitor.DATA_FILE.read_text(encoding="utf-8")
@@ -1506,20 +1506,20 @@ def test_each_notification_goes_out_in_the_clearest_shape():
     try:
         notify.notifier.send_message = lambda text, picture=None: told.append((text, picture)) or ok["send"]
         notify.feed.record = lambda kind, text, url=None, extra=None: kept.append((kind, text, url, extra)) or True
-        assert notify.deliver("📁 *New File*", "short", "https://x/u", app={"cmid": "5"})
-        assert told == [(media.compose("📁 *New File*", "short"), None)] and "short" in told[0][0]
+        assert notify.deliver("*New File*", "short", "https://x/u", app={"cmid": "5"})
+        assert told == [(media.compose("*New File*", "short"), None)] and "short" in told[0][0]
         assert kept == [("moodle", told[0][0], "https://x/u", {"cmid": "5"})]
         told.clear()
         kept.clear()
-        assert notify.deliver("🏷️ *New Course Info*", "", "https://x/u", shots=[b"1"])
-        assert told == [("🏷️ *New Course Info*", b"1")], "the screenshot beside the words"
+        assert notify.deliver("*New Course Info*", "", "https://x/u", shots=[b"1"])
+        assert told == [("*New Course Info*", b"1")], "the screenshot beside the words"
         told.clear()
-        assert notify.deliver("🏷️ *New Course Info*", "", "https://x/u", shots=[b"1", b"2"])
-        assert told == [(f"🏷️ *New Course Info*\n{notify.LONG_PAGE}", b"1")], "a long page: its start, and Open for all"
+        assert notify.deliver("*New Course Info*", "", "https://x/u", shots=[b"1", b"2"])
+        assert told == [(f"*New Course Info*\n{notify.LONG_PAGE}", b"1")], "a long page: its start, and Open for all"
         told.clear()
         kept.clear()
         ok["send"] = False
-        assert not notify.deliver("🏷️ *New Course Info*", "", "https://x/u") and kept == [], "not kept: tried again"
+        assert not notify.deliver("*New Course Info*", "", "https://x/u") and kept == [], "not kept: tried again"
         ok["send"] = True
         told.clear()
 
@@ -1539,8 +1539,8 @@ def test_each_notification_goes_out_in_the_clearest_shape():
                 assert notify.notify_forum_post(forum, post)
                 assert told[0][1] == b"PNG" and "Quiz 1 marks" in told[0][0]
                 lines = [text for text, _ in told[1:]]
-                assert len(lines) == 2 and lines[0].startswith("🎉 *Marks Detected:* *9/10*") and "Quiz 1.csv" in lines[0], lines
-                assert lines[1].startswith("📎 Notes.txt") and "could not find your mark" in lines[1], "a marks list without you"
+                assert len(lines) == 2 and lines[0].startswith("*Marks Detected:* *9/10*") and "Quiz 1.csv" in lines[0], lines
+                assert lines[1].startswith("*Forum Attachment*") and "Notes.txt" in lines[1] and "could not find your mark" in lines[1], "a marks list without you"
                 assert [k[1] for k in kept[-2:]] == lines and kept[-1][2] == "https://x/p77", "Open: the post"
                 course = notify.archive.ARCHIVE_ROOT / "Big Data"
                 folder = course / notify.archive.LECTURES
@@ -1745,7 +1745,7 @@ def test_the_second_factor_relay_handles_screens_it_does_not_know():
                     page.set_content('<div id="idDiv_SAOTCAS_Title">Approve sign in request</div>')
                     handler = mfa.SignIn()
                     handler.step(page)
-                    assert pushed[-1] == ("🔐 Approve the Microsoft sign-in",
+                    assert pushed[-1] == ("Approve the Microsoft sign-in",
                                           "Your portal session expired. Open Microsoft Authenticator and tap Approve.")
                 finally:
                     browser.close()
@@ -1867,10 +1867,10 @@ def test_moodle_notifications_are_told_in_a_few_lines():
         "Assignment submission confirmation - Phase 3", crumbs +
         "<p>Your assignment submission has been submitted.</p><p>Your submission contains:</p>"
         "<ul><li>Report_v2.zip (619.0 KB)</li></ul>"), now)
-    assert receipt == "✅ *Submission Received*\n\n📌 *Phase 3*\n📎 Report\\_v2.zip (619.0 KB)", receipt
+    assert receipt == "*Submission Received*\n\n*Phase 3*\nReport\\_v2.zip (619.0 KB)", receipt
     feedback = inbox.notification_text(note(
         "Dr. Invented Person has given feedback for assignment Essay 1", crumbs + "<p>...posted some feedback</p>"), now)
-    assert feedback == "📝 *Instructor Feedback*\n\n📌 *Essay 1*\n👤 Dr. Invented Person", feedback
+    assert feedback == "*Instructor Feedback*\n\n*Essay 1*\nFrom: Dr. Invented Person", feedback
     new = note("20261-Zeta Studies-Sec12-3-E new content",
                f'<p>Assignment <a href="{base}/mod/assign/view.php?id=5">Homework</a> is new in the course '
                f'<a href="{base}/course/view.php?id=7">20261-Zeta Studies-Sec12-3-E</a>.</p>'
@@ -1879,8 +1879,8 @@ def test_moodle_notifications_are_told_in_a_few_lines():
                eventtype="coursecontentupdated", customdata='{"courseid": "7"}',
                contexturl=f"{base}/mod/assign/view.php?id=5")
     said = inbox.notification_text(new, now)
-    assert said == ("🆕 *New on Moodle*\n\n📌 *Homework*\n📘 Zeta Studies\n"
-                    "🕐 Opens: Monday, 28 December 2037, 7:00 PM"), said
+    assert said == ("*New on Moodle*\n\n*Homework*\nZeta Studies\n"
+                    "Opens: Monday, 28 December 2037, 7:00 PM"), said
     assert inbox.check_key(new) == "7-5" and inbox.check_key({**new, "eventtype": "other"}) is None
     other = inbox.notification_text(note(
         "Badge awarded", crumbs + f'<p>Well done. <a href="{base}/badges/view.php">See it</a> or '
@@ -1888,7 +1888,7 @@ def test_moodle_notifications_are_told_in_a_few_lines():
         f"Change your notification preferences</a></p>"), now)
     assert "https://example.org/x" in other and base not in other and "->" not in other, other
     assert "notification preferences" not in other and "Well done. See it" in other and "Sent" not in other, other
-    assert "🕒 *Sent:*" in inbox.notification_text(note("Late", "<p>x</p>"), 3_000_000 + 2 * inbox.OLD)
+    assert "*Sent:*" in inbox.notification_text(note("Late", "<p>x</p>"), 3_000_000 + 2 * inbox.OLD)
     for empty in ("", "<p> </p>"):
         bare = inbox.notification_text(note("Room changed", empty, fullmessage="Exam moved to hall 204"), now)
         assert "Exam moved to hall 204" in bare, bare
@@ -1896,7 +1896,7 @@ def test_moodle_notifications_are_told_in_a_few_lines():
     assert "New room ->" in arrow and "Hall 204" in arrow, arrow
     many = "".join(f"<li>part{n}.zip</li>" for n in range(7))
     full = inbox.notification_text(note("Assignment submission confirmation - X", f"<ul>{many}</ul>"), now)
-    assert full.count("📎") == 5 and "and 2 more" in full, full
+    assert full.count(".zip") == 5 and "and 2 more" in full, full
     typed = inbox.notification_text(note("Note", f"<p>Call main() first ({base}/a) then {base}/b</p>"), now)
     assert "main()" in typed and base not in typed and "()" not in typed.replace("main()", ""), typed
 

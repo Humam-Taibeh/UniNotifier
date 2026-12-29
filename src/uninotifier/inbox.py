@@ -172,12 +172,12 @@ def _plain(html: str) -> str:
 
 
 def message_text(item: dict) -> str:
-    lines = ["💬 *New Moodle Message*", "",
-             f"👤 *From:* {escape_md(str(item['name'] or 'Someone on Moodle'))}"]
+    lines = ["*New Moodle Message*", "",
+             f"*From:* {escape_md(str(item['name'] or 'Someone on Moodle'))}"]
     if item.get("group"):
-        lines.append(f"👥 *Group:* {escape_md(str(item['group']))}")
+        lines.append(f"*Group:* {escape_md(str(item['group']))}")
     if _when(item["at"]):
-        lines.append(f"🕒 *Sent:* {escape_md(_when(item['at']))}")
+        lines.append(f"*Sent:* {escape_md(_when(item['at']))}")
     lines += ["", escape_md(_plain(item["text"]) or "(no text)")]
     return "\n".join(lines)
 
@@ -188,7 +188,7 @@ def message_url(item: dict) -> str:
 
 RECEIPT = "Assignment submission confirmation - "
 FEEDBACK_RE = re.compile(r"(.+?) has given feedback for assignment (.+)", re.S)
-COURSE_UPDATES = {"new content": "🆕 *New on Moodle*", "content change": "✏️ *Changed on Moodle*"}
+COURSE_UPDATES = {"new content": "*New on Moodle*", "content change": "*Changed on Moodle*"}
 DATE_LINE_RE = re.compile(r"(?:Opens|Closes|Due):\s.+")
 FILE_LINE_RE = re.compile(r"^\s*(?:•|\*)\s*(.+?\.\w{1,5}\b.*)$", re.M)
 WAIT_FOR_CHECK = 600      # seconds the check has to tell a new item before Moodle's own notice of it is told
@@ -246,12 +246,12 @@ def _short(item: dict) -> tuple[str, list[str]] | None:
     subject = _subject(item)
     if subject.startswith(RECEIPT):
         files = FILE_LINE_RE.findall(_words(item))
-        return "✅ *Submission Received*", [f"📌 *{escape_md(subject[len(RECEIPT):])}*",
-                                           *(f"📎 {escape_md(name)}" for name in files[:5]),
+        return "*Submission Received*", [f"*{escape_md(subject[len(RECEIPT):])}*",
+                                           *(f"{escape_md(name)}" for name in files[:5]),
                                            *([f"… and {len(files) - 5} more"] if len(files) > 5 else [])]
     feedback = FEEDBACK_RE.fullmatch(subject)
     if feedback:
-        return "📝 *Instructor Feedback*", [f"📌 *{escape_md(feedback.group(2))}*", f"👤 {escape_md(feedback.group(1))}"]
+        return "*Instructor Feedback*", [f"*{escape_md(feedback.group(2))}*", f"From: {escape_md(feedback.group(1))}"]
     update, page = _course_update(item), _page(item)
     if update is None or page is None:
         return None
@@ -259,14 +259,14 @@ def _short(item: dict) -> tuple[str, list[str]] | None:
              a.text_content().strip() for a in page.xpath(".//a[@href]")}
     if not links.get("activity"):
         return None
-    lines = [f"📌 *{escape_md(links['activity'])}*"]
+    lines = [f"*{escape_md(links['activity'])}*"]
     if links.get("course"):
         from uninotifier import media
-        lines.append(f"📘 {escape_md(media.clean_course_name(links['course']))}")
+        lines.append(f"{escape_md(media.clean_course_name(links['course']))}")
     for block in page.xpath(".//div"):
         said = " ".join(block.text_content().split())
         if DATE_LINE_RE.fullmatch(said):
-            lines.append(f"🕐 {escape_md(said)}")
+            lines.append(f"{escape_md(said)}")
     return COURSE_UPDATES[update], lines
 
 
@@ -274,12 +274,12 @@ def notification_text(item: dict, now: float | None = None) -> str:
     short = _short(item)
     if short is None:
         subject, body = _subject(item), _words(item)
-        short = "🔔 *New Moodle Notification*", [f"📌 *{escape_md(subject)}*",
+        short = "*New Moodle Notification*", [f"*{escape_md(subject)}*",
                                                 *([escape_md(body)] if body and body != subject else [])]
     head, lines = short
     sent = _id(item.get("timecreated"))
     if _when(sent) and (time.time() if now is None else now) - sent > OLD:
-        lines.append(f"🕒 *Sent:* {escape_md(_when(sent))}")
+        lines.append(f"*Sent:* {escape_md(_when(sent))}")
     return "\n".join([head, "", *lines])
 
 
@@ -323,7 +323,7 @@ def _send(text: str, url: str) -> bool:
     from uninotifier import feed, notifier
     sent = notifier.send_message(text)
     if sent:                                            # kept as a message or a notification, with its link
-        feed.record("message" if text.startswith("💬") else "notification", text, url)
+        feed.record("message" if text.startswith("*New Moodle Message*") else "notification", text, url)
     return sent
 
 

@@ -30,17 +30,17 @@ captcha seen). Without them, or when Cambridge refuses them or asks for a check 
 can pass, the owner is told once and waits for --login. Refused credentials are not tried again
 for a day (a lockout is worse than waiting).
 
-  new assignment        🚨 alert: course, class, title, opens, due date and its activities, the
+  new assignment        alert: course, class, title, opens, due date and its activities, the
                         page as a 2x picture, and its link (Open, in the app). Not marked as seen
                         until it was kept for the app (so a failed one is tried again).
   due date moved        an ordinary alert.
   gone                  an ordinary alert, after it is missing from two answers in a row.
-  24 h before the due   🚨 reminder — while any activity is not done (done = handed in once:
+  24 h before the due   reminder — while any activity is not done (done = handed in once:
                         submittedOnce, or completedOnce for one with nothing to submit). Once
                         per due date.
   class does not open   signed in, but the page never leads to the feed: tried again, and the owner
                         is told from the second time on. Never taken as the end of the course.
-  class ended           🎓 once, then nothing more: the feed has answered 404 (no such class) for
+  class ended           once, then nothing more: the feed has answered 404 (no such class) for
                         CLOSED_AFTER with no good read in between. No sign-in, no request after
                         that (and no Cambridge tasks in the list) until --login, which turns it back on.
 The first run only learns what is there.
@@ -74,7 +74,6 @@ import requests
 from dotenv import load_dotenv
 
 from uninotifier import failsafe, fileio, notifier, paths
-from uninotifier.media import DIVIDER
 from uninotifier.notifier import escape_md, format_timestamp
 
 load_dotenv(paths.ENV_FILE)
@@ -357,13 +356,12 @@ def parse(feed: dict) -> list[dict]:
 
 
 def _lines(a: dict, klass: str) -> list[str]:
-    lines = [f"📘 *Course:* {escape_md(COURSE)}"]
+    lines = [f"*{escape_md(a['title'])}*", f"{escape_md(COURSE)}"]
     if klass:
-        lines.append(f"🏫 *Class:* {escape_md(klass)}")
-    lines.append(f"📌 *Title:* {escape_md(a['title'])}")
+        lines.append(f"*Class:* {escape_md(klass)}")
     if a["start"]:
-        lines.append(f"🗓️ *Opens:* {format_timestamp(a['start'])}")
-    lines.append(f"🕐 *Due Date:* {format_timestamp(a['due'])}" if a["due"] else "🕐 *Due Date:* not given")
+        lines.append(f"Opens {format_timestamp(a['start'])}")
+    lines.append(f"Due {format_timestamp(a['due'])}" if a["due"] else "Due date not given")
     return lines
 
 
@@ -371,7 +369,7 @@ def _activity_lines(a: dict) -> list[str]:
     acts = a.get("activities") or []
     if not acts:
         return []
-    return ["", f"📋 *Activities ({len(acts)}):*", *[f"• {escape_md(act['name'])}" for act in acts]]
+    return ["", f"*Activities ({len(acts)}):*", *[f"• {escape_md(act['name'])}" for act in acts]]
 
 
 def _progress(a: dict) -> str:
@@ -381,34 +379,34 @@ def _progress(a: dict) -> str:
 
 
 def new_message(a: dict, klass: str, now: float) -> str:
-    return "\n".join(["🚨 *New Assignment — Cambridge One*", *_lines(a, klass), *_activity_lines(a)])
+    return "\n".join(["*New Assignment — Cambridge One*", *_lines(a, klass), *_activity_lines(a)])
 
 
 def moved_message(a: dict, old_due: float | None, klass: str, now: float) -> str:
     before = format_timestamp(old_due) if old_due else "not given"
-    return "\n".join(["🗓️ *Due Date Changed — Cambridge One*", *_lines(a, klass),
-                      f"↩️ *Was:* {before}"])
+    return "\n".join(["*Due Date Changed — Cambridge One*", *_lines(a, klass),
+                      f"*Was:* {before}"])
 
 
 def gone_message(seen: dict, klass: str, now: float) -> str:
-    lines = ["🗑️ *Assignment Removed — Cambridge One*", f"📘 *Course:* {escape_md(COURSE)}"]
+    lines = ["*Assignment Removed — Cambridge One*", f"*{escape_md(seen.get('title') or 'Untitled assignment')}*",
+             f"{escape_md(COURSE)}"]
     if klass:
-        lines.append(f"🏫 *Class:* {escape_md(klass)}")
-    lines += [f"📌 *Title:* {escape_md(seen.get('title') or 'Untitled assignment')}", "",
-              "It is no longer in your assignments list."]
+        lines.append(f"*Class:* {escape_md(klass)}")
+    lines += ["", "It is no longer in your assignments list."]
     return "\n".join(lines)
 
 
 def reminder_message(a: dict, klass: str, now: float) -> str:
     hours = max(1, round((a["due"] - now) / 3600))
-    return "\n".join(["🚨 *Reminder — Cambridge One*", *_lines(a, klass), "",
-                      f"⏳ Due in {hours} hour{'s' if hours != 1 else ''} — {_progress(a)}."])
+    return "\n".join(["*Reminder — Cambridge One*", *_lines(a, klass), "",
+                      f"Due in {hours} hour{'s' if hours != 1 else ''} — {_progress(a)}."])
 
 
 def send(header: str, body: str, page_url: str, shot: bytes | None = None) -> bool:
     """Like the monitor's notifications: the message, with the screenshot beside it, told in the app (and on your
     phone at once), with the way to the assignment. True when it was kept."""
-    full = f"{header}\n{DIVIDER}\n{body}" if body else header
+    full = f"{header}\n\n{body}" if body else header
     sent = notifier.send_message(full, shot)
     if sent:
         from uninotifier import feed as app_feed           # this module's own "feed" is Cambridge's
@@ -746,7 +744,7 @@ def _open_record() -> dict:
 
 def closed_message(since: float, now: float) -> str:
     return "\n".join([
-        "🎓 *Class Ended — Cambridge One*", f"📘 *Course:* {escape_md(COURSE)}", "",
+        "*Class Ended — Cambridge One*", f"{escape_md(COURSE)}", "",
         f"Your class has not opened on Cambridge One since {format_timestamp(since)}, though the account "
         "still signs in: the course is over, or the class was closed. English assignments are no longer "
         "watched, and the bot no longer signs in to Cambridge One.", "",
@@ -856,11 +854,11 @@ def tick(w: Watcher, now: float | None = None, today: date | None = None) -> dic
     w.failures = 0
     if _class_record():
         watch_again()                              # it opens: that was a blip, not the end
-    failsafe.resolve("cambridge:class", "✅ Your Cambridge One class opens again — English assignments are watched.",
+    failsafe.resolve("cambridge:class", "Your Cambridge One class opens again — English assignments are watched.",
                      wait=False)
-    failsafe.resolve("cambridge:login", "✅ Cambridge One is signed in again — English assignments are watched.",
+    failsafe.resolve("cambridge:login", "Cambridge One is signed in again — English assignments are watched.",
                      wait=False)
-    failsafe.resolve("cambridge:read", "✅ Cambridge One answers again — English assignments are watched.", wait=False)
+    failsafe.resolve("cambridge:read", "Cambridge One answers again — English assignments are watched.", wait=False)
     return apply(feed, now, page_url)
 
 

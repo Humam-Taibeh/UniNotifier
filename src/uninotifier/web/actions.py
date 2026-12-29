@@ -63,7 +63,7 @@ def switch(name: str, on: bool) -> tuple[bool, str]:
     elif name == "FINALS_WATCH":
         note = _finals_switch(on)
     else:
-        note = notifier.plain_text(settings_flow.switch(name, on)).removeprefix("⚠️").strip()
+        note = notifier.plain_text(settings_flow.switch(name, on)).strip()
     return is_on(name) == on, note
 
 

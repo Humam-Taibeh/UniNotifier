@@ -32,8 +32,6 @@ PRESENT_RE = re.compile(r"^\s*(present|حاضر)\s*(\(.*\))?\s*$", re.I)    # "P
 PASSWORD_FIELDS = {"studentpassword", "qrpass"}     # a session password, or a QR code's
 ONGOING_GRACE = timedelta(minutes=90)     # a session that started this long ago still counts as "next"
 
-MEETING_ICONS = {"meeting type": "🗂️", "repeat": "🔁", "repeat on": "📆", "recurrence period": "📅",
-                 "meeting time": "🕖", "organizer": "👤", "date": "📅", "start": "🕖", "duration": "⏱️"}
 
 
 def _doc(page_html: str):
@@ -68,10 +66,6 @@ def parse_meeting(page_html: str) -> dict:
         if len(cells) == 2 and all(cells):
             details.append((cells[0], cells[1]))
     return {"url": url.strip() if url else None, "details": details}
-
-
-def meeting_icon(label: str) -> str:
-    return MEETING_ICONS.get(label.strip().lower(), "•")
 
 
 # ------------------------------------------------------------ attendance

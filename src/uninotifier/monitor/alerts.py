@@ -87,15 +87,15 @@ def clear_failures(saved: dict) -> None:
     """A successful run: if the user was told about a problem, say it's over."""
     failures = saved["failures"]
     if failures.get("alerted"):
-        send(f"✅ *Back to normal*\n\nPortal checks are working again "
+        send(f"*Back to normal*\n\nPortal checks are working again "
                       f"(problem started {notifier.audit_timestamp(failures.get('since'))}).")
     saved["failures"] = {}
     saved["alerts"] = {}  # a successful run clears the error cooldowns
 
 
 def report_layout(saved: dict, anomalies: list[str], accepted: list[str], now: float | None = None) -> None:
-    """🧩 when the pages read differently (at most every 6 hours while it lasts),
-    ✅ once they read normally again. Never fails the run."""
+    """Says when the pages read differently (at most every 6 hours while it lasts), and once they read normally
+    again. Never fails the run."""
     now = now or time.time()
     layout = saved["layout"]
     if accepted:
@@ -152,23 +152,23 @@ def check_bot(saved: dict, now: float | None = None, uptime: float | None = None
                 tried = watch.get("bot_heals", 0)
                 cause = selfheal.code_problem()
                 if send(
-                        "⚠️ *The bot isn't responding*\n\n"
+                        "*The bot isn't responding*\n\n"
                         f"Its last sign of life was {notifier.audit_timestamp(last)} "
                         f"({'the app' if 'poll' in stale else 'the lecture clock'} stopped). "
                         "The app, phone notifications and lecture alerts are down; scheduled checks and the "
                         "lecture fallback still run.\n\n"
                         + (f"I restarted it {tried} time(s) and it did not recover. " if tried else "")
-                        + (f"🔎 *Cause:* {_code_span(cause)} — fix it (or `git restore` that file), then restart the "
+                        + (f"*Cause:* {_code_span(cause)} — fix it (or `git restore` that file), then restart the "
                            "`UniNotifier_BotListener` task." if cause else
                            "Restart the `UniNotifier_BotListener` task, or sign out and back in.")):
                     watch["bot_alert_at"] = now
-                    push_now("⚠️ The bot isn't responding", "The app and your notifications are down until it is "
+                    push_now("The bot isn't responding", "The app and your notifications are down until it is "
                              "restarted (the UniNotifier_BotListener task, or the PC).")
         elif watch.get("bot_down_since"):
             if watch.get("bot_alert_at"):
-                send("✅ *The bot is back* — the app, notifications and lecture alerts are working again.")
+                send("*The bot is back* — the app, notifications and lecture alerts are working again.")
             elif watch.get("bot_heals"):
-                send("🔧 *The bot had stopped responding — I restarted it* and it is working again.")
+                send("*The bot had stopped responding — I restarted it* and it is working again.")
             for key in ("bot_down_since", "bot_alert_at", "bot_heals", "bot_heal_at"):
                 watch.pop(key, None)
         state.save_data(saved)
@@ -194,7 +194,7 @@ def check_code(saved: dict) -> None:
         if problem and problem != known:
             file = problem.split(" line ")[0].split(":")[0]
             if send(
-                    "⚠️ *A project file is broken*\n\n"
+                    "*A project file is broken*\n\n"
                     f"{_code_span(problem)}\n\n"
                     "What is running now still works, but the bot will *not start again* after Windows "
                     "restarts or the bot is restarted, until this is fixed. Fix that line, or put the file "
@@ -202,7 +202,7 @@ def check_code(saved: dict) -> None:
                 watch["code_problem"] = problem
                 state.save_data(saved)
         elif not problem and known:
-            if send("✅ *The project files are fine again* — the bot will start normally."):
+            if send("*The project files are fine again* — the bot will start normally."):
                 watch.pop("code_problem", None)
                 state.save_data(saved)
     except Exception as e:
@@ -234,7 +234,7 @@ def track_undelivered(saved: dict, failed: dict[str, str], now: float | None = N
                        "(look for \"could not be kept\").",
                 fingerprint=",".join(stuck))
         elif not book:
-            failsafe.resolve("delivery", "✅ *The notifications that could not be sent have gone out.*")
+            failsafe.resolve("delivery", "*The notifications that could not be sent have gone out.*")
         state.save_data(saved)
     except Exception as e:
         log.exception("Could not keep track of undelivered notifications")

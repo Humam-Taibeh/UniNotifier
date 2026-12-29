@@ -4,6 +4,13 @@ What is new, in plain words, for the people who use UniNotifier. The bot shows t
 does not have yet when it tells its owner that a new version is ready (newest first; one entry is
 `## YYYY-MM-DD — Title`, then the text). The full list of changes is in [CHANGELOG.md](CHANGELOG.md).
 
+## 2026-12-29 — A cleaner look for messages
+
+- Messages no longer carry emojis: the name, the course, then the facts in plain words. The app's icons show what kind
+  of thing it is.
+- A mark found in a list now shows as the mark itself.
+- File and folder names now show exactly as they are on your computer.
+
 ## 2026-12-29 — Assignment files, and shorter updates
 
 - Files your instructor attaches to an assignment are now downloaded too, into the course's Assignments folder, and
@@ -262,87 +269,87 @@ does not have yet when it tells its owner that a new version is ready (newest fi
 - **Register shows your week now and the new one side by side**: switch between Now, New and Changes, see what moves, what joins and what leaves, and the hours and days before and after. If an option is the same as your week, it says so and there is nothing to press.
 
 ## 2026-12-07 — A calmer app, looking at everything every minute
-- 👀 **Courses, Marks and Absences are one place**, with a switch at the top. Reminders are under Today; Me holds your GPA, plan, tools and settings, once.
-- ⏱️ **Everything is looked at every minute**, so there are no check buttons any more. Every task and reminder shows the exact time left.
-- 🎓 **Your GPA also shows out of 4**, in small writing under the number.
-- 🧾 **Registration**: a banner on Today while it is open, and only courses you can take are offered (the others are folded away with the portal's reason). Today says when the term is finished.
+- **Courses, Marks and Absences are one place**, with a switch at the top. Reminders are under Today; Me holds your GPA, plan, tools and settings, once.
+- **Everything is looked at every minute**, so there are no check buttons any more. Every task and reminder shows the exact time left.
+- **Your GPA also shows out of 4**, in small writing under the number.
+- **Registration**: a banner on Today while it is open, and only courses you can take are offered (the others are folded away with the portal's reason). Today says when the term is finished.
 
 ## 2026-12-06 — Registration, done for you (opt-in)
-- 🗓️ **Choose how your week looks, let it register**: tell it which courses you want, the earliest and latest
+- **Choose how your week looks, let it register**: tell it which courses you want, the earliest and latest
   lecture you accept and how many days you will come, and it picks the best sections that are open, registers
   them the moment registration opens and keeps trying for a better section. Off until you switch it on.
-- 👀 **Step by step, in the app**: pick your courses (or let the app choose), the days you like or skip and your times; it asks you before it bends a rule.
-- 👀 **See the options first, in the app**: *Register for me* (in Me) shows the best schedules from what is open,
+- **Step by step, in the app**: pick your courses (or let the app choose), the days you like or skip and your times; it asks you before it bends a rule.
+- **See the options first, in the app**: *Register for me* (in Me) shows the best schedules from what is open,
   as a week table, and says why a course is missing. It changes nothing.
-- 🧪 **Rehearse before you trust it**: it plays the helper on a made-up portal in eight situations (nothing
+- **Rehearse before you trust it**: it plays the helper on a made-up portal in eight situations (nothing
   registered, a schedule to replace, one course to change, a full section, a wrong password...) and shows the exact
   messages you would get. Nothing real is touched.
-- 👥 **A friend's registration, read only**: in Look up a friend, see whether they registered and which schedules would fit them. Nothing is ever changed on their account.
-- 💰 **The balance in the app is always current**: the hourly look now refreshes the amount the app shows.
+- **A friend's registration, read only**: in Look up a friend, see whether they registered and which schedules would fit them. Nothing is ever changed on their account.
+- **The balance in the app is always current**: the hourly look now refreshes the amount the app shows.
 
 ## 2026-12-04 — The app is all you need
-- 📱 **The app by default**: a new install chooses the UniNotifier app, and every message reaches your phone as
+- **The app by default**: a new install chooses the UniNotifier app, and every message reaches your phone as
   a notification.
-- 🪄 **The setup does the hard part**: it installs Tailscale, signs it in and opens the app to your phone by
+- **The setup does the hard part**: it installs Tailscale, signs it in and opens the app to your phone by
   itself, then shows a code to scan with your phone's camera.
 
 ## 2026-12-02 — UniNotifier as an app on your phone
-- 📱 **An app of its own**: on your phone's Home Screen and on the computer, in English or Arabic, light or
+- **An app of its own**: on your phone's Home Screen and on the computer, in English or Arabic, light or
   dark.
-- 🗓️ **Today** shows your day as a timeline with the next lecture on top, and asks *Did you attend today?* —
+- **Today** shows your day as a timeline with the next lecture on top, and asks *Did you attend today?* —
   one tap for the whole day.
-- 📚 **Each course has its own page**: the next lecture, your absences, your marks and the best you can still
+- **Each course has its own page**: the next lecture, your absences, your marks and the best you can still
   reach, and what is due.
-- 🎯 **What do I need?** works out the final mark you need in a course, or what a target GPA needs this term.
-- 🔔 **Phone notifications** even when the app is closed, and new Moodle messages from your doctors.
-- 🔐 **The portal's code in the app**: when the portal sends you a verification code, the app asks for it.
-- 🗓️ **Plan your terms**: split the hours you have left over the coming terms and see when you graduate.
-- 🌙 **Quiet hours** for phone notifications: your reminders still come; everything else waits and comes as one
+- **What do I need?** works out the final mark you need in a course, or what a target GPA needs this term.
+- **Phone notifications** even when the app is closed, and new Moodle messages from your doctors.
+- **The portal's code in the app**: when the portal sends you a verification code, the app asks for it.
+- **Plan your terms**: split the hours you have left over the coming terms and see when you graduate.
+- **Quiet hours** for phone notifications: your reminders still come; everything else waits and comes as one
   notification in the morning. Also new: change a reminder, and save your timetable as a picture or PDF.
-- 🎓 **Expected to graduate**: your Degree plan now says in which term you can finish, and how much sooner with
+- **Expected to graduate**: your Degree plan now says in which term you can finish, and how much sooner with
   summer terms.
-- 👥 **Look up a friend** in the app, laid out like your own: this term's marks, their degree plan, what is left
+- **Look up a friend** in the app, laid out like your own: this term's marks, their degree plan, what is left
   and when they can graduate, their transcript, and the GPA they need, once — their password is never saved,
   and their record is forgotten after 15 minutes. **Free together** shows when you can meet: the best time
   between your lectures on campus, your weeks side by side, and the courses you share.
-- 📱 **Your devices** in Settings: see which one you are on, give each a name ("My iPhone"), and sign out one you
+- **Your devices** in Settings: see which one you are on, give each a name ("My iPhone"), and sign out one you
   no longer use — for good, notifications included.
-- 🔔 **Every notification on your phone**: reminders, lecture alerts with the Join link, deadlines, midterm and
+- **Every notification on your phone**: reminders, lecture alerts with the Join link, deadlines, midterm and
   final marks, the attendance question, Microsoft sign-in requests, Cambridge One, balance and timetable changes,
   and new versions reach the app too.
-- 🔐 **Microsoft sign-in in the app**: the notification shows the number to type in Authenticator, and you can ask
+- **Microsoft sign-in in the app**: the notification shows the number to type in Authenticator, and you can ask
   for a text message and type its code in the app.
-- 📂 **Lecture files in the app**: open a file the bot saved straight from Updates, and tick *Mark as done* there.
-- ⚡ **Opens at once**: the app shows your screens straight away and updates them a moment later; moving between
+- **Lecture files in the app**: open a file the bot saved straight from Updates, and tick *Mark as done* there.
+- **Opens at once**: the app shows your screens straight away and updates them a moment later; moving between
   screens is instant. On a computer, the columns line up. It no longer waits for the internet to open: the app
   itself is kept on your phone, and a new version arrives by itself. On the iPhone it no longer stands still for
   a minute when you open it. After this update, pick your language and theme once more in Settings.
-- 📩 **Whole notifications**: a phone notification now carries the whole message instead of stopping mid-word.
+- **Whole notifications**: a phone notification now carries the whole message instead of stopping mid-word.
   Hold a notification to read all of it.
-- 🇯🇴 **More Arabic**: on the Arabic app, Updates say "ملف جديد", "واجب جديد", "تذكير"... and the terms in your
+- **More Arabic**: on the Arabic app, Updates say "ملف جديد", "واجب جديد", "تذكير"... and the terms in your
   transcript read in Arabic.
-- 📱 **Feels like a real app**: no more zooming by mistake, no page bouncing sideways, no text getting selected
+- **Feels like a real app**: no more zooming by mistake, no page bouncing sideways, no text getting selected
   when you hold a button.
-- 🆕 **Update from the app**: Settings → New version shows what is new and installs it with one tap.
-- 🪟 **A glass tab bar** on the phone, like the phone's own apps, that gets out of the way while you read. Hold it
+- **Update from the app**: Settings → New version shows what is new and installs it with one tap.
+- **A glass tab bar** on the phone, like the phone's own apps, that gets out of the way while you read. Hold it
   and slide your finger: a drop of glass follows you and opens the tab where you let go.
 
 ## 2026-11-21 — A faster timetable, midterm marks, absences — and more privacy
-- 📝 **Midterm Watch** (`midterms`): each midterm mark the moment it appears on the exams site, with a picture.
-- 🎒 **Absences** (`attendance`): after your last lecture the bot asks whether you went, and warns you before a
+- **Midterm Watch** (`midterms`): each midterm mark the moment it appears on the exams site, with a picture.
+- **Absences** (`attendance`): after your last lecture the bot asks whether you went, and warns you before a
   course's absence limit. It also tells you when your balance changes and when registration opens.
-- 🔒 **More private**: a friend's login for a guest look-up is never saved.
-- ✅ **Your choice**: ticking *Mark as done* on Moodle by itself is now off unless you set `AUTO_MARK_DONE=true` in
-  `.env` (or ⚙️ Settings) — your instructor sees those ticks. Automatic check-in marks you Present whether or not you attend: switch
+- **More private**: a friend's login for a guest look-up is never saved.
+- **Your choice**: ticking *Mark as done* on Moodle by itself is now off unless you set `AUTO_MARK_DONE=true` in
+  `.env` (or Settings) — your instructor sees those ticks. Automatic check-in marks you Present whether or not you attend: switch
   it off for a lecture you will miss. Read [DISCLAIMER.md](DISCLAIMER.md).
-- ⚙️ **Settings** in the menu opens a window: tick Auto Check-In and Auto Mark as Done on or off and Save,
-  and 🆕 Check for Updates.
-- A guest look-up with a wrong ID or password now shows the portal's own page and a 🔁 Try Again button.
+- **Settings** in the menu opens a window: tick Auto Check-In and Auto Mark as Done on or off and Save,
+  and Check for Updates.
+- A guest look-up with a wrong ID or password now shows the portal's own page and a Try Again button.
 
 ## 2026-11-15 — Your timetable, read and drawn for you
 - With `PORTAL_USERNAME` and `PORTAL_PASSWORD` in `.env`, the bot reads your weekly timetable from the
   portal by itself — no `schedule.json` to write. One you wrote yourself still wins.
-- 📅 Weekly Timetable now sends a timetable the bot draws (a picture and a PDF) when you keep none of
+- Weekly Timetable now sends a timetable the bot draws (a picture and a PDF) when you keep none of
   your own in `assets\`. A Saturday lab is in it too.
 - Your cumulative average is checked against the portal's own figure every time the transcript is
   read; if the two ever disagree, the portal's figure is shown and the message says so.
@@ -357,7 +364,7 @@ does not have yet when it tells its owner that a new version is ready (newest fi
 - An Arabic quiz no longer carries the calendar's word "يُفتح" after its name.
 
 ## 2026-11-13 — Reminders you can change
-- The buttons are always at the bottom of the chat, also after 🔗 View Original Post, with 🔙 Main Menu under it.
+- The buttons are always at the bottom of the chat, also after View Original Post, with Main Menu under it.
 - Reminders can be changed: open one in Manage Reminders to edit its text, date or time — deleting asks first.
 - You can type any date for a reminder (like `26/11`); the buttons showed only the next week.
 - Your reminders are listed in full, with everything you saved in them — not just the first line.
@@ -376,8 +383,8 @@ does not have yet when it tells its owner that a new version is ready (newest fi
 - You are told when an assignment you have not submitted is closed or removed by the instructor.
 
 ## 2026-11-11 — Updates from the chat, and the Registration Plan
-- The bot now tells you when a new version is ready, with what is new, and ⬇️ Update Now installs it.
-- 🗓️ Registration Plan (under 📜 Academic Record & Balance): what to register next term, from your own
+- The bot now tells you when a new version is ready, with what is new, and Update Now installs it.
+- Registration Plan (under Academic Record & Balance): what to register next term, from your own
   study plan and its prerequisites — a suggestion for the hours you choose, or your own choice.
 - Your marks are found in PDF files too, and a course's coursework total (42/60) shows the best mark it
   can still reach.

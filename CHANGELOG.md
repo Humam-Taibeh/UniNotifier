@@ -6,6 +6,17 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Changed
+- **Messages are words, not emojis**: every notification, alert and screen says what it is, the item's name, its course
+  and then its facts (*Due Thu …*, *Opens …*); the app's own icons mark the kind. Instructors' own words are left as
+  written, and messages already in Updates are shown the same way.
+- The message about a new version of a file is a few facts: the new file, where it was saved, where the previous one
+  is kept and how long after it changed.
+
+### Fixed
+- A mark found in a line of a file is told as the mark, not as your number and name.
+- Folder and file names keep their `_` in Updates (`01_Lectures` was shown as `01Lectures`).
+
 ### Added
 - **Files inside assignments are downloaded**: what the instructor attaches to an assignment (the brief, a template,
   a data set) is saved in the course's Assignments folder, with its own line and *Open file* in Updates. Those of

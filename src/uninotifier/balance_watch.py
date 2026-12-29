@@ -2,7 +2,7 @@
 Tuition balance watch: the bot looks at the portal's financial record every so often and tells you when the
 balance CHANGED — a payment, a discount, a new fee — with the screenshot, the old and the new amount.
 
-The first look only remembers the balance (nothing to tell yet); a balance you read yourself (💰 Balance) is
+The first look only remembers the balance (nothing to tell yet); a balance you read yourself (Balance) is
 remembered too, so you are never told about something you just saw. Nothing is sent when it did not change.
 The portal is read at most every INTERVAL_SECONDS, one sign-in per look, and never while another portal
 request is running. A look that needs a verification code is skipped (an unattended look cannot ask for one).
@@ -62,11 +62,11 @@ def _amount(value: float) -> str:
 def message(before: float, now: float) -> str:
     """The alert's words: what it was, what it is, and what that most likely means."""
     diff = now - before
-    lines = ["💰 *Tuition Balance Changed*", "", f"*Before:* {_amount(before)}", f"*Now:* {_amount(now)}", ""]
+    lines = ["*Tuition Balance Changed*", "", f"*Before:* {_amount(before)}", f"*Now:* {_amount(now)}", ""]
     if diff < 0:
-        lines.append(f"📉 *Down by {_money(abs(diff))} JD* — a payment was recorded, or a discount came in.")
+        lines.append(f"*Down by {_money(abs(diff))} JD* — a payment was recorded, or a discount came in.")
     else:
-        lines.append(f"📈 *Up by {_money(diff)} JD* — a new fee was added.")
+        lines.append(f"*Up by {_money(diff)} JD* — a new fee was added.")
     return "\n".join(lines)
 
 

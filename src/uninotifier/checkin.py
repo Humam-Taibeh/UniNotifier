@@ -25,14 +25,14 @@ How     during a session the page is read every POLL_SECONDS. As soon as your in
         the page is read again: only Moodle showing you as taken counts.
 
 What you get, once per session:
-  ✅ Checked In             Moodle shows you Present — a screenshot of your row.
-  ⚠️ Recorded as <status>   taken, but not as Present (Late, Absent, …) — a screenshot.
-  🚨 Check In by Hand       it could not be done for you — a password or QR code, no
+  Checked In             Moodle shows you Present — a screenshot of your row.
+  Recorded as <status>   taken, but not as Present (Late, Absent, …) — a screenshot.
+  Check In by Hand       it could not be done for you — a password or QR code, no
                             "Present" choice, Moodle refused or did not record it, or
                             could not be read for TROUBLE_AFTER: why, the page it saw,
                             and a link to the attendance page. It goes on watching, so
-                            ✅ follows once you have checked in yourself.
-  ℹ️ No Check-in Opened     an online lecture ended without check-in ever opening
+                            a confirmation follows once you have checked in yourself.
+  No Check-in Opened     an online lecture ended without check-in ever opening
                             (no screenshot; kept in Updates, the phone is not told).
 
 A saved session that has expired starts a check, which signs in again. The bot runs this
@@ -77,7 +77,7 @@ KEEP_PAGES = 30
 TICK = 20                             # seconds between the bot thread's looks
 VIEWPORT, SCALE = {"width": 1100, "height": 900}, 2
 
-LECTURE_NOTE = ("🤖 Auto check-in is on: I'll check you in as soon as your instructor opens it, "
+LECTURE_NOTE = ("Auto check-in is on: I'll check you in as soon as your instructor opens it, "
                 "and send you the proof.")
 SESSKEY_RE = re.compile(r'sesskey(?:=|"\s*:\s*"|"\s+value=")([A-Za-z0-9]{6,})')
 
@@ -307,11 +307,11 @@ def refresh(watch: Watch, sched: dict, now: float, force: bool = False) -> dict:
 # ------------------------------------------------------------------ the messages
 
 def _session_line(row: dict) -> str:
-    return f"🗓️ *Session:* {escape_md(row['date'])} · {escape_md(row['time'])}"
+    return f"{escape_md(row['date'])} · {escape_md(row['time'])}"
 
 
 def _course_line(activity: dict) -> str:
-    return f"📘 *Course:* {escape_md(activity['course'])}"
+    return f"{escape_md(activity['course'])}"
 
 
 def screenshot(url: str, want: str | None = None) -> bytes | None:
@@ -356,33 +356,33 @@ def _send(text: str, png: bytes | None, activity: dict, silent: bool = False) ->
 def recorded_message(activity: dict, row: dict, by_me: bool) -> str:
     present = bool(activities.PRESENT_RE.match(row["status"]))
     status = row["status"] + (f" · {row['remarks']}" if row.get("remarks") else "")
-    lines = ["✅ *Checked In — Attendance Recorded*" if present
-             else f"⚠️ *Attendance Recorded as {escape_md(row['status'])}*", "",
-             _course_line(activity), _session_line(row), f"📝 *Status:* {escape_md(status)}", ""]
+    lines = ["*Checked In — Attendance Recorded*" if present
+             else f"*Attendance Recorded as {escape_md(row['status'])}*", "",
+             _course_line(activity), _session_line(row), f"*Status:* {escape_md(status)}", ""]
     if not present:
         lines.append("It is not *Present* — talk to your instructor if that is wrong.")
     elif by_me:
         at = datetime.now()
-        lines.append(f"🤖 I checked you in at {notifier.clock12(at.hour, at.minute)}.")
+        lines.append(f"I checked you in at {notifier.clock12(at.hour, at.minute)}.")
     else:
         lines.append("Moodle shows you as checked in.")
     return "\n".join(lines)
 
 
 def failed_message(activity: dict, row: dict | None, reason: str, png: bool) -> str:
-    lines = ["🚨 *Check In by Hand — Auto Check-in Failed*", "", _course_line(activity)]
+    lines = ["*Check In by Hand — Auto Check-in Failed*", "", _course_line(activity)]
     if row:
         lines.append(_session_line(row))
-    lines += [f"❌ *Why:* {escape_md(reason[:1].upper() + reason[1:])}.", "",
-              "⚠️ *Do it now:* open the attendance page (Open, below) and choose *Present* before check-in "
+    lines += [f"*Why:* {escape_md(reason[:1].upper() + reason[1:])}.", "",
+              "*Do it now:* open the attendance page (Open, below) and choose *Present* before check-in "
               "closes. I'll keep watching and confirm once Moodle shows you checked in."]
     if png:
-        lines.append("📸 The page I saw is attached.")
+        lines.append("The page I saw is attached.")
     return "\n".join(lines)
 
 
 def no_check_in_message(activity: dict, row: dict) -> str:
-    return "\n".join(["ℹ️ *No Check-in Opened*", "", _course_line(activity), _session_line(row), "",
+    return "\n".join(["*No Check-in Opened*", "", _course_line(activity), _session_line(row), "",
                       "Check-in never opened during this lecture, so there was nothing to submit. "
                       "If your instructor opens it later, check in yourself."])
 
@@ -393,7 +393,7 @@ def report_recorded(activity: dict, row: dict, key: str, by_me: bool = False) ->
     text = recorded_message(activity, row, by_me)
     png = screenshot(page_url(activity), f"{row['date']} {row['time']}")
     if png:
-        text += "\n📸 Your row on Moodle's attendance page is attached."
+        text += "\nYour row on Moodle's attendance page is attached."
     if _send(text, png, activity):
         daily.confirm(f"{key}-done")
         log.info("Check-in: %s is recorded (%s) — sent", key, row["status"])
@@ -566,24 +566,24 @@ def readiness(cache: dict, sched: dict, content: dict, now: datetime) -> list[di
 
 def readiness_message(states: list[dict]) -> str:
     """One message: every online course and whether the check-in can work for it, and why not."""
-    lines = ["🤖 *Auto Check-In — Your Online Courses*", ""]
+    lines = ["*Auto Check-In — Your Online Courses*", ""]
     if not states:
         lines.append("You have no online course this term — there is nothing for me to check in to.")
     for s in states:
         name = f"*{escape_md(s['course'])}*"
         if s["state"] == READY:
-            lines.append(f"✅ {name} — I check you in to its online sessions ({s['sessions']} ahead).")
+            lines.append(f"{name} — I check you in to its online sessions ({s['sessions']} ahead).")
         elif s["state"] == NO_ACTIVITY:
-            lines.append(f"⚠️ {name} — no attendance activity on Moodle: your instructor takes attendance "
+            lines.append(f"{name} — no attendance activity on Moodle: your instructor takes attendance "
                          "another way, so check in as they ask.")
         elif s["state"] == NO_ONLINE:
-            lines.append(f"⚠️ {name} — its attendance page has no online session: nothing to check in to.")
+            lines.append(f"{name} — its attendance page has no online session: nothing to check in to.")
         else:
-            lines.append(f"⏳ {name} — its attendance page lists no session yet. I look again every few hours "
+            lines.append(f"{name} — its attendance page lists no session yet. I look again every few hours "
                          "and check you in once they are there.")
     if any(s["state"] == READY for s in states):
         lines += ["", "_A session that asks for a password or a QR code can only be known when it opens: "
-                      "then you get 🚨 Check In by Hand._"]
+                      "then you get “Check In by Hand”._"]
     return "\n".join(lines)
 
 

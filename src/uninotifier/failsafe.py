@@ -127,7 +127,7 @@ def _code(text: str) -> str:
 
 
 def _text(headline: str, detail: str, exc: BaseException | None, held_back: int) -> str:
-    lines = ["🚨 *UniNotifier needs attention*", "", f"*{escape_md(redact(headline))}*"]
+    lines = ["*UniNotifier needs attention*", "", f"*{escape_md(redact(headline))}*"]
     if detail:
         lines += ["", escape_md(redact(detail)[:DETAIL_LIMIT * 2])]
     if exc is not None:

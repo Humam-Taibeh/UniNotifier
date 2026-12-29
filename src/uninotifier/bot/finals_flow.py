@@ -33,7 +33,7 @@ def auto_ask_code(attempt: int, rejected: bool) -> str | None:
     """An unattended check never waits for an answer; it says, now and then, that the portal wants a code and how to
     give it: a read you start yourself asks for it, and the sign-in it makes is kept for the next checks."""
     if finals.note_code_asked():
-        notifier.send_message("🔐 *Finals Watch needs a verification code*\n\nThe portal asked for one. Press Read from the "
+        notifier.send_message("*Finals Watch needs a verification code*\n\nThe portal asked for one. Press Read from the "
                               "portal in the app (Transcript & balance) and type the code when it asks.")
     return None
 
@@ -69,7 +69,7 @@ def run_finals_check(manual: bool) -> None:
                 if unavailable:
                     portal_flow.send_unavailable(unavailable, "Finals Watch tries again at its next check.")
                 else:
-                    notifier.send_message(f"⚠️ *Finals Watch couldn't read the portal*\n\n{escape_md(problem)}")
+                    notifier.send_message(f"*Finals Watch couldn't read the portal*\n\n{escape_md(problem)}")
             finals.save_reading(state, started)          # never undoes a switch or a notice made meanwhile
             return
         portal_flow.lock_grades(state.get("seen", {}))

@@ -1,7 +1,7 @@
 """
 A lecture as text: the hour, then what kind of session it is, then its room hanging from it.
 
-  - words are short: In-Person, Online, Activity (a lab stays "Lab"); a room is "📍 Room <number>" and
+  - words are short: In-Person, Online, Activity (a lab stays "Lab"); a room is "Room <number>" and
     nothing else (no building or faculty name, no block prefix), and only for a session held in a room.
 
 The lecture alerts build their lines here (schedule.due_messages); room() is also what the timetable read
@@ -11,7 +11,6 @@ from the portal keeps (autoschedule.py).
 import re
 
 from uninotifier.notifier import escape_md, hhmm12
-from uninotifier.schedule import MODE_EMOJI
 
 LAST = "└"
 REMOTE_MODES = ("Activity", "Online")      # self-study and remote: no room
@@ -30,7 +29,7 @@ def time_range(lec: dict) -> str:
 
 def _kind(lec: dict) -> str:
     word = "Lab" if "lab" in (lec.get("label") or "").lower() else lec["mode"]
-    return f"{MODE_EMOJI.get(lec['mode'], '')} {escape_md(word)}".strip()
+    return escape_md(word)
 
 
 def room(place: str | None) -> str:
@@ -52,10 +51,10 @@ def _place(lec: dict) -> str:
     """The room line of a lecture — never for a session that is not in a room (Activity, Online)."""
     if lec["mode"] in REMOTE_MODES or not room(lec.get("place")):
         return ""
-    return f"📍 {escape_md(room(lec.get('place')))}"
+    return f"{escape_md(room(lec.get('place')))}"
 
 def lecture_lines(lec: dict) -> list[str]:
     """The same template for ONE lecture of today (an alert): the hour, then the kind of
     session, then its room hanging from it."""
     place = _place(lec)
-    return [f"🕘 {time_range(lec)}", f"{pad(3)}{LAST} {_kind(lec)}"] + ([f"{pad(5)}{LAST} {place}"] if place else [])
+    return [f"{time_range(lec)}", f"{pad(3)}{LAST} {_kind(lec)}"] + ([f"{pad(5)}{LAST} {place}"] if place else [])

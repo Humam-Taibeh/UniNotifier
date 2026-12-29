@@ -2,8 +2,8 @@
 Sends the lecture messages that schedule.due_messages says are due.
 
 Each online lecture produces two messages:
-  ⏰ one hour before — plain text;
-  🎥 at the start    — the actionable alert: Join opens its meeting in the app, with
+  one hour before — plain text;
+  at the start    — the actionable alert: Join opens its meeting in the app, with
                        a screenshot of the post that published the link beside it
                        (or a note that no link has been posted yet).
 
@@ -35,7 +35,7 @@ log = logging.getLogger("uninotifier")
 CLAIM_DIR = paths.DATA / "lecture_sent"
 STATE_FILE = paths.DATA / "saved_items.json"     # the attendance activities, from the monitor
 CLAIM_KEEP_SECONDS = 3 * 86400
-NO_LINK_NOTE = ("🔗 No meeting link has been posted yet — I'll send it as soon as it appears, "
+NO_LINK_NOTE = ("No meeting link has been posted yet — I'll send it as soon as it appears, "
                 "and the next reminder will carry it.")
 
 

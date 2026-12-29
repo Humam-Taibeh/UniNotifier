@@ -40,7 +40,6 @@ SENIOR_HOURS = 90                   # passed, before training and the graduation
 _SENIOR = re.compile(r"تدريب|مشروع\s*(?:ال)?تخرج|منهجية.*مشروع")
 _MILITARY = re.compile(r"العلوم العسكرية|علوم عسكرية")
 _TERMS = ("First semester", "Second semester", "Summer semester")
-_ICONS = {"remedial": "🧩", "retake": "🔁", "compulsory": "📘", "elective": "🎯"}
 _ORDER = {"remedial": 0, "retake": 1, "compulsory": 2, "elective": 3}
 
 

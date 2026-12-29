@@ -41,7 +41,7 @@ def switch(name: str, on: bool) -> str:
     """Turn one switch on or off. "" when done, else why not (in words for the screen)."""
     known = next((n for n, _, _ in SWITCHES if n == name), None)
     if known is None:
-        return "⚠️ That setting is not known."
+        return "That setting is not known."
     name = known                                   # our own name from here on: what reaches .env and the log is never the request's text
     from uninotifier import setup
     value = "true" if on else "false"
@@ -50,9 +50,9 @@ def switch(name: str, on: bool) -> str:
             setup.write_env({name: value})
     except (setup.SetupError, OSError) as e:
         log.warning("Settings: %s could not be saved (%s)", name, type(e).__name__)
-        return "⚠️ The settings file could not be saved — nothing was changed."
+        return "The settings file could not be saved — nothing was changed."
     os.environ[name] = value                       # this process sees it at once (.env is read at the start only)
     log.info("Settings: %s turned %s", name, "on" if on else "off")
     if name == "AUTO_CHECK_IN" and on and not (envcheck.value("PORTAL_USERNAME") and envcheck.value("PORTAL_PASSWORD")):
-        return "⚠️ Auto Check-In needs the portal login (`PORTAL_USERNAME`, `PORTAL_PASSWORD`) to know your online days."
+        return "Auto Check-In needs the portal login (`PORTAL_USERNAME`, `PORTAL_PASSWORD`) to know your online days."
     return ""

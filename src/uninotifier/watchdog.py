@@ -19,8 +19,8 @@ knew, course by course:
   forums unreadable  every forum failed to read
   no courses         the enrolled-course list came back empty
 
-Anything found is reported once (🧩 Moodle looks different, repeated at most
-every 6 hours) and followed by ✅ when the pages read normally again.
+Anything found is reported once (Moodle looks different, repeated at most
+every 6 hours) and followed by a note when the pages read normally again.
 """
 
 class LayoutChanged(Exception):
@@ -76,10 +76,10 @@ def check_forums(forum_posts: dict) -> list[str]:
 def alert_text(findings: list[str]) -> str:
     from uninotifier.notifier import escape_md
     if findings == [NO_COURSES]:                  # between two semesters this is no changed page: said as it is
-        return ("📭 *Moodle lists none of your courses*\n\nBetween two semesters this can be normal. Nothing already "
+        return ("*Moodle lists none of your courses*\n\nBetween two semesters this can be normal. Nothing already "
                 "known is deleted, and checks carry on. If Moodle does show your courses, the site has changed and "
                 "this needs a fix.")
-    lines = ["🧩 *Moodle looks different*", "",
+    lines = ["*Moodle looks different*", "",
              "Some pages didn't read the way they used to — the university may have changed the site:"]
     lines += [f"• {escape_md(f)}" for f in findings]
     lines += ["", "To be safe, the items already known are kept (nothing will be announced twice), "
@@ -88,12 +88,12 @@ def alert_text(findings: list[str]) -> str:
     return "\n".join(lines)
 
 
-RECOVERED_TEXT = "✅ *Moodle reads normally again* — every course came back as expected."
+RECOVERED_TEXT = "*Moodle reads normally again* — every course came back as expected."
 
 
 def accepted_text(names: list[str]) -> str:
     from uninotifier.notifier import escape_md
-    return ("ℹ️ *Accepted as the new normal:* " + escape_md(", ".join(names)) +
+    return ("*Accepted as the new normal:* " + escape_md(", ".join(names)) +
             " has read the same way for 3 days, so its removed items are taken as really removed.")
 
 

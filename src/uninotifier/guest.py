@@ -130,7 +130,7 @@ def build_report(username: str, result: portal.Result) -> str:
         out += ["", f"THIS TERM — {current['term']}: {len(current['courses'])} courses, {gpa.fmt(hours)} hours"]
         report = gradebook.season_report(semesters, {})
         for c in report["courses"]:
-            extra = f"  🔁 retake — replaces {gpa.fmt(c['replaces'])}" if c["replaces"] is not None else ""
+            extra = f"  retake — replaces {gpa.fmt(c['replaces'])}" if c["replaces"] is not None else ""
             out.append(f"    • {c['code']}  {c['name']}  · {gpa.fmt(c['hours'])}h{extra}")
         plans = targets(semesters)
         if plans:

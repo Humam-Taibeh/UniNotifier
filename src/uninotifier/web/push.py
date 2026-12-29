@@ -396,7 +396,7 @@ def _record(what: str, took: int, unreachable: int) -> None:
     late = f", {unreachable} not reached" if unreachable else ""
     if took:
         log.info('Push: "%s" delivered to %d device(s)%s', what, took, late)
-        failsafe.resolve("bot:push-nobody", "✅ Phone notifications reach your phone again.", wait=False)
+        failsafe.resolve("bot:push-nobody", "Phone notifications reach your phone again.", wait=False)
     elif unreachable:
         log.info('Push: "%s" waits - no device reached (no internet?); tried again shortly', what)
     else:
@@ -408,7 +408,7 @@ def _record(what: str, took: int, unreachable: int) -> None:
 
 
 def test() -> int:
-    return send_all(json.dumps({"title": "UniNotifier", "body": "Notifications are on for this device. 🎉",
+    return send_all(json.dumps({"title": "UniNotifier", "body": "Notifications are on for this device.",
                                 "url": "/#settings", "tag": "test"}).encode("utf-8"), urgent=True, budget=20)[0]
 
 
