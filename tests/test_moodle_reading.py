@@ -173,6 +173,7 @@ def test_mfa_flow():
                     raise AssertionError("second timeout should give up")
                 except MFARequiredError as e:
                     assert e.notified and "No response" in told[-1] and "once an hour" in told[-1], told
+                    assert "*Try now* on Today" in told[-1], "it says how to try again"
 
                 # 5. denied, and 6. nobody answers before the deadline
                 for screen, expected in (("denied", "denied"), ("number", "expired")):
@@ -185,6 +186,10 @@ def test_mfa_flow():
                         raise AssertionError(f"{screen} should end the attempt")
                     except MFARequiredError as e:
                         assert e.notified and expected in told[-1].lower() and not mfa.MFA_REQUEST.exists(), told[-1]
+                        # a wrong number tapped by mistake is "denied" too: how to get another one is the first thing said
+                        assert "*Try now* on Today" in told[-1], told[-1]
+                        if screen == "denied":
+                            assert told[-1].index("wrong number") < told[-1].index("change your university password")
                 assert not any("47" in text for text in told), "no kept message carries the number"
                 browser.close()
         finally:

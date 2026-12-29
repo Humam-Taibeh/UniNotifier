@@ -24,7 +24,7 @@ from uninotifier import schedule
 from uninotifier import signin_guard
 from uninotifier import watchdog
 from uninotifier.httpctx import HttpContext
-from uninotifier.monitor import alerts, config, items, notify, state, times
+from uninotifier.monitor import alerts, attachments, config, items, notify, state, times
 from uninotifier.zuj_auth import InvalidCredentialsError, LoginError, MFARequiredError, back_on_portal, install_virtual_authenticator, is_authenticated, login_via_sso
 
 log = logging.getLogger("uninotifier")
@@ -591,6 +591,16 @@ def run_scan(saved: dict, notify_new: bool, mfa_handler=None) -> dict:
                     and not saved["content"][item_id].get("target")):
                 artifacts[item_id] = items.process_item(http, sesskey, item)
 
+        files = {}
+        try:
+            files = attachments.fetch(http, content, saved)
+        except moodle.SessionExpiredError:
+            raise
+        except Exception as e:
+            log.exception("Reading the assignments' files failed")
+            failsafe.bug("monitor:assignment-files", "The files inside assignments could not be read", e,
+                         "It is tried again on the next check.")
+
         edits = {}
         for item_id in edited_items(saved, content):
             item = content[item_id]
@@ -645,7 +655,7 @@ def run_scan(saved: dict, notify_new: bool, mfa_handler=None) -> dict:
         return {"courses": courses, "content": content, "deadlines": deadlines,
                 "artifacts": artifacts, "updates": updates, "edits": edits,
                 "posts": posts, "forum_posts": forum_posts, "submissions": submissions, "grades": grades,
-                "link_changes": link_changes, "seconds": seconds, "browser_used": browser.started,
+                "link_changes": link_changes, "attachments": files, "seconds": seconds, "browser_used": browser.started,
                 "anomalies": anomalies, "accepted": accepted}
     finally:
         browser.close()

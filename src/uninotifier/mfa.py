@@ -45,6 +45,8 @@ DEBUG_DIR = paths.DATA / "mfa_debug"
 WAIT_SECONDS = 5 * 60          # how long one sign-in attempt waits for the user
 UNKNOWN_SCREEN_SECONDS = 10    # an unrecognised screen this long is reported
 REQUEST_TTL = 10 * 60          # the bot ignores a request file older than this
+AGAIN = ("Open the app and press *Try now* on Today when you are ready. Otherwise I try again by itself, "
+         "at most once an hour and never at night.")
 
 # Microsoft's sign-in markup; several selectors each, as ids differ between
 # page versions.
@@ -230,8 +232,7 @@ class SignIn:
             log.info("Microsoft verification requested — handing it to the app")
         if now > self.deadline:
             self._fail("⌛ *Sign-in request expired*\n\nNo answer within "
-                       f"{self.wait_seconds // 60} minutes. I'll try again automatically later, "
-                       "at most once an hour and never at night.", "verification timed out")
+                       f"{self.wait_seconds // 60} minutes. {AGAIN}", "verification timed out")
 
         response = self._take_response()
         if response and response.get("choice") == "sms":
@@ -250,15 +251,14 @@ class SignIn:
             self._handle_code(page, response)
         elif screen == "timeout":
             if self.resent or not _visible(page, RESEND):
-                self._fail("⌛ *No response to the Authenticator request.*\n\n"
-                           "I'll try again automatically later, at most once an hour and never at night.",
-                           "push request timed out")
+                self._fail(f"⌛ *No response to the Authenticator request.*\n\n{AGAIN}", "push request timed out")
             page.locator(RESEND).first.click()
             self.resent, self.shown = True, None
             log.info("No answer in Authenticator yet: sent a fresh request")
         elif screen == "denied":
             self._fail("🚫 *Sign-in request denied* in Authenticator.\n\n"
-                       "If that wasn't you, change your university password.", "request denied")
+                       "Tapped the wrong number? Open the app and press *Try now* on Today for a new one.\n"
+                       "If you did not ask to sign in, change your university password.", "request denied")
         else:
             self._report_unknown(page, now)
 

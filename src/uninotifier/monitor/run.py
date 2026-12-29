@@ -23,7 +23,7 @@ from uninotifier import moodle
 from uninotifier import notifier
 from uninotifier import signin_guard
 from uninotifier import watchdog
-from uninotifier.monitor import alerts, config, notify, scan, state, timed, times
+from uninotifier.monitor import alerts, attachments, config, notify, scan, state, timed, times
 from uninotifier.notifier import escape_md
 from uninotifier.zuj_auth import InvalidCredentialsError, LoginError, MFARequiredError
 
@@ -83,7 +83,8 @@ def run(announce: bool = False) -> None:
             saved, "mfa",
             "⚠️ *Session needs renewal*\n\n"
             "Microsoft is asking for verification (Authenticator / SMS). I try again by itself, at most once an hour "
-            "and never at night, and bring it to the app — the Authenticator number, or a request for the SMS code.",
+            "and never at night, and bring it to the app — the Authenticator number, or a request for the SMS code. "
+            "To try now, open the app: *Try now* is on Today.",
             notify=not e.notified,
         )
         sys.exit(1)
@@ -194,6 +195,9 @@ def run(announce: bool = False) -> None:
                     if d["timestamp"] > now and not d.get("submitted") and not d.get("hidden")),
         submitted=[d["name"] for k, d in deadlines.items() if submissions.get(k)],
     )
+
+    attachments.tell(saved, content, result.get("attachments", {}), is_first_run)      # after the items themselves
+    state.save_data(saved)
 
     for iid, art in updates.items():
         log.info("File updated: %s", content[iid]["name"])

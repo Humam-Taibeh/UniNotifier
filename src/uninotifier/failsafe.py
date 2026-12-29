@@ -113,7 +113,12 @@ def describe(exc: BaseException) -> str:
     """'KeyError: 'id' — app.py:196 in handle_update'"""
     frame = _frame(exc)
     where = f" — {Path(frame.filename).name}:{frame.lineno} in {frame.name}" if frame else ""
-    return f"{type(exc).__name__}: {str(exc)[:200]}{where}"
+    return f"{type(exc).__name__}: {without_trace(exc)[:200]}{where}"
+
+
+def without_trace(cause: BaseException | str) -> str:
+    """What an error says, without the browser's call log after it (the log files keep all of it)."""
+    return str(cause).split("Call log:")[0].strip()
 
 
 def _code(text: str) -> str:

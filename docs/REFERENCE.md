@@ -62,7 +62,8 @@ One attempt waits up to 5 minutes. An unanswered attempt is retried automaticall
 Authenticator pushes. When an attempt was missed and nothing waits for you, Today shows **Microsoft sign-in is
 waiting** with **Try now** (`web/data.signin_missed`: the kept failure is of kind `mfa`): it starts a check the bot
 runs on request (`POST /api/check`, which sets `UNINOTIFIER_MANUAL`) and that always tries at once, day or night.
-The banner goes when a check signs in.
+The banner goes when a check signs in. Each message about an attempt that ended (a wrong number counts as denied)
+says to press it.
 
 `python -m uninotifier.tools.login_refresh` remains as a last resort: it opens a real, visible
 browser window so you can complete the sign-in yourself. The window waits 15 minutes, enough to
@@ -189,8 +190,12 @@ section summaries, and which activities have a manual "Mark as done" toggle.
 | URL / video links | Not downloaded. `🎥 New Video` (video hosts) or `🔗 New Link` with the direct link |
 | Labels, pages, section summaries | Full formatted text **plus** screenshots of exactly that part of the portal |
 | Assignments, quizzes, other activities | Screenshots of the activity page + deadline + its description as text |
+| Files inside an assignment | Saved in the course's Assignments folder (`monitor/attachments.py`, never twice), each with a line in Updates that opens it. Only the instructor's files, never a submission. An assignment is looked at once; after that only when its page is read anyway for the submission status, so a file added (or uploaded again) while it can still be done is saved and pushed. A download or a page that fails is tried on the next three checks, then every six hours |
 | Forum topics and replies | Subject, author, time and the full post. Each attachment is saved in the course's folder (`archive.save_attachment`, filed like any course file, never twice) and gets a line of its own in Updates that opens it; one that holds your mark (or might) says so and is pushed, the others are kept without a notification |
 | Unrecognised type, or a file/link that couldn't be handled | `⚠️ Unclassified Item` with the link |
+
+In the app an address in an update's text shows as its site and opens when pressed; a phone notification carries
+the site only, and an error message never carries the browser's call log (the log files do).
 
 Every update carries the item's own text in full. The screenshot is one
 full-length image of exactly that block, rendered at 2x and kept as a PNG

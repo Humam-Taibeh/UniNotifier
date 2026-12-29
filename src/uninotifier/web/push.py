@@ -315,9 +315,21 @@ def _fitted(title: str, body: str, tag: str) -> bytes:
         limit = max(1, min(limit - 1, int(limit * PAYLOAD_MAX / len(payload))))     # bytes per character vary
 
 
+# an address: parentheses of its own are part of it, the one that closes "(address)" is not
+_ADDRESS = r"""https?://([\w.-]+)(?:[^\s<>"()]|\([^\s<>"()]*\))*"""
+
+
+def _brief(text: str) -> str:
+    """For a phone notification, where an address cannot be pressed: each is its site only, and divider lines go."""
+    text = re.sub(rf"([\w.-]+) \((?=https?://\1\b){_ADDRESS}\)", r"\1", text)          # "site (address)": the site
+    text = re.sub(_ADDRESS, r"\1", text)
+    return re.sub(r"(?m)^━+(?:\n|$)", "", text)
+
+
 def message(entry: dict) -> bytes:
     """The notification's content (the service worker shows it): title, body, where a tap goes."""
-    return _fitted(str(entry.get("title") or "UniNotifier"), str(entry.get("text") or ""), str(entry.get("id") or ""))
+    return _fitted(str(entry.get("title") or "UniNotifier"), _brief(str(entry.get("text") or "")),
+                   str(entry.get("id") or ""))
 
 
 def send(sub: dict, payload: bytes, urgent: bool = False) -> int:

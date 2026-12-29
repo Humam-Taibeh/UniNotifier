@@ -4,9 +4,16 @@ What is new, in plain words, for the people who use UniNotifier. The bot shows t
 does not have yet when it tells its owner that a new version is ready (newest first; one entry is
 `## YYYY-MM-DD — Title`, then the text). The full list of changes is in [CHANGELOG.md](CHANGELOG.md).
 
+## 2026-12-29 — Assignment files, and shorter updates
+
+- Files your instructor attaches to an assignment are now downloaded too, into the course's Assignments folder, and
+  Updates has *Open file* for each.
+- Long web addresses now show short (just the site) and open when you press them. Error messages are shorter.
+
 ## 2026-12-29 — Signing in after the PC was off
 
 - If Microsoft asks you to approve straight away, the app now asks you, instead of saying it could not sign in.
+- Tapped the wrong number? The message now says it: press *Try now* on Today for a new one.
 
 ## 2026-12-28 — You are told when a time moves
 

@@ -434,6 +434,10 @@ def test_what_the_bot_tells_reaches_the_phone():
             assert len(feed.recent(100)) == before
             out["ok"] = True
 
+            failed = TimeoutError("Page.fill: Timeout 30000ms exceeded.\nCall log:\n  - waiting for locator(x)")
+            said = failsafe.describe(failed)
+            assert "Timeout 30000ms" in said and "Call log" not in said and "locator" not in said, said
+
             failsafe.send = lambda text, *a, **k: True
             assert failsafe.report("test:app-feed", "Something broke") and "UniNotifier needs attention" in kinds()[-1][1]
             count = len(feed.recent(100))
@@ -826,6 +830,15 @@ def test_a_file_name_or_a_link_in_an_update_wraps_instead_of_widening_the_page()
     css = app_css()
     assert re.search(r"\.feed-top strong \{[^}]*min-width: 0[^}]*overflow-wrap: anywhere", css), "the title wraps"
     assert re.search(r"\.feed-text \{[^}]*overflow-wrap: anywhere", css), "the text wraps"
+
+
+def test_a_phone_notification_shows_a_site_not_a_long_address():
+    import json
+    from uninotifier.web import push
+    long = "https://videos.example.invalid/:v:/s/BigData/EXhHXSmcc9xGiDo(1)?e=a1b2c3&source=copy"
+    text = f"Watch: videos.example.invalid ({long})\nSlides (https://files.example.invalid/a/b.pdf?x=1) here.\n━━━━━━━\nToday"
+    body = json.loads(push.message({"title": "New Video", "text": text, "id": "1"}))["body"]
+    assert body == "Watch: videos.example.invalid\nSlides (files.example.invalid) here.\nToday", body
 
 
 def test_a_notification_is_whole_or_cut_cleanly_at_a_word():

@@ -518,6 +518,7 @@ def test_maintenance_and_finals_pause():
             assert e.phrase is None and e.signed_in and "already signed in" in str(e)
             text = maintenance.alert_text(e)
             assert "Your password is fine" in text and "already inside the portal" in text, text
+            assert "Call log" not in text and "locator" not in text and "Timeout 30000ms" in text, "no technical trace"
             assert "uninotifier.tools.login_refresh" in text and "next check tries again by itself" in text, text
             assert "not a wrong password" not in text and "Timeout 30000ms" in text and _legacy_markdown_ok(text), text
             e = maintenance.unavailable(_FakePage("Service Unavailable"), "e-learning portal", timeout, signed_in=True)
