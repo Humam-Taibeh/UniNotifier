@@ -12,6 +12,7 @@ import time
 
 from uninotifier import failsafe
 from uninotifier import heartbeat
+from uninotifier import httpctx
 from uninotifier import notifier
 from uninotifier import selfheal
 from uninotifier import watchdog
@@ -253,4 +254,5 @@ def mfa_allowed(saved: dict, now: datetime | None = None) -> bool:
 
 
 def failure_kind(exc: BaseException) -> str:
-    return "network" if config.NETWORK_ERROR_RE.search(f"{type(exc).__name__}: {exc}") else "unexpected"
+    said = f"{type(exc).__name__}: {exc}"
+    return "network" if httpctx.unreachable(exc) or config.NETWORK_ERROR_RE.search(said) else "unexpected"
