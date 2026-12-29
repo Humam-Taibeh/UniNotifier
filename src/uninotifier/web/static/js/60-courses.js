@@ -30,7 +30,7 @@ function courseHref(name) {
 function coursesSwitch() {
   /* Courses, their marks and their absences are one place with three views. */
   const here = app.tab === "grades" ? "grades" : app.tab === "attendance" ? "attendance" : "courses";
-  return enter(h("div", { class: "seg wide", role: "tablist", "aria-label": t("courses") },
+  return enter(h("div", { class: "seg wide phone-switch", role: "tablist", "aria-label": t("courses") },
     [["courses", t("courses")], ["grades", t("marksTab")], ["attendance", t("absences")]].map(([name, label]) =>
       h("a", { href: "#" + name, role: "tab", "aria-selected": String(here === name), text: label }))), 1);
 }
@@ -384,11 +384,11 @@ function viewUpdates(d) {
     fresh ? [h("button", { type: "button", class: "mini-btn", onClick: () => { markRead(); render(); }, text: t("markAllRead") })] : []);
   const filters = enter(h("div", { class: "chips filters", role: "tablist", "aria-label": t("updates") },
     FILTERS.map(([name]) => h("button", { type: "button", role: "tab", "aria-selected": String(app.filter === name),
-      class: "chip" + (app.filter === name ? " on" : ""), onClick: () => { app.filter = name; render(); }, text: t(name) }))), 1);
+      class: "chip" + (app.filter === name ? " on" : ""), onClick: () => turn(() => { app.filter = name; }, ".filters"), text: t(name) }))), 1);
   const blocks = groups.filter(([, list]) => list.length).map(([title, list]) => enter(h("section", { class: "stack" },
     h("h2", { class: "group-title", text: title }),
     h("div", { class: "feed-list" }, list.map((e) => feedCard(e, now, isUnread(e))))), i++));
-  return h("div", { class: "page narrow" }, head, filters,
+  return h("div", { class: "page narrow single" }, head, filters,          // one list in time order: one column
     blocks.length ? blocks : enter(emptyCard(t("inboxEmpty")), i),
     null);
 }

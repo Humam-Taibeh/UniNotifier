@@ -1,42 +1,11 @@
 // The frame, the tab bar, the wide-screen layout and the start-up.
 "use strict";
 
-// ------------------------------------------------------------------ the frame
-
-function renderNav() {
-  const nav = document.getElementById("nav");
-  nav.hidden = app.paired === false || (!app.paired && !app.data);        // data kept on this device is enough: the bar stays
-  const place = (ROUTES[app.tab] || ROUTES.today).place;
-  const unread = unreadCount();
-  const badge = (name) => name === "updates" && unread ? h("span", { class: "badge", text: unread > 99 ? "99+" : String(unread) }) : null;
-  const phone = PLACES.map((name) => h("a", { href: "#" + name, class: "phone-only", draggable: "false", "aria-current": name === place ? "page" : null },
-    icon(name), h("span", { text: t(name) }), badge(name)));
-  const desk = DESK.map((name) => name === null ? h("span", { class: "desk-only sep", "aria-hidden": "true" })
-    : h("a", { href: "#" + name, class: "desk-only", "aria-current": name === app.tab || (name === "courses" && app.tab === "course")
-      || (name === "grades" && app.tab === "need") ? "page" : null }, icon(name), h("span", { text: t(name) }), badge(name)));
-  const s = app.settings;
-  const glass = lensEl(nav);                         // the glass lens stays in the bar: its motion is never cut
-  const kids = [h("div", { class: "brand" }, h("img", { src: "/icon.svg", alt: "", width: 30, height: 30 }), "UniNotifier"),
-    ...phone, ...desk,
-    h("div", { class: "grow" }),
-    h("a", { href: "#settings", class: "desk-only", "aria-current": app.tab === "settings" ? "page" : null }, icon("settings"), h("span", { text: t("settings") })),
-    h("div", { class: "desk-only status" }, h("span", { class: "muted small", text: s && s.checking ? t("checking") : t("allRunning") }))];
-  const key = kids.map(shapeOf).join("");
-  if (key === navDrawn && glass.parentNode) return;  // the same bar: its tabs keep their state and their transitions
-  navDrawn = key;
-  for (const kid of [...nav.children]) if (kid !== glass) kid.remove();
-  if (!glass.parentNode) nav.prepend(glass);
-  requestAnimationFrame(() => placeLens(true));
-  nav.append(...kids);
-}
-
-let navDrawn = "";
-
 // ------------------------------------------------------------------ the glass tab bar (phone)
 /* One glass lens marks the screen you are on. Tapping another tab, it flows there, stretching as it goes. Pressing
    lifts it into a clear lens under your finger; dragging, it follows (stretched by your speed) and the tab beneath it
    grows; letting go opens that tab and the lens settles on it. Links stay links: keyboard and screen readers use them
-   as before. With motion reduced it simply moves. */
+   as before. With motion reduced it simply moves. A computer's sidebar has no such thing: nothing in it moves. */
 const lens = { el: null, x: null, w: 0, drag: null, swallow: false, rest: 0 };
 
 function phoneBar() { return !matchMedia("(min-width: 960px)").matches; }
@@ -213,6 +182,8 @@ function flowColumns() {
 }
 
 WIDE.addEventListener("change", () => { if (!typing()) render(); });     // into or out of two columns
+// between the phone's bar and the computer's sidebar: the lens is placed anew, and Back links come or go
+matchMedia("(min-width: 960px)").addEventListener("change", () => { placeLens(false); if (!typing()) render(); });
 
 let drawn = "";                                      // what #main shows now, as text (see drawnKey)
 let navPending = false;                              // a screen change is waiting for the browser's picture of the old one
@@ -379,7 +350,8 @@ function render() {
   const r = ROUTES[app.tab] || ROUTES.today;
   const missing = r.needs.filter((key) => !app[key]);
   const shown = !!(app.data && !missing.length);
-  animating = shown && !app.seen[app.tab] && prefs.motion !== "reduce" && !skipStagger;
+  // cards rise one after another on a phone only: beside a computer's sidebar it reads as the page loading again
+  animating = shown && !app.seen[app.tab] && prefs.motion !== "reduce" && !skipStagger && phoneBar();
   if (shown) app.seen[app.tab] = true;
   renderNav();
   let view;
@@ -432,11 +404,13 @@ function render() {
 let navSeq = 0;
 
 function moveTo(show, quiet) {
-  /* Going to another screen: the old one fades into the new and the bar's pill slides to its place, where the browser
-     does it well (View Transitions); elsewhere the app fades the new screen in itself (news on the screen you look at
-     simply shows), and with motion reduced it simply changes. */
+  /* Going to another screen. On a phone the old one fades into the new, where the browser does it well (View
+     Transitions), and elsewhere the app fades the new screen in itself. A computer has its own change (fadeThrough,
+     22-core.js): a picture of the whole window would double the sidebar. News on the screen you look at simply shows,
+     and with motion reduced the screen simply changes. */
   const reduce = prefs.motion === "reduce" || matchMedia("(prefers-reduced-motion: reduce)").matches;
-  if (!SMOOTH_SWAP || reduce || document.hidden) { navSeq++; navPending = false; swapScreen(show, !reduce && !document.hidden && !quiet); return; }
+  if (!phoneBar() && !reduce && !document.hidden && !quiet) { fadeThrough(show); return; }
+  if (!SMOOTH_SWAP || !phoneBar() || reduce || document.hidden) { navSeq++; navPending = false; swapScreen(show, !reduce && !document.hidden && !quiet); return; }
   navPending = true;
   const id = ++navSeq;                                           // a newer change owns the screen: an older one is done
   const update = () => {
@@ -495,8 +469,8 @@ function route() {
   if (app.sheet) closeSheet();
   if (app.wantCode && app.paired) refresh();          // the code notification tapped in an open app: look now
   document.documentElement.style.setProperty("--vt-x", slideFor(before, name) * 28 + "px");
-  // the phone's bar answers the tap at once (its lens flows there); a wide screen's pill slides with the change
-  if (phoneBar()) renderNav();
+  // the bar, or the sidebar, answers the click at once, before the screen comes
+  renderNav();
   const token = ++routeToken;
   const loads = Promise.all(needsOf(name).map(loadTab));
   // a screen whose data is not here yet waits for it a moment, so the change goes straight to it (not to a spinner,

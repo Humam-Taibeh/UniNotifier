@@ -122,10 +122,53 @@ function swapScreen(show, ease) {
   if (!ease) { show(); return; }
   skipStagger = true;
   try { show(); } finally { skipStagger = false; }
-  const x = parseFloat(document.documentElement.style.getPropertyValue("--vt-x")) || 0;
   const main = document.getElementById("main");
-  if (main.animate) main.animate([{ opacity: 0, transform: `translate(${x}px, 8px)` }, { opacity: 1, transform: "none" }],
+  if (!main.animate) return;
+  const x = parseFloat(document.documentElement.style.getPropertyValue("--vt-x")) || 0;
+  main.animate([{ opacity: 0, transform: `translate(${x}px, 8px)` }, { opacity: 1, transform: "none" }],
     { duration: 280, easing: "cubic-bezier(.16, 1, .3, 1)" });
+}
+
+/* A computer's motion. The sidebar is never part of it: the old screen leaves quickly, and the new one settles into
+   place in two beats, the title and then everything under it together. Never one card after another: that reads as a
+   page loading. */
+const DESK_EASE = "cubic-bezier(.16, 1, .3, 1)";
+
+function easeIn(parts) {
+  parts.forEach((el) => {
+    if (!el.animate) return;
+    const head = el.matches(".page-head");
+    // a bar fixed to the window must not travel with what holds it
+    const rise = el.matches(".reg-save") || el.querySelector(".reg-save") ? 0 : head ? 10 : 18;
+    el.animate([{ opacity: 0, transform: rise ? `translateY(${rise}px)` : "none" }, { opacity: 1, transform: "none" }],
+      { duration: head ? 340 : 420, delay: head ? 0 : 55, easing: DESK_EASE, fill: "backwards" });
+  });
+}
+
+function fadeThrough(show) {
+  const main = document.getElementById("main");
+  if (!main.animate) { navSeq++; navPending = false; show(); return; }
+  const from = getComputedStyle(main).opacity;         // a change on top of a change goes on from where that one is
+  main.getAnimations().forEach((a) => a.cancel());
+  const id = ++navSeq;
+  navPending = true;                                    // nothing else draws until the old screen has left
+  const out = main.animate([{ opacity: from }, { opacity: 0 }], { duration: 90, easing: "cubic-bezier(.4, 0, 1, 1)", fill: "forwards" });
+  const swap = () => {
+    if (id !== navSeq || !navPending) return;
+    navPending = false; skipStagger = true;
+    try { show(); } finally { skipStagger = false; out.cancel(); }
+    const page = main.querySelector(":scope > .page");
+    easeIn([...(page || main).children]);
+  };
+  out.onfinish = swap;
+  setTimeout(swap, 250);                                // a browser that never finishes it still shows the screen
+}
+
+function turn(change, control) {
+  /* The same screen turned to another view (a day, a filter, a tab): on a computer what follows the control eases in. */
+  change();
+  render();
+  if (!phoneBar() && !lessMotion()) easeIn([...document.querySelectorAll(`#main ${control} ~ *`)]);
 }
 
 function enter(el, index) {

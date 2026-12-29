@@ -84,12 +84,18 @@ function pushRows(s) {
   return deviceRows(s);
 }
 
+function blockedHere() {
+  // in a computer's browser; an iPad says it is a Mac, and only its touch screen tells them apart
+  const ua = navigator.userAgent;
+  return deviceKind(ua) === "computer" && !(/Macintosh/.test(ua) && navigator.maxTouchPoints > 1);
+}
+
 function deviceRows(s) {
   const p = app.push || { state: "loading" };
   const busy = !!app.busy.push;
   if (p.state === "unsupported") return [h("div", { class: "row" }, rowText(t("pushThisDevice"), t("pushUnsupported")))];
   if (p.state === "homescreen") return [h("div", { class: "warn", text: t("pushHomeScreen") })];
-  if (p.state === "denied") return [h("div", { class: "warn", text: t("pushBlocked") })];
+  if (p.state === "denied") return [h("div", { class: "warn", text: t(blockedHere() ? "pushBlockedHere" : "pushBlocked") })];
   if (p.state === "loading" || !s) return [h("div", { class: "row" }, rowText(t("pushThisDevice"), "…"))];
   if (!s.push) return [h("div", { class: "warn", text: t("pushKeyBroken") })];
   return [h("div", { class: "row" }, rowText(t("pushThisDevice"), p.state === "on" ? t("pushOnSub") : t("pushOffSub")),

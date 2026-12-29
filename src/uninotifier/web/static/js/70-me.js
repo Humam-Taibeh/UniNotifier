@@ -10,8 +10,7 @@ function viewMe(d) {
   const head = pageHead(t("me"), t("meSub"));
   const me = d.me || {};
   const who = me.name ? enter(card({ class: "card me-card" },
-    me.photo && photoSrc(me) ? h("img", { class: "me-photo", src: photoSrc(me), alt: "", width: 64, height: 64, decoding: "sync" })
-      : h("span", { class: "me-photo initials", "aria-hidden": "true", text: initials(me.name) }),
+    avatar(me, 64),
     h("div", { class: "grow" }, h("strong", { class: "me-name", dir: "auto", text: me.name }),
       h("span", { class: "muted small", text: t("meUni") }))), 1) : null;
   const gpaKnown = g.cumulative !== null && g.cumulative !== undefined;
@@ -439,7 +438,7 @@ function viewReminders(d) {
         text: `${r.note.split("\n")[0]} · ${fmtWeekday(r.due)} ${fmtTime(r.due)}`,
         yes: () => reminderAction({ action: "delete", id: r.id }, t("deleted")) }), "small danger")));
   let i = 1;
-  const parts = [pageHead(t("reminders"), t("comingUpN", { n: d.reminders.length }), [plusButton()])];
+  const parts = [pageHead(t("reminders"), d.reminders.length ? t("comingUpN", { n: d.reminders.length }) : "", [plusButton()])];
   if (!d.reminders.length) {                          // titled like Open tasks beside it, so the two stand level
     parts.push(enter(h("section", { class: "stack" }, sectionTitle(t("yourReminders")),
       emptyCard(t("noReminders"))), i++));

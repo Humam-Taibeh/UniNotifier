@@ -4,6 +4,12 @@ What is new, in plain words, for the people who use UniNotifier. The bot shows t
 does not have yet when it tells its owner that a new version is ready (newest first; one entry is
 `## YYYY-MM-DD — Title`, then the text). The full list of changes is in [CHANGELOG.md](CHANGELOG.md).
 
+## 2026-12-29 — A new look on a computer
+
+- The sidebar is redesigned: it stays still, your screens are grouped, and your photo and Settings sit at the bottom.
+- New, smooth motion between screens, and every screen starts in the same place.
+- Updates is easy to read on a wide screen again.
+
 ## 2026-12-29 — A cleaner look for messages
 
 - Messages no longer carry emojis: the name, the course, then the facts in plain words. The app's icons show what kind

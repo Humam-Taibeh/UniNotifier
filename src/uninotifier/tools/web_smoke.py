@@ -451,11 +451,9 @@ MOTION_PROBE = """() => {
   const log = window.__motion = [];
   new MutationObserver(() => log.push(['redraw'])).observe(document.getElementById('main'), { childList: true });
   const vt = document.startViewTransition && document.startViewTransition.bind(document);
-  const pill = () => { const a = document.querySelector('.nav a.desk-only[aria-current="page"]');
-    return a && a.offsetParent ? Math.round(a.getBoundingClientRect().top) : null; };
   if (vt) document.startViewTransition = (cb) => {
-    log.push(['call', scrollY, pill()]);
-    return vt(() => { log.push(['update', scrollY]); const done = cb(); log.push(['drawn', pill()]); return done; });
+    log.push(['call', scrollY]);
+    return vt(() => { log.push(['update', scrollY]); return cb(); });
   };
   document.addEventListener('animationstart', (e) => log.push(['anim', e.animationName, String(e.target.className || '')]), true);
   try {
@@ -534,9 +532,6 @@ def _walk_motion(page, where: str, problems: list) -> None:
             if "call" in kinds and "update" in kinds and "redraw" in kinds[kinds.index("call"):kinds.index("update")]:
                 problems.append(f"{where}: going to #{target} drew the new screen before the change (it fades into itself)")
             update = next((e for e in log if e[0] == "update"), None)
-            call, drawn = next((e for e in log if e[0] == "call"), None), next((e for e in log if e[0] == "drawn"), None)
-            if call and drawn and call[2] is not None and call[2] == drawn[1] and target != "me":
-                problems.append(f"{where}: going to #{target} the sidebar's pill was already there (it jumps, not slides)")
             if before > 0 and update and update[1] != before:
                 problems.append(f"{where}: going to #{target} jumped the old screen to the top before it faded ({before} -> {update[1]})")
             if page.evaluate("scrollY") != 0:
@@ -593,6 +588,143 @@ def _walk_motion(page, where: str, problems: list) -> None:
         _knob(page, where, problems)
     finally:
         page.set_viewport_size(size)
+
+
+# where the sidebar's row of this screen is and how it is marked, and where the screen's title is
+DESK_LOOK = """() => {
+  const box = (sel) => { const e = document.querySelector(sel); if (!e || !e.getClientRects().length) return null;
+    const r = e.getBoundingClientRect(); return [Math.round(r.left), Math.round(r.top), Math.round(r.width), Math.round(r.height)]; };
+  const title = document.querySelector('#main h1'), at = title && title.getBoundingClientRect();
+  const row = document.querySelector('#nav a.desk-only[aria-current="page"]');
+  return { row: box('#nav a.desk-only[aria-current="page"]'), glass: box('#nav .nav-lens'),
+    marked: !!row && getComputedStyle(row).backgroundColor !== 'rgba(0, 0, 0, 0)',
+    edge: at ? Math.round(document.documentElement.dir === 'rtl' ? at.right : at.left) : null,
+    top: at ? Math.round(at.top) : null,
+    wide: [...document.querySelectorAll('#main .reg-begin, #main .entry')].map((e) => e.getBoundingClientRect().width),
+    screen: document.getElementById('main').getBoundingClientRect().width, scrolls: document.documentElement.scrollHeight > innerHeight,
+    backs: [...document.querySelectorAll('#main .back')].filter((b) => b.getClientRects().length).length,
+    switches: [...document.querySelectorAll('#main .phone-switch')].filter((b) => b.getClientRects().length).length };
+}"""
+
+# one change of screen, watched frame by frame: was the browser's own screen change used, and did anything in the
+# sidebar move
+DESK_CHANGE = """async (to) => {
+  const places = () => [...document.querySelectorAll('#nav .brand, #nav .nav-group, #nav a.desk-only, #nav .status')]
+    .map((e) => { const r = e.getBoundingClientRect(); return Math.round(r.left) + ',' + Math.round(r.top) + ',' + Math.round(r.width); })
+    .join(' ');
+  const native = document.startViewTransition;
+  let used = false;
+  if (native) document.startViewTransition = (cb) => { used = true; return native.call(document, cb); };
+  const main = document.getElementById('main');
+  const seen = new Set([places()]), t0 = performance.now();
+  let faded = false;
+  location.hash = to;
+  while (performance.now() - t0 < 700) {
+    await new Promise((r) => requestAnimationFrame(r));
+    seen.add(places()); faded = faded || main.getAnimations().length > 0;
+  }
+  if (native) document.startViewTransition = native;
+  const rising = document.querySelectorAll('#main .enter').length;
+  const row = document.querySelector('#nav a.desk-only[aria-current="page"]');
+  row.click();                                       // the screen you are on, clicked again
+  await new Promise((r) => requestAnimationFrame(r));
+  return { used, places: seen.size, faded, rising, again: main.getAnimations().length,
+    left: main.getAnimations().length + main.querySelectorAll(':scope > .page > *').length
+      - [...main.querySelectorAll(':scope > .page > *')].filter((e) => getComputedStyle(e).opacity === '1').length };
+}"""
+
+
+def _walk_desktop(page, where: str, problems: list, moving: bool) -> None:
+    """A computer's window: nothing in the sidebar moves when the screen changes, this screen's row is marked there,
+    cards never rise one by one (it reads as the page loading again), every screen it lists has no Back link, the titles
+    start at one edge, and a long screen's scroll bar never shifts the page sideways."""
+    page.evaluate("location.hash = '#today'")
+    page.wait_for_timeout(600)
+    edges, tops, widths = {}, {}, {}
+    for route in ("today", "courses", "updates", "me", "grades", "attendance", "plan", "register", "reminders", "record",
+                  "guest", "settings"):
+        if not page.locator(f"#nav a[href='#{route}']:visible").count():
+            problems.append(f"{where}: the sidebar has no {route}")
+            continue
+        page.locator(f"#nav a[href='#{route}']:visible").first.click()
+        page.wait_for_timeout(700)
+        look = page.evaluate(DESK_LOOK)
+        edges[route], widths[route] = look["edge"], look["screen"]
+        tops[route] = look["top"]
+        if look["switches"]:
+            problems.append(f"{where}: #{route} repeats the sidebar in a switch of its own")
+        if any(w > 600 for w in look["wide"]):
+            problems.append(f"{where}: #{route}: a form or its button stretches across the window ({look['wide']})")
+        if look["backs"]:
+            problems.append(f"{where}: #{route} shows a Back link though the sidebar lists it")
+        if not look["row"] or not look["marked"] or look["glass"]:
+            problems.append(f"{where}: #{route}: the sidebar does not mark its row ({look['row']}, {look['glass']})")
+    if edges and max(edges.values()) - min(edges.values()) > 2:
+        problems.append(f"{where}: the titles do not start at one edge: {edges}")
+    if tops and max(tops.values()) - min(tops.values()) > 2:
+        problems.append(f"{where}: the titles jump up and down between screens: {tops}")
+    if len(set(widths.values())) > 1:
+        problems.append(f"{where}: a scroll bar shifts the page sideways: {widths}")
+    page.evaluate("location.hash = '#today'")
+    page.wait_for_timeout(600)
+    seen = page.evaluate(DESK_CHANGE, "#plan")
+    if seen["used"]:
+        problems.append(f"{where}: the browser's screen change was used (old and new screen show over each other)")
+    if seen["places"] > 1:
+        problems.append(f"{where}: the sidebar moved while the screen changed")
+    if moving != seen["faded"]:
+        problems.append(f"{where}: a new screen {'did not fade in' if moving else 'moved with motion reduced'}")
+    if seen["rising"]:
+        problems.append(f"{where}: {seen['rising']} cards rose one by one on a computer")
+    if seen["left"]:
+        problems.append(f"{where}: part of the new screen stayed faded after the change")
+    if seen["again"]:
+        problems.append(f"{where}: clicking the screen you are on faded it again")
+    size = page.viewport_size
+    page.set_viewport_size({"width": 1100, "height": size["height"]})   # a smaller window: one column, the same edge
+    edges = {}
+    for route in ("courses", "updates", "plan", "register", "grades", "guest"):
+        page.evaluate(f"location.hash = '#{route}'")
+        page.wait_for_timeout(600)
+        edges[route] = page.evaluate(DESK_LOOK)["edge"]
+    page.set_viewport_size(size)
+    if edges and max(edges.values()) - min(edges.values()) > 2:
+        problems.append(f"{where}: in a 1100px window the titles do not start at one edge: {edges}")
+    page.evaluate("location.hash = '#plan'")
+    page.wait_for_timeout(600)
+    for width in (700, size["width"]):                                   # the window narrowed, then widened again
+        page.set_viewport_size({"width": width, "height": size["height"]})
+        page.wait_for_timeout(900)
+        row, lens, backs, marked = page.evaluate("""(sel) => { const box = (e) => e && e.getClientRects().length
+            ? [Math.round(e.getBoundingClientRect().left), Math.round(e.getBoundingClientRect().top), Math.round(e.getBoundingClientRect().height)] : null;
+          const row = document.querySelector('#nav ' + sel + '[aria-current="page"]');
+          return [box(row), box(document.querySelector('#nav .nav-lens.shown')), document.querySelectorAll('#main .back').length,
+            !!row && getComputedStyle(row).backgroundColor !== 'rgba(0, 0, 0, 0)']; }""", "a.phone-only" if width < 960 else "a.desk-only")
+        if width < 960:
+            if not row or not lens or abs(row[0] - lens[0]) > 3 or abs(row[1] - lens[1]) > 6 or abs(row[2] - lens[2]) > 12:
+                problems.append(f"{where}: at {width}px the glass is not behind this screen's place ({row} / {lens})")
+        elif not row or not marked or lens:
+            problems.append(f"{where}: at {width}px the sidebar does not mark this screen ({row}, {lens})")
+        if backs != (1 if width < 960 else 0):
+            problems.append(f"{where}: at {width}px the plan has {backs} Back links")
+    page.set_viewport_size({"width": 1366, "height": 620})               # a laptop's short window
+    page.wait_for_timeout(500)
+    hidden = page.evaluate("() => { const n = document.getElementById('nav'); return n.scrollHeight - n.clientHeight; }")
+    if hidden > 0:
+        problems.append(f"{where}: in a short window {hidden}px of the sidebar is out of sight")
+    page.set_viewport_size(size)
+    page.evaluate("location.hash = '#reminders'")
+    page.wait_for_timeout(600)
+    shade = "getComputedStyle(document.documentElement).backgroundImage"
+    open_page = page.evaluate(shade)
+    page.click(".head-actions .icon-btn.ink")
+    page.wait_for_timeout(400)
+    if page.evaluate(shade) == open_page:
+        problems.append(f"{where}: a sheet leaves a bright strip where the scroll bar's room is")
+    page.keyboard.press("Escape")
+    page.wait_for_timeout(500)
+    if page.evaluate(shade) != open_page:
+        problems.append(f"{where}: the screen stayed dimmed beside a closed sheet")
 
 
 def _walk_devices(page, where: str, problems: list, shots: Path | None, name: str, phone: bool) -> None:
@@ -1607,11 +1739,12 @@ def main(argv: list[str] | None = None) -> int:
     try:
         with sync_playwright() as p:
             browser = p.chromium.launch()
+            computer = p.chromium.launch(ignore_default_args=["--hide-scrollbars"])     # scroll bars take room, as on a PC
             # one round with motion on (screen transitions, the pill gliding along the bar), the others with it reduced
             for width, lang, theme, motion in ((390, "en", "light", "full"), (390, "en", "dark", "reduce"),
                                                (1366, "ar", "light", "reduce"), (1920, "en", "dark", "full")):
                 where = f"{width}px {lang} {theme} motion={motion}"
-                page = browser.new_page(viewport={"width": width, "height": 900})
+                page = (computer if width >= 960 else browser).new_page(viewport={"width": width, "height": 900})
                 page.on("pageerror", lambda e, w=where: problems.append(f"{w}: {e}"))
                 page.on("console", lambda m, w=where: problems.append(f"{w}: console {m.type}: {m.text}")
                         if m.type == "error" and "ERR_TIMED_OUT" not in m.text else None)   # _walk_instant's own
@@ -1671,6 +1804,8 @@ def main(argv: list[str] | None = None) -> int:
                 _walk_instant(page, where, problems, width >= 1280)
                 if motion == "full":
                     _walk_motion(page, where, problems)
+                if width >= 960:
+                    _walk_desktop(page, where, problems, motion == "full")
                 if width < 960:
                     _walk_glass_bar(page, where, problems, shots, f"{width}-{lang}-{theme}")
                 _walk_devices(page, where, problems, shots, f"{width}-{lang}-{theme}", width < 960)

@@ -1062,12 +1062,20 @@ Arabic (right to left), light or dark (or as the device is), in Readex Pro (SIL 
 `web/static/fonts/OFL.txt`). It is always on while the bot runs: the bot serves it on this PC,
 `http://127.0.0.1:WEB_PORT` (8765 by default), and through the tunnel below from anywhere.
 
-**Four places** on the phone's bar — Today, Courses, Updates, Me — and a sidebar on a wide screen that lists every
-screen. On a wide screen (1280 px and more) a page's cards flow into two columns, each card whole, its title and
-tabs across both; a laptop below that keeps one centred column. Moving between screens cross-fades and the bar's pill glides to its place (View Transitions, where the
-browser has them and copes with them, `SMOOTH_SWAP`; never with Reduce motion). Safari's engine, and so every iPhone
-browser, crashed leaving a long screen through one: there `swapScreen` draws the new screen and fades it in itself
-(news on the screen you look at simply shows). Delete asks in the app's own sheet (`sheetAsk`), never the browser's
+**Four places** on the phone's bar — Today, Courses, Updates, Me — and on a wide screen a sidebar (`45-sidebar.js`,
+`80-desktop.css`), in the theme's colours, with every screen in three groups (Study, Academic, Tools), your photo and name
+(the way to Me), Settings and whether a check runs. It never moves; only the mark on your screen changes. Beside it
+every screen starts at one edge and height in a column in the middle of the window, so a title never jumps: its screens
+have no Back link and no switch that repeats it, and the scroll bar's room is always kept (`scrollbar-gutter`). From
+1280 px a page's cards flow into two columns, each card whole; a narrower window keeps one, and one list in time order
+(Updates), a form and an empty screen stay one column too (`.single`). Moving between screens on a phone cross-fades
+(View Transitions, where the browser has them and copes with them, `SMOOTH_SWAP`; never with Reduce motion). Beside
+the sidebar the old screen leaves in a tenth of a second and the new one settles in two beats, its title and then the
+rest together (`fadeThrough`, `easeIn`); a day, a filter or a tab of the same screen eases in the same way (`turn`).
+A picture of the whole window showed the sidebar twice and one screen over the other, and cards rising one by one read
+as the page loading again. Safari's engine, and so every iPhone
+browser, crashed leaving a long screen through a View Transition: there, too, `swapScreen` draws the new screen and
+fades it in itself (news on the screen you look at simply shows). Delete asks in the app's own sheet (`sheetAsk`), never the browser's
 `confirm`. The change draws the new screen only once the browser has its picture of
 the old one (`moveTo`, `navPending`), waits up to `ROUTE_WAIT` (300 ms) for the next screen's data so it goes straight
 to it, and opens it at its top. `render()` replaces a screen only when its shape or its data objects changed

@@ -5,11 +5,13 @@
 
 function pageHead(title, sub, actions) {
   const r = ROUTES[app.tab] || {};
-  const back = r.back ? h("a", { href: "#" + r.back, class: "back" }, icon("backArrow", 18), t(r.back)) : null;
+  // a computer's sidebar lists the screen already: no Back link there, and its title starts where the others do
+  const listed = !phoneBar() && (DESK.includes(app.tab) || app.tab === "settings");
+  const back = r.back && !listed ? h("a", { href: "#" + r.back, class: "back" }, icon("backArrow", 18), t(r.back)) : null;
   return enter(h("header", { class: "page-head" }, back,
     h("div", { class: "head-line" },
-      h("div", { class: "head-text" }, sub && !r.back ? h("div", { class: "over", text: sub }) : null,
-        h("h1", { text: title }), sub && r.back ? h("div", { class: "under", text: sub }) : null),
+      h("div", { class: "head-text" }, sub && !back ? h("div", { class: "over", text: sub }) : null,
+        h("h1", { text: title }), sub && back ? h("div", { class: "under", text: sub }) : null),
       actions ? h("div", { class: "head-actions" }, actions) : null)), 0);
 }
 
@@ -178,7 +180,7 @@ function leftToday(d) {
 }
 
 function todayWeekSwitch() {
-  return h("div", { class: "seg small", role: "tablist", "aria-label": t("week") },
+  return h("div", { class: "seg small phone-switch", role: "tablist", "aria-label": t("week") },
     h("a", { href: "#today", role: "tab", "aria-selected": String(app.tab === "today"), text: t("today") }),
     h("a", { href: "#week", role: "tab", "aria-selected": String(app.tab === "week"), text: t("week") }));
 }
@@ -265,7 +267,7 @@ function viewWeek(w) {
   if (!days.some((day) => day.lectures.length)) return h("div", { class: "page" }, head, enter(emptyCard(t("noTimetable")), 1));
   const picker = enter(h("div", { class: "day-picker", role: "tablist", "aria-label": t("week") },
     shownDays.map(({ day, n }) => h("button", { type: "button", role: "tab", "aria-selected": String(n === app.weekDay),
-      class: day.today ? "is-today" : null, onClick: () => { app.weekDay = n; render(); } },
+      class: day.today ? "is-today" : null, onClick: () => turn(() => { app.weekDay = n; }, ".day-picker") },
       h("span", { class: "dn", text: dayShort(n) }), h("span", { class: "dc", text: String(day.lectures.length) })))), 1);
   const lectures = chosen.lectures.map((lec, n) => enter(h("div", { class: "slot" },
     h("span", { class: "slot-time" }, h("b", { text: clock(lec.start) }), h("span", { text: clock(lec.end) })),

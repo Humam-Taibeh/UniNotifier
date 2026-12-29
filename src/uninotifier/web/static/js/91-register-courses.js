@@ -205,7 +205,7 @@ function regBrowse(d, look) {
   const chips = h("div", { class: "chips reg-filter", role: "radiogroup", "aria-label": t("regBrowse") },
     [["all", "regFiltAll"], ["mine", "regFiltMine"], ["open", "regFiltOpen"], ["full", "regFiltFull"]].map(([id, k]) =>
       h("button", { type: "button", role: "radio", class: "chip" + (filter === id ? " on" : ""), "aria-checked": String(filter === id),
-        onClick: () => { reg.filter = id; render(); } }, t(k), h("span", { class: "chip-n", text: String(counts[id]) }))));
+        onClick: () => turn(() => { reg.filter = id; }, ".reg-filter") }, t(k), h("span", { class: "chip-n", text: String(counts[id]) }))));
   const heldHours = Object.values(Object.fromEntries(lookRows.map((r) => [r.code, Number(r.hours) || 0]))).reduce((a, b) => a + b, 0);
   return h("section", { class: "stack reg-browse" },
     h("div", { class: "reg-head" }, h("h2", { class: "group-title", text: t("regBrowse") }), infoButton("regBrowse")),

@@ -858,7 +858,7 @@ def test_the_iphone_answers_every_tap_delete_asks_in_the_app_and_a_reminder_from
     js = app_js()
     assert "const SMOOTH_SWAP = !!document.startViewTransition &&" in js and "/AppleWebKit/.test(navigator.userAgent)" in js
     move = js[js.index("function moveTo("):js.index("function parseHash(")]
-    assert "if (!SMOOTH_SWAP || reduce || document.hidden)" in move and "swapScreen(show, !reduce && !document.hidden && !quiet)" in move
+    assert "if (!SMOOTH_SWAP || !phoneBar() || reduce || document.hidden)" in move and "swapScreen(show, !reduce && !document.hidden && !quiet)" in move
     assert "moveTo(draw, true)" in js, "news on the screen you look at: no fade from nothing"
     swap = js[js.index("function swapScreen("):js.index("function enter(")]
     assert "skipStagger = true" in swap and "main.animate([{ opacity: 0" in swap and "finally { skipStagger = false; }" in swap
@@ -1029,3 +1029,31 @@ def test_absences_are_green_while_allowed_orange_when_none_is_left_red_over():
     assert ".abs-row.state-deprived .count, .abs-row.state-deprived .sub { color: var(--danger); }" in css
     assert 'if (a && a.state === "limit") return "amber";' in script
     assert 'a.state === "deprived" ? "danger" : a.state === "limit" ? "amber" : ""' in script
+
+
+def test_on_a_computer_the_sidebar_stays_still_and_every_screen_starts_at_one_edge():
+    """On a computer a change of screen was a picture of the whole window: the sidebar showed twice, one screen lay
+    over the other, and names floated across the sidebar. Titles jumped between screens (a scroll bar, a Back link,
+    a page centred on its own), and Me was only reachable through those links. Then cards rose one by one, which read
+    as the page loading again. (web_smoke walks it in a window.)"""
+    from support import app_css
+    js, css = app_js(), app_css()
+    assert "nav-pill" not in css and "html { scrollbar-gutter: stable; }" in css
+    assert "html:has(body.sheet-open) { background: linear-gradient(var(--scrim), var(--scrim)), var(--bg); }" in css
+    assert 'h("a", { href: "#me", class: "desk-only nav-me"' in js and "DESK_GROUPS.flatMap(" in js
+    assert ".nav a.desk-only[aria-current=\"page\"]" in css and "placeMark" not in js, "the row is marked: nothing slides"
+    assert "!skipStagger && phoneBar();" in js, "no card rises beside a sidebar"
+    assert "if (!phoneBar() && !reduce && !document.hidden && !quiet) { fadeThrough(show); return; }" in js
+    assert "function easeIn(parts)" in js and "function turn(change, control)" in js
+    assert 'el.matches(".reg-save") || el.querySelector(".reg-save") ? 0' in js, "a fixed bar never travels"
+    assert "background: var(--surface); color: var(--ink);" in css and "--rail" not in css, "the sidebar wears the theme"
+    assert ".seg.phone-switch { display: none; }" in css, "no switch repeats the sidebar"
+    head = js[js.index("function pageHead("):js.index("function iconButton(")]
+    assert 'const listed = !phoneBar() && (DESK.includes(app.tab) || app.tab === "settings");' in head
+    assert "const back = r.back && !listed ?" in head
+    assert ".page.narrow.single > * { max-width: 880px; }" in css and ".page.narrow > .card.entry { max-width: 560px; }" in css
+    assert 'return h("div", { class: "page narrow single" }, head, filters,' in js, "Updates is one list: one column"
+    assert 't(blockedHere() ? "pushBlockedHere" : "pushBlocked")' in js
+    assert '!(/Macintosh/.test(ua) && navigator.maxTouchPoints > 1)' in js, "an iPad is not told about an address bar"
+    assert "app.error ? null : h(\"div\", { class: \"desk-only status\" }" in js
+    assert 'html[dir="rtl"]:has(#nav:not([hidden]):not(:empty))' in css and "overflow-wrap: anywhere" in css
