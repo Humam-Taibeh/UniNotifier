@@ -83,7 +83,8 @@ def run(announce: bool = False) -> None:
             saved, "mfa",
             "⚠️ *Session needs renewal*\n\n"
             "Microsoft is asking for verification (Authenticator / SMS). I try again by itself, at most once an hour "
-            "and never at night, and bring it to the app — the Authenticator number, or a request for the SMS code.",
+            "and never at night, and bring it to the app — the Authenticator number, or a request for the SMS code. "
+            "To try now, open the app: *Try now* is on Today.",
             notify=not e.notified,
         )
         sys.exit(1)

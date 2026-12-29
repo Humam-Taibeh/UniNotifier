@@ -62,7 +62,8 @@ One attempt waits up to 5 minutes. An unanswered attempt is retried automaticall
 Authenticator pushes. When an attempt was missed and nothing waits for you, Today shows **Microsoft sign-in is
 waiting** with **Try now** (`web/data.signin_missed`: the kept failure is of kind `mfa`): it starts a check the bot
 runs on request (`POST /api/check`, which sets `UNINOTIFIER_MANUAL`) and that always tries at once, day or night.
-The banner goes when a check signs in.
+The banner goes when a check signs in. Each message about an attempt that ended (a wrong number counts as denied)
+says to press it.
 
 `python -m uninotifier.tools.login_refresh` remains as a last resort: it opens a real, visible
 browser window so you can complete the sign-in yourself. The window waits 15 minutes, enough to

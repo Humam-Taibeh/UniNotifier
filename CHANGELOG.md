@@ -34,6 +34,7 @@ All notable changes to this project are documented here. The format follows
   section it adds can be had.
 
 ### Fixed
+- A sign-in that was not approved (a wrong number tapped, no answer) says how to get a new one: *Try now* on Today.
 - **Signing in works when Microsoft asks for the second factor straight away** (after the PC was off a while). The
   sign-in waited for an e-mail box that was not there, failed every few minutes, never asked you to approve, and
   nothing new was read from Moodle.

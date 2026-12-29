@@ -7,6 +7,7 @@ does not have yet when it tells its owner that a new version is ready (newest fi
 ## 2026-12-29 — Signing in after the PC was off
 
 - If Microsoft asks you to approve straight away, the app now asks you, instead of saying it could not sign in.
+- Tapped the wrong number? The message now says it: press *Try now* on Today for a new one.
 
 ## 2026-12-28 — You are told when a time moves
 
