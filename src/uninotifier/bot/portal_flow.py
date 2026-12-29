@@ -33,8 +33,7 @@ _portal_lock = threading.Lock()
 _portal_code: queue.Queue | None = None        # set while a portal sign-in waits for its code
 
 
-PORTAL_TITLES = {"grades": ("🎓", "Grades"), "transcript": ("📜", "Transcript"),
-                 "balance": ("💰", "Tuition Balance")}
+PORTAL_TITLES = {"grades": "Grades", "transcript": "Transcript", "balance": "Tuition Balance"}
 
 
 PORTAL_WAIT_FOR_CODE = 5 * 60
@@ -71,7 +70,7 @@ def _tell_the_app() -> None:
         from uninotifier.web import push
         if push.devices():
             threading.Thread(target=push.send_all, args=(json.dumps({
-                "title": "🔐 The portal needs your code", "body": "Open the app and type the code it sent you.",
+                "title": "The portal needs your code", "body": "Open the app and type the code it sent you.",
                 "url": "/#code", "tag": "portal-code"}).encode("utf-8"), True), name="push-code", daemon=True).start()
     except Exception as e:
         failsafe.bug("bot:push-code", "The phone could not be told about the portal code", e,
@@ -119,7 +118,7 @@ CACHE_DIR = paths.DATA / "portal_cache"
 
 
 def _cache_files(section: str) -> tuple[Path, Path]:
-    return CACHE_DIR / f"{section}.json", CACHE_DIR / f"ZUJ Portal - {PORTAL_TITLES[section][1]}.png"
+    return CACHE_DIR / f"{section}.json", CACHE_DIR / f"ZUJ Portal - {PORTAL_TITLES[section]}.png"
 
 
 def _content(result: portal.Result) -> str:
@@ -273,7 +272,7 @@ def send_unavailable(error: maintenance.PortalUnavailable, follow_up: str) -> No
 
 def send_registration_answer(result: portal.Result) -> None:
     """The registration watch found the portal's registration page open: told once, with the screenshot."""
-    text = ("🚨 *Registration is open!*\n\nThe portal's registration page no longer says it is closed. "
+    text = ("*Registration is open!*\n\nThe portal's registration page no longer says it is closed. "
             "Open Register for me in the app, or the portal itself.")
     if notifier.send_message(text, result.png):
         from uninotifier import feed

@@ -81,7 +81,7 @@ def run(announce: bool = False) -> None:
             saved["mfa"]["last_attempt"] = handler.started
         alerts.record_failure(
             saved, "mfa",
-            "⚠️ *Session needs renewal*\n\n"
+            "*Session needs renewal*\n\n"
             "Microsoft is asking for verification (Authenticator / SMS). I try again by itself, at most once an hour "
             "and never at night, and bring it to the app — the Authenticator number, or a request for the SMS code. "
             "To try now, open the app: *Try now* is on Today.",
@@ -100,16 +100,16 @@ def run(announce: bool = False) -> None:
     except LoginError as e:
         log.error("Login failed: %s", e)
         fix = f"\n\n{escape_md(signin_guard.FIX)}" if isinstance(e, InvalidCredentialsError) else ""
-        alerts.record_failure(saved, "login", f"⚠️ *Portal login failed*\n{escape_md(notifier.redact(str(e)))}{fix}")
+        alerts.record_failure(saved, "login", f"*Portal login failed*\n{escape_md(notifier.redact(str(e)))}{fix}")
         sys.exit(1)
     except Exception as e:
         kind = alerts.failure_kind(e)
         retried = f" after {len(config.SCAN_RETRY_SECONDS) + 1} attempts" if kind == "network" else ""
         log.exception("%s failure while talking to the portal%s", kind.capitalize(), retried)
         alerts.record_failure(saved, kind,
-                       "📡 *Cannot reach the portal*\n\nThe university site or the internet connection "
+                       "*Cannot reach the portal*\n\nThe university site or the internet connection "
                        "is down. Checks continue automatically." if kind == "network" else
-                       "⚠️ *Unexpected error while checking the portal* — see `data/logs/monitor.log`")
+                       "*Unexpected error while checking the portal* — see `data/logs/monitor.log`")
         sys.exit(1)
     finally:
         if handler:
@@ -311,7 +311,7 @@ def main() -> None:
         failsafe.report(f"monitor:fatal:{failsafe.signature(e)}", "A check crashed on a bug", exc=e)
         sys.exit(1)
     else:                             # a run that finishes: if a crash was told, say it is over
-        failsafe.resolve_matching("monitor:fatal:", "✅ *The scheduled check works again* — it ran through "
+        failsafe.resolve_matching("monitor:fatal:", "*The scheduled check works again* — it ran through "
                                                     "without the bug that stopped it.")
     finally:
         failsafe.wait_idle()

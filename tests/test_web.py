@@ -462,13 +462,13 @@ def test_delivered_messages_reach_the_feed():
         outcome = [True]
         notifier.send_message = lambda *a, **k: outcome[0]
         try:
-            assert notify.deliver("📄 *New File*", "Week 9", "https://moodle.example.invalid/f")
+            assert notify.deliver("*New File*", "Week 9", "https://moodle.example.invalid/f")
             outcome[0] = False
-            assert not notify.deliver("📄 *Not sent*", "", None)
+            assert not notify.deliver("*Not sent*", "", None)
             assert [(e["kind"], e["title"]) for e in feed.recent()] == [("moodle", "New File")]
             outcome[0] = True
-            assert inbox._send("💬 *New Moodle Message*\n\nHi", "https://moodle.example.invalid/m")
-            assert inbox._send("🔔 *New Moodle Notification*\n\nGraded", "https://moodle.example.invalid/n")
+            assert inbox._send("*New Moodle Message*\n\nHi", "https://moodle.example.invalid/m")
+            assert inbox._send("*New Moodle Notification*\n\nGraded", "https://moodle.example.invalid/n")
             assert [e["kind"] for e in feed.recent()][:2] == ["notification", "message"]
 
             # keeping it can never make a delivered message look failed (it would be sent again)
@@ -476,7 +476,7 @@ def test_delivered_messages_reach_the_feed():
             feed.add_message = lambda *a, **k: 1 / 0
             feed_failsafe().bug = lambda *a, **k: reported.append(a[0])
             try:
-                assert notify.deliver("📄 *New File*", "Week 10", None) and inbox._send("💬 *Hi*", "https://x.invalid/")
+                assert notify.deliver("*New File*", "Week 10", None) and inbox._send("*Hi*", "https://x.invalid/")
                 assert reported == ["feed:record", "feed:record"]
             finally:
                 feed.add_message, feed_failsafe().bug = keep_add, keep_bug
@@ -622,7 +622,7 @@ def test_the_app_changes_the_bots_settings_and_starts_a_manual_check():
         def fake_switch(name, on):                     # like the real one: saved, with a warning when it cannot act yet
             switched.append((name, on))
             os.environ[name] = "true" if on else "false"
-            return "⚠️ Auto Check-In needs the portal login (`PORTAL_USERNAME`)." if name == "AUTO_CHECK_IN" and on else ""
+            return "Auto Check-In needs the portal login (`PORTAL_USERNAME`)." if name == "AUTO_CHECK_IN" and on else ""
         settings_flow.switch = fake_switch
         exams_watch.set_enabled = lambda on: switched.append(("MIDTERM_WATCH", on)) or midterm.update(on=on)
         checks.start_check = lambda: started.append(1) or len(started) == 1

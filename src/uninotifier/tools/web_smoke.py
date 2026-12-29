@@ -182,7 +182,7 @@ def _walk_saved_file(page, where: str, problems: list, shots: Path | None, name:
     moodle.http_set_completion = lambda cmid, done: told.append((cmid, done)) or True
     bot_app.set_item_done = lambda cmid, done: feed.set_done(cmid, done)       # never the real saved_items.json
     try:
-        feed.record("moodle", "📁 *New File: Week 1 slides*\n\nInvented Course", "https://moodle.example.invalid/9",
+        feed.record("moodle", "*New File: Week 1 slides*\n\nInvented Course", "https://moodle.example.invalid/9",
                     {"file": f"{COURSE}/Week 1 slides.pdf", "cmid": "9", "done": False})
         page.evaluate("location.hash = '#updates'")
         page.reload()
@@ -345,7 +345,7 @@ def _walk_version(page, where: str, problems: list, shots: Path | None, name: st
     offered, started = [], []
     updates.look = lambda root=None: {"sha": "c" * 40, "behind": 3, "subjects": ["feat: an invented change"],
                                       "news": [{"id": "x", "title": "2030-01-01 — An invented version",
-                                                "text": "- 📂 **Something new** to try."}]}
+                                                "text": "- **Something new** to try."}]}
     updates.offer = lambda sha: offered.append(sha)
     updates.offered = lambda: offered[-1] if offered else None
     update_flow.start = lambda: started.append(None) or True
@@ -710,7 +710,7 @@ def _walk_quizzes(page, where: str, problems: list, shots: Path | None, name: st
 
 
 def _walk_edit_reminder(page, where: str, problems: list) -> None:
-    """A reminder is changed in place: ✏️ opens the sheet with its words and time, saving keeps one reminder."""
+    """A reminder is changed in place: opens the sheet with its words and time, saving keeps one reminder."""
     page.evaluate("""fetch('/api/reminders', {method: 'POST', credentials: 'same-origin',
         headers: {'Content-Type': 'application/json'},
         body: JSON.stringify({action: 'add', note: 'Invented reminder', due: Date.now() / 1000 + 7200})})""")

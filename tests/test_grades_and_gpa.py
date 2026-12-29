@@ -67,7 +67,7 @@ def test_grades():
 
         (tmp / "quiz1.pdf").write_bytes(pdf("No ID Name Quiz1", "1 202300001 Someone 3", f"2 {SID} Me 4.5", f"3 {SID}7 Other 1"))
         g = grades.extract_grade(tmp / "quiz1.pdf", SID)
-        assert g and g["summary"] == f"2 {SID} Me 4.5" and g["details"] == [], g
+        assert g and g["summary"] == "4.5" and g["details"] == [], "the mark, not the serial, number and name"
         (tmp / "others.pdf").write_bytes(pdf("No ID Name Quiz1", f"3 {SID}7 Other 1"))
         assert grades.extract_grade(tmp / "others.pdf", SID) is None, "a longer number that contains mine is not me"
         (tmp / "broken.pdf").write_bytes(b"not a pdf")
@@ -75,14 +75,18 @@ def test_grades():
 
         # a sentence in a document, and a list typed with Arabic digits
         (tmp / "note.txt").write_text(f"Student {SID} got 18 out of 20\n", encoding="utf-8")
-        assert grades.extract_grade(tmp / "note.txt", SID)["summary"] == f"Student {SID} got 18 out of 20"
+        assert grades.extract_grade(tmp / "note.txt", SID)["summary"] == "Student got 18 out of 20", "a sentence with two numbers, without yours"
+        for line, told in ((f"3 Sara Ali {SID}", "3 Sara Ali"), (f"Sara Ali 17 {SID}", "Sara Ali 17"),
+                           (f"18 {SID}", "18"), (f"{SID} passed 2nd exam", "passed 2nd exam"),
+                           (f"5 {SID} Sara 17.5/20", "17.5/20"), (f"{SID}Sara 5", "5")):
+            assert grades._from_line([line], SID) == told, (line, grades._from_line([line], SID))
         arabic = SID.translate(str.maketrans("0123456789", "٠١٢٣٤٥٦٧٨٩"))
         (tmp / "ar.csv").write_text(f"الرقم,الاسم,العلامة\n{arabic},أنا,١٧\n", encoding="utf-8")
         assert grades.extract_grade(tmp / "ar.csv", SID)["summary"] == "17"
 
     update = media.build_update_message({"name": "Marks", "type": "resource", "course": "20261-Big Data-AllSec-3-"},
                                         None, None, grade={"summary": "36/40", "details": [("Mid (30)", "27/30")]})
-    assert update.startswith("🎉 *Marks Detected:* *36/40*\n🔄 *File Updated*") and "• Mid (30): 27/30" in update, update
+    assert update.startswith("*Marks Detected:* *36/40*\n*File Updated*") and "• Mid (30): 27/30" in update, update
 
 
 def test_gradebook_record():

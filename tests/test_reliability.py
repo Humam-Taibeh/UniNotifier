@@ -109,7 +109,7 @@ def test_new_versions_and_news():
     assert updates.visible_subjects(["feat: a new screen", "docs: wording", "fix(bot): a button", "chore: bump"]) == [
         "a new screen", "a button"]
     told = updates.message({"news": fresh, "subjects": ["feat: x"], "behind": 2, "sha": "a" * 40})
-    assert "📣 *2030-02-01 — Registration Plan*" in told and "Choose your hours." in told and "What changed" not in told
+    assert "*2030-02-01 — Registration Plan*" in told and "Choose your hours." in told and "What changed" not in told
     plain = updates.message({"news": [], "subjects": ["feat: a new screen", "docs: wording"], "behind": 2, "sha": "a" * 40})
     assert "• a new screen" in plain and "wording" not in plain
     assert "under the hood" in updates.message({"news": [], "subjects": ["docs: wording"], "behind": 1, "sha": "a" * 40})
@@ -401,7 +401,7 @@ def test_a_crashed_check_is_told_to_be_over():
         assert len(OUTBOX) == before + 1
         outcome["raise"] = None
         mrun.main()
-        assert len(OUTBOX) == before + 2 and OUTBOX[-1].startswith("✅ *The scheduled check works again*"), OUTBOX[-1]
+        assert len(OUTBOX) == before + 2 and OUTBOX[-1].startswith("*The scheduled check works again*"), OUTBOX[-1]
         assert _legacy_markdown_ok(OUTBOX[-1])
         mrun.main()
         assert len(OUTBOX) == before + 2, "told once"
@@ -861,7 +861,7 @@ def test_a_broken_file_is_told_before_it_stops_the_bot():
         assert sent == [] and "code_problem" not in saved["watch"], "nothing wrong: silence"
         problems["now"] = "bot.py line 1: IndentationError: unexpected indent"
         alerts.check_code(saved)
-        assert len(sent) == 1 and sent[0].startswith("⚠️ *A project file is broken*") and _legacy_markdown_ok(sent[0]), sent
+        assert len(sent) == 1 and sent[0].startswith("*A project file is broken*") and _legacy_markdown_ok(sent[0]), sent
         assert "`bot.py line 1: IndentationError: unexpected indent`" in sent[0] and "git restore bot.py" in sent[0], sent[0]
         assert "will *not start again*" in sent[0]
         alerts.check_code(saved)
@@ -871,7 +871,7 @@ def test_a_broken_file_is_told_before_it_stops_the_bot():
         assert len(sent) == 2 and "git restore src/uninotifier/moodle.py" in sent[1], "a different mistake is told again"
         problems["now"] = None
         alerts.check_code(saved)
-        assert len(sent) == 3 and sent[2].startswith("✅ *The project files are fine again*") and not saved["watch"], sent
+        assert len(sent) == 3 and sent[2].startswith("*The project files are fine again*") and not saved["watch"], sent
         alerts.check_code(saved)
         assert len(sent) == 3, "and that is told once"
 
@@ -882,7 +882,7 @@ def test_a_broken_file_is_told_before_it_stops_the_bot():
         saved["watch"].update(bot_heals=selfheal.MAX_ATTEMPTS, bot_heal_at=t0 - 5000)
         problems["now"] = "bot.py line 1: IndentationError: unexpected indent"
         alerts.check_bot(saved, t0, uptime=99999)
-        assert len(sent) == 1 and "🔎 *Cause:* `bot.py line 1: IndentationError: unexpected indent`" in sent[0], sent
+        assert len(sent) == 1 and "*Cause:* `bot.py line 1: IndentationError: unexpected indent`" in sent[0], sent
         assert "sign out and back in" not in sent[0] and _legacy_markdown_ok(sent[0]), sent[0]
         sent.clear()
         saved["watch"].pop("bot_alert_at", None)
@@ -1732,7 +1732,7 @@ def test_a_failed_check_ends_with_the_right_alert_and_exit_code():
                 if kind == "maintenance":
                     assert png == b"PNG" and "Under Maintenance" in text
                 if kind == "network":
-                    assert text.startswith("📡 *Cannot reach the portal*")
+                    assert text.startswith("*Cannot reach the portal*")
                 if kind == "login":
                     assert "Your password is incorrect" in text
             assert len(recorded) == len(cases)

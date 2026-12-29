@@ -69,7 +69,7 @@ def check_once(manual: bool = False) -> int:
             signin_guard.refused("exams")
         exams_watch.skipped()
         if manual:
-            notifier.send_message(f"⚠️ *Midterm Watch couldn't read the exams site*\n\n{escape_md(notifier.redact(str(e)))}")
+            notifier.send_message(f"*Midterm Watch couldn't read the exams site*\n\n{escape_md(notifier.redact(str(e)))}")
         return 0
     signin_guard.accepted("exams")
     first = not state.get("started")

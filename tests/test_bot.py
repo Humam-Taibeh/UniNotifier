@@ -24,13 +24,13 @@ def test_media():
     assert media.is_video_url("https://www.youtube.com/watch?v=abc")
     assert not media.is_video_url("https://example.com/page")
     item = {"name": "Lecture_1", "course": "Big Data", "url": "https://x/mod/url/view.php?id=1", "type": "url"}
-    assert "🎥" in media.build_link_message(item, "https://youtu.be/abc")
+    assert "New Video" in media.build_link_message(item, "https://youtu.be/abc")
     assert "Unclassified Item" in media.build_unclassified_message(item)
     for message in (media.build_link_message(item, "https://youtu.be/abc"),
                     media.build_item_message({**item, "type": "assign"}, None)):
         assert "*Type:*" not in message and "*Title:*" not in message, "the heading says the kind: no field names"
-        assert "📌 *Lecture\\_1*\n📘 Big Data" in message, message
-    assert "📖 Book" in media.build_item_message({**item, "type": "book"}, None), "a generic heading keeps the kind"
+        assert "*Lecture\\_1*\nBig Data" in message, message
+    assert "Book" in media.build_item_message({**item, "type": "book"}, None), "a generic heading keeps the kind"
     assert "File Updated" in media.build_update_message({**item, "type": "resource"}, 1.0, 2.0)
     upd = media.build_update_message({**item, "type": "resource"}, 1_700_000_000, 1_700_000_000 + 3 * 86400 + 4 * 3600,
                                      old_name="Chapter 1.pdf", new_name="Chapter 1 (updated 2026-10-12).pdf",
@@ -38,6 +38,7 @@ def test_media():
     assert "*Previous file:* `Chapter 1.pdf`" in upd and "*New file:* `Chapter 1 (updated 2026-10-12).pdf`" in upd
     assert "*Saved to:* `Big Data/01_Lectures`" in upd
     assert "*Changed:* 3 days 4 hours after the previous version" in upd, upd
+    assert "(no longer in the folder)" in upd and len(upd.splitlines()) <= 9, "a few facts, no explaining: " + upd
     assert (media.elapsed(30), media.elapsed(60), media.elapsed(7500), media.elapsed(86400)) == (
         "under a minute", "1 minute", "2 hours 5 minutes", "1 day")
     rem = media.build_reminder_message({"type": "quiz", "course": "c", "name": "q", "timestamp": 2e9}, "1h")
@@ -55,16 +56,16 @@ def test_ui():
         msg = media.build_item_message({**base, "type": kind}, None)
         assert head in msg and "New Content" not in msg, msg
         assert "تم رصد عنصر جديد" not in msg, msg          # the duplicated footer is gone
-        assert "📘 Big Data" in msg and "20261" not in msg and "AllSec" not in msg, msg
+        assert "Big Data" in msg and "20261" not in msg and "AllSec" not in msg, msg
     assert "New Video" in media.build_link_message(base, "https://youtu.be/abc")
-    assert "*Course:* Arabic Communication Skills" in media.course_line("20261-الاتصال والتواصل باللغة العربية-ش31-3-ك")
+    assert "Arabic Communication Skills" in media.course_line("20261-الاتصال والتواصل باللغة العربية-ش31-3-ك")
     assert media.clean_course_name("20261-Linear Algebra (1)-AllSec-3-F") == "Linear Algebra (1)"
 
     due = {"timestamp": 2e9}
     for message in (media.build_item_message({**base, "type": "assign"}, due),
                     media.build_item_message({**base, "type": "assign"}, {**due, "submitted": True}),
                     media.build_item_message({**base, "type": "assign"}, None, status=media.STATUS_SUBMITTED)):
-        assert "Status" not in message and "Detected" not in message and "📘 Big Data" in message
+        assert "Status" not in message and "Detected" not in message and "Big Data" in message
 
 
 def test_messages_stay_short():
@@ -80,17 +81,17 @@ def test_messages_stay_short():
 
     old = "Quiz on Sunday\nChapters 1 and 2\nBring a calculator"
     new = "Quiz on Tuesday\nChapters 1 and 2\nBring a calculator\nRoom 12"
-    assert media.change_lines(old, new) == "*Was:*\n➖ Quiz on Sunday\n*Now:*\n➕ Quiz on Tuesday\n➕ Room 12"
-    assert media.change_lines(old, old).startswith("🖼️ The wording is the same")
+    assert media.change_lines(old, new) == "*Was:*\n− Quiz on Sunday\n*Now:*\n+ Quiz on Tuesday\n+ Room 12"
+    assert media.change_lines(old, old).startswith("The wording is the same")
     assert media.change_lines(None, new) == "", "nothing was kept to compare with: the picture speaks"
     many = media.change_lines("", "\n".join(f"line {n}" for n in range(20)))
-    assert many.count("➕") == media.CHANGE_LINES and "… and 12 more" in many
+    assert many.count("+ ") == media.CHANGE_LINES and "… and 12 more" in many
     assert "Current version below" not in media.build_content_update_message(item)
 
     with tempfile.TemporaryDirectory() as tmp:
         listed = Path(tmp) / "Midterm marks.txt"
         listed.write_text("900111 17\n900222 12\n", encoding="utf-8")
-        assert grades.unread_note(listed, "Midterm marks", None).startswith("🔎 *This looks like a marks list*")
+        assert grades.unread_note(listed, "Midterm marks", None).startswith("*This looks like a marks list*")
         assert grades.unread_note(listed, "Midterm marks", {"summary": "17"}) == "", "the mark was found"
         slides = Path(tmp) / "Chapter 2.txt"
         slides.write_text("slides", encoding="utf-8")

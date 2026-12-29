@@ -32,7 +32,7 @@ PICTURE_MAX = 8 * 1024 * 1024
 PICTURE_KINDS = {b"\x89PNG\r\n\x1a\n": "png", b"\xff\xd8\xff": "jpg"}
 PICTURE_NAME = re.compile(r"[0-9a-f]{16}\.(?:png|jpg)")
 ATTACH_WINDOW = 60             # seconds: a picture sent on its own belongs to the message just before it
-LEADING_SYMBOLS = re.compile(r"^[^\w؀-ۿ]+")     # "💬 New Moodle Message" -> "New Moodle Message"
+LEADING_SYMBOLS = re.compile(r"^[^\w؀-ۿ]+")     # "*New Moodle Message*" -> "New Moodle Message"
 
 
 def _load() -> list:

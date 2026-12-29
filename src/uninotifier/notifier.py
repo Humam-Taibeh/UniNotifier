@@ -135,9 +135,16 @@ def escape_md(text: str) -> str:
 _LINK_OR_URL = re.compile(r"(?<!\\)\[((?:[^\]\\]|\\.)*)\]\(([^)\s]+)\)|https?://\S+")
 
 
+_CODE_SPAN = re.compile(r"(?<!\\)`([^`\n]*)(?<!\\)`")
+
+
 def _unmark(text: str) -> str:
-    """Legacy Markdown -> plain text: the *, _ and ` markers go, escaped characters stay."""
-    return re.sub(r"\\([_*`\[])", r"\1", re.sub(r"(?<!\\)[*_`]", "", text))
+    """Legacy Markdown -> plain text: the *, _ and ` markers go, escaped characters stay. Between two ` marks every
+    character is itself: the "_" of a folder or file name is part of the name."""
+    parts = _CODE_SPAN.split(text)                  # the odd parts stood between ` marks
+    for n in range(0, len(parts), 2):
+        parts[n] = re.sub(r"\\([_*`\[])", r"\1", re.sub(r"(?<!\\)[*_`]", "", parts[n]))
+    return "".join(parts)
 
 
 def plain_text(text: str) -> str:
@@ -203,17 +210,15 @@ def hhmm12(hhmm: str) -> str:
 
 
 def format_timestamp(ts: float) -> str:
+    """'Thu 3 Dec, 11:59 PM': how a date is said in a message; the year only when it is not this one."""
     try:
         dt = datetime.fromtimestamp(ts)
-        return f"{dt:%Y-%m-%d} {clock12(dt.hour, dt.minute)}"
+        year = "" if dt.year == datetime.now().year else f" {dt.year}"
+        return f"{dt:%a} {dt.day} {dt:%b}{year}, {clock12(dt.hour, dt.minute)}"
     except (OverflowError, OSError, ValueError):
         return "?"
 
 
 def audit_timestamp(ts: float | None = None) -> str:
-    """Second-precision local time, used as the audit-trail stamp on messages."""
-    try:
-        dt = datetime.fromtimestamp(ts if ts is not None else time.time())
-        return f"{dt:%Y-%m-%d} {clock12(dt.hour, dt.minute, dt.second)}"
-    except (OverflowError, OSError, ValueError):
-        return "?"
+    """When something happened (now by default), said the same way."""
+    return format_timestamp(time.time() if ts is None else ts)

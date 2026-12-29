@@ -983,3 +983,32 @@ def test_the_marks_filter_shows_every_mark():
     shown = json.loads(done.stdout)
     assert shown["marksFilter"] == [0, 1, 2, 3], shown
     assert shown["moodle"] == [1, 2, 3, 4] and shown["messages"] == [5] and shown["other"] == [6], shown
+
+def test_updates_kept_before_are_shown_without_their_emojis():
+    """The app's history: our old labels are taken off each line, a tick stays a tick, an instructor's own words are
+    left alone, and a mark's old title no longer shows the placeholder that stood for your number."""
+    from uninotifier.web import data
+    old = data._tidy({"kind": "moodle", "title": "Marks Detected: <PORTAL_USERNAME> Someone 5",
+                      "text": "\U0001f4d8 Big Data\n\U0001f550 Due Date: today\n\u23f1\ufe0f Changed: 1 day\n\u2705 passed \u274c failed"})
+    assert old["title"] == "Marks Detected", old["title"]
+    assert old["text"] == "Big Data\nDue Date: today\nChanged: 1 day\n\u2713 passed \u2717 failed", old["text"]
+    listed = data._tidy({"kind": "moodle", "title": "Marks Detected: 2 <PORTAL_USERNAME> Me 4.5",
+                         "text": "\U0001f4cc Sheet\n\u2501\u2501\n\U0001f4cc Important: bring your ID"})
+    assert listed["title"] == "Marks Detected", listed["title"]
+    assert listed["text"] == "Sheet\n\u2501\u2501\n\U0001f4cc Important: bring your ID", "their own words stay"
+    said = data._tidy({"kind": "message", "title": "New Moodle Message",
+                       "text": "\U0001f464 From: Dr\n\U0001f552 Sent: now\n\U0001f4cc bring it \U0001f600"})
+    assert said["text"] == "From: Dr\nSent: now\n\U0001f4cc bring it \U0001f600", said["text"]
+
+
+def test_folder_and_file_names_keep_their_underscores_in_updates():
+    from uninotifier import media, notifier
+    text = media.build_update_message(
+        {"name": "Lab_1", "course": "c", "type": "resource"}, None, None, old_name="my_data.csv",
+        new_name="my_data_v2.csv", where="`Big Data/01_Lectures` (Lectures & Slides)",
+        retired_to="`Big Data/01_Lectures/_Old_Versions/my_data.csv`")
+    shown = notifier.plain_text(text)
+    for kept in ("Lab_1", "my_data_v2.csv", "Big Data/01_Lectures (", "01_Lectures/_Old_Versions/my_data.csv"):
+        assert kept in shown, shown
+    assert "`" not in shown and "*" not in shown and "\\" not in shown, shown
+    assert notifier.plain_text("*Due* \\_x\\_ [a_b](https://e.invalid/c_d)") == "Due _x_ ab (https://e.invalid/c_d)"

@@ -197,11 +197,11 @@ def test_schedule():
     assert wed(17, 59) == []
     (key, kind, text, course), = wed(18, 0)
     assert kind == "pre" and course == "Arabic Communication Skills" and "pre-19:00" in key
-    assert text.startswith("⏰ *Reminder:* Arabic Communication Skills starts in 1 hour"), text
-    assert "🕘 7:00–8:30 PM" in text and "Join" not in text
+    assert text.startswith("*Reminder:* Arabic Communication Skills starts in 1 hour"), text
+    assert "7:00–8:30 PM" in text and "Join" not in text
     assert "starts in 45 min" in wed(18, 15)[0][2] and "starts in 1 min" in wed(18, 59)[0][2]
     (key2, kind2, text2, course2), = wed(19, 0)
-    assert kind2 == "start" and key2 != key and text2.startswith("🎥 *Lecture starting now:* Arabic Communication Skills")
+    assert kind2 == "start" and key2 != key and text2.startswith("*Lecture starting now:* Arabic Communication Skills")
     assert "Lecture in progress" in wed(19, 12)[0][2] and "started 12 min ago" in wed(19, 12)[0][2]
     assert wed(20, 30) == [] and wed(23, 0) == []
     assert wed(18, 15)[0][0] == wed(18, 44)[0][0], "one key per lecture and day: sent once"
@@ -292,13 +292,13 @@ def test_lecture_links():
             assert lectures.send_due(datetime(2026, 10, 14, 18, 0)) == 0, "claimed: not sent twice"
             assert lectures.send_due(datetime(2026, 10, 14, 18, 20)) == 0
             assert len(sent) == 1 and sent[0][1] is None and kept == [("lecture", None)], "the heads-up has no link"
-            assert sent[0][0].startswith("⏰ *Reminder:* Arabic Communication Skills starts in 1 hour")
+            assert sent[0][0].startswith("*Reminder:* Arabic Communication Skills starts in 1 hour")
 
             assert lectures.send_due(datetime(2026, 10, 14, 19, 0)) == 1
             assert lectures.send_due(datetime(2026, 10, 14, 19, 5)) == 0
             assert len(sent) == 2, "the alert is one message, its picture beside it"
             text, picture = sent[1]
-            assert picture == b"PNG-fake" and text.startswith("🎥 *Lecture starting now:*")
+            assert picture == b"PNG-fake" and text.startswith("*Lecture starting now:*")
             assert "Join, below, opens the meeting." in text
             assert kept[-1] == ("lecture", zoom), "the app's Join opens the meeting"
 
@@ -407,14 +407,14 @@ def test_portal_timetable():
                 "Saturday never counts"
             assert classtable.mode_at(at(4, 15, 0), now) is None, "no class then"
             assert classtable.mode_at(at(4, 19, 40), now) is None, "too far from the start of a class"
-            assert len(told) == 1 and told[0].startswith("🗓️ *Timetable read from the portal*"), told
+            assert len(told) == 1 and told[0].startswith("*Timetable read from the portal*"), told
             assert "• Wed · 7:00 PM – 8:30 PM" in told[0] and "Mon" not in told[0] and "Read from the portal" in told[0], told[0]
-            assert "🏫 3 in-person day(s) · 🧩 3 activity day(s) — I leave those alone." in told[0], \
+            assert "3 in-person day(s) · 3 activity day(s) — I leave those alone." in told[0], \
                 "the Saturday lab in the virtual hall (room 60) is an activity day, not one in person: " + told[0]
             assert "(I check you in to these)" in told[0] and _legacy_markdown_ok(told[0]), told[0]
             plain = classtable.summary(classtable.load()["slots"], first=True, check_in=False)
-            assert "💻 *Online lectures*:" in plain and "check you in" not in plain and "leave those alone" not in plain, plain
-            assert "💻 No online lectures." in classtable.summary([], first=True, check_in=False)
+            assert "*Online lectures*:" in plain and "check you in" not in plain and "leave those alone" not in plain, plain
+            assert "No online lectures." in classtable.summary([], first=True, check_in=False)
 
             # once is enough: not weeks later; Read from the portal reads it again — and says nothing when nothing changed
             assert not classtable.update(now=now + 70 * 86400) and len(calls) == 1
@@ -426,7 +426,7 @@ def test_portal_timetable():
             answers["home"] = [{"home": portal.Result(section="home", found=True, data={
                 "timetable": portal_pages.timetable_rows(_portal_home(moved))})}]
             assert classtable.update(force=True, now=now + 200) and len(told) == 2
-            assert told[1].startswith("🗓️ *Your timetable on the portal changed*") and "No online lectures" in told[1], told[1]
+            assert told[1].startswith("*Your timetable on the portal changed*") and "No online lectures" in told[1], told[1]
             assert classtable.mode_at(at(4, 19, 5), now) == "Activity"
 
             # a past semester's table (120 days) is read again by itself — down, then in need of a person, then empty
@@ -602,9 +602,9 @@ def test_week_logic():
             assert classtable.mode_at(datetime(2026, 11, 3, 7, 30)) == "Online", "the one-digit hour of row N"
 
             told = classtable.summary(slots, first=True, unclear=[{"code": "X", "time": "x"}, {"code": "Y", "time": "y"}])
-            assert "⚠️ I could not read 2 row(s) of the timetable (course X, Y)" in told and _legacy_markdown_ok(told), told
+            assert "I could not read 2 row(s) of the timetable (course X, Y)" in told and _legacy_markdown_ok(told), told
             assert "• Mon · 9:30 AM – 11:00 AM" in told and "• Wed · 7:00 PM – 8:30 PM" in told, told
-            assert "⚠️" not in classtable.summary(slots, first=True)
+            assert "could not read" not in classtable.summary(slots, first=True)
 
             # a table kept by an older version may still hold a Saturday class: it never counts
             classtable.CACHE_FILE.write_text(json.dumps({"read": 1_800_000_000.0, "slots": [
@@ -675,22 +675,22 @@ def test_a_lecture_is_laid_out_the_same_in_every_alert():
     assert timetable.time_range({"start": "11:00", "end": "12:30"}) == "11:00 AM–12:30 PM"
     assert timetable.time_range({"start": "12:30", "end": "14:00"}) == "12:30–2:00 PM"
     one = lec("Arabic Communication Skills", "19:00", "20:30", mode="Online", label="Online Lecture", place="Hall 3")
-    assert timetable.lecture_lines(one) == ["🕘 7:00–8:30 PM", N * 3 + "└ 💻 Online"], "online: no room, even if one is listed"
+    assert timetable.lecture_lines(one) == ["7:00–8:30 PM", N * 3 + "└ Online"], "online: no room, even if one is listed"
     live = lec("Big Data", "09:00", "10:00", place="Building 5, Room 2147")
-    assert timetable.lecture_lines(live) == ["🕘 9:00–10:00 AM", N * 3 + "└ 🏫 In-Person", N * 5 + "└ 📍 Room 2147"]
-    assert timetable.lecture_lines(lec("Big Data", "08:00", "10:00", label="Lab")) == ["🕘 8:00–10:00 AM", N * 3 + "└ 🏫 Lab"]
+    assert timetable.lecture_lines(live) == ["9:00–10:00 AM", N * 3 + "└ In-Person", N * 5 + "└ Room 2147"]
+    assert timetable.lecture_lines(lec("Big Data", "08:00", "10:00", label="Lab")) == ["8:00–10:00 AM", N * 3 + "└ Lab"]
     sched = {"lecture_reminder_minutes": 60, "remind_modes": ["Online"], "days": {"wed": [{**one, "section": "31"}]}}
     wed = datetime(2026, 10, 21, 18, 30)                      # a Wednesday, half an hour before the hour
     by_kind = {kind: text for _, kind, text, _ in schedule.due_messages(sched, wed)}
-    assert by_kind["pre"].endswith("\n🕘 7:00–8:30 PM\n" + N * 3 + "└ 💻 Online"), by_kind["pre"]
+    assert by_kind["pre"].endswith("\n7:00–8:30 PM\n" + N * 3 + "└ Online"), by_kind["pre"]
     assert schedule.due_messages(sched, datetime(2026, 10, 21, 8, 0)) == [], "nothing is sent in the morning: only the lecture's own reminders"
     start = {kind: text for _, kind, text, _ in schedule.due_messages(sched, datetime(2026, 10, 21, 19, 2))}["start"]
-    assert start.startswith("🎥 *Lecture starting now:*") and "\n🕘 7:00–8:30 PM\n" in start
+    assert start.startswith("*Lecture starting now:*") and "\n7:00–8:30 PM\n" in start
     assert "──" not in start and _legacy_markdown_ok(start)
 
 
 def test_rooms_are_always_short():
-    """A location is "📍 Room <number>" and nothing more — no building or faculty name, no block prefix —
+    """A location is "Room <number>" and nothing more — no building or faculty name, no block prefix —
     and a session that is not in a room (Activity, Online) has none, so a location line can never wrap."""
     from uninotifier import timetable
     N = "\u00a0"
@@ -707,13 +707,13 @@ def test_rooms_are_always_short():
                 "label": mode, "place": place}
     for mode in ("Activity", "Online"):
         lines = timetable.lecture_lines(lec(mode, "Building 5, Room 2147")) + timetable.lecture_lines(lec(mode, "Room 60-2104"))
-        assert not any("📍" in line for line in lines), (mode, lines)
+        assert not any("Room" in line for line in lines), (mode, lines)
     # in a room: the room hangs from the kind of session, in the one format
     lines = timetable.lecture_lines(lec("In-Person", "Room 60-2104"))
-    assert lines == ["🕘 9:30–11:00 AM", N * 3 + "└ 🏫 In-Person", N * 5 + "└ 📍 Room 2104"], lines
+    assert lines == ["9:30–11:00 AM", N * 3 + "└ In-Person", N * 5 + "└ Room 2104"], lines
 
     # the schedule: every room is already in that form, nothing remote has one, and a lecture alert shows
-    # nothing but "📍 Room <number>"
+    # nothing but "Room <number>"
     import json
     schedule_data = json.loads(paths.SCHEDULE_FILE.read_text(encoding="utf-8"))
     for day, entries in schedule_data["days"].items():
@@ -722,8 +722,8 @@ def test_rooms_are_always_short():
             assert not (item["mode"] in timetable.REMOTE_MODES and item.get("place")), (day, item["course"])
     text = "\n".join(line for entries in schedule_data["days"].values() for item in entries
                      for line in timetable.lecture_lines(item))
-    places = [line.strip(N + " ") for line in text.splitlines() if "📍" in line]
-    assert places and all(re.fullmatch("└ 📍 Room \\d+", p) for p in places), places
+    places = [line.strip(N + " ") for line in text.splitlines() if "Room" in line]
+    assert places and all(re.fullmatch("└ Room \\d+", p) for p in places), places
     assert "Building" not in text and "College" not in text and "60-2104" not in text and max(len(p) for p in places) <= 16
 
 
@@ -758,10 +758,10 @@ def test_teams_meeting_and_attendance_items():
 
     # the messages: no raw URL (Open carries it); nothing leaks the session key
     text = media.build_meeting_message(teams, meeting)
-    assert text.startswith("💻 *New Online Lecture*") and "meeting in Teams" in text
-    assert "📆 *Repeat on:* Monday, Wednesday" in text and "teams.microsoft.com" not in text
+    assert text.startswith("*New Online Lecture*") and "meeting in Teams" in text
+    assert "*Repeat on:* Monday, Wednesday" in text and "teams.microsoft.com" not in text
     text = media.build_attendance_message(attend, sessions, datetime(2026, 10, 13, 9, 0))
-    assert text.startswith("📝 *Attendance Check-in*") and "📌 *" in text
+    assert text.startswith("*Attendance Check-in*") and text.splitlines()[2].startswith("*"), text
     assert "Next session:* Wed 14 Oct 2026 · 7PM - 8:30PM" in text and "SECRET" not in text
     for t in (text, media.build_meeting_message(teams, meeting), media.build_meeting_message(teams, None)):
         assert _legacy_markdown_ok(t), t
@@ -790,8 +790,8 @@ def test_teams_meeting_and_attendance_items():
         assert monitor.notify_new_item(teams, None, {**art, "meeting": None})
     finally:
         monitor.deliver = orig
-    assert sent[0][0].startswith("💻") and sent[0][2] == meeting["url"], "Open: the meeting itself"
-    assert sent[1][0].startswith("📝") and sent[1][2] == attend["url"], "Open: the attendance page, to check in"
+    assert sent[0][0].startswith("*New Online Lecture*") and sent[0][2] == meeting["url"], "Open: the meeting itself"
+    assert sent[1][0].startswith("*Attendance Check-in*") and sent[1][2] == attend["url"], "Open: the attendance page, to check in"
     assert sent[2][2] == teams["url"], "no link read: Open is the activity's page"
     assert "الرجاء تأكيد الحضور" in sent[1][1], "the instructor's note follows as the body"
 
@@ -821,8 +821,8 @@ def test_teams_meeting_and_attendance_items():
 
 def test_which_online_course_can_be_checked_in_is_said_up_front():
     """Before a lecture is missed, the student learns for every online course whether the check-in can work:
-    ✅ online sessions listed; ⚠️ no attendance activity (attendance is taken another way); ⚠️ an attendance
-    activity without one online session; ⏳ no session listed yet."""
+    online sessions listed; no attendance activity (attendance is taken another way); an attendance
+    activity without one online session; no session listed yet."""
     from datetime import datetime
     from uninotifier import checkin
 
@@ -843,9 +843,9 @@ def test_which_online_course_can_be_checked_in_is_said_up_front():
     late = checkin.readiness(cache, sched, {}, datetime(2026, 12, 30, 12, 0))
     assert late[0]["state"] == "ready" and late[0]["sessions"] == 0, "the end of a term is no news: the state stays"
     text = checkin.readiness_message(states)
-    for line in ("✅ *Arabic* — I check you in to its online sessions (1 ahead).",
-                 "⚠️ *Ethics* — no attendance activity on Moodle", "⚠️ *History* — its attendance page has no online session",
-                 "⏳ *Statistics* — its attendance page lists no session yet", "password or a QR code"):
+    for line in ("*Arabic* — I check you in to its online sessions (1 ahead).",
+                 "*Ethics* — no attendance activity on Moodle", "*History* — its attendance page has no online session",
+                 "*Statistics* — its attendance page lists no session yet", "password or a QR code"):
         assert line in text, line
     assert _legacy_markdown_ok(text)
     none = checkin.readiness_message([])
@@ -863,7 +863,7 @@ def test_which_online_course_can_be_checked_in_is_said_up_front():
         assert checkin.tell_readiness(cache, sched, now) and len(sent) == 1
         assert not checkin.tell_readiness(cache, sched, now) and len(sent) == 1
         cache["activities"][2]["sessions"] = [{"start": "2026-11-11T19:00:00", "end": None}]    # sessions were added
-        assert checkin.tell_readiness(cache, sched, now) and len(sent) == 2 and "✅ *Statistics*" in sent[-1]
+        assert checkin.tell_readiness(cache, sched, now) and len(sent) == 2 and "*Statistics* \u2014 I check you in" in sent[-1]
     finally:
         checkin.TOLD_FILE, checkin._load_content, notifier.send_message, daily.CLAIM_DIR = keep
         shutil.rmtree(tmp, ignore_errors=True)
@@ -872,10 +872,10 @@ def test_which_online_course_can_be_checked_in_is_said_up_front():
 def test_automatic_check_in():
     """Online lectures check themselves in: during each session the attendance page is read
     every minute; when check-in opens, Present + Save changes; then Moodle itself must show it
-    — ✅ with a screenshot of your row. When it cannot be done (a password, no Present choice,
-    Moodle does not record it, the session cannot be read for 10 minutes) — 🚨 check in by
-    hand, why, the page, its link; and ✅ follows once you did. A lecture whose check-in never
-    opened ends with a silent ℹ️ (in Updates, the phone not told). Only online days (ك) — never in person (و, م) nor an activity
+    — with a screenshot of your row. When it cannot be done (a password, no Present choice,
+    Moodle does not record it, the session cannot be read for 10 minutes) — check in by
+    hand, why, the page, its link; and follows once you did. A lecture whose check-in never
+    opened ends with a silent (in Updates, the phone not told). Only online days (ك) — never in person (و, م) nor an activity
     day (ن), whatever opens there. Off unless "auto_check_in" is true."""
     from datetime import datetime
     from uninotifier import activities, checkin, feed, probe, schedule
@@ -1029,15 +1029,15 @@ def test_automatic_check_in():
             assert [a["cmid"] for a in cache["activities"]] == ["4242"] and len(cache["activities"][0]["sessions"]) == 6
             assert cache["activities"][0]["sessions"][0] == {"start": "2026-11-04T19:00:00", "end": "2026-11-04T20:30:00"}
             # said up front, once the attendance page was read: which online course is checked in, and why not
-            assert len(told) == 1 and told[0][0].startswith("🤖 *Auto Check-In — Your Online Courses*"), told
-            assert "✅ *Big Data* — I check you in to its online sessions (" in told[0][0], told[0][0]
+            assert len(told) == 1 and told[0][0].startswith("*Auto Check-In — Your Online Courses*"), told
+            assert "*Big Data* — I check you in to its online sessions (" in told[0][0], told[0][0]
             assert _legacy_markdown_ok(told[0][0])
             tick("Wed 4 Nov 2026", 18, 41)
             assert len(told) == 1, "nothing changed: not told again"
             sent.clear()
             assert len(moodle["gets"]) == 1 and sent == [], "18:40 is before the watch (10 min early)"
 
-            # ✅ during the session: read every minute; check-in opens -> Present, Save changes, recorded
+            # during the session: read every minute; check-in opens -> Present, Save changes, recorded
             tick("Wed 4 Nov 2026", 18, 55)
             tick("Wed 4 Nov 2026", 18, 55, 30)
             assert len(moodle["gets"]) == 2 and sent == [], "one read a minute, nothing open yet"
@@ -1047,9 +1047,9 @@ def test_automatic_check_in():
                                         "mform_isexpanded_id_session": "1", "submitbutton": "Save changes",
                                         "status": "101"}], moodle["posts"]
             kind, text, url, _ = sent[-1]
-            assert kind == "png" and text.startswith("✅ *Checked In — Attendance Recorded*"), text
-            assert "📘 *Course:* Big Data" in text and "Wed 4 Nov 2026 · 7PM - 8:30PM" in text
-            assert "*Status:* Present · Self-recorded" in text and "🤖 I checked you in at" in text and _legacy_markdown_ok(text)
+            assert kind == "png" and text.startswith("*Checked In — Attendance Recorded*"), text
+            assert "Big Data" in text and "Wed 4 Nov 2026 · 7PM - 8:30PM" in text
+            assert "*Status:* Present · Self-recorded" in text and "I checked you in at" in text and _legacy_markdown_ok(text)
             assert url == view and "SECRETKEY1" not in text, "Open: the attendance page"
             assert shots == [(view + "&view=5", "Wed 4 Nov 2026 7PM - 8:30PM")], "a screenshot of your row"
             kept = list(checkin.PAGES_DIR.glob("*.html"))
@@ -1058,11 +1058,11 @@ def test_automatic_check_in():
             tick("Wed 4 Nov 2026", 19, 10)
             assert len(moodle["gets"]) == reads and len(sent) == 1, "done: the session is not read again"
 
-            # 🚨 a password: never submitted, told at once with the page; ✅ once you checked in yourself
+            # a password: never submitted, told at once with the page; once you checked in yourself
             open_check_in("Wed 11 Nov 2026")
             tick("Wed 11 Nov 2026", 19, 1)
             kind, text, url, _ = sent[-1]
-            assert text.startswith("🚨 *Check In by Hand — Auto Check-in Failed*") and "password or a QR code" in text, text
+            assert text.startswith("*Check In by Hand — Auto Check-in Failed*") and "password or a QR code" in text, text
             assert url == view and _legacy_markdown_ok(text), "Open: the attendance page, to check in by hand"
             assert shots[-1] == (days["Wed 11 Nov 2026"][0].split('"')[1].replace("&amp;", "&"), None), "the form it saw"
             assert len(moodle["posts"]) == 1, "nothing was posted"
@@ -1071,9 +1071,9 @@ def test_automatic_check_in():
                 "one alert; the form is not tried again — only watched"
             days["Wed 11 Nov 2026"][:2] = ["Present", "Self-recorded"]
             tick("Wed 11 Nov 2026", 19, 5)
-            assert sent[-1][1].startswith("✅") and "Moodle shows you as checked in." in sent[-1][1]
+            assert sent[-1][1].startswith("*Checked In") and "Moodle shows you as checked in." in sent[-1][1]
 
-            # 🚨 Moodle takes the form but does not record it
+            # Moodle takes the form but does not record it
             open_check_in("Wed 18 Nov 2026")
             tick("Wed 18 Nov 2026", 19, 1)
             assert "still does not show you as checked in" in sent[-1][1] and len(moodle["posts"]) == 2
@@ -1087,15 +1087,15 @@ def test_automatic_check_in():
             assert len(sent) == before and len(moodle["posts"]) == 2, "no check-in, no message"
             assert all("view.php" in u for u in moodle["gets"][reads:]), "its form is never even opened"
 
-            # ℹ️ an online lecture whose check-in never opened: silently, once
+            # an online lecture whose check-in never opened: silently, once
             tick("Wed 25 Nov 2026", 21, 5)
             tick("Wed 25 Nov 2026", 21, 30)
             kind, text, url, silent = sent[-1]
-            assert len(sent) == before + 1 and text.startswith("ℹ️ *No Check-in Opened*") and silent, sent[-1]
+            assert len(sent) == before + 1 and text.startswith("*No Check-in Opened*") and silent, sent[-1]
             assert _legacy_markdown_ok(text) and url == view and not any(t == text for t, _ in told), \
                 "kept in Updates only: never handed on to the phone"
 
-            # 🚨 the saved session has expired: a check signs in again; told after 10 minutes, once
+            # the saved session has expired: a check signs in again; told after 10 minutes, once
             moodle["expired"] = True
             before = len(sent)
             tick("Wed 2 Dec 2026", 18, 55)
@@ -1648,7 +1648,7 @@ def test_a_section_held_only_in_the_virtual_hall_is_not_a_day_at_the_university(
         assert classtable.mode_at(datetime(2026, 11, 2, 21, 0), 1000.0) == "Activity", "2 Nov 2026 is a Monday"
         assert classtable.mode_at(datetime(2026, 11, 2, 9, 0), 1000.0) == "In-Person"
         assert classtable.load()["slots"][0] == {**old[0], "mode": "Activity", "virtual": True} and classtable.load()["slots"][1] == old[1]
-        assert "🏫 1 in-person day(s) · 🧩 1 activity day(s)" in classtable.summary(classtable.load()["slots"], first=True)
+        assert "1 in-person day(s) · 1 activity day(s)" in classtable.summary(classtable.load()["slots"], first=True)
         assert classtable.slots_from_rows([{"code": "0900555", "name": "مادة", "section": "1", "activity": "عملي",
                                             "room": "60", "time": "[ 21:00_23:00 ] ن (و)"}]) == [
             {**old[0], "start": "21:00", "end": "23:00", "mode": "Activity", "virtual": True}], \

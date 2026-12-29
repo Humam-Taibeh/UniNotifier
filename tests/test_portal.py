@@ -102,17 +102,17 @@ def test_finals_watch():
 
         # 2) a grade appears: one alert, in English, noting the retake it replaces
         msgs = finals.evaluate(state, *results({"0101221": 70}))
-        assert len(msgs) == 1 and msgs[0]["text"].startswith("🎓 *Grade Released*")
+        assert len(msgs) == 1 and msgs[0]["text"].startswith("*Grade Released*")
         text = msgs[0]["text"]
-        assert "Linear Algebra (1)" in text and "*Mark:* 70  ✅ Passed" in text
+        assert "Linear Algebra (1)" in text and "*Mark:* 70 · Passed" in text
         assert "replaces your earlier 35" in text and "1 of 3 grades published" in text
         assert finals.evaluate(state, *results({"0101221": 70})) == [], "the same grade is not announced twice"
 
         # 3) the last two appear (one below the pass mark, one below the floor): two alerts, then the summary
         msgs = finals.evaluate(state, *results({"0101221": 70, "0135220": 45, "0101272": 33}))
-        assert [m["text"].split("\n")[0] for m in msgs] == ["🎓 *Grade Released*", "🎓 *Grade Released*",
-                                                            "🏁 *Semester Results — First semester 2026/2027*"]
-        assert "❌ Below the 50 pass mark" in msgs[0]["text"] or "❌ Below the 50 pass mark" in msgs[1]["text"]
+        assert [m["text"].split("\n")[0] for m in msgs] == ["*Grade Released*", "*Grade Released*",
+                                                            "*Semester Results — First semester 2026/2027*"]
+        assert "Below the 50 pass mark" in msgs[0]["text"] or "Below the 50 pass mark" in msgs[1]["text"]
         assert any("Recorded as 35" in m["text"] for m in msgs[:2])
         summary = msgs[2]["text"]
         assert "*Semester Average:* 50%" in summary
@@ -125,14 +125,14 @@ def test_finals_watch():
 
         # 4) the portal corrects a mark: announced as an update, and the summary is redone
         msgs = finals.evaluate(state, *results({"0101221": 70, "0135220": 55, "0101272": 33}))
-        assert msgs[0]["text"].startswith("🎓 *Grade Updated*") and "55  (was 45)" in msgs[0]["text"]
+        assert msgs[0]["text"].startswith("*Grade Updated*") and "55  (was 45)" in msgs[0]["text"]
         assert "*New Cumulative GPA:* 60%" in msgs[-1]["text"]
 
         # marks the results page lacks are taken from the transcript's current block
         fresh = finals.load()
         fresh["term"] = ""
         msgs = finals.evaluate(fresh, None, results({}, {"0101221": 70, "0135220": 45, "0101272": 33})[1])
-        assert [m["text"].split("\n")[0][:12] for m in msgs] == ["🏁 *Finals Wa", "🏁 *Semester "], \
+        assert [m["text"].split("\n")[0][:10] for m in msgs] == ["*Finals Wa", "*Semester "], \
             "everything already out when the watch starts: the status, then the summary at once"
 
         # a new term starts over
@@ -232,7 +232,7 @@ def test_a_finals_check_tells_each_grade_and_why_it_could_not_read():
 
             reading["marks"] = {"0101221": 70}
             check()
-            assert told[0].startswith("🎓 *Grade Released*") and kept[0][0] == "grade"
+            assert told[0].startswith("*Grade Released*") and kept[0][0] == "grade"
             assert locked[-1] == {"0101221": 70}, "Grade Needed takes the published mark"
             check()
             assert told == [] and kept == [], "nothing new: nothing told"
@@ -503,7 +503,7 @@ def test_maintenance_and_finals_pause():
                                         TimeoutError("Timeout 30000ms exceeded"))
             assert e.phrase == "قيد الصيانة" and e.png == b"PNG" and maintenance.SNAPSHOT.read_bytes() == b"PNG"
             text = maintenance.alert_text(e)
-            assert text.startswith("⚠️ *تعذر الدخول للبوابة، مرفق لقطة للشاشة الحالية للتحقق من الحالة*"), text
+            assert text.startswith("*تعذر الدخول للبوابة، مرفق لقطة للشاشة الحالية للتحقق من الحالة*"), text
             assert "Under maintenance" in text and "قيد الصيانة" in text and _legacy_markdown_ok(text)
             e = maintenance.unavailable(_FakePage(broken=True), "e-learning portal", "the form never appeared")
             assert e.phrase is None and e.png is None and e.detail == "the form never appeared"
@@ -653,7 +653,7 @@ def test_maintenance_and_finals_pause():
                     "Try again later.")
                 text, picture = told[-1]
                 assert picture == b"PNG" and "Registration portal" in text and "Under maintenance" in text
-                assert text.startswith("⚠️ *تعذر الدخول للبوابة") and "Try again" in text
+                assert text.startswith("*تعذر الدخول للبوابة") and "Try again" in text
             finally:
                 notifier.send_message = keep_send
         finally:
@@ -669,7 +669,7 @@ def test_maintenance_and_finals_pause():
         def evaluate(state, grades, transcript):
             state.update(term="First semester 2026/2027", published=published["n"], total=3,
                          complete=published["n"] == 3)
-            return [{"text": "🎓 *Grade Released*"}]
+            return [{"text": "*Grade Released*"}]
         finals.evaluate = evaluate
         try:
             today = date.today()
@@ -680,7 +680,7 @@ def test_maintenance_and_finals_pause():
             assert len(msgs) == 1 and finals.active(state=state, sch=sch), "2 of 3: keeps watching"
             published["n"] = 3
             msgs, state = finals.check(lambda sections: {"transcript": None}, state, sch)
-            assert [m["text"].splitlines()[0] for m in msgs] == ["🎓 *Grade Released*", "⏸️ *Finals Watch Paused*"]
+            assert [m["text"].splitlines()[0] for m in msgs] == ["*Grade Released*", "*Finals Watch Paused*"]
             assert not finals.active(state=finals.load(), sch=sch) and not finals.due(state=finals.load(), sch=sch)
             assert "switch Finals Watch on again in the app" in msgs[-1]["text"]
             msgs, _ = finals.check(lambda sections: {"transcript": None}, finals.load(), sch)
@@ -724,8 +724,8 @@ def test_guest_lookup():
     assert "0112212" in owed and "being retaken" not in owed.split("0112212")[1].split("\n")[0]
     assert "0142251" in owed and "→ being retaken this term" in owed.split("0142251")[1].split("\n")[0], \
         "renumbered Databases: same name, so it counts as retaken"
-    assert "0101221  جبر خطي (1)  · 3h  🔁 retake — replaces 35" in text
-    assert "0135220  قواعد البيانات  · 3h  🔁 retake — replaces 35" in text, "20 is recorded as 35"
+    assert "0101221  جبر خطي (1)  · 3h  retake — replaces 35" in text
+    assert "0135220  قواعد البيانات  · 3h  retake — replaces 35" in text, "20 is recorded as 35"
     # targets: base = record before this term (3 attempts + 2 = 15 h); retakes replace, no extra hours
     plans = dict(guest.targets(semesters))
     base, hours = (30 * 0 + 35 * 3 + 35 * 3 + 75 * 3 + 35 * 3 + 72 * 3) / 15, 15     # failures floored at 35
@@ -1062,7 +1062,7 @@ def test_the_registration_page_is_read_and_watched():
         assert registration_watch.due(now=registration_watch.load()["checked"] + 61) and not registration_watch.due(now=registration_watch.load()["checked"] + 30)
         portal.fetch_many = lambda sections, ask, unattended: {"registration": opened}
         assert registration_watch_flow.watch_once() is True and len(sent) == 1                                          # opened: told
-        assert sent[0][0].startswith("🚨 *Registration is open!*") and sent[0][1] == b"PNG" and kept == [portal.LOGIN_URL]
+        assert sent[0][0].startswith("*Registration is open!*") and sent[0][1] == b"PNG" and kept == [portal.LOGIN_URL]
         assert registration_watch_flow.watch_once() is False and len(sent) == 1                                          # ... once
     finally:
         registration_watch.STATE_FILE, portal.fetch_many, notifier.send_message, feed.record = keep

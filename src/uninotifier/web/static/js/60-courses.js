@@ -249,7 +249,11 @@ function feedText(e) {
   const said = (e.kind === "alert" ? e.text.replace(/\n?Call log:.*(?:\n\s*(?:- |\d+ × ).*)*/g, "") : e.text).replace(/^━+\n?/gm, "");
   const lines = said.split("\n"), table = weekTable(lines);              // a timetable in the text is drawn, not typed
   const words = table ? lines.filter((l) => !l.trim().startsWith("|")).join("\n").trim() : said;
-  const p = h("p", { class: "feed-text" + (open ? " open" : ""), dir: "auto", hidden: !words || null }, ...feedWords(e, words));
+  // an item's update starts with its name: it stands out from the facts under it
+  const named = ["moodle", "grade", "reminder"].includes(e.kind), end = named ? words.indexOf("\n") : -1;
+  const p = h("p", { class: "feed-text" + (open ? " open" : ""), dir: "auto", hidden: !words || null },
+    ...(end > 0 ? [h("span", { class: "feed-lead", dir: "auto" }, ...feedWords(e, words.slice(0, end))), ...feedWords(e, words.slice(end))]
+      : feedWords(e, words)));
   const more = h("button", { type: "button", class: "text-btn feed-more", hidden: !open || null, "aria-expanded": String(open),
     text: open ? t("showLess") : t("readMore"),
     onClick: () => { if (feedOpen.has(key)) feedOpen.delete(key); else feedOpen.add(key); render(); } });

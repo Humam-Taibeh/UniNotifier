@@ -105,9 +105,9 @@ def _line(item: dict, name: str, path, push: bool) -> bool:
     if notify._already_told(extra.get("file"), item["url"]):
         return True                                             # a run that repeats: the line is there already
     where = archive.destination(path)
-    text = "\n".join(["📎 *Assignment File*", "", f"📌 *{escape_md(name)}*", f"📝 {escape_md(item['name'])}",
-                      f"📘 {escape_md(media.clean_course_name(item['course']))}",
-                      *([f"📂 *Saved to:* {where}"] if where else [])])
+    text = "\n".join(["*Assignment File*", "", f"*{escape_md(name)}*", f"Assignment: {escape_md(item['name'])}",
+                      f"{escape_md(media.clean_course_name(item['course']))}",
+                      *([f"*Saved to:* {where}"] if where else [])])
     if not push:
         feed.record("moodle", text, item["url"], {**extra, "silent": True})
     elif notifier.send_message(text):

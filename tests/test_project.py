@@ -1292,3 +1292,16 @@ def test_the_doctor_says_when_the_clock_is_another_countrys():
         with contextlib.redirect_stdout(out):
             doctor.check_clock(report, offset)
         assert ("Amman" in out.getvalue()) is warned and report.failed == 0, offset
+
+def test_nothing_the_app_says_carries_an_emoji():
+    """Messages, screens and the news a new version brings are words; the app draws its own icons. Plain typographic
+    marks (a tick, a cross, a star) are not emojis."""
+    import re
+    emoji = re.compile("[\U0001F000-\U0001FAFF\u2300-\u23FF\u2600-\u2604\u2606-\u2712\u2714\u2716\u2718-\u27BF"
+                       "\u2B00-\u2BFF\uFE0F\u25B6\u25C0\u2139\u203C\u2049\u21A9]")
+    files = [path for pattern in ("*.py", "*.js", "*.css", "*.html", "*.webmanifest")
+             for path in (paths.ROOT / "src").rglob(pattern)]
+    assert len(files) > 50, "the sources were not found"
+    found = [f"{path.name}:{number}" for path in [*files, paths.ROOT / "NEWS.md"]
+             for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1) if emoji.search(line)]
+    assert not found, f"emojis in what the app says: {found[:12]}"

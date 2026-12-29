@@ -258,27 +258,27 @@ def compare(state: dict, courses: list[dict]) -> tuple[list[dict], dict]:
 
 def message(item: dict) -> str:
     if item.get("removed"):
-        lines = ["🗑️ *Midterm Mark Removed*", "", media.course_line(item["course"]),
-                 f"📝 *Exam:* {escape_md(item['exam'])}",
-                 f"↩️ *It was:* {escape_md(item['mark'])}", "",
+        lines = ["*Midterm Mark Removed*", "", media.course_line(item["course"]),
+                 f"*Exam:* {escape_md(item['exam'])}",
+                 f"*It was:* {escape_md(item['mark'])}", "",
                  "_The exams site no longer shows it: it may be being corrected. I'll tell you when a mark is there again._"]
         if item.get("yours"):
-            lines.append(f"✍️ _You entered {item['yours']} yourself — that one stays in use until you remove it._")
+            lines.append(f"_You entered {item['yours']} yourself — that one stays in use until you remove it._")
         return "\n".join(lines)
     changed = item["was"] is not None
-    lines = ["✏️ *Midterm Mark Changed*" if changed else "🎉 *Midterm Mark Posted*", "",
+    lines = ["*Midterm Mark Changed*" if changed else "*Midterm Mark Posted*", "",
              media.course_line(item["course"]),
-             f"📝 *Exam:* {escape_md(item['exam'])}",
-             f"🏆 *Mark:* *{escape_md(item['mark'])}*"]
+             f"*Exam:* {escape_md(item['exam'])}",
+             f"*Mark:* *{escape_md(item['mark'])}*"]
     if changed:
         was = exams.number(item["was"])
-        lines.append(f"↩️ *It was:* {escape_md(f'{was:g}' if was is not None else item['was'])}")
+        lines.append(f"*It was:* {escape_md(f'{was:g}' if was is not None else item['was'])}")
     if item.get("got") is not None and item.get("out_of"):
-        lines.append(f"💯 *Out of 100:* *{round(hundred(item['got'], item['out_of']), 1):g} / 100*")
+        lines.append(f"*Out of 100:* *{round(hundred(item['got'], item['out_of']), 1):g} / 100*")
     if item.get("best") is not None:
-        lines.append(f"🔝 *Best possible in the course:* *{item['best']:g}*")
+        lines.append(f"*Best possible in the course:* *{item['best']:g}*")
     if item.get("yours"):
-        lines.append(f"✍️ _You entered {item['yours']} yourself — that one stays in use until you remove it._")
+        lines.append(f"_You entered {item['yours']} yourself — that one stays in use until you remove it._")
     return "\n".join(lines)
 
 
@@ -286,10 +286,10 @@ def intro(courses: list[dict]) -> str:
     """Said once, when the watch first looks: what is already out and what is awaited."""
     graded = [c for c in courses if exams.number(c["grade"]) is not None]
     waiting = [c for c in courses if exams.number(c["grade"]) is None]
-    lines = ["👀 *Midterm Marks Watch is on*", "",
+    lines = ["*Midterm Marks Watch is on*", "",
              "I look at the exams site every minute and tell you the moment a mark appears."]
     if graded:
-        lines += ["", f"✅ *Already out ({len(graded)}):*"] + [f"• {escape_md(c['course'])} — {escape_md(_mark(c['grade'], ((c.get('report') or {}).get('total') or {}).get('max')))}" for c in graded]
+        lines += ["", f"*Already out ({len(graded)}):*"] + [f"• {escape_md(c['course'])} — {escape_md(_mark(c['grade'], ((c.get('report') or {}).get('total') or {}).get('max')))}" for c in graded]
     if waiting:
-        lines += ["", f"⏳ *Waiting for ({len(waiting)}):*"] + [f"• {escape_md(c['course'])}" for c in waiting]
+        lines += ["", f"*Waiting for ({len(waiting)}):*"] + [f"• {escape_md(c['course'])}" for c in waiting]
     return "\n".join(lines)

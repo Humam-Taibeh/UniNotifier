@@ -177,7 +177,7 @@ def notifications(console: setup.Console, had: int) -> None:
             return
         if push.devices() <= had:
             console.say("   Not on yet: switch them on in the app opened from the Home Screen (already on? type s).")
-    notifier.send_message("✅ *UniNotifier is ready*\n\nYour messages reach you here.")
+    notifier.send_message("*UniNotifier is ready*\n\nYour messages reach you here.")
     console.say("[ OK ] A test message is on its way to your phone.")
 
 

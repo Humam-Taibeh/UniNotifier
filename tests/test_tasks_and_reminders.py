@@ -61,7 +61,7 @@ def test_deadline_flag_and_reminders():
         # the ordinary case is untouched: a day ahead, then an hour ahead
         later = {"assign-8": {**saved["assign-7"], "submitted": False, "timestamp": time.time() + 20 * 3600}}
         monitor.send_deadline_reminders(later)
-        assert len(sent) == 2 and sent[1].startswith("⏰ *Reminder*") and not later["assign-8"].get("reminded_1h")
+        assert len(sent) == 2 and sent[1].startswith("*Reminder*") and not later["assign-8"].get("reminded_1h")
         later["assign-8"]["timestamp"] = time.time() + 3500
         monitor.send_deadline_reminders(later)
         assert len(sent) == 3 and "Due in 1 hour." in sent[2], sent[2]
@@ -123,11 +123,11 @@ def test_quizzes_keep_their_opening_and_closing_times():
     assert hw["assign-4"]["name"] == "HW 2", "the activity's own name, not the calendar's sentence"
 
     rem = media.build_reminder_message(q, "1h")
-    assert "*Opens:*" in rem and "*Closes:*" in rem and "Opens in 1 hour." in rem, rem
+    assert "Opens " in rem and "Closes " in rem and "Opens in 1 hour." in rem, rem
     closing = media.build_reminder_message({**q, "opens": None, "timestamp": 2_000_003_600, "event": "close"}, "24h")
-    assert "*Opens:*" not in closing and "Closes in 24 hours." in closing, closing
+    assert "Opens " not in closing and "Closes in 24 hours." in closing, closing
     item = {"name": "Quiz 4", "type": "quiz", "course": "20261-Big Data-AllSec-3-", "url": url, "cmid": "9"}
-    assert "*Opens:*" in media.build_item_message(item, q) and "*Closes:*" in media.build_item_message(item, q)
+    assert "Opens " in media.build_item_message(item, q) and "Closes " in media.build_item_message(item, q)
 
     assert moodle.quiz_attempted('<div class="box quizinfo"><p>Attempts allowed: 1</p></div>') is False
     assert moodle.quiz_attempted('<div class="quizinfo"></div><table class="generaltable quizattemptsummary">'
@@ -189,7 +189,7 @@ def test_quizzes_keep_their_opening_and_closing_times():
               '<table class="generaltable"><tr><th>Grade</th><td>80.00 / 100.00</td></tr></table></div>')
     ungraded = '<div role="main"><table class="generaltable"><tr><th>Grading status</th><td>Not graded</td></tr></table></div>'
     assert moodle.task_grade(graded) == "80/100" and moodle.task_grade(ungraded) is None
-    assert "🏆 *Grade:* *4.5/5* (90%)" in media.build_grade_message(item, "4.5/5")
+    assert "*Grade:* *4.5/5* (90%)" in media.build_grade_message(item, "4.5/5")
 
     # check_grades: a closed quiz is read once it has opened; its mark is returned until it is told
     now = time.time()
@@ -500,7 +500,7 @@ def test_reminders_are_set_for_a_campus_day_or_a_lecture_and_told_once():
             item = reminders.add("Buy the textbook", time.time() - 5, "Big Data", "https://x/post")
             assert reminders.send_due() == 1 and reminders.send_due() == 0
             text = sent[-1]
-            assert text.startswith("⏰ *Reminder*") and "Buy the textbook" in text and "Big Data" in text
+            assert text.startswith("*Reminder*") and "Buy the textbook" in text and "Big Data" in text
             assert _legacy_markdown_ok(text)
             assert recorded[-1] == ("reminder", text, "https://x/post"), "the phone is told, Open goes to its page"
             assert reminders.pending() == [], "delivered: no longer upcoming"
@@ -570,7 +570,7 @@ def test_a_forum_with_an_announcement_is_told_and_an_empty_one_is_not():
                 assert monitor.notify_new_item(it, None, art)
                 assert sent[-1][2], (it["type"], "kept with a link")
             header, body, url = sent[-2]                        # the forum announcement
-            assert header.startswith("📢 *New Announcement*") and "شراء الكتاب" in body and url == forum["url"]
+            assert header.startswith("*New Announcement*") and "شراء الكتاب" in body and url == forum["url"]
             assert sent[-1][2] == "https://teams.microsoft.com/l/x", "a meeting opens the meeting itself"
         finally:
             monitor.deliver = keep
@@ -732,11 +732,11 @@ def test_the_exams_watch_tells_a_new_or_changed_mark_once_and_stays_quiet_otherw
     news, state = look(["18.00", "24.00"], state)
     assert [(n["course"], n["mark"], n["was"]) for n in news] == [("Big Data", "18 / 30 (80%)", None)]
     text = exams_watch.message(news[0])
-    assert text.startswith("🎉 *Midterm Mark Posted*") and "*Course:* Big Data" in text and "18 / 30" in text
+    assert text.startswith("*Midterm Mark Posted*") and "Big Data" in text and "18 / 30" in text
     news, state = look(["18.00", "26.00"], state)
     assert [(n["course"], n["was"], n["now"]) for n in news] == [("Zeta Studies", "24.00", "26.00")]
     changed = exams_watch.message(news[0])
-    assert changed.startswith("✏️ *Midterm Mark Changed*") and "*It was:* 24" in changed
+    assert changed.startswith("*Midterm Mark Changed*") and "*It was:* 24" in changed
     unread = [dict(c, report=None) for c in over]                 # not read again: what was known is kept
     news, state = exams_watch.compare(state, unread)
     assert news == [] and state["courses"]["Big Data"]["items"] == {"Midterm exam": "18.00"}
@@ -769,7 +769,7 @@ def test_a_midterm_mark_taken_off_the_exams_site_is_told_once_and_no_longer_used
     assert [(n["course"], n["exam"], n["removed"], n["was"], n["mark"]) for n in news] == \
         [("Big Data", "Midterm exam", True, "18.00", "18 / 30")]
     text = exams_watch.message(news[0])
-    assert text.startswith("🗑️ *Midterm Mark Removed*") and "*Course:* Big Data" in text and "*It was:* 18 / 30" in text
+    assert text.startswith("*Midterm Mark Removed*") and "Big Data" in text and "*It was:* 18 / 30" in text
     assert "Posted" not in text and "*Mark:*" not in text and "may be being corrected" in text
     assert "mark" not in state["courses"]["Big Data"] and exams_watch.effective(state, "Big Data") is None
     yours = exams_watch.message({**news[0], "yours": "20 / 30"})
@@ -778,7 +778,7 @@ def test_a_midterm_mark_taken_off_the_exams_site_is_told_once_and_no_longer_used
     assert news == [], "told once"
     news, state = look(["18.00", "24.00"], state)
     assert [(n["course"], n["was"]) for n in news] == [("Big Data", None)]
-    assert exams_watch.message(news[0]).startswith("🎉 *Midterm Mark Posted*"), "back again: posted again"
+    assert exams_watch.message(news[0]).startswith("*Midterm Mark Posted*"), "back again: posted again"
 
     big = over[0]
     gone = dict(big, grade="-", report={"items": [], "total": {"grade": "-", "max": 30.0, "percent": ""}})
@@ -834,14 +834,14 @@ def test_the_exams_flow_tells_you_and_remembers_only_what_went_out():
     portal.credentials = lambda: ("209900001", "pw")
     exams_watch.STATE_FILE.unlink(missing_ok=True)
     try:
-        assert exams_flow.check_once() == 1 and len(sent) == 1 and sent[0][0].startswith("👀 *Midterm Marks Watch is on*")
+        assert exams_flow.check_once() == 1 and len(sent) == 1 and sent[0][0].startswith("*Midterm Marks Watch is on*")
         assert exams_flow.check_once() == 0 and len(sent) == 1, "nothing new: nothing sent"
         grades["v"] = ["18.00", "24.00"]
         ok["v"] = False
         assert exams_flow.check_once() == 0 and len(sent) == 2, "the message did not go out"
         ok["v"] = True
         assert exams_flow.check_once() == 1 and len(sent) == 3, "told again at the next look"
-        assert sent[-1][0].startswith("🎉 *Midterm Mark Posted*") and callable(sent[-1][1]), "its picture, taken when sent"
+        assert sent[-1][0].startswith("*Midterm Mark Posted*") and callable(sent[-1][1]), "its picture, taken when sent"
         assert recorded[-1][0] == "grade" and recorded[-1][1] == sent[-1][0] and recorded[-1][2].startswith("https://exams.example/")
         assert len(recorded) == 1, "a message that did not go out is not on the phone"
         assert exams_flow.check_once() == 0 and len(sent) == 3, "now remembered"
@@ -992,8 +992,8 @@ def test_a_new_midterm_mark_message_has_the_mark_out_of_100_the_best_possible_an
         assert exams_flow._notify(item, state, ("209900001", "pw"))
         caption, png = texts[-1]
         assert png == b"\x89PNG-grades" and taken[-1][-1] == "https://exams.example/c"
-        assert "🏆 *Mark:* *24 / 30 (80%)*" in caption and "💯 *Out of 100:* *80 / 100*" in caption
-        assert "🔝 *Best possible in the course:* *94*" in caption and "entered" not in caption
+        assert "*Mark:* *24 / 30 (80%)*" in caption and "*Out of 100:* *80 / 100*" in caption
+        assert "*Best possible in the course:* *94*" in caption and "entered" not in caption
         assert recorded[-1] == ("grade", "https://exams.example/c")
         exams_watch.set_manual("Alpha Course", 25.0, 30.0)
         mine = {**state, "manual": exams_watch.load()["manual"]}
@@ -1030,7 +1030,7 @@ def test_a_midterm_mark_found_in_a_moodle_file_is_kept_and_used_below_the_sites_
     exams_watch.STATE_FILE.unlink(missing_ok=True)
     try:
         note = notify.midterm_note("20261-Zeta Studies-AllSec-3", ["Midterm results.xlsx", "Results"], {"summary": "24/30", "details": []})
-        assert note == "📝 *Saved in Midterm Watch:* 24 / 30 (80 / 100)", note
+        assert note == "*Saved in Midterm Watch:* 24 / 30 (80 / 100)", note
         state = {"courses": {}}
         assert exams_watch.effective(state, "Zeta Studies") == {"got": 24.0, "out_of": 30.0, "source": "moodle", "exam": "Midterm results.xlsx / Results"}
         assert notify.midterm_note("20261-Zeta Studies-AllSec-3", ["نتائج الامتحان النصفي.pdf"], {"summary": "٢٦ من ٣٠"}).endswith("26 / 30 (86.7 / 100)")
@@ -1055,7 +1055,7 @@ def test_notifications_do_not_say_when_they_were_detected_or_their_status():
                  media.build_item_message(item, None), media.build_content_update_message(item),
                  media.build_unclassified_message(item), media.build_grade_message(item, "9/10")):
         assert "Detected" not in text and "Status" not in text and not text.endswith("\n"), text
-    assert "📘 Zeta Studies" in media.build_item_message(item, deadline) and "Opens" in media.build_item_message(item, deadline)
+    assert "Zeta Studies" in media.build_item_message(item, deadline) and "Opens" in media.build_item_message(item, deadline)
 
 
 def test_an_exam_reminder_is_one_reminder_that_tells_three_times():
@@ -1274,7 +1274,7 @@ def test_an_assignment_that_is_not_open_yet_says_when_it_opens():
         content, saved = {"9-31": dict(item)}, {"content": {}}
         assert scan.check_submissions(None, content, {}, saved) == {"assign-31": False}
         assert saved["opens"] == {"assign-31": opens} and content["9-31"]["_opens"] == opens
-        assert "🕐 *Opens:*" in media.build_item_message(content["9-31"], None)
+        assert "Opens" in media.build_item_message(content["9-31"], None)
         held = {"content": {"9-31": item}, "undated": saved["undated"], "opens": saved["opens"]}
         assert tasks.open_tasks(held, opens - 3600)[0]["opens"] == opens
         assert tasks.open_tasks(held, opens + 1)[0]["opens"] is None, "open now: an ordinary task"
@@ -1302,7 +1302,7 @@ def test_pages_of_one_name_are_told_as_one():
     groups = run.same_named(items)
     assert [len(g) for g in groups] == [7, 1, 1, 1, 1, 1, 1], "only the read-and-done pages of one name go together"
     message = media.build_item_message({**page, "course": "Big Data", "_copies": 7}, None)
-    assert "📌 *Unit 12* (7)" in message and message.count("Unit 12") == 1, message
+    assert "*Unit 12* (7)" in message and message.count("Unit 12") == 1, message
 
 
 def _dated_page(**dates) -> str:
@@ -1370,8 +1370,8 @@ def test_a_time_the_instructor_moves_is_told_once_and_the_reminders_follow_it():
     assert len(sent) == 1 and saved["time_changes"] == {}, sent
     assert quiz["reminded_24h"] is False and quiz["reminded_1h"] is False, "the reminders are about the new time"
     message = sent[0]
-    assert message.startswith("⏰ *Time Changed*") and "Task 1" in message and "Zeta Studies" in message, message
-    assert f"🕐 *Opens:* {notifier.format_timestamp(later)}" in message, message
+    assert message.startswith("*Time Changed*") and "Task 1" in message and "Zeta Studies" in message, message
+    assert f"Opens {notifier.format_timestamp(later)}" in message, message
     assert f"was {notifier.format_timestamp(opens)}" in message and f"was {notifier.format_timestamp(closes)}" in message
     look(deadlines, saved)
     assert saved["time_changes"] == {}, "told once"
@@ -1415,7 +1415,7 @@ def test_a_moved_time_that_asks_nothing_of_you_is_not_told():
     look(deadlines, saved)
     assert list(saved["time_changes"]) == ["assign-5"] and saved["time_changes"]["assign-5"]["was"] == {"due": None}
     message = media.build_time_change_message([saved["time_changes"]["assign-5"]])
-    assert f"🕐 *Due Date:* {notifier.format_timestamp(due)}" in message and "was not set" in message, message
+    assert f"Due {notifier.format_timestamp(due)}" in message and "was not set" in message, message
 
     closed = deadlines["assign-4"]                              # closed, then extended to next week
     closed.update(timestamp=now + 7 * day, late_open=False, notice="told", reminded_24h=True, reminded_1h=True)
@@ -1451,7 +1451,7 @@ def test_many_moved_times_are_one_message():
     finally:
         notifier.send_message = keep
     assert len(sent) == 1 and saved["time_changes"] == {}, sent
-    assert sent[0].startswith("⏰ *Times Changed*") and all(f"Task {n}" in sent[0] for n in range(5)), sent[0]
+    assert sent[0].startswith("*Times Changed*") and all(f"Task {n}" in sent[0] for n in range(5)), sent[0]
     assert _legacy_markdown_ok(sent[0]), sent[0]
 
 
@@ -1564,7 +1564,7 @@ def test_a_moved_time_is_caught_at_the_edges():
     look(deadlines, saved)
     assert (quiz["opens"], quiz["timestamp"], quiz["event"]) == (None, closes, "close"), quiz
     sent = told(saved, deadlines)
-    assert len(sent) == 1 and f"🕐 *Opens:* open now{chr(10)}↩️ was {notifier.format_timestamp(opens)}" in sent[0], sent
+    assert len(sent) == 1 and f"Opens: open now{chr(10)}was {notifier.format_timestamp(opens)}" in sent[0], sent
     assert quiz["reminded_24h"] is False and quiz["reminded_1h"] is False
     look(deadlines, saved)
     assert saved["time_changes"] == {}, "told once"

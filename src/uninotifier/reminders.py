@@ -44,7 +44,7 @@ NOTE_LIMIT = 1500                        # a note made from an update keeps its 
 EXAM_RE = re.compile(r"امتحان|اختبار|كويز|(?<![؀-ۿ])(?:ال|بال|وال|لل)?ميد(?![؀-ۿ])"
                      r"|\b(?:exams?|mid-?terms?|quiz(?:zes)?)\b", re.I)
 EXAM_LEADS = (timedelta(hours=24), timedelta(hours=1))
-LEAD_TITLES = {24: "⏳ *Reminder — 24 hours to go*", 1: "⏰ *Reminder — 1 hour to go*", 0: "🚨 *Reminder — starting now*"}
+LEAD_TITLES = {24: "*Reminder — 24 hours to go*", 1: "*Reminder — 1 hour to go*", 0: "*Reminder — starting now*"}
 
 # ------------------------------------------------------------------- store
 #
@@ -250,11 +250,11 @@ def _release(item: dict, lead: timedelta = timedelta(0)) -> None:
 
 
 def message(item: dict, lead: timedelta = timedelta(0)) -> str:
-    title = LEAD_TITLES[_hours(lead)] if is_exam(item) else "⏰ *Reminder*"
-    lines = [title, "", f"📝 {escape_md(item['note'])}"]
+    title = LEAD_TITLES[_hours(lead)] if is_exam(item) else "*Reminder*"
+    lines = [title, "", f"{escape_md(item['note'])}"]
     if item.get("course"):
-        lines.append(f"📘 *Course:* {escape_md(item['course'])}")
-    lines.append(f"🕐 *Set for:* {when_text(item['due'])}")
+        lines.append(escape_md(item['course']))
+    lines.append(f"*Set for:* {when_text(item['due'])}")
     return "\n".join(lines)
 
 

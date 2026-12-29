@@ -4,7 +4,7 @@ New versions of the project, and news from its developer — for a copy that was
 Once a day the bot fetches the repository this copy was cloned from (its own `origin`: no address
 is written here) and, when it is behind, says so ONCE per new version: what is new — the entries of
 NEWS.md that this copy does not have yet, written by the developer for the people who use the
-project; the commit subjects when there are none — with ⬇️ Update Now. Nothing is ever installed
+project; the commit subjects when there are none — with Update Now. Nothing is ever installed
 without that press.
 
 Update Now: only a fast-forward of a clean copy (a file you changed yourself stops it, with its
@@ -101,10 +101,10 @@ def visible_subjects(subjects: list[str]) -> list[str]:
 
 def message(found: dict) -> str:
     """The one message about a new version."""
-    lines = ["🆕 *A new version of UniNotifier is ready*"]
+    lines = ["*A new version of UniNotifier is ready*"]
     for entry in found["news"][:NEWS_SHOWN]:
         body = entry["text"] if len(entry["text"]) <= ENTRY_CHARS else entry["text"][:ENTRY_CHARS].rstrip() + "…"
-        lines += ["", f"📣 *{escape_md(entry['title'])}*"] + ([escape_md(body)] if body else [])
+        lines += ["", f"*{escape_md(entry['title'])}*"] + ([escape_md(body)] if body else [])
     if len(found["news"]) > NEWS_SHOWN:
         lines.append(f"… and {len(found['news']) - NEWS_SHOWN} more in `{NEWS_FILE}`")
     if not found["news"]:

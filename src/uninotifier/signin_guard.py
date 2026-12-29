@@ -80,4 +80,4 @@ def accepted(site: str) -> None:
         fileio.write_json_atomic(FILE, data)
     except OSError:
         log.warning("Could not clear the refused sign-in in %s", FILE.name)
-    failsafe.resolve(f"signin:{site}", f"✅ *Signed in again*: the password for {SITES[site]} works.", wait=False)
+    failsafe.resolve(f"signin:{site}", f"*Signed in again*: the password for {SITES[site]} works.", wait=False)

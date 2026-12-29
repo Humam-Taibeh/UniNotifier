@@ -57,7 +57,7 @@ def restart() -> None:
     (selfheal.start_after_exit). If that could not be arranged, the bot stays up on the old code in
     memory and says so — never a bot that is simply gone."""
     if not selfheal.start_after_exit():
-        _send("⚠️ *The new version is installed, but the bot couldn't restart itself* — restart it (or the PC) to "
+        _send("*The new version is installed, but the bot couldn't restart itself* — restart it (or the PC) to "
               "start using it.")
         return
     time.sleep(RESTART_WAIT)
@@ -71,7 +71,7 @@ def run_update() -> None:
     try:
         done = updates.apply(expected=updates.offered())
     except updates.UpdateError as e:
-        _send(f"⚠️ *Not updated* — {e}.")
+        _send(f"*Not updated* — {e}.")
         return
     except Exception as e:
         log.exception("The update failed")
@@ -80,7 +80,7 @@ def run_update() -> None:
     finally:
         _busy.release()
     if done.startswith("Already"):
-        _send(f"✅ {done}")
+        _send(f"{done}")
         return
     log.info("Update: %s", done)
     _restarting.set()

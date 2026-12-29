@@ -9,14 +9,14 @@ on-demand), so it is opt-in and bounded:
     between the dates of an optional "finals" window in schedule.json:
         "finals": {"from": "2027-01-04", "to": "2027-01-31", "interval_minutes": 30}
   * it checks every `interval_minutes` (default 15), one sign-in per check;
-  * once every course has its grade it pauses itself (⏸️ Finals Watch Paused)
+  * once every course has its grade it pauses itself (Finals Watch Paused)
     and stops contacting the portal — switching it on again resumes it, and a new
     schedule.json window (a new "from" date) arms it again next season.
 
 What it reports:
-  🎓 Grade Released      one message per course, the moment its mark appears
-                         (or ✏️ Grade Updated if the portal changes a mark)
-  🏁 Semester Results    when all courses have a mark: semester average and the
+  Grade Released      one message per course, the moment its mark appears
+                         (or Grade Updated if the portal changes a mark)
+  Semester Results    when all courses have a mark: semester average and the
                          new cumulative GPA, computed from your full record
                          (gradebook.py) — not from the portal's cumulative field,
                          which updates late. Marks under 35 count as 35, a retaken
@@ -46,7 +46,6 @@ log = logging.getLogger("uninotifier")
 STATE_FILE = paths.DATA / "finals.json"
 DEFAULT_INTERVAL_MINUTES = 15
 FAILURE_NOTICE_SECONDS = 6 * 3600
-DIVIDER = "━━━━━━━━━━━━━━━━━━"
 
 
 # ------------------------------------------------------------------- state
@@ -168,46 +167,47 @@ def _released(course: dict, report: dict, previous: float | None) -> str:
     mark = course["mark"]
     passed = mark >= gpa.PASS_MARK
     lines = [
-        "🎓 *Grade Updated*" if previous is not None else "🎓 *Grade Released*", "",
-        f"📘 *Course:* {escape_md(display_name(course['code'], course['name']))}",
-        f"🔢 *Code:* {escape_md(course['code'])}",
-        f"🎯 *Mark:* {fmt(mark)}" + (f"  (was {fmt(previous)})" if previous is not None else "")
-        + ("  ✅ Passed" if passed else f"  ❌ Below the {fmt(gpa.PASS_MARK)} pass mark"),
+        "*Grade Updated*" if previous is not None else "*Grade Released*", "",
+        f"*{escape_md(display_name(course['code'], course['name']))}*",
+        f"*Code:* {escape_md(course['code'])}",
+        f"*Mark:* {fmt(mark)}" + (f"  (was {fmt(previous)})" if previous is not None else "")
+        + (" · Passed" if passed else f" · Below the {fmt(gpa.PASS_MARK)} pass mark"),
     ]
     if mark < gradebook.FLOOR:
-        lines.append(f"ℹ️ Recorded as {fmt(gradebook.FLOOR)}, the university's minimum.")
+        lines.append(f"Recorded as {fmt(gradebook.FLOOR)}, the university's minimum.")
     if course.get("replaces") is not None:
-        lines.append(f"🔁 *Retake:* replaces your earlier {fmt(course['replaces'])}")
-    lines += [f"📊 *Progress:* {report['published']} of {report['total']} grades published"]
+        lines.append(f"*Retake:* replaces your earlier {fmt(course['replaces'])}")
+    lines += [f"*Progress:* {report['published']} of {report['total']} grades published"]
     return "\n".join(lines)
 
 
 def results_message(report: dict, portal_cgpa: float | None) -> str:
     """The semester average and the new cumulative GPA, from the full record."""
-    lines = [f"🏁 *Semester Results — {escape_md(report['term'])}*", DIVIDER]
+    lines = [f"*Semester Results — {escape_md(report['term'])}*", ""]
     for n, c in enumerate(in_timetable_order(report["courses"]), 1):
         name = escape_md(display_name(c["code"], c["name"]))
-        lines.append(f"{n}. 📘 *{name}* · {fmt(c['hours'])}h · {fmt(c['mark'])} "
-                     + ("✅" if c["passed"] else "❌") + (f" · 🔁 was {fmt(c['replaces'])}" if c["replaces"] is not None else ""))
-    lines.append(DIVIDER)
+        lines.append(f"{n}. *{name}* · {fmt(c['hours'])}h · {fmt(c['mark'])} · "
+                     + ("passed" if c["passed"] else "failed")
+                     + (f" · retake, was {fmt(c['replaces'])}" if c["replaces"] is not None else ""))
+    lines.append("")
 
     average = report["semester_average"]
     after, hours_after = report["after"]
     before, hours_before = report["before"]
-    lines.append(f"📊 *Semester Average:* {fmt(average)}%")
+    lines.append(f"*Semester Average:* {fmt(average)}%")
     if after is not None:
         change = f"  ({'+' if after >= before else '−'}{fmt(abs(after - before))})" if before is not None else ""
-        lines.append(f"🎓 *New Cumulative GPA:* {fmt(after)}%{change}")
-        lines.append(f"📚 *Hours in your record:* {fmt(hours_after)}"
+        lines.append(f"*New Cumulative GPA:* {fmt(after)}%{change}")
+        lines.append(f"*Hours in your record:* {fmt(hours_after)}"
                      + (f"  (was {fmt(hours_before)} — retakes aren't counted twice)" if hours_after != hours_before else ""))
     failed = [display_name(c["code"], c["name"]) for c in report["courses"] if not c["passed"]]
     if failed:
-        lines.append(f"❌ *Below the pass mark:* {escape_md(', '.join(failed))}")
+        lines.append(f"*Below the pass mark:* {escape_md(', '.join(failed))}")
     if report["replaced"]:
-        lines.append("🔁 *Retakes replaced:* " + escape_md("; ".join(
+        lines.append("*Retakes replaced:* " + escape_md("; ".join(
             f"{display_name(code, name)} {fmt(old)} → {fmt(new)}" for code, name, old, new in report["replaced"])))
     if report["floored"]:
-        lines.append("ℹ️ Marks under 35 are recorded as 35, the university's minimum.")
+        lines.append("Marks under 35 are recorded as 35, the university's minimum.")
     note = "Computed from your full course record"
     if portal_cgpa is not None:
         note += f"; the portal's own field still shows {fmt(portal_cgpa)} and updates later"
@@ -217,7 +217,7 @@ def results_message(report: dict, portal_cgpa: float | None) -> str:
 
 def paused_message(state: dict) -> dict:
     return {"text": "\n".join([
-        "⏸️ *Finals Watch Paused*", "",
+        "*Finals Watch Paused*", "",
         f"All {state['total']} grades for {escape_md(state['term'])} are published, so I've stopped "
         "checking the portal.",
         "A late correction won't be noticed while paused — switch Finals Watch on again in the app's Grades to "
@@ -226,9 +226,9 @@ def paused_message(state: dict) -> dict:
 
 def started_message(report: dict) -> str:
     return "\n".join([
-        "🏁 *Finals Watch*", "",
-        f"📅 *Term:* {escape_md(report['term'])}",
-        f"📊 *Grades published:* {report['published']} of {report['total']}",
+        "*Finals Watch*", "",
+        f"*Term:* {escape_md(report['term'])}",
+        f"*Grades published:* {report['published']} of {report['total']}",
         "", "I'll message you the moment each grade appears, and once all are out I'll report your "
         "semester average and new cumulative GPA."])
 

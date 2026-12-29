@@ -1,6 +1,6 @@
 """
 Open tasks: every Moodle assignment and quiz — and every Cambridge One assignment —
-that still needs you, for the ⏳ Upcoming Tasks screen.
+that still needs you, for the Upcoming Tasks screen.
 
 Open means
   • an assignment that is not submitted, with its due date ahead — or with no due

@@ -889,7 +889,7 @@ def set_completion(context, sesskey: str, cmid: str, done: bool) -> bool:
 
 
 def http_set_completion(cmid: str, done: bool) -> bool:
-    """set_completion without a browser (the bot's ✅ Mark as Done), over the same HTTP layer as
+    """set_completion without a browser (the bot's Mark as Done), over the same HTTP layer as
     every other Moodle request — with its retries. Raises SessionExpiredError when there is no
     saved session, or it no longer signs in."""
     http = HttpContext.from_state_file(SESSION_FILE)

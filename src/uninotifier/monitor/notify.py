@@ -24,7 +24,7 @@ from uninotifier.notifier import escape_md
 
 log = logging.getLogger("uninotifier")
 
-LONG_PAGE = "📸 The picture shows the start of a long page; Open shows all of it."
+LONG_PAGE = "The picture shows the start of a long page; Open shows all of it."
 
 
 def deliver(header: str, body: str = "", url: str | None = None, shots: list[bytes] = (),
@@ -81,7 +81,7 @@ def midterm_note(course: str, titles: list[str], grade: dict | None) -> str:
         return ""
     if not mark:
         return ""
-    return (f"📝 *Saved in Midterm Watch:* {mark['got']:g} / {mark['out_of']:g} "
+    return (f"*Saved in Midterm Watch:* {mark['got']:g} / {mark['out_of']:g} "
             f"({exams_watch.hundred(mark['got'], mark['out_of']):.1f} / 100)").replace(".0 /", " /")
 
 
@@ -139,7 +139,7 @@ def notify_new_item(item: dict, deadline: dict | None, artifact: dict,
     saved_path = Path(artifact["path"]) if artifact.get("path") else None
     # the same file under a second Moodle item: it was already told, say where it is
     duplicate = bool(artifact.get("duplicate"))
-    notes = ["📎 Same file as an item already told." if duplicate else "",
+    notes = ["Same file as an item already told." if duplicate else "",
              marks_note(saved_path, item, grade) if kind == "file" else "",
              midterm_note(item.get("course", ""), [saved_path.name if saved_path else "", item.get("name", "")], grade) if kind == "file" else ""]
     header = media.build_item_message(item, deadline, "\n".join(n for n in notes if n), grade, status)
@@ -163,13 +163,14 @@ def notify_forum_post(forum: dict, post: dict) -> bool:
     for filename, data in post.get("_files", []):
         try:
             saved = archive.save_attachment(forum["course"], filename, data)
-            name, told = f"📎 {escape_md(filename)}", False
+            name, told = f"*{escape_md(filename)}*\n{media.course_line(forum['course'])}", False
             where = archive.destination(saved)
-            caption = "\n".join([name, f"📂 *Saved to:* {where}" if where else ""]).strip()
+            caption = "\n".join(["*Forum Attachment*", name, f"*Saved to:* {where}" if where else ""]).strip()
             marks = grades.extract_grade(saved, config.STUDENT_ID) if config.STUDENT_ID else None
             if marks:
                 kept = midterm_note(forum["course"], [filename, post["subject"] or ""], marks)
-                caption = "\n".join([f'🎉 *Marks Detected:* *{escape_md(marks["summary"])}*', caption,
+                caption = "\n".join([f'*Marks Detected:* *{escape_md(marks["summary"])}*', name,
+                                     *([f"*Saved to:* {where}"] if where else []),
                                      *media.grade_details(marks), *([kept] if kept else [])])
                 told = True
             elif config.STUDENT_ID:
@@ -193,11 +194,11 @@ def notify_forum_post(forum: dict, post: dict) -> bool:
 
 def notify_lecture_link(change: dict) -> bool:
     slots = lecturelinks.online_slots(change["course"])
-    lines = ["📌 *Lecture Link Saved*", "",
-             f'📘 *Course:* {escape_md(change["course"])}']
+    lines = ["*Lecture Link Saved*", "",
+             f'{escape_md(change["course"])}']
     if slots:
-        lines.append(f"🗓️ *Online lecture:* {slots}")
-    lines += [f'🔎 *Found in:* {escape_md(change["origin"])}', "",
+        lines.append(f"*Online lecture:* {slots}")
+    lines += [f'*Found in:* {escape_md(change["origin"])}', "",
               "Every reminder for this lecture now carries its meeting link: Join, in the app."]
     return lectures.send_with_link("\n".join(lines), change["course"], hint=False)
 
@@ -220,4 +221,4 @@ def download_attachments(context, post: dict, limit: float | None = None) -> Non
 
 
 def notify_new_course(course: dict) -> bool:
-    return alerts.send(f'📚 *New Course*\n\n{media.course_line(course["name"])}', course["url"], kind="moodle")
+    return alerts.send(f'*New Course*\n\n{media.course_line(course["name"])}', course["url"], kind="moodle")

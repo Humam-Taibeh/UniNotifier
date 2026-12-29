@@ -24,7 +24,7 @@ log = logging.getLogger("uninotifier")
 
 SCHEDULE_FILE = paths.SCHEDULE_FILE
 DAY_KEYS = ("mon", "tue", "wed", "thu", "fri", "sat", "sun")  # datetime.weekday() order
-MODE_EMOJI = {"In-Person": "🏫", "Blended": "🔀", "Online": "💻", "Activity": "🧩"}
+MODES = ("In-Person", "Blended", "Online", "Activity")
 
 # ZUJ writes a section's meetings as "[ 09:30_11:00 ] ن (و) ر (ك)": the time, then each day's
 # letter with that day's teaching mode in brackets (the portal's timetable, some Moodle names).
@@ -114,8 +114,8 @@ def validate(data) -> list[str]:
                     errors.append(f'{where}: "{field}" must look like 09:30 (24-hour), not "{value}"')
             if all(isinstance(t, str) and _TIME.match(t) for t in times) and times[0] >= times[1]:
                 errors.append(f"{where}: it ends ({times[1]}) before it starts ({times[0]})")
-            if isinstance(lec.get("mode"), str) and lec["mode"] not in MODE_EMOJI:
-                errors.append(f'{where}: "mode" must be one of {", ".join(MODE_EMOJI)}, not "{lec["mode"]}"')
+            if isinstance(lec.get("mode"), str) and lec["mode"] not in MODES:
+                errors.append(f'{where}: "mode" must be one of {", ".join(MODES)}, not "{lec["mode"]}"')
             for field in ("label", "place"):
                 if field in lec and not isinstance(lec[field], str):
                     errors.append(f'{where}: "{field}" must be text')
@@ -124,8 +124,8 @@ def validate(data) -> list[str]:
     if isinstance(minutes, bool) or not isinstance(minutes, int) or not 1 <= minutes <= 720:
         errors.append('"lecture_reminder_minutes" must be a whole number from 1 to 720')
     for key in ("remind_modes", "link_modes"):
-        if key in data and not (isinstance(data[key], list) and all(m in MODE_EMOJI for m in data[key])):
-            errors.append(f'"{key}" must be a list of: {", ".join(MODE_EMOJI)}')
+        if key in data and not (isinstance(data[key], list) and all(m in MODES for m in data[key])):
+            errors.append(f'"{key}" must be a list of: {", ".join(MODES)}')
     if "auto_check_in" in data and not isinstance(data["auto_check_in"], bool):
         errors.append('"auto_check_in" must be true or false')
     degree = data.get("degree_hours")
@@ -181,7 +181,7 @@ def _auto_text() -> str | None:
 
 def auto_check_in(current: dict | None = None) -> bool:
     """Automatic attendance check-in is switched on. AUTO_CHECK_IN in .env decides when it says true or
-    false (⚙️ Settings writes it); when it is empty, an "auto_check_in" a schedule.json of your own holds
+    false (Settings writes it); when it is empty, an "auto_check_in" a schedule.json of your own holds
     is obeyed; otherwise it is off."""
     from uninotifier import envcheck
     said = envcheck.value("AUTO_CHECK_IN").lower()
@@ -248,9 +248,9 @@ def load_schedule() -> dict:
             log.warning("Could not keep a copy of the good schedule.json")
         if _broken:
             _broken = False
-            failsafe.resolve("schedule", "✅ *Your timetable was read from the portal* — lecture reminders use it now."
+            failsafe.resolve("schedule", "*Your timetable was read from the portal* — lecture reminders use it now."
                              if path == str(AUTO_FILE) else
-                             "✅ *schedule.json is valid again* — lecture reminders use it now.", wait=False)
+                             "*schedule.json is valid again* — lecture reminders use it now.", wait=False)
         return copy.deepcopy(data)
 
     fallback = _good or _last_good_from_disk()
@@ -314,11 +314,11 @@ def due_messages(schedule: dict, now: datetime) -> list[tuple[str, str, str, str
         if start - lead <= now < start:
             minutes = round((start - now).total_seconds() / 60)
             out.append((f'{today}-pre-{lec["start"]}-{lec["course"]}', "pre",
-                        f'⏰ *Reminder:* {course} starts in {_in(minutes)}\n{_when(lec)}', lec["course"]))
+                        f'*Reminder:* {course} starts in {_in(minutes)}\n{_when(lec)}', lec["course"]))
         elif start <= now < end:
             late = int((now - start).total_seconds() // 60)
-            head = (f"🎥 *Lecture starting now:* {course}" if late < 5
-                    else f"🎥 *Lecture in progress:* {course} (started {late} min ago)")
+            head = (f"*Lecture starting now:* {course}" if late < 5
+                    else f"*Lecture in progress:* {course} (started {late} min ago)")
             out.append((f'{today}-start-{lec["start"]}-{lec["course"]}', "start",
                         f"{head}\n{_when(lec)}", lec["course"]))
     return out

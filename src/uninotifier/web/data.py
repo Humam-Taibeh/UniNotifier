@@ -109,7 +109,7 @@ def tasks_screen(now: datetime | None = None) -> dict:
 
 
 def registration_plan() -> dict:
-    """🗓️ Registration Plan for the term after this one, from the last transcript's study plan (registration.py — pure
+    """Registration Plan for the term after this one, from the last transcript's study plan (registration.py — pure
     rules, no portal): every course still to take, open or not yet and why, and a suggestion for each number of hours
     offered. Reasons go as codes (the app words them in its language); never registers anything."""
     try:
@@ -155,7 +155,7 @@ def register_screen() -> dict:
 
 
 def finals_screen() -> dict:
-    """🏁 Finals Watch as the bot keeps it: on or off (by hand, or inside the timetable's finals window), and this
+    """Finals Watch as the bot keeps it: on or off (by hand, or inside the timetable's finals window), and this
     term's grades from the last reading — each course with its mark, or none while it is not published."""
     state = finals.load()
     window = finals.window()
@@ -201,12 +201,42 @@ def settings() -> dict:
     return actions.state()
 
 
+# What messages kept before began their lines with (code points: no emoji stands in the source). An instructor's own
+# words keep theirs: only the labels of a message's first lines are taken off it.
+_OLD_LABEL = ("\u2139\u21a9\u23e9\u23ed\u23ee\u23f0\u23f1\u23f3\u231b\u25b6\u26a0\u270f\u2753\ufe0f"
+              "\U0001f310\U0001f381\U0001f382\U0001f393\U0001f3a5\U0001f3af\U0001f3c1\U0001f3c6\U0001f3eb"
+              "\U0001f3f7\U0001f464\U0001f465\U0001f4b0\U0001f4bb\U0001f4c1\U0001f4c2\U0001f4c3\U0001f4c4"
+              "\U0001f4c5\U0001f4c6\U0001f4c8\U0001f4c9\U0001f4ca\U0001f4cb\U0001f4cc\U0001f4cd\U0001f4ce"
+              "\U0001f4d6\U0001f4d8\U0001f4da\U0001f4dd\U0001f4e2\U0001f4f8\U0001f504\U0001f50e\U0001f510"
+              "\U0001f517\U0001f522\U0001f527\U0001f534\U0001f501\U0001f512\U0001f514\U0001f51d\U0001f552"
+              "\U0001f550\U0001f558\U0001f5c2\U0001f5c3\U0001f5c4\U0001f5d1\U0001f5d3\U0001f5bc\U0001f6a8"
+              "\U0001f6e0\U0001f916\U0001f9e9\u270d"
+              "\U0001f195\U0001f4ac\U0001f4af\U0001f4e3\U0001f556\U0001f5e3\U0001f7e0\U0001f7e2\U0001f9fe\U0001f9ea")
+_OLD_LINE = re.compile(rf"(?m)^(\s*(?:\u2514 )?)[{_OLD_LABEL}]+ ?")
+_OLD_RULE = re.compile("(?m)^\u2501+$")                    # under it stands the item's own text
+_OLD_SENDER = re.compile("(?m)^[\U0001f464\U0001f465\U0001f552] ?")
+
+
+def _tidy(entry: dict) -> dict:
+    """An entry as it is shown today."""
+    text, title = str(entry.get("text") or ""), str(entry.get("title") or "")
+    if entry.get("kind") == "message":
+        text = _OLD_SENDER.sub("", text)
+    else:
+        cut = _OLD_RULE.search(text)
+        head, own = (text[:cut.start()], text[cut.start():]) if cut else (text, "")
+        text = _OLD_LINE.sub(r"\1", head).replace("\u2705", "\u2713").replace("\u274c", "\u2717") + own
+    if title.startswith("Marks Detected:") and "<" in title:        # your number stood where the mark belongs
+        title = "Marks Detected"
+    return {**entry, "title": title, "text": text}
+
+
 def inbox(limit: int = 60) -> dict:
     """What the bot told you lately (feed.py), newest first. A saved file shows by its name only (the app opens it by
     the entry's id) and Mark as done as whether it can be pressed."""
     items = []
     for entry in feed.recent(limit):
-        shown = {k: v for k, v in entry.items() if k not in ("file", "cmid", "done")}
+        shown = {k: v for k, v in _tidy(entry).items() if k not in ("file", "cmid", "done")}
         if entry.get("file"):
             shown["file_name"] = str(entry["file"]).rsplit("/", 1)[-1]
         if entry.get("cmid"):
@@ -830,7 +860,7 @@ def courses_screen(now: datetime | None = None) -> dict:
     kinds = attendance.kinds(sched)
     record = attendance.load()
     open_now = tasks.open_tasks(saved, now.timestamp())
-    recent = feed.recent(60)
+    recent = [_tidy(e) for e in feed.recent(60)]
     term = _course_names(sched, marks)
     owners = {e.get("id"): _owner(e, term) for e in recent}
     links = _join_links()

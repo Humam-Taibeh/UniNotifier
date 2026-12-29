@@ -251,19 +251,19 @@ def summary(slots: list[dict], first: bool, unclear: list[dict] | None = None, c
     message says what the bot does with each kind of day."""
     online = sorted((s for s in slots if s["mode"] == "Online"),
                     key=lambda s: (schedule.DAY_KEYS.index(s["day"]), s["start"]))
-    lines = ["🗓️ *Timetable read from the portal*" if first else "🗓️ *Your timetable on the portal changed*", ""]
+    lines = ["*Timetable read from the portal*" if first else "*Your timetable on the portal changed*", ""]
     if online:
-        lines.append("💻 *Online lectures*" + (" (I check you in to these):" if check_in else ":"))
+        lines.append("*Online lectures*" + (" (I check you in to these):" if check_in else ":"))
         lines += [f"• {schedule.DAY_ABBR[s['day']]} · {notifier.hhmm12(s['start'])} – {notifier.hhmm12(s['end'])}"
                   for s in online]
     else:
-        lines.append("💻 No online lectures" + (" — there is nothing for me to check in to." if check_in else "."))
+        lines.append("No online lectures" + (" — there is nothing for me to check in to." if check_in else "."))
     campus = sum(s["mode"] in ("In-Person", "Blended") for s in slots)
     activity = sum(s["mode"] == "Activity" for s in slots)
-    lines += ["", f"🏫 {campus} in-person day(s) · 🧩 {activity} activity day(s)"
+    lines += ["", f"{campus} in-person day(s) · {activity} activity day(s)"
                   + (" — I leave those alone." if check_in else "")]
     if unclear:
-        lines += ["", f"⚠️ I could not read {len(unclear)} row(s) of the timetable (course "
+        lines += ["", f"I could not read {len(unclear)} row(s) of the timetable (course "
                       f"{', '.join(r['code'] or '?' for r in unclear)})"
                       + (": for those days the check-in uses the codes in Moodle and your schedule.json."
                          if check_in else " — they are not in your timetable; look at them on the portal.")]

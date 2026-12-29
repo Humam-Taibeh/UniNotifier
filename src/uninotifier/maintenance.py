@@ -9,12 +9,12 @@ or English), keeps a screenshot as maintenance_snapshot.png and returns a
 PortalUnavailable carrying both, so the caller can send the picture with the
 alert instead of a bare "login failed":
 
-  🛠️ maintenance   the page says so ("قيد الصيانة", "Under Maintenance",
+  maintenance   the page says so ("قيد الصيانة", "Under Maintenance",
                    "Service Unavailable", ...) — not a crash: the monitor ends
                    the run cleanly and says when the site is back
-  ✅ signed in     the browser was already inside the site when the step failed
+  signed in     the browser was already inside the site when the step failed
                    (nothing to fill in) — says so, and that the next check retries
-  ⚠️ unexpected    anything else — the screenshot shows what went wrong
+  unexpected    anything else — the screenshot shows what went wrong
 """
 
 import logging
@@ -89,22 +89,22 @@ def unavailable(page, site: str, cause: BaseException | str, signed_in: bool = F
 
 
 # The headline is in Arabic, as the user asked for this alert; the details stay English.
-HEADLINE_WITH_SHOT = "⚠️ *تعذر الدخول للبوابة، مرفق لقطة للشاشة الحالية للتحقق من الحالة*"
-HEADLINE = "⚠️ *تعذر الدخول للبوابة*"
+HEADLINE_WITH_SHOT = "*تعذر الدخول للبوابة، مرفق لقطة للشاشة الحالية للتحقق من الحالة*"
+HEADLINE = "*تعذر الدخول للبوابة*"
 
 
 def alert_text(error: PortalUnavailable, follow_up: str = "") -> str:
     lines = [HEADLINE_WITH_SHOT if error.png else HEADLINE, "",
-             f"🌐 *Portal:* {error.site[:1].upper()}{error.site[1:]}"]
+             f"*Portal:* {error.site[:1].upper()}{error.site[1:]}"]
     if error.phrase:
-        lines.append(f"🛠️ *Status:* Under maintenance — the page says “{escape_md(error.phrase)}”")
+        lines.append(f"*Status:* Under maintenance — the page says “{escape_md(error.phrase)}”")
     elif error.signed_in:
-        lines += ["✅ *Status:* Your password is fine — the browser was already inside the portal when the sign-in step stopped",
-                  "🔁 *Next:* the next check tries again by itself. If this repeats, run "
+        lines += ["*Status:* Your password is fine — the browser was already inside the portal when the sign-in step stopped",
+                  "*Next:* the next check tries again by itself. If this repeats, run "
                   "`.venv\\Scripts\\python -m uninotifier.tools.login_refresh` once",
-                  f"🔧 *Detail:* {escape_md(error.detail)}"]
+                  f"*Detail:* {escape_md(error.detail)}"]
     else:
-        lines.append(f"❓ *Reason:* {escape_md(error.detail)} (not a wrong password)")
+        lines.append(f"*Reason:* {escape_md(error.detail)} (not a wrong password)")
     if follow_up:
         lines += ["", follow_up]
     return "\n".join(lines)

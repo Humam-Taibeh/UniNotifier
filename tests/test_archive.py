@@ -555,9 +555,9 @@ def test_replaced_files_move_to_old_versions():
             text = media.build_update_message(item, t3, t3 + 3600, old_name=Path(art["old_path"]).name,
                                               new_name="Lecture-revised.pdf", where=archive.destination(Path(art["path"])),
                                               retired_to=archive.retired_to(Path(art["old_path"])))
-            assert f"`Big Data/01_Lectures/{archive.OLD_VERSIONS}/{Path(art['old_path']).name}`" in text
-            assert "takes the previous file's place" in text and "beside the previous file" not in text
-            assert "nothing was moved" in media.build_update_message(item, t1, t2, new_name="x.pdf")
+            assert f"*Previous version:* `Big Data/01_Lectures/{archive.OLD_VERSIONS}/{Path(art['old_path']).name}`" in text
+            assert "no longer in the folder" not in text and "beside the previous file" not in text
+            assert "(no longer in the folder)" in media.build_update_message(item, t1, t2, new_name="x.pdf")
 
             # the tidy tool never "de-duplicates" history
             (old_versions / "Lecture_v1 (copy).pdf").write_bytes(b"V1" * 200)
