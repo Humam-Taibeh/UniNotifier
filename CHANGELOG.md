@@ -10,6 +10,8 @@ All notable changes to this project are documented here. The format follows
 - **Files inside assignments are downloaded**: what the instructor attaches to an assignment (the brief, a template,
   a data set) is saved in the course's Assignments folder, with its own line and *Open file* in Updates. Those of
   assignments already on Moodle are fetched once; a file added later is pushed while the assignment can still be done.
+- **Short links**: a long address in an update shows as its site and opens when pressed; a phone notification shows
+  the site only. Error messages no longer carry the browser's call log, and divider lines are not drawn in Updates.
 - **Lecture slots in Register for me**: the time choices are the university's slots, an hour and a half each from
   8:00 to 17:00, and *Another time* opens the phone's own time picker for other timetables.
 - *Mark as done by itself* also ticks new pages, labels and books, not only saved files and links. Assignments,

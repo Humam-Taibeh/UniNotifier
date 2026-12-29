@@ -217,13 +217,39 @@ const FILTERS = [["all", () => true], ["messages", (e) => e.kind === "message"],
 
 const feedOpen = new Set();                 // the cards opened with "Read more": kept across redraws, forgotten on reload
 
+// an address in a text, with the site written before it when a link of a message reads "site (address)"
+const TEXT_LINK = /(?:([\w.-]+) \()?(https:\/\/[^\s<>"]+)/g;
+
+function feedWords(e, text) {
+  /* The text of an update with its addresses as links that show the site, not the whole long address. Built as
+     elements, nothing is read as HTML. A press opens it, and reads the update after (which redraws the card). */
+  const out = [];
+  let done = 0;
+  for (const found of text.matchAll(TEXT_LINK)) {
+    let address = found[2].replace(/[.,;:!?'\]]+$/, "");
+    while (address.endsWith(")") && address.split("(").length < address.split(")").length) address = address.slice(0, -1);
+    if (!safeUrl(address) || address.includes("…")) continue;                        // a cut one leads nowhere
+    const site = new URL(address).hostname;
+    let from = found.index + found[0].length - found[2].length, to = from + address.length;
+    if (found[1] === site && text[to] === ")") { from = found.index; to += 1; }      // the site once, not twice
+    out.push(text.slice(done, from), h("a", { class: "small-link", href: address, target: "_blank", rel: "noopener noreferrer",
+      dir: "ltr", title: address, text: address.length <= 48 ? address.slice(8) : site + "/…",
+      onClick: (ev) => { ev.stopPropagation(); setTimeout(() => markOneRead(e), 0); } }));
+    done = to;
+  }
+  out.push(text.slice(done));
+  return out;
+}
+
 function feedText(e) {
   /* The text, at most four lines. When it is longer, "Read more" opens all of it and "Show less" folds it back. The
      button appears only if the text really is cut (measured once the card is on the screen), so a short text never has one. */
   const key = e.at + "|" + feedTitle(e), open = feedOpen.has(key);
-  const lines = e.text.split("\n"), table = weekTable(lines);            // a timetable in the text is drawn, not typed
-  const words = table ? lines.filter((l) => !l.trim().startsWith("|")).join("\n").trim() : e.text;
-  const p = h("p", { class: "feed-text" + (open ? " open" : ""), dir: "auto", text: words, hidden: !words || null });
+  // no divider lines; and no browser call log in an alert kept before it was left out of them
+  const said = (e.kind === "alert" ? e.text.replace(/\n?Call log:.*(?:\n\s*(?:- |\d+ × ).*)*/g, "") : e.text).replace(/^━+\n?/gm, "");
+  const lines = said.split("\n"), table = weekTable(lines);              // a timetable in the text is drawn, not typed
+  const words = table ? lines.filter((l) => !l.trim().startsWith("|")).join("\n").trim() : said;
+  const p = h("p", { class: "feed-text" + (open ? " open" : ""), dir: "auto", hidden: !words || null }, ...feedWords(e, words));
   const more = h("button", { type: "button", class: "text-btn feed-more", hidden: !open || null, "aria-expanded": String(open),
     text: open ? t("showLess") : t("readMore"),
     onClick: () => { if (feedOpen.has(key)) feedOpen.delete(key); else feedOpen.add(key); render(); } });

@@ -80,7 +80,8 @@ def capture(page) -> tuple[str | None, bytes | None]:
 def unavailable(page, site: str, cause: BaseException | str, signed_in: bool = False) -> PortalUnavailable:
     """The exception to raise for a failed sign-in, with what the page shows. signed_in: the caller saw
     the browser already inside the site, so the alert says that instead of a bare timeout."""
-    detail = re.sub(r"\s+", " ", redact(str(cause))).strip()[:DETAIL_LIMIT] or type(cause).__name__
+    said = str(cause).split("Call log:")[0]                  # the browser's call log is not for a message
+    detail = re.sub(r"\s+", " ", redact(said)).strip()[:DETAIL_LIMIT] or type(cause).__name__
     phrase, png = capture(page) if page is not None else (None, None)
     error = PortalUnavailable(site, detail, phrase or detect(detail), png, signed_in)
     log.error("%s", error)

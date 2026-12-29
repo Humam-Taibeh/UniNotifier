@@ -194,6 +194,9 @@ section summaries, and which activities have a manual "Mark as done" toggle.
 | Forum topics and replies | Subject, author, time and the full post. Each attachment is saved in the course's folder (`archive.save_attachment`, filed like any course file, never twice) and gets a line of its own in Updates that opens it; one that holds your mark (or might) says so and is pushed, the others are kept without a notification |
 | Unrecognised type, or a file/link that couldn't be handled | `⚠️ Unclassified Item` with the link |
 
+In the app an address in an update's text shows as its site and opens when pressed; a phone notification carries
+the site only, and an error message never carries the browser's call log (the log files do).
+
 Every update carries the item's own text in full. The screenshot is one
 full-length image of exactly that block, rendered at 2x and kept as a PNG
 beside the words, so the text stays sharp when zoomed. Only a block taller than

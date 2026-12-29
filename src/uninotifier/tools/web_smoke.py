@@ -257,6 +257,43 @@ def _walk_unread(page, where: str, problems: list, shots: Path | None, name: str
     page.wait_for_timeout(250)
     if page.locator(".feed.unread").count() or page.locator(".page-head .mini-btn").count():
         problems.append(f"{where}: Mark all read left an update unread or kept its button")
+    _walk_text_link(page, where, problems, shots, name)
+
+
+def _walk_text_link(page, where: str, problems: list, shots: Path | None, name: str) -> None:
+    """A long address in an update's text shows as its site, once, and opens when pressed, on an unread one too; an
+    alert's technical call log and a divider line are not shown."""
+    from uninotifier import feed
+    long = "https://videos.example.invalid/:v:/s/BigData/EXhHXSmcc9xGiDoNunYWupQB?e=a1b2c3&source=copy"
+    feed.add("moodle", "A new video", f"Watch: videos.example.invalid ({long}).\n━━━━━━━━━━\nSee it today.")
+    feed.add("alert", "A failed read", "Reading failed.\nTimeout: Page.fill exceeded.\nCall log:\n  - waiting for locator\n"
+             "    2 × locator resolved\nTry again from Today.\nSee https://cut.example.invalid/a…")
+    page.reload()
+    try:
+        page.wait_for_selector(".feed .feed-text a", timeout=6000)
+    except Exception:
+        problems.append(f"{where}: an address in an update is not a link")
+        return
+    card = page.locator(".feed", has_text="A new video").first
+    words = card.locator(".feed-text").inner_text()
+    if words != "Watch: videos.example.invalid/….\nSee it today." or card.locator(".feed-text a").get_attribute("href") != long:
+        problems.append(f"{where}: a long address is not shortened to its site ({words!r})")
+    failed = page.locator(".feed", has_text="A failed read").first.locator(".feed-text").inner_text()
+    if "Call log" in failed or "locator" in failed or "Timeout" not in failed or "Try again from Today." not in failed:
+        problems.append(f"{where}: an alert shows the technical call log ({failed!r})")
+    if page.locator(".feed", has_text="A failed read").first.locator(".feed-text a").count():
+        problems.append(f"{where}: a cut address is offered as a link")
+    if shots:
+        page.screenshot(path=str(shots / f"{name}-updates-link.png"))
+    try:
+        with page.context.expect_page(timeout=4000) as opened:
+            card.locator(".feed-text a").click()
+        opened.value.close()
+    except Exception:
+        problems.append(f"{where}: the address in an unread update did not open")
+    page.wait_for_timeout(250)
+    if "unread" in (page.locator(".feed", has_text="A new video").first.get_attribute("class") or ""):
+        problems.append(f"{where}: opening an update's address did not read it")
 
 
 def _walk_read_more(page, where: str, problems: list, shots: Path | None, name: str) -> None:

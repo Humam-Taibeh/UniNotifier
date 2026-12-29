@@ -8,6 +8,7 @@ does not have yet when it tells its owner that a new version is ready (newest fi
 
 - Files your instructor attaches to an assignment are now downloaded too, into the course's Assignments folder, and
   Updates has *Open file* for each.
+- Long web addresses now show short (just the site) and open when you press them. Error messages are shorter.
 
 ## 2026-12-29 — Signing in after the PC was off
 
