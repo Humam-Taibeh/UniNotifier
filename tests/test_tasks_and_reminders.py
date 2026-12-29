@@ -218,6 +218,53 @@ def test_quizzes_keep_their_opening_and_closing_times():
         moodle.fetch_task_page = keep
 
 
+def test_a_task_dated_long_ago_still_gets_its_mark_read():
+    """A course copied from an earlier year keeps its old due dates, so the usual wait for a mark was over before
+    the work was ever seen: marks given this term were never read. Such a task is looked at when first seen, then
+    once a day for as long as a mark is normally waited for, so a failed read or a later mark is not lost; then never."""
+    scan = _package("uninotifier.monitor").scan
+    moodle = _package("uninotifier").moodle
+    config = _package("uninotifier.monitor").config
+    now = time.time()
+    old = now - config.GRADE_WATCH_SECONDS - 86400
+
+    def assign(n):
+        return {"type": "assign", "name": f"Essay {n}", "course": "c", "done": n == 1, "cmid": str(n),
+                "url": f"https://x/mod/assign/view.php?id={n}"}
+
+    content = {"c-1": assign(1), "c-2": assign(2)}
+    deadlines = {"assign-1": {"type": "assign", "timestamp": old}, "assign-2": {"type": "assign", "timestamp": old}}
+    read, marks = [], {"1": "2/2"}
+    keep = moodle.fetch_task_page
+    moodle.fetch_task_page = lambda http, u: read.append(u[-1]) or (None, marks.get(u[-1]))
+    try:
+        saved = {}
+        assert list(scan.check_grades(None, content, deadlines, saved)) == ["assign-1"] and sorted(read) == ["1", "2"]
+        read.clear()
+        scan.check_grades(None, content, deadlines, saved)
+        assert read == [], "not again the same day"
+
+        def next_day():
+            for record in saved["grades"].values():
+                record["checked"] = now - config.GRADE_RECHECK_SECONDS - 60
+            read.clear()
+
+        next_day()
+        marks["2"] = "1/2"                                   # marked (or first readable) later
+        assert "assign-2" in scan.check_grades(None, content, deadlines, saved) and sorted(read) == ["1", "2"]
+        next_day()
+        for record in saved["grades"].values():
+            record["since"] = old
+        scan.check_grades(None, content, deadlines, saved)
+        assert read == [], "after the wait it is not read any more"
+        # an instructor moves the date ahead again: the usual pace is back
+        deadlines["assign-1"]["timestamp"] = now - 60
+        scan.check_grades(None, content, deadlines, saved)
+        assert read == ["1"] and not saved["grades"]["assign-1"].get("old")
+    finally:
+        moodle.fetch_task_page = keep
+
+
 def test_open_tasks_are_listed_and_never_sent_as_a_message():
     """Every open task — assignments, quizzes, Cambridge One — in the app's Tasks screen, closest first; no
     daily message lists them."""

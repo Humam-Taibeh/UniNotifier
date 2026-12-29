@@ -854,7 +854,10 @@ def test_the_iphone_answers_every_tap_delete_asks_in_the_app_and_a_reminder_from
     browser's View Transitions crashed Safari's engine, the page reloaded at once and taps seemed lost. There the app
     now moves the screen itself (a fade of the new screen); news on the screen you look at simply shows. Delete asked
     in the browser's grey box: it asks in the app's own sheet now, naming the reminder. A reminder made from an
-    update carried the whole message: now its title and the start of its first line. (web_smoke walks the iPhone.)"""
+    update holds all of it (the owner asked: a cut start said nothing). (web_smoke walks the iPhone.)"""
+    import json
+    import shutil
+    import subprocess
     js = app_js()
     assert "const SMOOTH_SWAP = !!document.startViewTransition &&" in js and "/AppleWebKit/.test(navigator.userAgent)" in js
     move = js[js.index("function moveTo("):js.index("function parseHash(")]
@@ -869,10 +872,20 @@ def test_the_iphone_answers_every_tap_delete_asks_in_the_app_and_a_reminder_from
     assert 's.kind === "ask" ? sheetAsk(s)' in js
     assert 'openSheet({ kind: "ask", title: t("deleteConfirm"), yesText: t("delete"),' in js
     assert 'yes: () => reminderAction({ action: "delete", id: r.id }, t("deleted"))' in js
-    note = js[js.index("function feedReminderNote("):js.index("function feedCard(")]
-    assert "const GIST = 70;" in js and "chars.slice(0, GIST + 1)" in note and '+ "…"' in note and "Array.from(line)" in note
     assert '"#sheet .ask .btn:not(.danger-btn)"' in js, "a question before a delete: the keyboard lands on Cancel"
-    assert "e.text ? feedTitle(e) + " not in note, "never the whole message"
+    note = js[js.index("function feedReminderNote("):js.index("function feedCard(")]
+    program = ('const app = {tasks: {note_limit: 60}}; const feedTitle = (e) => e.title;\n' + note + "console.log(JSON.stringify(["
+               "feedReminderNote({title: 'New Moodle Message', text: 'From: Dr\\nHello\\n\u2501\u2501\\nbring your ID'}),"
+               "feedReminderNote({title: 'New File', text: ''}),"
+               "feedReminderNote({title: 'Long', text: 'x'.repeat(100)})]));")
+    done = subprocess.run([shutil.which("node"), "-"], input=program, capture_output=True, text=True,
+                          encoding="utf-8", timeout=180)
+    assert done.returncode == 0, done.stderr
+    whole, bare, long = json.loads(done.stdout)
+    assert whole == "New Moodle Message\nFrom: Dr\nHello\nbring your ID" and bare == "New File", (whole, bare)
+    assert len(long) == 60 and long.endswith("\u2026"), "cut only at the note's own limit"
+    body = js[js.index("function reminderBody("):js.index("function viewReminders(")]
+    assert "clampedText(" in body and "reminderBody(r)" in js[js.index("function viewReminders("):], "the whole note can be read there"
 
 
 def test_a_tap_through_every_screen_found_these_and_each_holds():

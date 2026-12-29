@@ -361,18 +361,32 @@ def check_removed_marks(http, content: dict, records: dict) -> None:
             record.pop("gone", None)
 
 
+def _last_moment(kind: str, deadline: dict) -> float:
+    """When a task closed or fell due (a quiz without a closing time: when it opened); 0 when it says neither."""
+    opens, closes = moodle.quiz_times(deadline) if kind == "quiz" else (None, deadline.get("timestamp"))
+    return closes or opens or 0
+
+
 def _grade_due(kind: str, deadline: dict | None, done: bool, record: dict, now: float) -> bool:
     """Is it time to look for this task's mark? Only once there can be one — a
     quiz that has opened, an assignment handed in or past its due date — for
     GRADE_WATCH_SECONDS after that moment, every GRADE_CHECK_SECONDS; a mark
-    already found is looked at once a day, in case it is corrected."""
+    already found is looked at once a day, in case it is corrected. A task first
+    seen when it was already dated longer ago than that (a course copied from an
+    earlier year keeps its old dates) is looked at then, and once a day for
+    GRADE_WATCH_SECONDS after."""
     if deadline:
         opens, closes = moodle.quiz_times(deadline) if kind == "quiz" else (None, deadline["timestamp"])
         started = (opens or closes or 0) <= now if kind == "quiz" else (done or closes <= now)
-        last_moment = closes or opens or 0
+        last_moment = _last_moment(kind, deadline)
     else:
         started, last_moment = done, record.get("since", now)
-    if not started or now - max(last_moment, record.get("since", 0)) > config.GRADE_WATCH_SECONDS:
+    if not started:
+        return False
+    if last_moment and now - last_moment > config.GRADE_WATCH_SECONDS and (record.get("old") or not record):
+        return not record or (now - record.get("since", 0) <= config.GRADE_WATCH_SECONDS
+                              and now - record.get("checked", 0) >= config.GRADE_RECHECK_SECONDS)
+    if now - max(last_moment, record.get("since", 0)) > config.GRADE_WATCH_SECONDS:
         return False
     wait = config.GRADE_RECHECK_SECONDS if record.get("grade") else config.GRADE_CHECK_SECONDS
     return now - record.get("checked", 0) >= wait
@@ -405,9 +419,13 @@ def check_grades(http, content: dict, deadlines: dict, saved: dict) -> dict:
         if error:
             continue
         attempted, grade = found
-        if attempted is None and grade is None and item["type"] == "quiz":
+        ended = _last_moment(item["type"], deadlines[key]) if key in deadlines else 0
+        old = bool(ended) and now - ended > config.GRADE_WATCH_SECONDS
+        if attempted is None and grade is None and item["type"] == "quiz" and not old:
             continue                                    # unreadable: try again next run
-        record = records.setdefault(key, {"since": now})
+        record = records.setdefault(key, {"since": now, **({"old": True} if old else {})})
+        if not old:
+            record.pop("old", None)                     # its date was moved ahead: the usual pace again
         record.update(checked=now, name=item["name"], course=item["course"], url=item["url"])
         if attempted and key in deadlines and not deadlines[key].get("submitted"):
             deadlines[key]["submitted"] = True

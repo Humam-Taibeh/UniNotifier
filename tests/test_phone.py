@@ -971,7 +971,9 @@ def test_the_marks_filter_shows_every_mark():
             feed.split(media.build_update_message(item, None, None, grade={"summary": "18/20", "details": []}))[0]]
     entries = [{"kind": "grade", "title": "Final Mark"}] + [{"kind": "moodle", "title": t} for t in told]
     entries += [{"kind": "moodle", "title": feed.split(media.build_item_message(item, None))[0]},
-                {"kind": "message", "title": "New Moodle Message"}, {"kind": "reminder", "title": "Grade Posted"}]
+                {"kind": "message", "title": "New Moodle Message"}, {"kind": "reminder", "title": "Grade Posted"},
+                {"kind": "notification", "title": "Submission Received"},
+                {"kind": "notification", "title": "Instructor Feedback"}]
     filters = re.search(r"const MARK_TITLE = .*?;\n.*?const FILTERS = \[.*?\]\];\n", app_js(), re.S).group(0)
     node = shutil.which("node")
     assert node
@@ -981,8 +983,8 @@ def test_the_marks_filter_shows_every_mark():
     done = subprocess.run([node, "-"], input=program, capture_output=True, text=True, encoding="utf-8", timeout=180)
     assert done.returncode == 0, done.stderr
     shown = json.loads(done.stdout)
-    assert shown["marksFilter"] == [0, 1, 2, 3], shown
-    assert shown["moodle"] == [1, 2, 3, 4] and shown["messages"] == [5] and shown["other"] == [6], shown
+    assert shown["marksFilter"] == [0, 1, 2, 3, 8], shown
+    assert shown["moodle"] == [1, 2, 3, 4, 7, 8] and shown["messages"] == [5] and shown["other"] == [6], shown
 
 def test_updates_kept_before_are_shown_without_their_emojis():
     """The app's history: our old labels are taken off each line, a tick stays a tick, an instructor's own words are
@@ -999,6 +1001,81 @@ def test_updates_kept_before_are_shown_without_their_emojis():
     said = data._tidy({"kind": "message", "title": "New Moodle Message",
                        "text": "\U0001f464 From: Dr\n\U0001f552 Sent: now\n\U0001f4cc bring it \U0001f600"})
     assert said["text"] == "From: Dr\nSent: now\n\U0001f4cc bring it \U0001f600", said["text"]
+
+
+def test_updates_kept_before_lose_the_sent_line_and_moodles_furniture():
+    """The history reads like today's messages: no "Sent:" line the bot wrote (an instructor's own words keep
+    theirs), and an old Moodle notification is told short, with its marked activity named as feedback."""
+    from uninotifier import inbox
+    from uninotifier.web import data
+    base = inbox.BASE_URL
+    said = data._tidy({"kind": "message", "title": "New Moodle Message",
+                       "text": "From: Dr Invented\nSent: Tue 29 Dec, 06:24 PM\nSent: me the file"})
+    assert said["text"] == "From: Dr Invented\nSent: me the file", said["text"]
+    feedback = data._tidy({"kind": "notification", "title": "New Moodle Notification", "text":
+                           "Dr Invented has given feedback for assignment Essay 1\nSent: Mon 28 Dec, 09:29 AM\n"
+                           f"0100 ({base}/course/view.php?id=7) ->\nAssignment ({base}/mod/assign/index.php?id=7) ->\n"
+                           "Essay 1\nDr Invented has posted some feedback on your assignment submission."})
+    assert (feedback["title"], feedback["text"]) == ("Instructor Feedback", "Essay 1\nFrom: Dr Invented"), feedback
+    new = data._tidy({"kind": "notification", "title": "New Moodle Notification", "text":
+                      "20261-Zeta Studies-Sec12-3-E new content\nSent: Mon 28 Dec, 10:17 AM\n"
+                      f"Assignment Homework ({base}/mod/assign/view.php?id=5) is new in the course "
+                      f"20261-Zeta Studies-Sec12-3-E ({base}/course/view.php?id=7).\n"
+                      f"Change your notification preferences ({base}/message/notificationpreferences.php?userid=1)"})
+    assert (new["title"], new["text"]) == ("New on Moodle", "Homework\nZeta Studies"), new
+    changed = data._tidy({"kind": "notification", "title": "New Moodle Notification", "text":
+                          "20261-Zeta Studies-Sec12-3-E content change\n"
+                          f"Feedback Week 5 ({base}/mod/feedback/view.php?id=6) has been changed in the course x."})
+    assert (changed["title"], changed["text"]) == ("Changed on Moodle", "Week 5\nZeta Studies"), changed
+    receipt = data._tidy({"kind": "notification", "title": "New Moodle Notification", "text":
+                          "Assignment submission confirmation - Phase 3\nSent: Sun 27 Dec, 09:00 PM\nPhase 3\n"
+                          "Your assignment submission has been submitted.\nYour submission contains:\n"
+                          "• Report_v2.zip (619.0 KB)"})
+    assert (receipt["title"], receipt["text"]) == ("Submission Received", "Phase 3\nReport_v2.zip (619.0 KB)"), receipt
+    other = data._tidy({"kind": "notification", "title": "New Moodle Notification", "text":
+                        f"Badge awarded\nWell done ({base}/badges/view.php) see https://example.org/x\n"
+                        f"Change your notification preferences ({base}/message/notificationpreferences.php)"})
+    assert other["title"] == "New Moodle Notification", other
+    kept = data._tidy({"kind": "notification", "title": "New Moodle Notification", "text": "Room\nNew room ->\nHall 204"})
+    assert kept["text"] == "Room\nNew room ->\nHall 204", "only Moodle's own trail is taken off"
+    assert other["text"] == "Badge awarded\nWell done see https://example.org/x", other["text"]
+
+
+def test_the_marks_list_has_every_mark_the_bot_knows():
+    """Updates, Marks, lists the marks themselves, not only the notices still in the history: each course's midterm,
+    its marked quizzes and assignments. Not an earlier term's, not one the instructor deleted, not an unmarked one."""
+    from uninotifier import exams_watch
+    from uninotifier.web import data
+    course = "20261-Compilers-AllSec-1"
+    saved = {"content": {"c-1": {"type": "quiz", "name": "Quiz 1", "course": course,
+                                 "url": "https://x/mod/quiz/view.php?id=1"}},
+             "grades": {"quiz-1": {"grade": "7/8", "name": "Quiz 1", "course": course,
+                                   "url": "https://x/mod/quiz/view.php?id=1"},
+                        "assign-2": {"grade": "0/2", "name": "Essay", "course": course,
+                                     "url": "https://x/mod/assign/view.php?id=2"},
+                        "assign-3": {"name": "Not marked", "course": course},
+                        "quiz-4": {"grade": "2/8", "name": "Deleted", "course": course, "gone": True},
+                        "quiz-5": {"grade": "9/10", "name": "Old term", "course": "20251-Compilers-AllSec-2"}}}
+    with tempfile.TemporaryDirectory() as tmp:
+        keep = exams_watch.STATE_FILE, exams_watch.FOUND_FILE
+        exams_watch.STATE_FILE, exams_watch.FOUND_FILE = Path(tmp) / "exams.json", Path(tmp) / "found.json"
+        try:
+            exams_watch.save({"courses": {"Compilers": {"mark": {"got": 24.0, "out_of": 30.0, "exam": "Mid Exam"}}}})
+            listed = data.all_marks(saved)
+            # a midterm found in a file on Moodle is the course's midterm while the exams site has none
+            exams_watch.save({"courses": {}})
+            exams_watch.FOUND_FILE.write_text(json.dumps({"Compilers": {"got": 18, "out_of": 30, "item": "Midterm"},
+                                                          "Dropped Course": {"got": 1, "out_of": 30}}),
+                                              encoding="utf-8")
+            found = data.all_marks(saved)
+        finally:
+            exams_watch.STATE_FILE, exams_watch.FOUND_FILE = keep
+    assert [c["course"] for c in listed] == ["Compilers"], listed
+    assert [(r["what"], r["name"], r["got"], r["out_of"]) for r in listed[0]["rows"]] == [
+        ("midterm", "Mid Exam", 24.0, 30.0), ("quiz", "Quiz 1", 7.0, 8.0), ("assignment", "Essay", 0.0, 2.0)], listed
+    assert listed[0]["rows"][1]["url"] == "https://x/mod/quiz/view.php?id=1"
+    assert [c["course"] for c in found] == ["Compilers"], "not a course that is not yours now"
+    assert [(r["what"], r["name"], r["got"]) for r in found[0]["rows"]][0] == ("midterm", "Midterm", 18), found
 
 
 def test_folder_and_file_names_keep_their_underscores_in_updates():

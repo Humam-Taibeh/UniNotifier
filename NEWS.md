@@ -4,6 +4,13 @@ What is new, in plain words, for the people who use UniNotifier. The bot shows t
 does not have yet when it tells its owner that a new version is ready (newest first; one entry is
 `## YYYY-MM-DD — Title`, then the text). The full list of changes is in [CHANGELOG.md](CHANGELOG.md).
 
+## 2026-12-29 — Every mark in one place, and whole reminders
+
+- Updates, *Marks* now lists all your marks course by course: midterm, quizzes and assignments. Marks of work dated
+  long ago, which were never read before, arrive once.
+- A reminder made from a message keeps the whole message.
+- Instructor feedback is under *Marks*, submissions under *Moodle*, and messages no longer say when they were sent.
+
 ## 2026-12-29 — Fewer alerts when the university site is down
 
 - When the university's site does not answer, you are no longer told that UniNotifier "needs attention".

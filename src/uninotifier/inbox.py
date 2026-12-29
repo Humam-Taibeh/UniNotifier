@@ -30,7 +30,6 @@ import json
 import logging
 import re
 import time
-from datetime import datetime
 
 import requests
 from lxml import etree
@@ -152,13 +151,6 @@ def new_notifications(notifications: list, state: dict) -> list[dict]:
     return [n for n in notifications if isinstance(n, dict) and _id(n.get("id")) > told]
 
 
-def _when(ts: int) -> str:
-    try:
-        return datetime.fromtimestamp(ts).strftime("%a %d %b, %I:%M %p") if ts else ""
-    except (OSError, OverflowError, ValueError):     # an odd timestamp: the message still goes, without it
-        return ""
-
-
 def _cut(text: str) -> str:
     """Whole up to TEXT_LIMIT; a longer message is cut where a word ends, with "…" (its link reads the rest)."""
     from uninotifier.feed import clip
@@ -176,8 +168,6 @@ def message_text(item: dict) -> str:
              f"*From:* {escape_md(str(item['name'] or 'Someone on Moodle'))}"]
     if item.get("group"):
         lines.append(f"*Group:* {escape_md(str(item['group']))}")
-    if _when(item["at"]):
-        lines.append(f"*Sent:* {escape_md(_when(item['at']))}")
     lines += ["", escape_md(_plain(item["text"]) or "(no text)")]
     return "\n".join(lines)
 
@@ -192,7 +182,6 @@ COURSE_UPDATES = {"new content": "*New on Moodle*", "content change": "*Changed 
 DATE_LINE_RE = re.compile(r"(?:Opens|Closes|Due):\s.+")
 FILE_LINE_RE = re.compile(r"^\s*(?:•|\*)\s*(.+?\.\w{1,5}\b.*)$", re.M)
 WAIT_FOR_CHECK = 600      # seconds the check has to tell a new item before Moodle's own notice of it is told
-OLD = 3600                # a notification told this long after Moodle sent it says when that was
 
 
 def _subject(item: dict) -> str:
@@ -270,16 +259,13 @@ def _short(item: dict) -> tuple[str, list[str]] | None:
     return COURSE_UPDATES[update], lines
 
 
-def notification_text(item: dict, now: float | None = None) -> str:
+def notification_text(item: dict) -> str:
     short = _short(item)
     if short is None:
         subject, body = _subject(item), _words(item)
         short = "*New Moodle Notification*", [f"*{escape_md(subject)}*",
                                                 *([escape_md(body)] if body and body != subject else [])]
     head, lines = short
-    sent = _id(item.get("timecreated"))
-    if _when(sent) and (time.time() if now is None else now) - sent > OLD:
-        lines.append(f"*Sent:* {escape_md(_when(sent))}")
     return "\n".join([head, "", *lines])
 
 

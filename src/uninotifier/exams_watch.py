@@ -125,6 +125,11 @@ def _found() -> dict:
     return found if isinstance(found, dict) else {}
 
 
+def found_courses() -> list[str]:
+    """The courses a midterm mark was found for in a file or post on Moodle."""
+    return list(_found())
+
+
 def midterm_mark_from_moodle(course: str, titles: list[str], summary: str) -> dict | None:
     """A mark found in a file or post on Moodle (grades.extract_grade's summary, e.g. '24/30'): when what it was found in
     is named like a midterm, it is kept as that course's midterm mark. Returns {"got", "out_of"} or None."""
