@@ -190,6 +190,7 @@ section summaries, and which activities have a manual "Mark as done" toggle.
 | URL / video links | Not downloaded. `🎥 New Video` (video hosts) or `🔗 New Link` with the direct link |
 | Labels, pages, section summaries | Full formatted text **plus** screenshots of exactly that part of the portal |
 | Assignments, quizzes, other activities | Screenshots of the activity page + deadline + its description as text |
+| Files inside an assignment | Saved in the course's Assignments folder (`monitor/attachments.py`, never twice), each with a line in Updates that opens it. Only the instructor's files, never a submission. An assignment is looked at once; after that only when its page is read anyway for the submission status, so a file added (or uploaded again) while it can still be done is saved and pushed. A download or a page that fails is tried on the next three checks, then every six hours |
 | Forum topics and replies | Subject, author, time and the full post. Each attachment is saved in the course's folder (`archive.save_attachment`, filed like any course file, never twice) and gets a line of its own in Updates that opens it; one that holds your mark (or might) says so and is pushed, the others are kept without a notification |
 | Unrecognised type, or a file/link that couldn't be handled | `⚠️ Unclassified Item` with the link |
 

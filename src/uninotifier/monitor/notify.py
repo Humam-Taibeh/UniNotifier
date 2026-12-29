@@ -202,7 +202,8 @@ def notify_lecture_link(change: dict) -> bool:
     return lectures.send_with_link("\n".join(lines), change["course"], hint=False)
 
 
-def download_attachments(context, post: dict) -> None:
+def download_attachments(context, post: dict, limit: float | None = None) -> None:
+    limit = config.ATTACHMENT_MAX if limit is None else limit
     post["_files"] = []
     for filename, url in post.get("attachments", []):
         try:
@@ -212,7 +213,7 @@ def download_attachments(context, post: dict) -> None:
             page = page or data[:200].lstrip().lower().startswith((b"<!doctype html", b"<html"))
             if page and not filename.lower().endswith((".htm", ".html")):
                 data = b""                                # Moodle answered with a sign-in page, not the file
-            if data and len(data) <= config.ATTACHMENT_MAX:
+            if data and len(data) <= limit:
                 post["_files"].append((filename, data))
         except Exception:
             log.exception("Could not download forum attachment %s", filename)

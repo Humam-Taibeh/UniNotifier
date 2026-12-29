@@ -9,6 +9,7 @@ import tempfile
 from pathlib import Path
 
 from uninotifier import archive
+from uninotifier import moodle
 from uninotifier import media
 
 
@@ -793,3 +794,147 @@ def test_what_failed_to_send_is_sent_by_the_next_run_and_only_then_remembered():
         finally:
             for k, v in keep.items():
                 setattr(monitor, k, v)
+
+
+def test_files_put_inside_an_assignment_are_saved_and_listed():
+    """The instructor's files on an assignment page are course files: saved in the course's Assignments folder and
+    listed in Updates. Silently for an assignment looked at for the first time; a file added later is pushed."""
+    from lxml import html as lxml_html
+    from uninotifier.monitor import attachments, notify
+
+    def li(href, when="6 November 2026, 6:32 PM"):
+        return (f'<li><div><div class="fileuploadsubmission"><a href="{href}">x</a></div>'
+                f'<div class="fileuploadsubmissiontime">{when}</div></div></li>')
+
+    base = f"{moodle.BASE_URL}/pluginfile.php/7/mod_assign"
+    brief = li(f"{base}/introattachment/0/Brief%201.docx?forcedownload=1")
+    data_set = li(f"{base}/introattachment/0/data.csv?forcedownload=1")
+    others = (li(f"{moodle.BASE_URL}/pluginfile.php/7/assignsubmission_file/submission_files/1/mine.docx")
+              + li("https://elsewhere.example/pluginfile.php/7/mod_assign/introattachment/0/x.docx"))
+    page = f"<html><ul>{brief}{others}</ul></html>"
+    found = moodle.page_files(lxml_html.fromstring(page))
+    assert [name for name, _, _ in found] == ["Brief 1.docx"], "only the instructor's own files, only from Moodle"
+    again = moodle.page_files(lxml_html.fromstring(page.replace("6:32 PM", "7:00 PM")))
+    assert found[0][2] != again[0][2], "a file uploaded again under its name is a new file"
+
+    class Response:
+        def __init__(self, url, body, kind):
+            self.url, self.ok, self._body, self.headers = url, body is not None, body or b"", {"content-type": kind}
+
+        def body(self):
+            return self._body
+
+        def text(self):
+            return self._body.decode()
+
+    class Site:
+        def __init__(self):
+            self.request, self.pages, self.files, self.asked = self, {}, {}, []
+
+        def get(self, url, timeout=0):
+            self.asked.append(url)
+            if url in self.pages:
+                return Response(url, self.pages[url].encode(), "text/html")
+            return Response(url, self.files.get(url.split("?")[0].rsplit("/", 1)[-1]), "application/octet-stream")
+
+    site = Site()
+    url = f"{moodle.BASE_URL}/mod/assign/view.php?id=1"
+    item = {"type": "assign", "name": "Assignment 1", "course": "20261-Big Data-AllSec-3-", "url": url, "cmid": "1"}
+    content = {"5-1": item, "5-2": {**item, "type": "resource", "url": "https://x/r"}}
+    site.pages[url], site.files["Brief%201.docx"] = page, b"the brief"
+    kept, sent, saved = [], [], {}
+    keep = notify.notifier.send_message, notify.feed.record, notify.feed.recent
+    notify.notifier.send_message = lambda text, photo=None: sent.append(text) or True
+    notify.feed.record = lambda kind, text, link=None, extra=None: kept.append((text, link, extra)) or True
+    notify.feed.recent = lambda limit=0: [{"url": link, **extra} for _, link, extra in kept]
+    moodle.PAGE_FILES.clear()
+    try:
+        with tempfile.TemporaryDirectory() as tmp:
+            old_root = notify.archive.ARCHIVE_ROOT, notify.archive._ARCHIVE_ROOT_RESOLVED
+            notify.archive.ARCHIVE_ROOT = Path(tmp)
+            notify.archive._ARCHIVE_ROOT_RESOLVED = Path(tmp).resolve()
+            try:
+                # an assignment already on Moodle when this is first looked for: saved, listed, no notification
+                attachments.tell(saved, content, attachments.fetch(site, content, saved))
+                folder = Path(tmp) / "Big Data" / notify.archive.ASSIGNMENTS
+                assert (folder / "Brief 1.docx").read_bytes() == b"the brief"
+                (text, link, extra), = kept
+                assert not sent and extra["silent"] and link == url and extra["file"].endswith("Brief 1.docx"), extra
+                assert "*Assignment File*" in text and "Brief 1.docx" in text and "Assignment 1" in text, text
+
+                # looked at already: its page is not asked for again unless this run read it anyway
+                site.asked.clear()
+                attachments.tell(saved, content, attachments.fetch(site, content, saved))
+                assert site.asked == [] and len(kept) == 1, site.asked
+
+                # a file added later, seen while the submission status was read: saved and pushed
+                moodle.PAGE_FILES[url] = moodle.page_files(lxml_html.fromstring(f"<html><ul>{brief}{data_set}</ul></html>"))
+                site.files["data.csv"] = None                          # Moodle does not answer this time
+                attachments.tell(saved, content, attachments.fetch(site, content, saved))
+                assert len(kept) == 1 and not sent, "a file that did not download is not announced"
+                site.files["data.csv"] = b"a,b"
+                site.asked.clear()
+                site.pages[url] = f"<html><ul>{brief}{data_set}</ul></html>"
+                attachments.tell(saved, content, attachments.fetch(site, content, saved))       # tried again
+                assert (folder / "data.csv").read_bytes() == b"a,b" and len(kept) == 2, kept
+                assert len(sent) == 1 and "data.csv" in sent[0], "added later: pushed, even when saved on a later try"
+                assert not any("Brief" in asked for asked in site.asked), "what was saved is not downloaded again"
+                third = li(f"{base}/introattachment/0/more.pdf")
+                moodle.PAGE_FILES[url] = moodle.page_files(lxml_html.fromstring(f"<html><ul>{third}</ul></html>"))
+                site.files["more.pdf"] = b"%PDF"
+                attachments.tell(saved, content, attachments.fetch(site, content, saved))
+                assert len(sent) == 2 and "more.pdf" in sent[1] and not kept[-1][2].get("silent"), sent
+
+                # whatever its name says, an assignment's file is filed with the assignments; a push that is not kept
+                # is tried again
+                named = li(f"{base}/introattachment/0/Final%20Project%20test%20data.csv")
+                moodle.PAGE_FILES[url] = moodle.page_files(lxml_html.fromstring(f"<html><ul>{named}</ul></html>"))
+                site.files["Final%20Project%20test%20data.csv"] = b"x"
+                notify.notifier.send_message = lambda text, photo=None: False
+                attachments.tell(saved, content, attachments.fetch(site, content, saved))
+                assert (folder / "Final Project test data.csv").is_file(), list(folder.iterdir())
+                notify.notifier.send_message = lambda text, photo=None: sent.append(text) or True
+                site.pages[url] = f"<html><ul>{named}</ul></html>"
+                attachments.tell(saved, content, attachments.fetch(site, content, saved))
+                assert len(sent) == 3 and "Final Project" in sent[2], sent
+
+                # a new install: the files are saved, Updates does not start with a list of them
+                before, fresh = len(kept), {}
+                attachments.tell(fresh, content, attachments.fetch(site, content, fresh), first_run=True)
+                assert len(kept) == before and len(sent) == 3 and fresh["attachments"]["5-1"], fresh
+
+                def check(state, at):
+                    site.asked.clear()
+                    attachments.tell(state, content, attachments.fetch(site, content, state, now=at), now=at)
+                    return len(site.asked)
+
+                # one that never downloads, or a page that never opens, is asked a few times, then rarely: never every run
+                never = f"<html><ul>{li(base + '/introattachment/0/never.zip')}</ul></html>"
+                for page_now in (never, None):
+                    stuck = {}
+                    site.pages.pop(url, None)
+                    if page_now:
+                        site.pages[url] = page_now
+                    asked = [check(stuck, 1000 + run) for run in range(attachments.TRIES + 3)]
+                    assert all(asked[:attachments.TRIES]) and not any(asked[attachments.TRIES:]), asked
+                    assert check(stuck, 1000 + attachments.LATER + 60), "and again hours later"
+
+                # a file that failed and is gone from the page is forgotten: the page is not asked for it any more
+                gone = {}
+                site.pages[url] = never
+                check(gone, 1)
+                site.pages[url] = f"<html><ul>{brief}</ul></html>"
+                assert check(gone, 2) == 2 and check(gone, 3) == 0, gone
+
+                # a page read for a late submission carries its files too, and no address may climb out of its folder
+                moodle.PAGE_FILES.clear()
+                site.pages[url] = f'<html><div class="submissionstatustable">x</div><ul>{brief}</ul></html>'
+                moodle.fetch_submission_state(site, url)
+                assert [name for name, _, _ in moodle.PAGE_FILES[url]] == ["Brief 1.docx"], moodle.PAGE_FILES
+                climbing = li(f"{base}/introattachment/0/%2E%2E/%2E%2E/x.php")
+                assert moodle.page_files(lxml_html.fromstring(f"<html><ul>{climbing}</ul></html>")) == []
+            finally:
+                notify.archive.ARCHIVE_ROOT, notify.archive._ARCHIVE_ROOT_RESOLVED = old_root
+    finally:
+        notify.notifier.send_message, notify.feed.record, notify.feed.recent = keep
+        moodle.PAGE_FILES.clear()

@@ -23,6 +23,7 @@ import json
 import logging
 import re
 from datetime import datetime
+from urllib.parse import unquote, urlparse
 
 from lxml import html as lxml_html
 from playwright.sync_api import TimeoutError as PWTimeoutError
@@ -620,6 +621,40 @@ def page_dates(tree) -> dict:
     return {_DATE_FIELDS[label]: at for label, at in _printed_times(text).items()}
 
 
+# An assignment page's address -> the instructor's files on it (page_files), for those the run reads anyway.
+PAGE_FILES: dict[str, list] = {}
+
+_ATTACHED_RE = re.compile(r"/mod_assign/(?:introattachment|intro|activityattachment)/")
+
+
+def page_files(tree) -> list[tuple[str, str, str]]:
+    """(name, address, key) of the files an instructor put on an assignment page: never your own submission, and only
+    from Moodle itself (the address is fetched with your session). The key changes when a file is uploaded again."""
+    found = {}
+    for link in tree.xpath('//a[contains(@href, "/pluginfile.php/")]'):
+        url = link.get("href")
+        path = urlparse(url).path
+        if not url.startswith(BASE_URL + "/") or not _ATTACHED_RE.search(path) or "/../" in unquote(path):
+            continue
+        stamp = link.xpath('ancestor::li[1]//*[contains(@class, "fileuploadsubmissiontime")]//text()')
+        key = f'{path}|{" ".join(" ".join(stamp).split())}'
+        found.setdefault(key, (unquote(path.rsplit("/", 1)[-1]), url, key))
+    return list(found.values())
+
+
+def fetch_page_files(context, assign_url: str) -> list | None:
+    """page_files of one assignment; None when its page could not be read."""
+    try:
+        html = fetch_html(context, assign_url)
+        return page_files(lxml_html.fromstring(html)) if html else None
+    except SessionExpiredError:
+        raise
+    except Exception as e:
+        _swallowed("page-files", "An assignment's files could not be read", e, "Reading the files of %s failed",
+                   assign_url)
+        return None
+
+
 def fetch_submission_status(context, assign_url: str) -> bool | None:
     """True = submitted for grading, False = still pending, None = the page
     could not be read (the caller keeps the previous knowledge). The status
@@ -633,6 +668,7 @@ def fetch_submission_status(context, assign_url: str) -> bool | None:
         if not blocks:
             return None
         PAGE_DATES[assign_url] = page_dates(tree)
+        PAGE_FILES[assign_url] = page_files(tree)
         text = " ".join(b.text_content() for b in blocks)
         return parse_submission_status(text, bool(_with_class(tree, "submissionstatussubmitted")))
     except SessionExpiredError:
@@ -662,7 +698,10 @@ def fetch_submission_state(context, assign_url: str) -> dict | None:
     """read_submission of the assignment's page; None when it could not be read."""
     try:
         html = fetch_html(context, assign_url)
-        return read_submission(html) if html else None
+        state = read_submission(html) if html else None
+        if state is not None:
+            PAGE_FILES[assign_url] = page_files(lxml_html.fromstring(html))     # an overdue one's files, from here
+        return state
     except SessionExpiredError:
         raise
     except Exception as e:
