@@ -4,6 +4,10 @@ What is new, in plain words, for the people who use UniNotifier. The bot shows t
 does not have yet when it tells its owner that a new version is ready (newest first; one entry is
 `## YYYY-MM-DD — Title`, then the text). The full list of changes is in [CHANGELOG.md](CHANGELOG.md).
 
+## 2026-12-29 — Signing in after the PC was off
+
+- If Microsoft asks you to approve straight away, the app now asks you, instead of saying it could not sign in.
+
 ## 2026-12-28 — You are told when a time moves
 
 - If your instructor moves a quiz or a due date, you get one message with the new time and the old one, and the
