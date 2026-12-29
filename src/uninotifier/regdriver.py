@@ -75,6 +75,10 @@ class PartUnavailable(RegistrationRefused):
     """A part of a course (its lecture or its lab) did not show its sections: the portal failed or did not answer."""
 
 
+class PortalSilent(RegistrationRefused):
+    """The page did not come back because the portal did not answer."""
+
+
 class NotArmed(Exception):
     """Something that changes the registration was asked for while AUTO_REGISTER is off."""
 
@@ -116,6 +120,10 @@ class Driver:
     def reset(self) -> None:
         """The next open() starts from the beginning (after an error: the page may not be what we think)."""
         self._ready_at = -1e9
+
+    def retry_failed(self) -> None:
+        """After an outage: the parts that could not be shown then are asked for again."""
+        self._failed.clear()
 
     def _first_code(self) -> str:
         rows = self._rows(COURSES)
@@ -322,7 +330,8 @@ class Driver:
                          "The look stops; the next one starts from the beginning.")
             raise RegistrationRefused(f"the registration page could not be opened again ({type(e).__name__})") from e
         if state != "ready":
-            raise RegistrationRefused(f"the registration page did not come back ({state})")
+            why = PortalSilent if state.startswith("unavailable") else RegistrationRefused
+            raise why(f"the registration page did not come back ({state})")
         self._big_pages()
 
     def _big_pages(self) -> None:

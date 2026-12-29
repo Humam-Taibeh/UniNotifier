@@ -4,6 +4,12 @@ What is new, in plain words, for the people who use UniNotifier. The bot shows t
 does not have yet when it tells its owner that a new version is ready (newest first; one entry is
 `## YYYY-MM-DD — Title`, then the text). The full list of changes is in [CHANGELOG.md](CHANGELOG.md).
 
+## 2026-12-30 — Register for me holds on when the portal is down
+
+- It keeps trying until your time ends instead of switching itself off. Only if signing in does not finish 12
+  times in a row does it stop, and it tells you.
+- It tells you if it cannot read the registration page for 3 minutes, and when it can again.
+
 ## 2026-12-29 — Every mark in one place, and whole reminders
 
 - Updates, *Marks* now lists all your marks course by course: midterm, quizzes and assignments. Marks of work dated

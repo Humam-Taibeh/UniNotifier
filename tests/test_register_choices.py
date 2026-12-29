@@ -13,7 +13,7 @@ import time
 from uninotifier import autoregister, regdriver, regsim
 from uninotifier import regplanner as rp
 from uninotifier import regsections as rs
-from test_registrar import chosen, offer, restore, sandbox, sec, support_static
+from test_registrar import FakePage, chosen, goal, offer, restore, sandbox, sec, support_static, term_offers
 
 
 def _plan(kind="regular", graduating=False, available=True):
@@ -1288,3 +1288,149 @@ def test_when_no_lab_fits_its_times_letting_a_lab_go_outside_them_is_suggested()
     found = register._suggestions(snapshot, goal)
     assert [h["key"] for h in found if h["key"] == "labs"] == ["labs"], found
     assert any(h["text"].startswith("If you put a lab outside the times you set, this works") for h in found), found
+
+
+def test_a_portal_that_stops_answering_is_said_and_never_ends_the_run():
+    """At registration the portal is at its busiest. The helper counted a portal that did not answer as its own error
+    and switched itself off after five, a few minutes into an outage; and a page that only answered "502" kept it
+    waiting with nothing said. Now an outage uses up no tries, you are told once it lasts, and once it is over."""
+    from playwright.sync_api import Error as BrowserError
+    from uninotifier import maintenance
+
+    class Down(FakePage):
+        def __init__(self, looks, how):
+            super().__init__(term_offers())
+            self.looks, self.how = looks, how
+
+        def open(self, fresh=False):
+            if self.looks:
+                self.looks -= 1
+                if isinstance(self.how, str):
+                    return self.how
+                raise self.how
+            return super().open(fresh)
+
+    refused = BrowserError("Page.goto: net::ERR_CONNECTION_REFUSED at https://e.invalid/")
+    wrapped = regdriver.RegistrationRefused("the registration page could not be opened again")
+    wrapped.__cause__ = refused
+
+    def watch(page, until="2999-01-01T00:00:00", start=1000.0):
+        told, clock = [], [start]
+        why = autoregister.run(page, goal(), {"until": until}, "pw", told.append,
+                               sleep=lambda s: clock.__setitem__(0, clock[0] + s), now=lambda: clock[0])
+        return why, [x for x in told if "cannot read" in x or "read the registration page again" in x], told
+
+    keep = sandbox()
+    try:
+        for how in (refused, wrapped, maintenance.PortalUnavailable("registration portal", "did not finish"),
+                    "unavailable: the portal answered 502 (Bad Gateway)"):
+            why, said, told = watch(Down(autoregister.MAX_ERRORS * 2, how))
+            assert why == "done" and len(said) == 2 and "cannot read" in said[0] and "again" in said[1], (how, why, told)
+            assert not any("did not work this time" in x for x in told), told
+            assert ("502" in said[0]) == isinstance(how, str), said
+        why, said, told = watch(Down(3, refused))                     # a minute or two: nothing to say
+        assert why == "done" and not said and not any("did not work" in x for x in told), told
+        start = time.mktime((2000, 1, 1, 11, 0, 0, 0, 0, -1))         # one hour before the watching time ends
+        why, said, told = watch(Down(10 ** 6, refused), "2000-01-01T12:00:00", start)
+        assert why == "deadline reached" and len(said) == 1 and "registered nothing" in told[-1], (why, told)
+        assert "switch me off first" in said[0], said
+    finally:
+        restore(keep)
+
+
+def test_an_outage_leaves_the_runs_other_limits_and_checks_as_they_were():
+    """What the review of the above found: the tries used up before the outage was looked at, passwords sent for ever
+    to a sign-in that never finishes, and a course whose lab could not be shown then never asked for again."""
+    from playwright.sync_api import Error as BrowserError
+    from uninotifier import maintenance
+
+    refused = BrowserError("Page.goto: net::ERR_CONNECTION_REFUSED at https://e.invalid/")
+    hiccup = regdriver.RegistrationRefused("one hiccup")
+
+    class Script(FakePage):
+        def __init__(self, looks, **kw):
+            super().__init__(term_offers(), **kw)
+            self.looks, self.retried = list(looks), 0
+
+        def open(self, fresh=False):
+            step = self.looks.pop(0) if self.looks else None
+            if step is None:
+                return super().open(fresh)
+            raise step
+
+        def retry_failed(self):
+            self.retried += 1
+
+    def watch(page, stop_after=None):
+        told, clock = [], [1000.0]
+        why = autoregister.run(page, goal(), {"until": "2999-01-01T00:00:00"}, "pw", told.append,
+                               sleep=lambda s: clock.__setitem__(0, clock[0] + s), now=lambda: clock[0],
+                               still_armed=lambda: stop_after is None or clock[0] - 1000 < stop_after)
+        return why, told, clock[0] - 1000
+
+    keep = sandbox()
+    try:
+        page = Script([refused] * 20 + [hiccup])                      # one error after a long outage is one error
+        why, told, _ = watch(page)
+        assert why == "done" and page.retried >= 20, (why, page.retried, told)
+        # errors of the run itself still end it, however many outages come between them
+        why, told, _ = watch(Script([hiccup, refused] * autoregister.MAX_ERRORS))
+        assert why == "errors", (why, told)
+
+        # a password was sent and the sign-in never finished: not in quick turns, and not for ever
+        silent = maintenance.PortalUnavailable("registration portal", "the sign-in didn't finish within two minutes")
+        why, told, spent = watch(Script([silent] * 100))
+        assert why == "errors" and "signing in did not finish" in told[-1], (why, told)
+        assert spent >= autoregister.SIGN_IN_GAP * (autoregister.SIGN_IN_TRIES - 1), spent
+        why, told, spent = watch(Script([silent] * 100), stop_after=60)             # switching it off is heard at once
+        assert why == "stopped by you" and spent <= 90, (why, spent)
+        # a maintenance notice says why, so it is waited out
+        closed = maintenance.PortalUnavailable("registration portal", "notice", phrase="Under Maintenance")
+        why, told, _ = watch(Script([closed] * (autoregister.SIGN_IN_TRIES * 2)))
+        assert why == "done", (why, told)
+
+        # the page not coming back after a part failed is the portal too
+        why, told, _ = watch(Script([regdriver.PortalSilent("did not come back")] * 20))
+        assert why == "done", (why, told)
+
+        # an outage while adding throws the staged changes away; one while confirming stops the run
+        class Drops(Script):
+            def add(self, code, section):
+                if not self.retried:
+                    raise refused
+                return super().add(code, section)
+        page = Drops([])
+        why, told, _ = watch(page)
+        assert why == "done" and page.discarded == 1 and page.log.count(("confirm",)) == 1, (why, page.log)
+
+        class Cut(Script):
+            def confirm(self, password):
+                self.log.append(("confirm",))
+                raise refused
+        page = Cut([])
+        why, told, _ = watch(page)
+        assert why == "confirm failed" and page.log.count(("confirm",)) == 1, (why, page.log)
+    finally:
+        restore(keep)
+
+
+def test_the_real_driver_says_the_portal_was_silent_and_asks_again_for_what_it_could_not_show():
+    class Page:
+        def goto(self, *args, **kwargs):
+            pass
+
+    driver = regdriver.Driver(Page(), None)
+    slept, regdriver.time.sleep = regdriver.time.sleep, lambda seconds: None
+    try:
+        for state, silent in (("unavailable: the portal answered 502 (Bad Gateway)", True), ("closed: not now", False)):
+            driver.open = lambda fresh=False, state=state: state
+            try:
+                driver._recover()
+                raise AssertionError("a page that did not come back is refused")
+            except regdriver.RegistrationRefused as e:
+                assert isinstance(e, regdriver.PortalSilent) is silent, (state, e)
+    finally:
+        regdriver.time.sleep = slept
+    driver._failed.add(("1000001", "lab"))
+    driver.retry_failed()
+    assert not driver._failed

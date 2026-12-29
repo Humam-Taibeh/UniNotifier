@@ -32,6 +32,9 @@ All notable changes to this project are documented here. The format follows
 - Folder and file names keep their `_` in Updates (`01_Lectures` was shown as `01Lectures`).
 - The university site not answering is no longer told as *needs attention*: it is logged and tried again, and a
   page the site moves while it is read is told only when it keeps happening.
+- Register for me no longer switches itself off when the portal stops answering: it keeps trying until its time
+  ends, tells you once it has not read the page for 3 minutes, and again when it can. A sign-in that does not
+  finish is tried every 5 minutes, and after 12 in a row with no maintenance notice it stops and says so.
 - On a computer, Updates was squeezed into the right half of the window: it is one column in time order.
 - On a computer titles start at the same place on every screen: long screens no longer shift sideways, and the
   sidebar's screens have no Back link.
