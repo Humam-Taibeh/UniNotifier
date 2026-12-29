@@ -7,6 +7,11 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Changed
+- **A reminder made from an update holds all of it**, not the first 70 characters, and the Reminders screen opens
+  the whole note with *Read more*.
+- **Updates, Marks starts with every mark**, course by course: the midterm, each marked quiz and assignment.
+- An instructor's feedback is under *Marks*, and Moodle's own notifications (a submission received) under *Moodle*
+  instead of *Other*. Messages and notifications no longer say when Moodle sent them.
 - **Messages are words, not emojis**: every notification, alert and screen says what it is, the item's name, its course
   and then its facts (*Due Thu …*, *Opens …*); the app's own icons mark the kind. Instructors' own words are left as
   written, and messages already in Updates are shown the same way.
@@ -20,6 +25,9 @@ All notable changes to this project are documented here. The format follows
   boxes open over a softened page. Cards no longer rise one by one, and nothing moves with *Reduce motion*.
 
 ### Fixed
+- **Marks of work dated long ago are read**: a course copied from an earlier year keeps its old due dates, so the
+  marks of its assignments and quizzes were never looked at.
+- Updates showed only its newest 60 entries, so older messages and marks were missing from the filters.
 - A mark found in a line of a file is told as the mark, not as your number and name.
 - Folder and file names keep their `_` in Updates (`01_Lectures` was shown as `01Lectures`).
 - The university site not answering is no longer told as *needs attention*: it is logged and tried again, and a

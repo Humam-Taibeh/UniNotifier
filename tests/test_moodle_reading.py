@@ -1856,7 +1856,7 @@ def test_moodle_notifications_are_told_in_a_few_lines():
     """Moodle's notification is a page of breadcrumbs, addresses and settings links. What reaches the phone is what
     it is about, and the file, the person or the date that matters; an address outside Moodle stays."""
     from uninotifier import inbox
-    base, now = inbox.BASE_URL, 3_000_100
+    base = inbox.BASE_URL
 
     def note(subject, html, **extra):
         return {"id": 1, "subject": subject, "fullmessagehtml": html, "timecreated": 3_000_000, **extra}
@@ -1866,10 +1866,10 @@ def test_moodle_notifications_are_told_in_a_few_lines():
     receipt = inbox.notification_text(note(
         "Assignment submission confirmation - Phase 3", crumbs +
         "<p>Your assignment submission has been submitted.</p><p>Your submission contains:</p>"
-        "<ul><li>Report_v2.zip (619.0 KB)</li></ul>"), now)
+        "<ul><li>Report_v2.zip (619.0 KB)</li></ul>"))
     assert receipt == "*Submission Received*\n\n*Phase 3*\nReport\\_v2.zip (619.0 KB)", receipt
     feedback = inbox.notification_text(note(
-        "Dr. Invented Person has given feedback for assignment Essay 1", crumbs + "<p>...posted some feedback</p>"), now)
+        "Dr. Invented Person has given feedback for assignment Essay 1", crumbs + "<p>...posted some feedback</p>"))
     assert feedback == "*Instructor Feedback*\n\n*Essay 1*\nFrom: Dr. Invented Person", feedback
     new = note("20261-Zeta Studies-Sec12-3-E new content",
                f'<p>Assignment <a href="{base}/mod/assign/view.php?id=5">Homework</a> is new in the course '
@@ -1878,26 +1878,28 @@ def test_moodle_notifications_are_told_in_a_few_lines():
                f"</p><div>Opens: Monday, 28 December 2037, 7:00 PM</div>",
                eventtype="coursecontentupdated", customdata='{"courseid": "7"}',
                contexturl=f"{base}/mod/assign/view.php?id=5")
-    said = inbox.notification_text(new, now)
+    said = inbox.notification_text(new)
     assert said == ("*New on Moodle*\n\n*Homework*\nZeta Studies\n"
                     "Opens: Monday, 28 December 2037, 7:00 PM"), said
     assert inbox.check_key(new) == "7-5" and inbox.check_key({**new, "eventtype": "other"}) is None
     other = inbox.notification_text(note(
         "Badge awarded", crumbs + f'<p>Well done. <a href="{base}/badges/view.php">See it</a> or '
         f'<a href="https://example.org/x">the guide</a>.</p><p><a href="{base}/message/notificationpreferences.php">'
-        f"Change your notification preferences</a></p>"), now)
+        f"Change your notification preferences</a></p>"))
     assert "https://example.org/x" in other and base not in other and "->" not in other, other
     assert "notification preferences" not in other and "Well done. See it" in other and "Sent" not in other, other
-    assert "*Sent:*" in inbox.notification_text(note("Late", "<p>x</p>"), 3_000_000 + 2 * inbox.OLD)
+    assert "Sent" not in inbox.notification_text(note("Late", "<p>x</p>")), "never when it was sent"
+    told = inbox.message_text({"name": "Dr Invented", "group": None, "at": 3_000_000, "text": "<p>Hello</p>"})
+    assert told == "*New Moodle Message*\n\n*From:* Dr Invented\n\nHello", told
     for empty in ("", "<p> </p>"):
-        bare = inbox.notification_text(note("Room changed", empty, fullmessage="Exam moved to hall 204"), now)
+        bare = inbox.notification_text(note("Room changed", empty, fullmessage="Exam moved to hall 204"))
         assert "Exam moved to hall 204" in bare, bare
-    arrow = inbox.notification_text(note("Room", "<p>New room -&gt;</p><p>Hall 204</p>"), now)
+    arrow = inbox.notification_text(note("Room", "<p>New room -&gt;</p><p>Hall 204</p>"))
     assert "New room ->" in arrow and "Hall 204" in arrow, arrow
     many = "".join(f"<li>part{n}.zip</li>" for n in range(7))
-    full = inbox.notification_text(note("Assignment submission confirmation - X", f"<ul>{many}</ul>"), now)
+    full = inbox.notification_text(note("Assignment submission confirmation - X", f"<ul>{many}</ul>"))
     assert full.count(".zip") == 5 and "and 2 more" in full, full
-    typed = inbox.notification_text(note("Note", f"<p>Call main() first ({base}/a) then {base}/b</p>"), now)
+    typed = inbox.notification_text(note("Note", f"<p>Call main() first ({base}/a) then {base}/b</p>"))
     assert "main()" in typed and base not in typed and "()" not in typed.replace("main()", ""), typed
 
 

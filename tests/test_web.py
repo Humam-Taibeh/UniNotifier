@@ -499,6 +499,10 @@ def test_the_inbox_and_degree_screens():
         try:
             feed.add("message", "Hello", now=5)
             assert [e["title"] for e in data.inbox()["items"]] == ["Hello"]
+            for n in range(70):
+                feed.add("moodle", f"File {n}", now=10 + n)
+            screen = data.inbox()
+            assert len(screen["items"]) == 71 and isinstance(screen["marks"], list), "every chip filters the whole history"
 
             assert data.degree() == {"available": False}
             data.TRANSCRIPT_FILE.write_text("broken", encoding="utf-8")

@@ -11,12 +11,15 @@ signs in or reads Moodle or the portal: a screen never costs a request to the un
   week()    the timetable, the absences, and the days whose attendance can be recorded at once.
 """
 
+import logging
 import re
 import time
 from datetime import date, datetime, timedelta
 
 from uninotifier import attendance, autoschedule, degreeplan, feed, fileio, finals, gpa, paths, registration, registration_watch, reminders, schedule, tasks
 from uninotifier.portal_pages import plan_of, record_of
+
+log = logging.getLogger("uninotifier")
 
 STATE_FILE = paths.DATA / "saved_items.json"      # what the scheduled check last read from Moodle
 TRANSCRIPT_FILE = paths.DATA / "portal_cache" / "transcript.json"   # the last transcript read (portal_flow keeps it)
@@ -217,6 +220,33 @@ _OLD_RULE = re.compile("(?m)^\u2501+$")                    # under it stands the
 _OLD_SENDER = re.compile("(?m)^[\U0001f464\U0001f465\U0001f552] ?")
 
 
+# the "Sent:" line messages and notifications were kept with (the app says how long ago itself)
+_SENT_LINE = re.compile(r"(?m)^Sent: (?:Mon|Tue|Wed|Thu|Fri|Sat|Sun) \d{1,2} \w{3}, \d{1,2}:\d{2} [AP]M(?:\n|$)")
+_CHANGED_ITEM = re.compile(r"(?m)^(?:Text and media area|External tool|\S+) (.+?)(?: \(https://\S+\))? (?:is new in|has been changed in)")
+
+
+def _short_notification(text: str) -> tuple[str, str]:
+    """(title, text) of a Moodle notification kept as the whole page it arrived as, told as they are today."""
+    from uninotifier import inbox, media
+    lines = [line.strip() for line in text.split("\n") if line.strip()]
+    subject = lines[0] if lines else ""
+    if subject.startswith(inbox.RECEIPT):
+        files = inbox.FILE_LINE_RE.findall("\n".join(lines))
+        return "Submission Received", "\n".join([subject[len(inbox.RECEIPT):], *files[:5]])
+    feedback = inbox.FEEDBACK_RE.fullmatch(subject)
+    if feedback:
+        return "Instructor Feedback", f"{feedback.group(2)}\nFrom: {feedback.group(1)}"
+    for kind, heading in inbox.COURSE_UPDATES.items():
+        found = _CHANGED_ITEM.search(text) if subject.endswith(kind) else None
+        if found:
+            return heading.strip("*"), f"{found.group(1)}\n{media.clean_course_name(subject[:-len(kind)].strip())}"
+    moodle_address = re.escape(inbox.BASE_URL)
+    kept = [re.sub(rf" ?\({moodle_address}[^\s)]*\)|{moodle_address}\S*", "", line) for line in lines
+            if "notificationpreferences" not in line
+            and not (line.endswith("->") and inbox.BASE_URL in line)]          # Moodle's trail, not your own arrow
+    return "New Moodle Notification", "\n".join(kept)
+
+
 def _tidy(entry: dict) -> dict:
     """An entry as it is shown today."""
     text, title = str(entry.get("text") or ""), str(entry.get("title") or "")
@@ -228,12 +258,17 @@ def _tidy(entry: dict) -> dict:
         text = _OLD_LINE.sub(r"\1", head).replace("\u2705", "\u2713").replace("\u274c", "\u2717") + own
     if title.startswith("Marks Detected:") and "<" in title:        # your number stood where the mark belongs
         title = "Marks Detected"
+    if entry.get("kind") in ("message", "notification"):
+        text = _SENT_LINE.sub("", text, count=1).strip("\n")
+    if entry.get("kind") == "notification" and title == "New Moodle Notification":
+        title, text = _short_notification(text)
     return {**entry, "title": title, "text": text}
 
 
-def inbox(limit: int = 60) -> dict:
-    """What the bot told you lately (feed.py), newest first. A saved file shows by its name only (the app opens it by
-    the entry's id) and Mark as done as whether it can be pressed."""
+def inbox(limit: int = feed.KEEP) -> dict:
+    """What the bot told you lately (feed.py), newest first — all it keeps, so each chip filters the whole history —
+    and every mark it knows (all_marks). A saved file shows by its name only (the app opens it by the entry's id) and
+    Mark as done as whether it can be pressed."""
     items = []
     for entry in feed.recent(limit):
         shown = {k: v for k, v in _tidy(entry).items() if k not in ("file", "cmid", "done")}
@@ -242,7 +277,57 @@ def inbox(limit: int = 60) -> dict:
         if entry.get("cmid"):
             shown["done"] = bool(entry.get("done"))
         items.append(shown)
-    return {"items": items, "generated": time.time()}
+    try:
+        marks = all_marks(_saved_state())
+    except (OSError, ValueError, KeyError, TypeError, AttributeError) as e:    # the updates still show without them
+        log.warning("The marks list could not be made (%s)", type(e).__name__)
+        marks = []
+    return {"items": items, "marks": marks, "generated": time.time()}
+
+
+def all_marks(saved: dict) -> list[dict]:
+    """Every mark of this term's courses, course by course: the midterm (yours, the exams site's or one found on
+    Moodle), then each marked quiz and assignment (saved_items.json "grades"). Nothing new is read here.
+    [{"course", "course_ar", "rows": [{"what", "name", "got", "out_of", "url"}]}], courses without a mark left out."""
+    from uninotifier import exams_watch, media
+
+    def named(course: str) -> str:
+        return schedule.canonical_course(media.clean_course_name(course))
+
+    content = [item for item in (saved.get("content") or {}).values() if isinstance(item, dict)]
+    current = {str(item.get("course")) for item in content}
+    exams = exams_watch.load()
+    midterms: dict[str, dict] = {}
+    rank = {"you": 0, "site": 1, "moodle": 2}              # one midterm a course, under either spelling of its name
+    mine = {named(course) for course in current}
+    for course in dict.fromkeys([*exams["courses"], *(exams.get("manual") or {}), *exams_watch.found_courses()]):
+        mark, key = exams_watch.effective(exams, course), named(course)
+        if not mark or (mark["source"] == "moodle" and key not in mine):      # found marks outlive their term
+            continue
+        if key not in midterms or rank[mark["source"]] < rank[midterms[key]["source"]]:
+            midterms[key] = mark
+    found: dict[str, list[dict]] = {
+        key: [{"what": "midterm", "name": mark.get("exam") or "", "got": mark["got"], "out_of": mark["out_of"],
+               "url": None}] for key, mark in midterms.items()}
+    on_page = {f'{item.get("type")}-{moodle_cmid(str(item.get("url") or ""))}': item for item in content}
+    for key, record in (saved.get("grades") or {}).items():
+        mark = _quiz_mark(record) if isinstance(record, dict) else None
+        if not mark or record.get("gone"):
+            continue
+        known = {**on_page.get(key, {}), **record}           # a record names itself once the check has seen it again
+        if str(known.get("course")) not in current:                              # an earlier term's mark
+            continue
+        url = str(known.get("url") or "")
+        found.setdefault(named(str(known["course"])), []).append(
+            {"what": "quiz" if key.startswith("quiz-") else "assignment", "name": str(known.get("name") or "")[:80],
+             "got": mark[0], "out_of": mark[1], "url": url if url.startswith("https://") else None})
+    if not found:
+        return []
+    names = Names(_transcript_plan()[0], saved)
+    order = {"midterm": 0, "quiz": 1, "assignment": 2}
+    return [{"course": course, "course_ar": names.ar_by_en.get(course, ""),
+             "rows": sorted(found[course], key=lambda r: (order[r["what"]], r["name"]))}
+            for course in _course_names(schedule.load_schedule(), found) if course in found]
 
 
 def _transcript_plan() -> tuple[dict | None, float | None]:

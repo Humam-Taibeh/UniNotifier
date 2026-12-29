@@ -37,7 +37,7 @@ LECTURE_LEAD = timedelta(minutes=30)      # before the next class
 CAMPUS_DAYS = ("sun", "mon", "tue", "wed")   # the regular university days; Fri and Sat never count, Thu see below
 CAMPUS_MODES = ("In-Person", "Blended")      # online sessions and activity slots are not on campus
 SNOOZE = timedelta(hours=1)
-NOTE_LIMIT = 1500                        # a note made from an update keeps its whole wording
+NOTE_LIMIT = 2000                        # a note made from an update keeps its whole wording
 # An exam-like reminder is kept once but tells you three times: 24 hours before, 1 hour before, and when it starts.
 # What counts as an exam: the note says exam / midterm / quiz in English, or امتحان / اختبار / ميد / كويز in Arabic
 # ("ميد" only as a word of its own — not ميدان or ميديا — with the usual prefixes ال بال وال لل).

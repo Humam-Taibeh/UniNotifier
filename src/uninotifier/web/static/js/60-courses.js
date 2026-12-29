@@ -208,14 +208,28 @@ function feedTile(e) {
 /* What each kind of update offers. A reminder: from a university notification, a doctor's message or a Moodle item,
    never from a problem of the bot, a lecture about to start, or a reminder itself. */
 const FEED_REMIND = new Set(["message", "notification", "moodle", "grade", "other"]);
-/* Marks is every mark: the exams sites' (kind "grade"), and Moodle's own, told by their headline (media.py): a grade
-   posted, or your mark found in a file. */
-const MARK_TITLE = /^(Grade Posted|Marks Detected)/;
-const FILTERS = [["all", () => true], ["messages", (e) => e.kind === "message"], ["moodle", (e) => e.kind === "moodle"],
-                 ["marksFilter", (e) => e.kind === "grade" || (e.kind === "moodle" && MARK_TITLE.test(e.title || ""))],
-                 ["other", (e) => !["message", "moodle", "grade"].includes(e.kind)]];
+/* Moodle is what Moodle tells: its items and its own notifications (a submission received). Marks is every mark: the
+   exams sites' (kind "grade"), and Moodle's, told by their headline (media.py, inbox.py): a grade posted, your mark
+   found in a file, an instructor marking your work. */
+const MARK_TITLE = /^(Grade Posted|Marks Detected|Instructor Feedback)/;
+const FROM_MOODLE = ["moodle", "notification"];
+const FILTERS = [["all", () => true], ["messages", (e) => e.kind === "message"], ["moodle", (e) => FROM_MOODLE.includes(e.kind)],
+                 ["marksFilter", (e) => e.kind === "grade" || (FROM_MOODLE.includes(e.kind) && MARK_TITLE.test(e.title || ""))],
+                 ["other", (e) => !["message", "grade", ...FROM_MOODLE].includes(e.kind)]];
 
 const feedOpen = new Set();                 // the cards opened with "Read more": kept across redraws, forgotten on reload
+
+function clampedText(key, cls, ...kids) {
+  /* A text of at most four lines. When it is longer, "Read more" opens all of it and "Show less" folds it back. The
+     button appears only if the text really is cut (measured once on the screen), so a short text never has one. */
+  const open = feedOpen.has(key);
+  const p = h("p", { class: cls + " feed-text" + (open ? " open" : ""), dir: "auto" }, ...kids);
+  const more = h("button", { type: "button", class: "text-btn feed-more", hidden: !open || null, "aria-expanded": String(open),
+    text: open ? t("showLess") : t("readMore"),
+    onClick: () => { if (feedOpen.has(key)) feedOpen.delete(key); else feedOpen.add(key); render(); } });
+  if (!open) whenDrawn(() => { if (p.isConnected && p.scrollHeight > p.clientHeight + 1) more.hidden = false; });
+  return [p, more];
+}
 
 // an address in a text, with the site written before it when a link of a message reads "site (address)"
 const TEXT_LINK = /(?:([\w.-]+) \()?(https:\/\/[^\s<>"]+)/g;
@@ -242,37 +256,27 @@ function feedWords(e, text) {
 }
 
 function feedText(e) {
-  /* The text, at most four lines. When it is longer, "Read more" opens all of it and "Show less" folds it back. The
-     button appears only if the text really is cut (measured once the card is on the screen), so a short text never has one. */
-  const key = e.at + "|" + feedTitle(e), open = feedOpen.has(key);
+  /* The update's own text (clampedText), its timetable drawn under it. */
   // no divider lines; and no browser call log in an alert kept before it was left out of them
   const said = (e.kind === "alert" ? e.text.replace(/\n?Call log:.*(?:\n\s*(?:- |\d+ × ).*)*/g, "") : e.text).replace(/^━+\n?/gm, "");
   const lines = said.split("\n"), table = weekTable(lines);              // a timetable in the text is drawn, not typed
   const words = table ? lines.filter((l) => !l.trim().startsWith("|")).join("\n").trim() : said;
   // an item's update starts with its name: it stands out from the facts under it
   const named = ["moodle", "grade", "reminder"].includes(e.kind), end = named ? words.indexOf("\n") : -1;
-  const p = h("p", { class: "feed-text" + (open ? " open" : ""), dir: "auto", hidden: !words || null },
+  const [p, more] = clampedText(e.at + "|" + feedTitle(e), "",
     ...(end > 0 ? [h("span", { class: "feed-lead", dir: "auto" }, ...feedWords(e, words.slice(0, end))), ...feedWords(e, words.slice(end))]
       : feedWords(e, words)));
-  const more = h("button", { type: "button", class: "text-btn feed-more", hidden: !open || null, "aria-expanded": String(open),
-    text: open ? t("showLess") : t("readMore"),
-    onClick: () => { if (feedOpen.has(key)) feedOpen.delete(key); else feedOpen.add(key); render(); } });
-  if (!open) whenDrawn(() => { if (p.isConnected && p.scrollHeight > p.clientHeight + 1) more.hidden = false; });
+  p.hidden = !words;
   return [p, more, table];
 }
 
-const GIST = 70;                                   // characters of a message kept in a reminder made from it
-
 function feedReminderNote(e) {
-  /* A reminder made from an update is short: its title, and for a doctor's message or a university notification the
-     start of what it says (its first line, cut at a word), never the whole text (Updates keeps that). */
+  /* A reminder made from an update holds all of it: its title and everything it says, so the reminder alone is enough
+     (cut only at the note's own limit). */
   const limit = (app.tasks && app.tasks.note_limit) || 500;
-  const title = feedTitle(e).slice(0, limit);
-  const line = ["message", "notification"].includes(e.kind) && e.text ? String(e.text).split("\n").map((x) => x.trim()).find(Boolean) : "";
-  if (!line) return title;
-  const chars = Array.from(line);                                  // an emoji is never cut in half
-  const gist = chars.length > GIST ? Array.from(chars.slice(0, GIST + 1).join("").replace(/\s+\S*$/, "")).slice(0, GIST).join("") + "…" : line;
-  return title.length + gist.length < limit ? title + "\n" + gist : title;
+  const said = String(e.text || "").replace(/^\u2501+\n?/gm, "").trim();
+  const chars = Array.from(said ? feedTitle(e) + "\n" + said : feedTitle(e));       // an emoji is never cut in half
+  return chars.length > limit ? chars.slice(0, limit - 1).join("") + "\u2026" : chars.join("");
 }
 
 function feedCard(e, now, fresh) {
@@ -369,6 +373,16 @@ function doneButton(e) {
     e.busy ? t("markingDone") : e.done ? t("doneMark") : t("markDone"));
 }
 
+const MARK_WHAT = { midterm: "markMidterm", quiz: "markQuiz", assignment: "markAssignment" };
+
+function marksList(course) {
+  /* One course's marks, every one the bot knows (data.all_marks), each opening on Moodle when it has a page there. */
+  return h("section", { class: "stack" }, h("h2", { class: "group-title", dir: "auto", text: inLang(course.course, course.course_ar) }),
+    card({ class: "card list" }, course.rows.map((r) => row({ href: safeUrl(r.url) || null },
+      rowText(r.name || t(MARK_WHAT[r.what]), r.name ? t(MARK_WHAT[r.what]) : ""),
+      h("strong", { class: "mark-got", dir: "ltr", text: `${r.got} / ${r.out_of}` })))));
+}
+
 function viewUpdates(d) {
   const now = Date.now() / 1000;
   const pass = (FILTERS.find(([name]) => name === app.filter) || FILTERS[0])[1];
@@ -385,10 +399,11 @@ function viewUpdates(d) {
   const filters = enter(h("div", { class: "chips filters", role: "tablist", "aria-label": t("updates") },
     FILTERS.map(([name]) => h("button", { type: "button", role: "tab", "aria-selected": String(app.filter === name),
       class: "chip" + (app.filter === name ? " on" : ""), onClick: () => turn(() => { app.filter = name; }, ".filters"), text: t(name) }))), 1);
+  const marks = app.filter === "marksFilter" ? ((d && d.marks) || []).map((c) => enter(marksList(c), i++)) : [];
   const blocks = groups.filter(([, list]) => list.length).map(([title, list]) => enter(h("section", { class: "stack" },
     h("h2", { class: "group-title", text: title }),
     h("div", { class: "feed-list" }, list.map((e) => feedCard(e, now, isUnread(e))))), i++));
-  return h("div", { class: "page narrow single" }, head, filters,          // one list in time order: one column
-    blocks.length ? blocks : enter(emptyCard(t("inboxEmpty")), i),
+  return h("div", { class: "page narrow single" }, head, filters, marks,  // one list in time order: one column
+    blocks.length || marks.length ? blocks : enter(emptyCard(t("inboxEmpty")), i),
     null);
 }

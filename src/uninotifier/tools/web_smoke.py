@@ -841,7 +841,7 @@ def _walk_quizzes(page, where: str, problems: list, shots: Path | None, name: st
     page.wait_for_timeout(300)
 
 
-def _walk_edit_reminder(page, where: str, problems: list) -> None:
+def _walk_edit_reminder(page, where: str, problems: list, shots: Path | None, name: str) -> None:
     """A reminder is changed in place: opens the sheet with its words and time, saving keeps one reminder."""
     page.evaluate("""fetch('/api/reminders', {method: 'POST', credentials: 'same-origin',
         headers: {'Content-Type': 'application/json'},
@@ -884,14 +884,40 @@ def _walk_edit_reminder(page, where: str, problems: list) -> None:
         page.wait_for_timeout(900)
         if rows.count() != kept - 1:
             problems.append(f"{where}: Delete in the sheet did not remove the reminder")
-    # a reminder made from an update is short: the title and the start of the message, never all its words
+    # a reminder made from an update holds all of it, and the Reminders screen opens all of it
     note = page.evaluate("""feedReminderNote({kind: 'message', title: 'A message from your instructor',
-        text: '\\n  The lab moves to Thursday because the hall is booked for the exams of the other faculty this week.\\n' +
-        'Bring the lab report. '.repeat(30)})""")
-    lines = note.split("\n")
-    if len(lines) != 2 or lines[0] != "A message from your instructor" or not lines[1].startswith("The lab moves") \
-            or len(lines[1]) > 71 or not lines[1].endswith("…") or lines[1].endswith(" …"):
-        problems.append(f"{where}: a reminder from an update is not its title and a short start ({note!r})")
+        text: 'The lab moves to Thursday.\\n' + 'Bring the lab report. '.repeat(30) + 'The very last words.'})""")
+    if not note.startswith("A message from your instructor\n") or not note.endswith("The very last words."):
+        problems.append(f"{where}: a reminder from an update does not hold all of it ({note[-80:]!r})")
+    page.evaluate("""(note) => fetch('/api/reminders', {method: 'POST', credentials: 'same-origin',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({action: 'add', note, due: Date.now() / 1000 + 7200})})""", note)
+    page.evaluate("location.hash = '#today'")
+    page.wait_for_timeout(300)
+    page.evaluate("location.hash = '#reminders'")
+    page.wait_for_timeout(900)
+    more = page.locator("#main .reminder-note .feed-more:visible")
+    if not more.count():
+        problems.append(f"{where}: a long reminder has no Read more on the Reminders screen")
+    else:
+        more.first.click()
+        page.wait_for_timeout(400)
+        body = page.locator("#main .reminder-note .feed-text").first
+        if "The very last words." not in body.inner_text() or body.evaluate("p => p.scrollHeight > p.clientHeight + 1"):
+            problems.append(f"{where}: Read more did not open the whole reminder")
+        if page.evaluate("document.documentElement.scrollWidth > innerWidth + 1"):
+            problems.append(f"{where}: a long reminder widens the Reminders screen")
+        if shots:
+            page.screenshot(path=str(shots / f"{name}-reminders-long.png"))
+    # Updates, Marks: the marks themselves, whether or not their notices are still in the history
+    page.evaluate("app.filter = 'marksFilter'; location.hash = '#updates'")
+    page.wait_for_timeout(900)
+    listed = " ".join(page.locator("#main .mark-got").all_inner_texts())
+    if "8 / 10" not in listed or "22 / 30" not in listed:
+        problems.append(f"{where}: Updates, Marks does not list every mark ({listed!r})")
+    if shots:
+        page.screenshot(path=str(shots / f"{name}-updates-marks.png"), full_page=True)
+    page.evaluate("app.filter = 'all'; render()")
     page.evaluate("""fetch('/api/tasks').then(r => r.json()).then(d => Promise.all(d.reminders.map(x =>
         fetch('/api/reminders', {method: 'POST', credentials: 'same-origin', headers: {'Content-Type': 'application/json'},
         body: JSON.stringify({action: 'delete', id: x.id})}))))""")                # leave none for the next round
@@ -1651,6 +1677,8 @@ def _home() -> Path:
                  "midterm": {"got": 22, "out_of": 30}},
         "Another Course": {"hours": 3, "grade": None, "retake": False, "old_grade": None,
                            "syllabus": [["Coursework", 50], ["Final", 50]], "marks": {"Coursework": 37}}}}), encoding="utf-8")
+    (data / "exams_watch.json").write_text(json.dumps({"enabled": False, "courses": {
+        COURSE: {"mark": {"got": 22, "out_of": 30, "exam": "Invented midterm"}}}}), encoding="utf-8")
     (data / "lecture_links.json").write_text(json.dumps({"Another Course": {
         "url": "https://teams.microsoft.com/l/meetup-join/invented"}}), encoding="utf-8")
     yesterday = (datetime.now() - timedelta(days=1)).date().isoformat()
@@ -1809,7 +1837,7 @@ def main(argv: list[str] | None = None) -> int:
                 if width < 960:
                     _walk_glass_bar(page, where, problems, shots, f"{width}-{lang}-{theme}")
                 _walk_devices(page, where, problems, shots, f"{width}-{lang}-{theme}", width < 960)
-                _walk_edit_reminder(page, where, problems)
+                _walk_edit_reminder(page, where, problems, shots, f"{width}-{lang}-{theme}")
                 _walk_lists(page, where, problems)
                 _walk_quizzes(page, where, problems, shots, f"{width}-{lang}-{theme}")
                 _walk_picture(page, where, problems, shots, f"{width}-{lang}-{theme}")

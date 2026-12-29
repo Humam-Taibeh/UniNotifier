@@ -397,7 +397,8 @@ lines) and anywhere else the number is only part of a line, that whole line is s
 
 The mark of a quiz or an assignment needs no file: its own page is read once there can be a mark
 (a quiz that has opened, an assignment handed in or past its due date), every 50 seconds (so every one-minute check looks) for 45
-days, and the mark is told once as `Grade Posted`.
+days, and the mark is told once as `Grade Posted`. A task already dated longer ago than that when first
+seen (a course copied from an earlier year keeps its old due dates) is read then, and once a day for 45 days after.
 
 ### Class schedule
 
@@ -1123,16 +1124,19 @@ a first visit is drawn whole. `web_smoke` checks all of this with motion on. Eac
   was lost in the midterm and every quiz; a coursework equal to the midterm is pointed out; an "i" explains it) with the best it can still reach (`gpa.ceiling`) and
   Change marks, its open tasks (each with Remind me), and the latest updates that name it.
 - **Updates**: what the bot told you lately (the feed below), grouped New / Today / Earlier, filtered by Messages,
-  Moodle, Marks or Other (Marks is every mark: the exams sites' and, told by their headline, Moodle's grades posted
-  and marks found in a file). Each update has the picture of what it is (`feedLook`): a Moodle item by the kind of page its
+  Moodle, Marks or Other (Moodle is its items and its own notifications, such as a submission received). Marks
+  starts with the marks themselves, course by course (`data.all_marks`: the midterm, each marked quiz and
+  assignment), then the updates about marks: the exams sites', Moodle's grades posted, marks found in a file and an
+  instructor's feedback. Every chip filters all the feed keeps. No update says when Moodle sent it (the app says how
+  long ago); an old entry is shown as today's are (`data._tidy`). Each update has the picture of what it is (`feedLook`): a Moodle item by the kind of page its
   address names (assignment, quiz, link, video, announcement, folder, page, file), a notice of the bot by its subject
   (balance, attendance, registration, a problem). New holds what is unread: an update is read when you tap it (`markOneRead`, the ids kept on
   the device as `readUpdates`) or with Mark all read (`seenUpdates`, shown only while something is unread); opening
   Updates never marks anything. Buttons by kind: a problem of the bot (`alert`, from `failsafe` and the check's error
   alerts, `danger` in the entry) is red with its Picture only; a lecture about to start (`lecture`) has Join and
-  Attendance record; notices, messages, Moodle items and marks have Picture, Open and Remind me; a reminder from a
-  message or a notice is its title and the start of its first line (`feedReminderNote`, `GIST` 70 characters, cut at
-  a word), never the whole text. A week written in an update as a text table is drawn as one (`weekTable`, which also
+  Attendance record; notices, messages, Moodle items and marks have Picture, Open and Remind me; a reminder made
+  from an update holds all of it, its title and its text (`feedReminderNote`), and the Reminders screen shows the
+  whole note behind Read more. A week written in an update as a text table is drawn as one (`weekTable`, which also
   draws Register's week grids): three days or fewer fit the card (`.fit`, the names wrap); a longer week scrolls in `.week-wrap`, whose edge is shaded
   while more of it is beside it. A title is the message's first line without its icon or a closing colon
   (`feed.split`). Pictures: `notifier._request` hands the picture a call sends (a photo,
@@ -1751,7 +1755,7 @@ kept for another group is never listed, and anything closed to you comes in the 
 The mark of a quiz that left the course page stays in the course's quizzes and in the grade calculator.
 
 **Your reminders** (`reminders.py`; `POST /api/reminders`, `actions.reminder`). A note you type, or the bell on an
-update (the update's whole wording, up to `NOTE_LIMIT`, 1500 characters), for:
+update (the update's whole wording, up to `NOTE_LIMIT`, 2000 characters), for:
 
 - **Next Campus Day** — an hour before your first class on campus (in person or a blended course's day) of the next
   campus day: Sunday to Wednesday, and Thursday for a student with such a class on it; weekend labs never count;
