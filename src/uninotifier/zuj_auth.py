@@ -122,10 +122,10 @@ def login_via_sso(
         if mfa_handler is not None:
             mfa_handler.succeeded()
         return False
-    page.fill('input[type="email"]', username)
-    page.click('input[type="submit"]')
 
-    password_filled = changing = False
+    # Microsoft does not always start at the e-mail: one it still remembers opens at the second factor or the
+    # password, so each screen is answered by what it shows
+    email_filled = password_filled = changing = False
     deadline = time.monotonic() + timeout_seconds
 
     while time.monotonic() < deadline:
@@ -155,6 +155,13 @@ def login_via_sso(
             # A person is watching — give them real time to respond.
             deadline = max(deadline, time.monotonic() + 5)
             page.wait_for_timeout(1500)
+            continue
+
+        email_input = page.locator('input[type="email"]')
+        if not email_filled and email_input.count() and email_input.first.is_visible():
+            page.fill('input[type="email"]', username)
+            page.click('input[type="submit"]')
+            email_filled = True
             continue
 
         pw_input = page.locator('input[type="password"]')

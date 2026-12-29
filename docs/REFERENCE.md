@@ -25,6 +25,10 @@ which can include:
    Authenticator push notification or an SMS code). **No script can
    complete this on your behalf** — it requires your phone.
 
+Not every sign-in shows all of these, or in this order. Microsoft remembers a password longer than it remembers a
+second factor, so after the PC was off a while it can open straight at the second factor, with no e-mail box.
+`login_via_sso` answers each screen by what it shows and never waits for one that is not there.
+
 ### Second factor, answered in the app
 
 When the saved session expires and Microsoft asks for verification, `monitor.py` asks you in the app

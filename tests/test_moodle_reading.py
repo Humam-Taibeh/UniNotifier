@@ -217,6 +217,8 @@ class _MicrosoftPage:
                     else "https://login.microsoftonline.com/common/oauth2")
 
     def fill(self, selector, value):
+        if selector == 'input[type="email"]' and self.screen != "email":
+            raise TimeoutError(f'Page.fill: Timeout 30000ms exceeded: waiting for locator("{selector}")')
         self.filled[selector] = value
 
     def click(self, selector):
@@ -234,6 +236,7 @@ class _MicrosoftPage:
 
     def locator(self, selector):
         shown = {'meta[name="PageID"]': self.screen == "mfa",
+                 'input[type="email"]': self.screen == "email",
                  'input[type="password"]': self.screen in ("password", "wrong", "change", "again"),
                  'input[type="password"]:visible': {"password": 1, "wrong": 1, "change": 3, "again": 1}.get(self.screen, 0),
                  "#usernameError, #passwordError, #errorText": self.screen == "wrong",
@@ -305,6 +308,22 @@ def test_the_microsoft_sign_in_reacts_to_each_screen():
         relay = Relay()
         page = sign_in(["portal"], mfa_handler=relay)
         assert page.filled == {} and relay.done == 1, "Microsoft still remembered you: nothing is typed"
+
+        # A day with the PC off: Microsoft remembers the password and opens straight at the second factor. There is no
+        # e-mail box; waiting for one failed every run, and nothing was ever asked in the app.
+        relay = Relay()
+        page = sign_in(["mfa", "portal"], mfa_handler=relay, approve_after=3)
+        assert page.screen == "portal" and page.filled == {}, "nothing to type at the second factor"
+        assert relay.steps >= 1 and relay.done == 1, "the second factor was handed to the app"
+        try:
+            sign_in(["mfa"])
+            raise AssertionError("a second factor with nobody to approve it must raise")
+        except zuj_auth.MFARequiredError as raised:
+            assert "login_refresh" in str(raised)
+
+        # ...or straight at the password
+        page = sign_in(["password", "portal"])
+        assert page.filled == {"password": secret}
 
         page = sign_in(["email", "pick", "password", "kmsi", "portal"])
         assert page.filled == {'input[type="email"]': "student@example.edu", "password": secret}
@@ -696,7 +715,28 @@ def test_sign_in_needs_no_form_when_microsoft_still_remembers_you():
             self.filled.append((selector, text))
             raise zuj_auth.LoginError("stop here: the form was reached")
 
-        click = wait_for_load_state = wait_for_timeout = fill
+        click = fill
+
+        def wait_for_load_state(self, *args, **kwargs):
+            pass
+
+        wait_for_timeout = wait_for_load_state
+
+        def locator(self, selector, **kwargs):
+            return Shown(selector == 'input[type="email"]' and not self.filled)
+
+        def get_by_text(self, text, **kwargs):
+            return Shown(False)
+
+    class Shown:
+        def __init__(self, shown):
+            self.shown, self.first = shown, self
+
+        def count(self):
+            return int(self.shown)
+
+        def is_visible(self):
+            return self.shown
 
     class Handler:
         done = 0
@@ -721,12 +761,6 @@ def test_sign_in_needs_no_form_when_microsoft_still_remembers_you():
 
     # After the form: coming back to the site's own sign-in pages (Moodle's "sign-in failed" page
     # lives under /auth/oidc/) is not being signed in — only a page past them is.
-    class Nothing:
-        first = None
-
-        def count(self):
-            return 0
-
     class After(Page):
         def __init__(self, ends_on):
             super().__init__("https://login.microsoftonline.com/common/oauth2/authorize")
@@ -737,16 +771,6 @@ def test_sign_in_needs_no_form_when_microsoft_still_remembers_you():
 
         def click(self, selector):
             self.url = self.ends_on                       # the form was sent: Microsoft answers
-
-        def wait_for_load_state(self, *args, **kwargs):
-            pass
-
-        wait_for_timeout = wait_for_load_state
-
-        def locator(self, selector, **kwargs):
-            return Nothing()
-
-        get_by_text = locator
 
     for ends_on, signed_in in (("https://elearning.zuj.edu.jo/my/", True),
                                ("https://elearning.zuj.edu.jo/auth/oidc/?error=access_denied", False),

@@ -34,6 +34,9 @@ All notable changes to this project are documented here. The format follows
   section it adds can be had.
 
 ### Fixed
+- **Signing in works when Microsoft asks for the second factor straight away** (after the PC was off a while). The
+  sign-in waited for an e-mail box that was not there, failed every few minutes, never asked you to approve, and
+  nothing new was read from Moodle.
 - A quiz or due date the instructor moves is now told (**Time Changed**, with what it was), and its reminders
   count to the new time. Before, the new time was taken silently and no reminder came for it.
 - An assignment that is not open yet says when it opens, in Tasks and in its message.
