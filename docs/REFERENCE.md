@@ -1410,7 +1410,7 @@ however many different crashes were open.
 
 A read of Moodle that fails inside the check (a submission status, a grade, quiz dates, a file's new version …)
 lets the check go on. Moodle not answering (`httpctx.not_answered`: a dropped connection or a time limit after the
-retries, a browser's `net::ERR_`, a page that is no API answer, Moodle's own error object instead of an answer, a
+retries, a browser's `net::ERR_` or its error page, a page that is no API answer, Moodle's own error object instead of an answer, a
 blank page) is one warning line, tried again at the next run. A request that could not even be made (an empty or
 relative link: requests' `MissingSchema`, `InvalidURL`) is not that: it would fail every run. Anything else is a
 bug or a page that changed, logged with its traceback and told to you (`failsafe.bug`, kinds `moodle:<what>` and
@@ -1444,7 +1444,12 @@ Bugs no longer fail silently (`failsafe.py`). A handler that raises, a backgroun
 keeps failing, a check that crashes on a bug, or a launcher that cannot import its code sends
 you *UniNotifier needs attention* with the error and where it happened — each kind of
 problem at most once per 6 hours (and again at once if it is a different problem; the
-hold-back record is `data/failsafe.json`). A button that fails still answers you with
+hold-back record is `data/failsafe.json`). The university's site not answering is not a bug, whichever part met
+it (`httpctx.unreachable`: a refused or dropped connection, a time limit, the browser's `net::ERR_` or its
+`chrome-error://` page, a page that did not load in time): it is one warning line. When Moodle stays unreachable
+the check tells you *Cannot reach the portal*; an outage of the registration portal or the exams site alone is
+only logged by the watches that read them. A page the site moves while it is read (`httpctx.page_moved`) is told
+only from the fifth time within 36 hours. A button that fails still answers you with
 *"Something went wrong"*, and what you typed is never written to the log.
 
 `schedule.json` is validated every time it changes and when the bot starts: a misspelt

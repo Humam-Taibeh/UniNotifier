@@ -1915,3 +1915,46 @@ def test_register_for_me_and_midterm_watch_leave_a_refused_password_alone():
     finally:
         (signin_guard.blocked, signin_guard.refused, portal.login, portal.credentials, exams.read,
          exams_watch.skipped, exams_watch.load) = keep
+
+
+def test_a_site_that_does_not_answer_is_never_told_as_a_bug():
+    """The university's site going quiet made "needs attention" alerts, five in nine days: the browser words it as a
+    navigation "interrupted" by its own error page, and catch-alls told that as a bug. Now no catch-all tells the
+    network or the site, and a page the site moved while it was read is told only when it keeps happening."""
+    import requests
+    from playwright.sync_api import Error as BrowserError, TimeoutError as BrowserTimeout
+    from uninotifier import failsafe, httpctx
+
+    gone = [BrowserError('Page.goto: Navigation to "https://e.invalid/a" is interrupted by another navigation to '
+                         '"chrome-error://chromewebdata/"'), BrowserError("Page.goto: net::ERR_CONNECTION_REFUSED at x"),
+            BrowserTimeout("Page.goto: Timeout 45000ms exceeded."), requests.ConnectionError("reset"),
+            requests.ReadTimeout("slow")]
+    moved = [BrowserError('Page.goto: Navigation to "https://e.invalid/a" is interrupted by another navigation to "b"'),
+             BrowserError("Locator.all_inner_texts: Execution context was destroyed, most likely because of a navigation")]
+    assert all(httpctx.unreachable(e) and httpctx.not_answered(e) for e in gone)
+    assert not any(httpctx.unreachable(e) for e in moved) and all(httpctx.page_moved(e) for e in moved)
+    for real in (KeyError("x"), BrowserError("Execution context was destroyed"), BrowserTimeout("Locator.click: Timeout"),
+                 requests.exceptions.MissingSchema("x"), ValueError("x")):
+        assert not httpctx.unreachable(real) and not httpctx.page_moved(real), real
+
+    _fresh_failsafe()
+    for e in gone * 3:
+        assert not failsafe.bug("moodle:teachers", "Teachers could not be read", e)
+    failsafe.wait_idle()
+    assert not OUTBOX, OUTBOX
+    told = [failsafe.bug("bot:balance-watch", "The balance watch is failing", moved[1]) for _ in range(5)]
+    failsafe.wait_idle()
+    assert told == [False] * 4 + [True] and len(OUTBOX) == 1, (told, OUTBOX)
+
+    # a read that tries again only every 6 hours gets there too; each area is counted alone, and old ones are dropped
+    six = 6 * 3600
+    failsafe._save({"moved:bot:classtable": {"seen": [time.time() - six * n for n in (4, 3, 2, 1)]},
+                    "moved:bot:old": {"seen": [time.time() - 37 * 3600] * 4}})
+    assert not failsafe.bug("bot:other", "Another read is failing", moved[1])
+    assert not failsafe.bug("bot:old", "An old read is failing", moved[1])
+    assert failsafe.bug("bot:classtable", "The timetable is failing", moved[1])
+    failsafe.wait_idle()
+
+    from uninotifier.monitor import alerts
+    assert [alerts.failure_kind(e) for e in gone[:3]] == ["network"] * 3     # the check's own alert waits, too
+    assert alerts.failure_kind(KeyError("x")) == "unexpected"

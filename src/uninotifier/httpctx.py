@@ -41,6 +41,29 @@ RETRY_STATUS = {502, 503, 504}
 log = logging.getLogger("uninotifier")
 
 
+def unreachable(exc: BaseException) -> bool:
+    """The network or the site itself, by what the error says (a refused or dropped connection, the browser's own
+    error page, a page that did not load in time): never a bug of the app."""
+    if isinstance(exc, ValueError):
+        return False
+    if isinstance(exc, (requests.ConnectionError, requests.Timeout)):
+        return True
+    from playwright.sync_api import Error as BrowserError, TimeoutError as BrowserTimeout
+    if not isinstance(exc, BrowserError):
+        return False
+    said = str(exc)
+    return "net::ERR_" in said or "chrome-error://" in said or (isinstance(exc, BrowserTimeout) and "Page.goto" in said)
+
+
+def page_moved(exc: BaseException) -> bool:
+    """The site moved the page while it was being opened or read (a reload, a redirect on its way): now and then it
+    is nothing, again and again it is something."""
+    from playwright.sync_api import Error as BrowserError
+    said = str(exc)
+    return isinstance(exc, BrowserError) and not unreachable(exc) and (
+        "interrupted by another navigation" in said or "most likely because of a navigation" in said)
+
+
 def not_answered(exc: BaseException) -> bool:
     """The site did not answer (the connection or a time limit, after the retries here; a browser's net::ERR_ or its
     time limit) or answered with a page that is no API answer (maintenance, a sign-in page: JSON that does not parse):
@@ -51,7 +74,7 @@ def not_answered(exc: BaseException) -> bool:
     if isinstance(exc, (requests.RequestException, json.JSONDecodeError)):
         return True
     from playwright.sync_api import Error as BrowserError, TimeoutError as BrowserTimeout
-    return isinstance(exc, BrowserTimeout) or (isinstance(exc, BrowserError) and "net::ERR_" in str(exc))
+    return isinstance(exc, BrowserTimeout) or (isinstance(exc, BrowserError) and unreachable(exc))
 
 
 class HttpResponse:

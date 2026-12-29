@@ -193,8 +193,33 @@ def bug(area: str, headline: str, exc: BaseException, detail: str = "") -> bool:
     """report() for an exception a catch-all swallows so the program keeps going: the log line
     alone would leave a feature switched off without anyone knowing. One kind per bug (area +
     signature, so two different bugs in one place are both told), sent from a background thread
-    (safe on the bot's clock threads; the monitor waits for it before it exits)."""
+    (safe on the bot's clock threads; the monitor waits for it before it exits).
+
+    The university's site not answering is no bug, whatever catch-all met it: it is logged (the scheduled check says
+    so itself when Moodle stays unreachable). A page the site moved while it was read is told once it keeps
+    happening."""
+    try:
+        from uninotifier import httpctx
+        if httpctx.unreachable(exc) or (httpctx.page_moved(exc) and not _keeps_happening(area)):
+            log.warning("%s — the site did not answer or moved the page (%s)", headline, type(exc).__name__)
+            return False
+    except Exception:
+        log.exception("failsafe: could not tell what kind of failure this is; it is told")
     return report(f"{area}:{signature(exc)}", headline, detail=detail, exc=exc, wait=False)
+
+
+MOVED_TIMES, MOVED_WITHIN = 5, 36 * 3600       # five in a day and a half (some reads try again only every 6 hours)
+
+
+def _keeps_happening(area: str) -> bool:
+    with _state():
+        state = _load()
+        now = time.time()
+        seen = [at for at in (state.get(f"moved:{area}") or {}).get("seen", []) if now - at < MOVED_WITHIN]
+        seen = [*seen, now][-MOVED_TIMES:]
+        state[f"moved:{area}"] = {"seen": seen}
+        _save(state)
+    return len(seen) >= MOVED_TIMES
 
 
 def _announce(what: str, text: str, wait: bool) -> bool:

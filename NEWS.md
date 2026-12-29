@@ -4,6 +4,10 @@ What is new, in plain words, for the people who use UniNotifier. The bot shows t
 does not have yet when it tells its owner that a new version is ready (newest first; one entry is
 `## YYYY-MM-DD — Title`, then the text). The full list of changes is in [CHANGELOG.md](CHANGELOG.md).
 
+## 2026-12-29 — Fewer alerts when the university site is down
+
+- When the university's site does not answer, you are no longer told that UniNotifier "needs attention".
+
 ## 2026-12-29 — A new look on a computer
 
 - The sidebar is redesigned: it stays still, your screens are grouped, and your photo and Settings sit at the bottom.

@@ -22,6 +22,8 @@ All notable changes to this project are documented here. The format follows
 ### Fixed
 - A mark found in a line of a file is told as the mark, not as your number and name.
 - Folder and file names keep their `_` in Updates (`01_Lectures` was shown as `01Lectures`).
+- The university site not answering is no longer told as *needs attention*: it is logged and tried again, and a
+  page the site moves while it is read is told only when it keeps happening.
 - On a computer, Updates was squeezed into the right half of the window: it is one column in time order.
 - On a computer titles start at the same place on every screen: long screens no longer shift sideways, and the
   sidebar's screens have no Back link.
