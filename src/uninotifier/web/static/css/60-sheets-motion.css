@@ -4,7 +4,7 @@
   position: fixed; z-index: 31; left: 0; right: 0; bottom: 0; max-height: 88vh; overflow-y: auto;
   overscroll-behavior: contain;                       /* scrolling a sheet never scrolls the screen behind it */
   border-radius: 26px 26px 0 0; background: var(--surface); box-shadow: var(--shadow-lift);
-  padding: 10px 20px calc(env(safe-area-inset-bottom) + 24px); animation: up .28s cubic-bezier(.2, .8, .2, 1) both;
+  padding: 10px 20px calc(env(safe-area-inset-bottom) + 24px); animation: up .22s cubic-bezier(.2, .8, .2, 1) both;
 }
 .grabber { display: block; width: 40px; height: 5px; border-radius: 3px; background: var(--line-2); margin: 0 auto 12px; }
 .sheet-body { display: flex; flex-direction: column; gap: 12px; max-width: 520px; margin: 0 auto; }
@@ -21,7 +21,7 @@
 .text-btn.on { text-decoration: underline; }
 @media (min-width: 960px) {
   .sheet { left: 50%; right: auto; bottom: auto; top: 50%; width: 520px; border-radius: 24px; padding: 22px 24px 24px;
-    transform: translate(-50%, -50%); animation: pop .22s cubic-bezier(.2, .8, .2, 1) both; }
+    transform: translate(-50%, -50%); animation: pop .18s cubic-bezier(.2, .8, .2, 1) both; }
   .grabber { display: none; }
 }
 
@@ -41,18 +41,18 @@
 .toast {
   position: fixed; z-index: 40; left: 16px; right: 16px; margin: 0 auto; width: fit-content; bottom: calc(env(safe-area-inset-bottom) + 92px);
   max-width: 480px; padding: 12px 18px; border-radius: 16px; background: var(--ink); color: var(--bg);
-  font-size: 14px; font-weight: 500; box-shadow: var(--shadow-lift); animation: rise .3s cubic-bezier(.2, .8, .2, 1) both;
+  font-size: 14px; font-weight: 500; box-shadow: var(--shadow-lift); animation: rise .22s cubic-bezier(.2, .8, .2, 1) both;
 }
 @media (min-width: 960px) { .toast { bottom: 32px; } }
 
 /* ------------------------------------------------------------------ motion */
-.enter { animation: fade .18s ease-out both; }        /* a screen's first showing: all together, nothing travels */
+.enter { animation: fade .12s ease-out both; }        /* a screen's first showing: all together, nothing travels */
 /* a screen that opens fills its bars as it rises: marks, absences one cell after another */
-.enter .bar i { animation: grow-in .7s cubic-bezier(.2, .8, .2, 1) both; animation-delay: calc(var(--i, 0) * 35ms + .12s); transform-origin: left center; }
-.enter .cells i.used, .enter .cells i.over { animation: grow-in .4s cubic-bezier(.2, .8, .2, 1) both; transform-origin: left center; }
-.enter .cells i:nth-child(1) { animation-delay: .14s; } .enter .cells i:nth-child(2) { animation-delay: .2s; }
-.enter .cells i:nth-child(3) { animation-delay: .26s; } .enter .cells i:nth-child(4) { animation-delay: .32s; }
-.enter .cells i:nth-child(n+5) { animation-delay: .38s; }
+.enter .bar i { animation: grow-in .35s cubic-bezier(.2, .8, .2, 1) both; transform-origin: left center; }
+.enter .cells i.used, .enter .cells i.over { animation: grow-in .22s cubic-bezier(.2, .8, .2, 1) both; transform-origin: left center; }
+.enter .cells i:nth-child(2) { animation-delay: .03s; }
+.enter .cells i:nth-child(3) { animation-delay: .06s; } .enter .cells i:nth-child(4) { animation-delay: .09s; }
+.enter .cells i:nth-child(n+5) { animation-delay: .12s; }
 [dir="rtl"] .enter .bar i, [dir="rtl"] .enter .cells i { transform-origin: right center; }
 @keyframes rise { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
 .toast.leaving { animation: sink .2s ease both; pointer-events: none; }
@@ -60,7 +60,7 @@
 @keyframes fade { from { opacity: 0; } }
 @keyframes up { from { transform: translateY(100%); } }
 #sheet .scrim.leaving { animation: fade-out .2s ease both; pointer-events: none; }
-.sheet.leaving { animation: down .22s cubic-bezier(.4, 0, 1, 1) both; pointer-events: none; }
+.sheet.leaving { animation: down .16s cubic-bezier(.4, 0, 1, 1) both; pointer-events: none; }
 @keyframes fade-out { to { opacity: 0; } }
 @keyframes down { to { transform: translateY(100%); } }
 @media (min-width: 960px) {

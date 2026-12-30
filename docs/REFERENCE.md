@@ -1074,15 +1074,16 @@ Arabic (right to left), light or dark (or as the device is), in Readex Pro (SIL 
 every screen starts at one edge and height in a column in the middle of the window, so a title never jumps: its screens
 have no Back link and no switch that repeats it, and the scroll bar's room is always kept (`scrollbar-gutter`). From
 1280 px a page's cards flow into two columns, each card whole; a narrower window keeps one, and one list in time order
-(Updates), a form and an empty screen stay one column too (`.single`). Changing screens (`fadeThrough`), the old one
-fades out in a tenth of a second. On a phone the new one then fades in where it stands: nothing slides or rises, since
-anything that travels there reads as the whole app moving. Beside the sidebar it settles in two beats, its title and
-then the rest together (`easeIn`); a day, a filter or a tab of the same screen eases in the same way there (`turn`).
-Cards rising one by one read as the page loading again. The browser's View Transitions are never used: leaving a long
-screen through one crashed Safari's engine, and so every iPhone browser. With Reduce motion the screen is simply
-drawn. Delete asks in the app's own sheet (`sheetAsk`), never the browser's
-`confirm`. A change draws the new screen only once the old one has faded (`moveTo`,
-`navPending`), waits up to `ROUTE_WAIT` (300 ms) for the next screen's data so it goes straight
+(Updates), a form and an empty screen stay one column too (`.single`). Changing screens (`moveTo`, `arrive`), the new
+one is drawn at the tap and settles from faint, never from blank: nothing fades out first, which left an empty beat that
+read as slow. On a phone it only fades where it stands (0.12 s): nothing slides or rises, since anything that travels
+there reads as the whole app moving. Beside the sidebar its title and the rest also settle a few pixels, together
+(`easeIn`, 0.2 s); a day, a filter or a tab of the same screen eases in the same way there (`turn`). Cards rising one by
+one read as the page loading again. Every movement that answers a tap is over in about a third of a second. The
+browser's View Transitions are never used: leaving a long screen through one crashed Safari's engine, and so every
+iPhone browser. With Reduce motion the screen is simply drawn. Delete asks in the app's own sheet (`sheetAsk`), never
+the browser's
+`confirm`. A change of screen waits up to `ROUTE_WAIT` (300 ms) for data it does not have yet, so it goes straight
 to it, and opens it at its top. `render()` replaces a screen only when its shape or its data objects changed
 (`shapeOf`, `dataVersion`; `adopt` keeps an answer equal apart from its clock); the tab bar and an open sheet are
 likewise rebuilt only when they change. A switch or choice drawn again in a new state moves from its old look, and a
