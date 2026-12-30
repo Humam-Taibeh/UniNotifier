@@ -1119,9 +1119,9 @@ a first visit is drawn whole. `web_smoke` checks all of this with motion on. Eac
   whole note behind Read more. A week written in an update as a text table is drawn as one (`weekTable`, which also
   draws Register's week grids): three days or fewer fit the card (`.fit`, the names wrap); a longer week scrolls in `.week-wrap`, whose edge is shaded
   while more of it is beside it. A title is the message's first line without its icon or a closing colon
-  (`feed.split`). Pictures: `notifier._request` hands the picture a call sends (a photo,
-  a file, an album's first) to the feed when it keeps the words for the app (`_for_app`, `held`); a picture sent alone
-  joins the entry kept in the last `ATTACH_WINDOW` seconds. Kept in `data/feed_pictures/<entry id>.png|jpg`, only
+  (`feed.split`). Pictures: `notifier.send_message(words, picture)` keeps a message's
+  picture beside its words; a picture sent alone joins the entry kept in the last `ATTACH_WINDOW` seconds
+  (`feed.attach_picture`). Kept in `data/feed_pictures/<entry id>.png|jpg`, only
   when the bytes are a PNG or JPEG under `PICTURE_MAX`, pruned with their entries, served at
   `GET /api/picture/<entry id>` by the entry (never a path from the request) as the type the bytes say.
   A Moodle item the check saved also has **Open file** and, when the activity has Moodle's own toggle, **Mark as
