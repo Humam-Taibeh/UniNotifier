@@ -1738,8 +1738,7 @@ update (the update's whole wording, up to `NOTE_LIMIT`, 2000 characters), for:
   ignored);
 - or a day and time you pick, up to 400 days ahead.
 
-At the exact minute the bot keeps `Reminder` for the app and tells the phone (a reminder comes through quiet
-hours). A note that speaks of an exam, a midterm or a quiz (`reminders.is_exam`) is told three times: 24 hours
+At the exact minute the bot keeps `Reminder` for the app and tells the phone. A note that speaks of an exam, a midterm or a quiz (`reminders.is_exam`) is told three times: 24 hours
 before, an hour before and when it starts — each notice once, a notice whose time had already passed when it was
 set never, and after a time the bot was off only the latest one that is due. In the app a reminder is changed (its
 words or its time: a new time is a new delivery, the same time keeps its notices), snoozed an hour past its own time

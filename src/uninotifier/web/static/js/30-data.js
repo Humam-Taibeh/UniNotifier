@@ -8,7 +8,7 @@ const NOT_DRAWN = new Set(["sheet", "guestTimer"]);   // the open sheet is drawn
 const app = new Proxy({ tab: "today", arg: "", data: null, failed: {}, filter: "all", paired: null, error: false, loadedAt: 0,
               notice: "", busy: {}, changedAt: {}, seen: {}, prefetched: false, inbox: null, degree: null, settings: null,
               tasks: null, week: null, courses: null, grades: null, record: null, planHours: null,
-              weekDay: null, attendPick: null, recordPick: null, sheet: null, need: null, guest: null,
+              weekDay: null, attendPick: null, sheet: null, need: null, guest: null,
               guestTarget: null, guestTimer: null, guestTab: "overview", guestPlanHours: null,
               seenAt: 0, seenMarked: false, readIds: new Set() }, {   // seenAt: everything up to it is read (Mark all read);
   set(target, key, value) {                                          // readIds: updates read one by one since
@@ -382,7 +382,6 @@ async function recordDay(day, absent) {
       app.changedAt.week = Date.now();
       if (answer.body.days) app.week = answer.body;
       app.attendPick = null;
-      app.recordPick = null;
       await Promise.all([loadTab("courses"), refresh()]);
       notify(t("attendSaved"));
     } else if (answer.status !== 401) notify(answer.body.error || t("actionFailed"));
