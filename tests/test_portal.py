@@ -275,6 +275,10 @@ def test_a_plan_status_the_program_does_not_know_is_never_guessed():
     advice = registration.advise(plan)
     entry = next(e for e in advice["entries"] if e["course"]["code"] == "0900331")
     assert entry["state"] == "blocked", "never offered: the Register page lists open courses only"
+    military = [list(c) for c in REGISTRATION_PLAN]
+    military[0][4] = [("معادلة", *c[1:]) if c[1] == "0900103" else c for c in military[0][4]]
+    entry = next(e for e in registration.advise(degreeplan.parse(_plan_html(military)))["entries"] if e["course"]["code"] == "0900103")
+    assert entry["state"] == "blocked" and entry["reason"] == "", "its status blocks it, not a rule the portal skips"
 
 
 def test_registration_plan():
@@ -306,6 +310,13 @@ def test_registration_plan():
     open_ones = [e for e in advice["entries"] if e["state"] != "blocked"]
     assert registration._reachable(open_ones, {"متطلبات تخصص (اختيارية)": 3}) == 15, \
         "remedial 3 + retake 3 + two majors 6 + ONE elective 3"
+
+    # electives beyond what the category needs never make a term look like the last one
+    surplus = [["متطلبات تخصص (اجبارية)", 6, 0, 6, [("", "0900401", "مادة أولى", 3),
+                                                  ("", "0900402", "مادة ثانية", 3, "(0900401 مادة أولى)")]],
+               ["متطلبات تخصص (اختيارية)", 3, 0, 3, [("", f"090041{n}", f"اختيارية {n}", 3) for n in (1, 2, 3)]]]
+    extra = registration.advise(degreeplan.parse(_plan_html(surplus)))
+    assert extra["left"] == 9 and not extra["graduating"], "3 held back: one elective of three counts, not all of them"
 
     # the graduation term: everything left fits and nothing waits — military science opens
     last = [list(c) for c in REGISTRATION_PLAN]

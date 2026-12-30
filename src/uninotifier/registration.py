@@ -153,7 +153,7 @@ def advise(plan: dict, kind: str = REGULAR) -> dict:
         if _MILITARY.search(entry["course"]["name"]) and not graduating:
             entry["state"], entry["reason"] = "blocked", "military"
         if entry["course"]["status"] == "other":      # a status this program does not know: never offered
-            entry["state"] = "blocked"
+            entry["state"], entry["reason"] = "blocked", ""      # the status blocks it, not a rule
     entries.sort(key=lambda e: (_ORDER[e["kind"]], -unlocks.get(e["course"]["code"], 0), _level(e["course"]),
                                 e["course"]["code"]))
     return {"left": left, "graduating": graduating, "entries": entries}
