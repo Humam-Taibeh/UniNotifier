@@ -34,3 +34,7 @@ updates:
       default-days: 7
     commit-message:
       prefix: ci
+    groups:
+      # init and analyze must be the same release, or the scan fails
+      codeql-action:
+        patterns: ["github/codeql-action/*"]

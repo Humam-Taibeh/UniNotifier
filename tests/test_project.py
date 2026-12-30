@@ -583,6 +583,9 @@ def test_the_repository_is_ready_for_students():
     dependabot = (project / ".github" / "dependabot.yml").read_text(encoding="utf-8")
     assert "package-ecosystem: pip" in dependabot and "package-ecosystem: github-actions" in dependabot
     assert dependabot.count("interval: weekly") == 2
+    assert 'patterns: ["github/codeql-action/*"]' in dependabot, "CodeQL's two steps move together: apart, the scan fails"
+    steps = re.findall(r"github/codeql-action/\w+@(\w+)", (project / ".github" / "workflows" / "codeql.yml").read_text(encoding="utf-8"))
+    assert len(steps) == 2 and len(set(steps)) == 1, steps
     # a brand-new release waits a week before it is proposed (security updates are not held back)
     cooldowns = re.findall(r"^\s+cooldown:\s*\n\s+default-days: 7\s*$", dependabot, re.M)
     assert len(cooldowns) == 2, "each ecosystem needs a 7-day cooldown"
