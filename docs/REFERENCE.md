@@ -1507,6 +1507,7 @@ UniNotifier/
 │   ├── archive.py, grades.py                                           the archive and marks in files
 │   ├── lectures.py, lecturelinks.py, schedule.py, reminders.py, daily.py   time-based messages (daily.py: the once-only claims)
 │   ├── tasks.py              every open task, for the app's Tasks & Reminders
+│   ├── userdata.py           what you typed (reminders, the grade plan), written whole, with daily copies
 │   ├── checkin.py            automatic attendance check-in for the online lectures
 │   ├── classtable.py         your weekly timetable, read from the portal (which days are online)
 │   ├── setup.py              the first-time setup: four questions, Tailscale for the phone; .env written and proved
