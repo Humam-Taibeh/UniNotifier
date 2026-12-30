@@ -669,7 +669,11 @@ university's system (`regdriver.py` is the only place that does), so it is off u
   it retries (the page is opened from the start); a confirming step that fails stops the run at once (a wrong password
   must never be tried again). It refuses to act on a search that hit its limit. It ends when the plan equals the ideal
   one (and holds at least one course), at `until` (8 hours when absent), after 5 errors in a row, when you disarm it
-  or when `data/register_stop` exists. While it runs it holds the portal lock, so the bot's other portal looks wait.
+  or when `data/register_stop` exists. The portal or the network not answering is not one of those errors: it keeps
+  trying, tells you once when it has not read the page for 3 minutes (`BLIND_AFTER`), and once it reads it again.
+  A sign-in that does not finish is tried again only every 5 minutes (`SIGN_IN_GAP`), and after 12 in a row with no
+  maintenance notice it stops (`SIGN_IN_TRIES`): a password was sent each time.
+  While it runs it holds the portal lock, so the bot's other portal looks wait.
 - **What must hold** (`93-register-rules.js`; `prefs`: `never_days`, `free` [{day, from, to}], `max_gap` minutes, 0 = no breaks, `lab_from` / `lab_to` (a lab you come to starts and ends inside them: always firm,
   and only for a course that is only a lab, since the lab part of a lecture course is not a class you come to),
   `avoid_teachers`, `firm` of earliest, latest, max_days, avoid_days, max_gap, avoid_teachers): a firm rule removes a

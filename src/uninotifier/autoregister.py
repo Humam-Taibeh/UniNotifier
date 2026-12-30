@@ -31,10 +31,10 @@ import time
 from dataclasses import dataclass, field, replace
 from datetime import datetime
 
-from uninotifier import envcheck, failsafe, fileio, notifier, paths
+from uninotifier import envcheck, failsafe, fileio, httpctx, maintenance, notifier, paths
 from uninotifier import regplanner as rp
 from uninotifier import regsections as rs
-from uninotifier.regdriver import RegistrationRefused
+from uninotifier.regdriver import PortalSilent, RegistrationRefused
 
 log = logging.getLogger("uninotifier")
 
@@ -51,7 +51,10 @@ HISTORY_KEEP = 40
 APPROVAL_FILE = paths.DATA / "register_approved.json"     # {"signature": ...}: the schedule you said yes to
 POLL_GAP = 30                 # seconds between two looks while it waits for registration or for a closed section
 DEFAULT_HOURS = 8             # how long an armed goal keeps trying when it has no "until"
-MAX_ERRORS = 5                # in a row, then it stops and says so
+MAX_ERRORS = 5                # in a row, then it stops and says so (the portal not answering is not one)
+BLIND_AFTER = 180             # the page not read for this long: you are told, once, that the helper cannot see it
+SIGN_IN_GAP = 5 * 60          # after a sign-in that did not finish: a password was sent, so never in quick turns
+SIGN_IN_TRIES = 12            # that many in a row with no reason shown: it stops (a refusal worded another way)
 
 
 class GoalError(Exception):
@@ -587,12 +590,34 @@ def report(snapshot: Snapshot, done: str) -> str:
     return "\n".join(lines).strip()
 
 
+def _chain(exc: BaseException | None):
+    while exc is not None:
+        yield exc
+        exc = exc.__cause__
+
+
+def _outage(exc: BaseException) -> bool:
+    """The portal or the network did not answer, however far down the reason is."""
+    return any(isinstance(e, (maintenance.PortalUnavailable, PortalSilent)) or httpctx.unreachable(e) for e in _chain(exc))
+
+
 def run(driver, goal: rp.Goal, raw: dict, password: str, notify, sleep=time.sleep, now=time.time,
         still_armed=lambda: True) -> str:
     """Keep trying until it is done, the deadline passes, errors repeat, you switch it off or data/register_stop appears.
     Returns why it ended."""
     stop_at = deadline(raw, now())
     errors, told_open, last_text, changed, asked = 0, False, "", False, None
+    blind_since, told_blind, unfinished = None, False, 0
+
+    def blind(why: str) -> None:
+        nonlocal blind_since, told_blind
+        getattr(driver, "retry_failed", lambda: None)()       # what it could not show then is asked for again
+        blind_since = now() if blind_since is None else blind_since
+        if not told_blind and now() - blind_since >= BLIND_AFTER:
+            told_blind = True
+            notify(f"Auto-register: I cannot read the registration page ({why}). I keep trying until my time ends. "
+                   "To register by hand, switch me off first.")
+
     while True:
         if STOP_FILE.exists() or not still_armed():
             save_state(status="stopped by you")
@@ -613,12 +638,29 @@ def run(driver, goal: rp.Goal, raw: dict, password: str, notify, sleep=time.slee
                    "look at your schedule on the portal and check your portal password.")
             return "confirm failed"
         except Exception as e:                                # a refusal, a timeout, a page that changed: try again
-            errors += 1
             text = notifier.redact(str(e))[:300]
             log.warning("Registration helper: %s: %s", type(e).__name__, text)
             reset = getattr(driver, "reset", None)
             if reset:
                 reset()                                       # open the page from the start next time
+            if _outage(e):                                    # not a fault of the run: it uses up none of its tries
+                blind("the university site does not answer")
+                signing_in = next((x for x in _chain(e) if isinstance(x, maintenance.PortalUnavailable)), None)
+                if signing_in is None:
+                    sleep(POLL_GAP)
+                    continue
+                unfinished += not signing_in.phrase           # a maintenance notice says why: that one is waited out
+                if unfinished >= SIGN_IN_TRIES:
+                    save_state(status="stopped after errors")
+                    notify(f"Auto-register: I stopped: signing in did not finish {SIGN_IN_TRIES} times in a row. Sign "
+                           "in to the portal by hand, then start me again.")
+                    return "errors"
+                for _ in range(SIGN_IN_GAP // POLL_GAP):
+                    sleep(POLL_GAP)
+                    if STOP_FILE.exists() or not still_armed():
+                        break
+                continue
+            errors += 1
             if text != last_text:
                 notify(f"Auto-register: it did not work this time ({type(e).__name__}: {text}). "
                        "Nothing half-done was kept.")
@@ -631,6 +673,13 @@ def run(driver, goal: rp.Goal, raw: dict, password: str, notify, sleep=time.slee
             continue
         save_state(rp.describe(outcome.snapshot.plan.best) if outcome.kind == "registered" and outcome.snapshot and outcome.snapshot.plan.best else "",
                    status=outcome.kind, waiting=None)
+        unfinished = 0
+        if outcome.kind == "unavailable":
+            blind(outcome.text.removeprefix("unavailable: "))
+        else:
+            if told_blind:
+                notify("Auto-register: I can read the registration page again.")
+            blind_since, told_blind = None, False
         if outcome.kind in ("closed", "unavailable"):
             sleep(POLL_GAP)
             continue
