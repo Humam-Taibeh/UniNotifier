@@ -65,7 +65,7 @@ SCREENS = {"/api/today": "today", "/api/inbox": "inbox", "/api/degree": "degree"
            "/api/portal-code": "portal_code", "/api/signin": "microsoft_signin", "/api/register": "register_screen"}
 ACTIONS = ("/api/settings", "/api/check", "/api/reminders", "/api/absences", "/api/finals-check",
            "/api/attend-day", "/api/marks", "/api/gpa-plan", "/api/guest", "/api/portal-code", "/api/signin", "/api/done", "/api/update",
-           "/api/push/subscribe", "/api/push/unsubscribe", "/api/push/test", "/api/push/quiet",
+           "/api/push/subscribe", "/api/push/unsubscribe", "/api/push/test",
            "/api/register", "/api/record")   # POST: web/actions.py
 FILES = {"/api/registration.png": ("registration", "image/png"),     # the registration page as the last look saw it
          "/api/photo": ("photo", ""),                               # your photo (its type read from its bytes)
@@ -386,9 +386,6 @@ class Handler(BaseHTTPRequestHandler):
                 if path == "/api/push/unsubscribe":
                     push.unsubscribe(request.get("endpoint"))
                     return self._json(200, {"devices": push.devices()})
-                if path == "/api/push/quiet":
-                    problem = push.set_quiet(request.get("on"), request.get("from"), request.get("to"))
-                    return self._json(400, {"error": problem}) if problem else self._json(200, actions.state())
                 return self._json(200, {"sent": push.test()})
             if path == "/api/record":                   # Transcript & balance → Read from the portal
                 started, problem = actions.record_read()

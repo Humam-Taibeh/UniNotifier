@@ -40,7 +40,7 @@ def state() -> dict:
     """The Settings screen: every switch, whether a check is running, the paired devices."""
     from uninotifier.web import push
     try:
-        notifications = {"public_key": push.public_key(), "devices": push.devices(), "quiet": push.quiet(),
+        notifications = {"public_key": push.public_key(), "devices": push.devices(),
                          "sessions": push.sessions()}          # which signed-in devices get notifications
     except (OSError, ValueError):                      # an unreadable push key: Settings still work, without push
         notifications = None

@@ -102,7 +102,7 @@ def read_number(page) -> str | None:
 
 def _tell_app(title: str, body: str):
     """The phone's notification that the sign-in waits: pushed straight to the paired devices, encrypted for them,
-    through quiet hours, and never kept in the feed, so the number to type can travel in it without being written
+    and never kept in the feed, so the number to type can travel in it without being written
     down. A tap opens the app's sign-in sheet. Returns the sending thread (None when no device gets notifications)."""
     try:
         from uninotifier.web import push

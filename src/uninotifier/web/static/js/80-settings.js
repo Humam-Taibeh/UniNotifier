@@ -79,11 +79,6 @@ async function testPush() {
   }
 }
 
-function pushRows(s) {
-  /* This device's notifications, then quiet hours (for every device: shown whatever this one says). */
-  return deviceRows(s);
-}
-
 function blockedHere() {
   // in a computer's browser; an iPad says it is a Mac, and only its touch screen tells them apart
   const ua = navigator.userAgent;
@@ -124,7 +119,7 @@ function viewSettings(s) {
     enter(card({ class: "card status-card" },
       h("span", { class: "status-dot" + (s && s.checking ? " pulse" : ""), "aria-hidden": "true" }),
       h("div", { class: "grow" }, h("strong", { text: s && s.checking ? t("checking") : t("allRunning") }), h("span", { class: "muted small", text: t("statusSub") }))), 1),
-    group(t("pushTitle"), pushRows(s), 2),
+    group(t("pushTitle"), deviceRows(s), 2),
     help.length ? group(t("helpTitle"), help.map(switchRow), 3) : null,
     group(t("look"), [
       h("div", { class: "row" }, rowText(t("language")), segmented(t("language"), [["en", "English"], ["ar", "العربية"]], prefs.lang, (v) => { prefs.lang = v; savePrefs(); })),

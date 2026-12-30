@@ -11,9 +11,6 @@ Push notifications for the web app (Web Push): what the bot tells you reaches th
   what is sent   every entry of the feed (feed.py) — everything the bot tells you — sent by the bot's push thread
                  within a second or two, oldest first; the first look only remembers where the feed is (no flood of old messages).
                  A silent entry (a lecture whose check-in never opened) stays in Updates and is never pushed.
-  quiet hours    off until switched on (Settings; 23:00–07:00 by default). Inside them only a reminder, or a Microsoft
-                 sign-in that waits for you, is pushed; the rest waits and comes as ONE notification when they end (a
-                 single one as itself). Updates in the app always has everything.
 
 The private key never leaves data/, never reaches a log or a message. Requests have a timeout. Never raises out of loop().
 """
@@ -26,7 +23,6 @@ import os
 import re
 import threading
 import time
-from datetime import datetime, timedelta
 from urllib.parse import urlsplit
 
 import requests
@@ -50,7 +46,7 @@ MISSED_AGE = 24 * 3600             # ... but as one "you missed" notification, u
 KEEP_PUSHED = 400                  # ids of pushed entries remembered (each entry is pushed once)
 TTL = 24 * 3600                    # a push the phone does not take within a day is dropped by the service
 TICK = 1                           # seconds between looks at the feed (a look only reads two files' times)
-SLOW_TICK = 5                      # ... while no push service answers, or quiet hours hold something
+SLOW_TICK = 5                      # ... while no push service answers
 PER_TICK = 5                       # at most this many feed entries are pushed in one look (the rest the next)
 PAYLOAD_MAX = 3800                 # bytes of a notification's content: a push service takes 4096 once encrypted (the
                                    # content + 103), so the whole message goes, cut at a word only when it cannot
@@ -232,39 +228,7 @@ def forget_session(session: str) -> int:
     return len(gone)
 
 
-# ------------------------------------------------------------------ quiet hours
-
 URGENT = ("message", "grade", "reminder", "signin")     # pushed at once by the service (Urgency: high)
-QUIET_DEFAULT = {"on": False, "from": "23:00", "to": "07:00"}
-QUIET_BYPASS = ("reminder", "signin")   # a reminder you set for the night still comes on time (a sign-in is pushed straight, mfa._tell_app)
-_HHMM = re.compile(r"([01]\d|2[0-3]):([0-5]\d)")
-
-
-def quiet(state: dict | None = None) -> dict:
-    """Quiet hours as kept (off, 23:00–07:00 until changed): an unreadable value reads as the default."""
-    kept = (state if state is not None else _load()).get("quiet")
-    kept = kept if isinstance(kept, dict) else {}
-    out = dict(QUIET_DEFAULT)
-    if isinstance(kept.get("on"), bool):
-        out["on"] = kept["on"]
-    for key in ("from", "to"):
-        if isinstance(kept.get(key), str) and _HHMM.fullmatch(kept[key]):
-            out[key] = kept[key]
-    return out
-
-
-def set_quiet(on, start, end) -> str:
-    """Switch quiet hours and set them: "" when kept, else why not."""
-    if not isinstance(on, bool) or not all(isinstance(v, str) and _HHMM.fullmatch(v) for v in (start, end)):
-        return "Pick a start and an end, like 23:00 and 07:00."
-    if start == end:
-        return "Quiet hours need a start and an end that differ."
-    with _lock:
-        state = _load()
-        state["quiet"] = {"on": on, "from": start, "to": end}
-        _save(state)
-    _seen_files["retry"] = True                         # looked at again at once: what waited may go now
-    return ""
 
 _wake = threading.Event()
 
@@ -274,29 +238,10 @@ def wake() -> None:
     _wake.set()
 
 
-def _minutes(hhmm: str) -> int:
-    hours, minutes = hhmm.split(":")
-    return int(hours) * 60 + int(minutes)
-
-
-def last_window(q: dict, now: float) -> tuple[float, float, bool]:
-    """(start, end, inside): the quiet window now in, or the last one that ended (local time, across midnight)."""
-    moment = datetime.fromtimestamp(now)
-    midnight = moment.replace(hour=0, minute=0, second=0, microsecond=0)
-    start_m, end_m = _minutes(q["from"]), _minutes(q["to"])
-    length = (end_m - start_m) % (24 * 60)
-    for back in (0, 1, 2):                              # the newest window that has started
-        start = midnight - timedelta(days=back) + timedelta(minutes=start_m)
-        if start <= moment:
-            end = start + timedelta(minutes=length)
-            return start.timestamp(), end.timestamp(), moment < end
-    return 0.0, 0.0, False
-
-
-def summary(entries: list[dict], title: str = "{n} updates while it was quiet") -> bytes:
-    """One notification for what waited through quiet hours (or was missed while the bot was off)."""
+def summary(entries: list[dict], title: str = "{n} updates you missed") -> bytes:
+    """One notification for what was missed while the bot was off."""
     titles = [str(e.get("title") or "") for e in entries if e.get("title")]
-    return _fitted(title.format(n=len(entries)), " · ".join(titles[:3]), "quiet")
+    return _fitted(title.format(n=len(entries)), " · ".join(titles[:3]), "missed")
 
 
 # ------------------------------------------------------------------ sending
@@ -448,41 +393,20 @@ def tick(now: float | None = None) -> int:
     pushed = set(state.get("pushed") or [])
     since = float(state["since"])
     kept = [e for e in feed.recent(feed.KEEP) if not e.get("silent")]   # a silent one is never pushed
-    q = quiet(state)
-    start, end, inside = last_window(q, now) if q["on"] else (0.0, 0.0, False)
     _seen_files["retry"] = False
     floor = max(since, now - MAX_AGE)
-    if q["on"] and not inside and now - end < MAX_AGE:  # quiet hours just ended: what waited comes now, as one
-        held = [e for e in kept if e.get("id") not in pushed and e.get("kind") not in QUIET_BYPASS
-                and max(since, start) <= feed._when(e) < end]
-        if len(held) > 1:
-            took, unreachable = send_all(summary(held))
-            _record(f"{len(held)} updates while it was quiet", took, unreachable)
-            if not took and unreachable:
-                _seen_files["retry"] = _seen_files["slow"] = True
-                return 0
-            _remember([e.get("id") for e in held])
-            return len(held)
-        floor = max(since, min(floor, start))           # a single one that waited goes as itself
-    if not inside:                                      # the bot was off a while: what it never pushed comes now, as one
-        missed = [e for e in kept if e.get("id") not in pushed
-                  and max(since, now - MISSED_AGE) <= feed._when(e) < floor]
-        if missed:
-            took, unreachable = send_all(summary(missed, "{n} updates you missed") if len(missed) > 1
-                                         else message(missed[0]))
-            _record(f"{len(missed)} update(s) you missed", took, unreachable)
-            if not took and unreachable:
-                _seen_files["retry"] = _seen_files["slow"] = True
-                return 0
-            _remember([e.get("id") for e in missed])
-            return len(missed)
+    missed = [e for e in kept if e.get("id") not in pushed          # the bot was off a while: what it never pushed
+              and max(since, now - MISSED_AGE) <= feed._when(e) < floor]        # comes now, as one
+    if missed:
+        took, unreachable = send_all(summary(missed) if len(missed) > 1 else message(missed[0]))
+        _record(f"{len(missed)} update(s) you missed", took, unreachable)
+        if not took and unreachable:
+            _seen_files["retry"] = _seen_files["slow"] = True
+            return 0
+        _remember([e.get("id") for e in missed])
+        return len(missed)
     fresh = sorted((e for e in kept if e.get("id") not in pushed and feed._when(e) >= floor),
                    key=feed._when)
-    if inside:                                          # quiet: only a reminder goes now, the rest waits
-        fresh = [e for e in fresh if e.get("kind") in QUIET_BYPASS]
-        if any(e.get("id") not in pushed and e.get("kind") not in QUIET_BYPASS and feed._when(e) >= max(since, start)
-               for e in kept):
-            _seen_files["retry"] = _seen_files["slow"] = True   # looked at again until the window ends (sent as one)
     fresh = fresh[:PER_TICK]
     done = 0
     for entry in fresh:
@@ -513,7 +437,7 @@ def loop() -> None:
         except Exception as e:
             log.exception("Push notifications failed")
             failsafe.bug("bot:push", "Phone notifications are failing", e, "Updates in the app still has every message.")
-        _wake.wait(SLOW_TICK if _seen_files.pop("slow", False) else TICK)   # offline, or quiet: no need to hurry
+        _wake.wait(SLOW_TICK if _seen_files.pop("slow", False) else TICK)   # offline: no need to hurry
         _wake.clear()
 
 

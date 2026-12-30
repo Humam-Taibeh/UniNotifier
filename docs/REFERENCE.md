@@ -33,7 +33,7 @@ second factor, so after the PC was off a while it can open straight at the secon
 
 When the saved session expires and Microsoft asks for verification, `monitor.py` asks you in the app
 (`mfa.py`) instead of failing. The moment it waits, it pushes a notification straight to the paired devices
-(`mfa._tell_app`: urgent, through quiet hours, never kept in the feed), with the number to type when Authenticator
+(`mfa._tell_app`: urgent, never kept in the feed), with the number to type when Authenticator
 shows one, so the number shows on the lock screen: the push is encrypted for each device and the number is never
 written down.
 
@@ -1315,15 +1315,11 @@ transcript sync and the app), `attendance.json` under `attendance.lock`.
   service refused it) is a warning and is told once through `failsafe` (`bot:push-nobody`), and the next that
   arrives says it is fixed. The key is
   `data/web_push_key.pem`, made once; the devices `data/web_push.json`. It uses the `cryptography` package
-  (PyCA). A tap opens the app on Updates. **Quiet hours** (`POST /api/push/quiet`, kept in `web_push.json`;
-  off, and the app shows no switch for them): when set, inside them only a reminder or a Microsoft sign-in is pushed; everything else waits
-  and comes as one notification ("N updates while it was quiet") when they end — a single one as itself; the window
-  may cross midnight. **Missed while the bot was off**: the scheduled
+  (PyCA). A tap opens the app on Updates. **Missed while the bot was off**: the scheduled
   check keeps sending (and writing the feed) while the bot, which pushes, is stopped; when the bot is back, what it
   never pushed comes too — an entry up to `MAX_AGE` (an hour) old by itself, older ones up to `MISSED_AGE` (a day)
   together as one notification ("N updates you missed", a single one as itself). Older than that: Updates only.
-  While no push service answers, or quiet hours hold something, the push thread looks every five seconds
-  instead of every second.
+  While no push service answers, the push thread looks every five seconds instead of every second.
 - **The Updates feed** (`feed.py`, `data/web_feed.json`): every notification the scheduled check delivered
   (`monitor/notify.deliver`, and its own messages through `alerts.send`: deadline reminders, closed
   assignments, a new course, health alerts), every Moodle message or notification the Inbox Watch forwarded, your

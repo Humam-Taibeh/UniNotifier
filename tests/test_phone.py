@@ -1,4 +1,4 @@
-"""The phone: Web Push (encrypted, signed, only to push services), quiet hours, subscribing through the server, your
+"""The phone: Web Push (encrypted, signed, only to push services), subscribing through the server, your
 devices (named, signed out with their notifications), and everything the bot tells reaching the phone."""
 
 import json
@@ -151,10 +151,9 @@ def test_phone_notifications_are_encrypted_signed_and_sent_only_to_push_services
 
 
 
-def test_quiet_hours_hold_the_phone_notifications():
-    """Quiet hours (off until switched on): inside them only a reminder is pushed; the rest waits and comes as ONE
-    notification when they end (a single one as itself, even after an hour); the window crosses midnight; bad times
-    are refused; the setting is changed only through a paired device."""
+def test_a_quiet_hours_setting_left_from_before_holds_nothing_back():
+    """Quiet hours had their screen removed, so a setting left in web_push.json could not be switched off: every
+    notification goes at once, at any hour, and there is no address that sets it."""
     import requests
     from cryptography.hazmat.primitives.asymmetric import ec
     from uninotifier.web import push
@@ -167,55 +166,21 @@ def test_quiet_hours_hold_the_phone_notifications():
         auth, keep_auth = _isolated_auth(tmp)
         srv = None
         try:
-            assert push.quiet() == {"on": False, "from": "23:00", "to": "07:00"}, "off until you switch it on"
-            for bad in ((True, "23:00", "23:00"), (True, "24:00", "07:00"), (True, "7:00", "07:00"), ("yes", "23:00", "07:00"),
-                        (True, None, "07:00"), (True, "23:00", "07:60")):
-                assert push.set_quiet(*bad), bad
-            assert push.set_quiet(True, "23:00", "07:00") == "" and push.quiet()["on"] is True
-
             at = lambda day, hhmm: datetime(2026, 12, day, *map(int, hhmm.split(":"))).timestamp()
-            q = push.quiet()
-            assert push.last_window(q, at(1, "23:30")) == (at(1, "23:00"), at(2, "07:00"), True)
-            assert push.last_window(q, at(2, "06:59")) == (at(1, "23:00"), at(2, "07:00"), True), "across midnight"
-            assert push.last_window(q, at(2, "08:00")) == (at(1, "23:00"), at(2, "07:00"), False)
-            assert push.last_window(q, at(2, "22:00"))[2] is False
-            assert push.last_window({"on": True, "from": "13:00", "to": "15:00"}, at(2, "14:00")) == (at(2, "13:00"), at(2, "15:00"), True)
-
             phone = ec.generate_private_key(ec.SECP256R1())
             keys = {"p256dh": push.b64(push.raw_public(phone)), "auth": push.b64(os.urandom(16))}
             assert push.subscribe("https://web.push.apple.com/q", keys, now=at(1, "22:00")) == ""
+            kept = json.loads(push.STATE_FILE.read_text(encoding="utf-8"))
+            push.STATE_FILE.write_text(json.dumps({**kept, "quiet": {"on": True, "from": "23:00", "to": "07:00"}}),
+                                       encoding="utf-8")
             push._seen_files.clear()
-            feed_mod.add("moodle", "New file", now=at(1, "23:10"))
-            feed_mod.add("message", "A doctor's message", "Hello", now=at(2, "01:00"))
-            feed_mod.add("reminder", "Your reminder", now=at(2, "02:00"))
-            assert push.tick(now=at(2, "02:00") + 30) == 1 and len(sent) == 1, "inside: only the reminder"
-            assert push.tick(now=at(2, "03:00")) == 0 and push._seen_files["retry"], "the rest waits, looked at again"
-            sent.clear()
-            assert push.tick(now=at(2, "07:00") + 10) == 2 and len(sent) == 1, "the end: what waited comes as one"
-            assert push.tick(now=at(2, "07:01")) == 0 and len(sent) == 1, "once"
-            summary = json.loads(push.summary([{"title": "A"}, {"title": "B"}]))
-            assert summary["title"] == "2 updates while it was quiet" and summary["body"] == "A · B" and summary["url"] == "/#updates"
+            feed_mod.add("moodle", "New file", now=at(2, "01:00"))
+            assert push.tick(now=at(2, "01:00") + 5) == 1 and len(sent) == 1, "in the night too"
 
-            sent.clear()
-            feed_mod.add("moodle", "Alone in the night", now=at(2, "23:30"))
-            assert push.tick(now=at(3, "06:00")) == 0
-            assert push.tick(now=at(3, "07:05")) == 1 and len(sent) == 1, "a single one that waited goes as itself"
-
-            sent.clear()
-            assert push.set_quiet(False, "23:00", "07:00") == ""
-            feed_mod.add("moodle", "Off again", now=at(4, "01:00"))
-            assert push.tick(now=at(4, "01:00") + 5) == 1, "quiet hours off: at any hour"
-
-            # only through a paired device, as JSON from the app's own origin; Settings shows them
             srv = _Server()
-            body = json.dumps({"on": True, "from": "22:30", "to": "06:30"}).encode()
-            assert srv.ask("POST", "/api/push/quiet", headers={**srv.origin, "Content-Type": "application/json"}, body=body)[0] == 401
             jar = {"Cookie": srv.pair(auth.new_pairing())[1]["set-cookie"].split(";")[0]}
-            status, _, answer = srv.ask("POST", "/api/push/quiet", headers={**jar, **srv.origin, "Content-Type": "application/json"}, body=body)
-            assert status == 200 and json.loads(answer)["push"]["quiet"] == {"on": True, "from": "22:30", "to": "06:30"}
-            status, _, answer = srv.ask("POST", "/api/push/quiet", headers={**jar, **srv.origin, "Content-Type": "application/json"},
-                                        body=b'{"on": true, "from": "x", "to": "06:30"}')
-            assert status == 400 and json.loads(answer)["error"] and push.quiet()["from"] == "22:30"
+            headers = {**jar, **srv.origin, "Content-Type": "application/json"}
+            assert srv.ask("POST", "/api/push/quiet", headers=headers, body=b"{}")[0] == 404
         finally:
             if srv:
                 srv.close()
@@ -364,8 +329,7 @@ def test_what_the_bot_tells_reaches_the_phone():
     question, a check-in, an alert that something broke and a Microsoft sign-in that waits
     all go to the app's feed (so to the phone) once they were kept — never one that was not; a silent one is kept
     but marked so (never pushed); an alert about the feed itself is not fed back into it (no loop). A Microsoft sign-in is pushed straight to the
-    phone with its number, and neither it nor the number is written down. A sign-in and a reminder come through quiet
-    hours."""
+    phone with its number, and neither it nor the number is written down."""
     from datetime import date
     from uninotifier import attendance, checkin, failsafe, feed, mfa, notifier, reminders
     from uninotifier.bot import attendance_flow, exams_flow, finals_flow
@@ -473,7 +437,7 @@ def test_what_the_bot_tells_reaches_the_phone():
             assert len(feed.recent(100)) == before, "never kept in the feed"
             assert request["expects"] == "choice" and request["number"] is True
             assert "47" not in [str(v) for v in request.values()] and "4️⃣" not in json.dumps(request, ensure_ascii=False)
-            assert {"reminder", "signin"} <= set(push.QUIET_BYPASS) and {"reminder", "signin", "grade"} <= set(push.URGENT)
+            assert {"reminder", "signin", "grade"} <= set(push.URGENT), "these are pushed at once"
         finally:
             feed.FEED_FILE = keep["feed"]
             reminders.STATE_FILE, reminders.CLAIM_DIR = keep["r"]
