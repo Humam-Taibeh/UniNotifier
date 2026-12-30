@@ -11,7 +11,6 @@ The sections come from your last look at the real page when there was one (`cata
 their times are invented and the answer says so.
 """
 
-import json
 import logging
 import tempfile
 import threading
@@ -302,7 +301,3 @@ def _week(rows: list, offers: list) -> list:
         return []
     days, first, last, gap, violations, span = rp._measure(picks, rp.Goal())
     return rp.grid(rp.Schedule(tuple(picks), sum(p.hours for p in picks), (), violations, days, first, last, gap))
-
-
-def to_json(result: dict) -> str:
-    return json.dumps(result, ensure_ascii=False)
