@@ -97,30 +97,6 @@ def test_archive_layout():
             archive.ARCHIVE_ROOT, archive._ARCHIVE_ROOT_RESOLVED = root
 
 
-def test_migration_helpers():
-    from uninotifier.tools import migrate_archive as m
-
-    assert m.FAVICON_NAME.match("favicon.ico") and m.FAVICON_NAME.match("favicon (13).ico")
-    assert not m.FAVICON_NAME.match("favicon-lecture.ico") and not m.FAVICON_NAME.match("slides.pdf")
-    with tempfile.TemporaryDirectory() as tmp:
-        tmp = Path(tmp)
-        (tmp / "a.pdf").write_bytes(b"1")
-        assert m.free_path(tmp / "b.pdf") == tmp / "b.pdf" and m.free_path(tmp / "a.pdf") == tmp / "a (1).pdf"
-        # favicon detection: only identical image copies of recorded resources count
-        icon = b"\x89PNG\r\n\x1a\nrest"
-        for n in ("favicon.ico", "favicon (1).ico"):
-            (tmp / n).write_bytes(icon)
-        state = {"files": {"1-1": {"path": str(tmp / "favicon.ico")}, "1-2": {"path": str(tmp / "favicon (1).ico")},
-                           "1-3": {"path": str(tmp / "a.pdf")}},
-                 "content": {"1-1": {"type": "resource"}, "1-2": {"type": "resource"}, "1-3": {"type": "resource"}}}
-        assert sorted(m.find_favicon_junk(state)) == ["1-1", "1-2"]
-        (tmp / "favicon (1).ico").write_bytes(icon + b"different")
-        assert m.find_favicon_junk(state) == {}, "copies that differ are not touched"
-        (tmp / "favicon (1).ico").write_bytes(icon)
-        state["content"]["1-2"]["type"] = "assign"
-        assert sorted(m.find_favicon_junk(state)) == ["1-1"], "only downloaded resources are considered"
-
-
 def test_downloader_dedup_and_routing():
     class Resp:
         def __init__(self, body, url="https://x/pluginfile.php/1/mod_resource/content/1/Lecture.pdf", ctype="application/pdf"):
@@ -212,6 +188,8 @@ def test_tidy_archive():
             assert dupes == {"Notes.pdf": ["Notes (1).pdf", "Notes (2).pdf"]}, dupes
             # the keeper is the clean name even when a numbered copy is older
             os.utime(lectures / "Notes.pdf", (2e9, 2e9))
+            assert t.free_path(lectures / "New.pdf") == lectures / "New.pdf", "nothing there: the name as it is"
+            assert t.free_path(lectures / "Notes.pdf") == lectures / "Notes (3).pdf", "never over a file"
             assert [k.name for k, _ in t.find_duplicates(root) if k.parent == lectures] == ["Notes.pdf"]
 
             course = "20261-Big Data-AllSec-3-"

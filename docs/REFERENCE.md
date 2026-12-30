@@ -162,10 +162,6 @@ Arabic أسئلة / تمارين too) go to `02_Assignments`; `01_Lectures`
 is for lecture notes, chapter slides and course material. Exam words (midterm, final,
 quiz…) still send a file to `03_Exams`.
 
-`python -m uninotifier.tools.migrate_archive` moved an existing archive to this layout (dry run by
-default, `--apply` to do it; it only renames or moves inside the semester
-folder, never overwrites, and takes the monitor's run lock).
-
 New files (resources; folders are extracted from their zip) are downloaded
 with the existing session, filed by type/name keywords, and recorded
 (id + size) in `saved_items.json` so they're never downloaded twice. A saved
@@ -1531,8 +1527,8 @@ UniNotifier/
 │   ├── coursenames.py                                     a course known by its Moodle id when Moodle renames it
 │   ├── envcheck.py, doctor.py                             the settings checked before a run; the setup check
 │   ├── zuj_auth.py, mfa.py, notifier.py, paths.py                      sign-in, keeping messages for the app, where files live
-│   └── tools/                finish · login_refresh · record_pages · readme_shots · register · resend_post ·
-│                             migrate_archive · tidy_archive · web_smoke · driver_smoke   (python -m uninotifier.tools.<name>)
+│   └── tools/                finish · login_refresh · record_pages · readme_shots · register ·
+│                             tidy_archive · web_smoke · driver_smoke   (python -m uninotifier.tools.<name>)
 ├── install.bat               the double-click installer (runs scripts/install.ps1)
 ├── UniNotifier.bat           the everyday menu, what the desktop icon opens (runs scripts/menu.ps1)
 ├── backup_usb.bat            double-click: copies the whole project to a USB drive (runs scripts/backup_usb.ps1)
