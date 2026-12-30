@@ -124,7 +124,6 @@ a.row:active, button.row-btn:active, .course-row:active, .rb-course-head:active:
 .facts dd { margin: 0; font-size: 14px; font-weight: 500; overflow-wrap: anywhere; }
 .btn.danger-btn.sure { background: var(--danger); border-color: var(--danger); color: var(--surface); }
 .chev { color: var(--muted); display: inline-flex; }
-.tick { width: 22px; height: 22px; border-radius: 7px; background: var(--accent); color: var(--accent-ink); display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; }
 .bullet { width: 8px; height: 8px; border-radius: 50%; background: var(--line-2); flex-shrink: 0; }
 .bullet.now { background: var(--accent); }
 .bullet.next { background: none; box-shadow: inset 0 0 0 2px var(--info); }     /* registered, not begun */
@@ -139,7 +138,6 @@ a.row:active, button.row-btn:active, .course-row:active, .rb-course-head:active:
 @media (hover: hover) and (pointer: fine) { .btn:hover { filter: brightness(0.97); } [data-theme="dark"] .btn:hover { filter: brightness(1.12); } }
 .btn.primary { background: var(--accent); color: var(--accent-ink); }
 .btn.soft { background: var(--accent-soft); }
-.btn.dashed { background: transparent; border: 1px dashed var(--line-2); font-weight: 500; }
 .btn.inline { flex: none; align-self: center; }
 .btn.danger-btn { background: transparent; border: 1px solid var(--line-2); color: var(--danger); }
 .btn[disabled] { opacity: .55; cursor: progress; }

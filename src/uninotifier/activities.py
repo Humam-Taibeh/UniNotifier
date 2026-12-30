@@ -132,11 +132,6 @@ def next_session(sessions: list[dict], now: datetime | None = None) -> dict | No
     return min(upcoming, key=lambda s: s["start"]) if upcoming else None
 
 
-def open_session(sessions: list[dict]) -> dict | None:
-    """The session that can be self-marked right now (it has a submit link)."""
-    return next((s for s in sessions if s["submit_url"]), None)
-
-
 # --------------------------------------------------------- self check-in
 
 @dataclass

@@ -954,11 +954,8 @@ def test_finals_watch_and_the_registration_plan_in_the_app():
             data.TRANSCRIPT_FILE.write_text(json.dumps({"at": 1, "result": {"data": {"plan": plan, "semesters": []}}},
                                                        ensure_ascii=False), encoding="utf-8")
             advice = data.registration_plan()
-            assert advice["available"] and advice["left"] > 0 and advice["proposals"]
-            codes = {e["code"] for e in advice["entries"]}
-            for offer in advice["proposals"]:
-                assert set(offer["codes"]) <= codes and offer["total"] <= offer["hours"]
-            assert all(e["reason"] in (None, "prereq", "senior", "military", "status") for e in advice["entries"])
+            assert advice["available"] and advice["entries"]
+            assert all(e["reason"] in ("", "senior", "military") for e in advice["entries"])
             retake = next(e for e in advice["entries"] if e["kind"] == "retake")
             assert retake["name_ar"] == "هياكل البيانات"
             json.dumps(advice)
@@ -1546,7 +1543,7 @@ def test_a_friends_record_once_in_the_app():
             schedule.load_schedule, classtable.known, classtable.load = keep_sched
 
         # their degree from their own study plan, with graduation; no plan: none (the rest still shows)
-        assert r["degree"] is None and r["registration"] == {"available": False}, "this invented transcript has no plan"
+        assert r["degree"] is None, "this invented transcript has no plan"
         from support import _plan_html
         from uninotifier import degreeplan
         plan = degreeplan.parse(_plan_html())

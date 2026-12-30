@@ -32,7 +32,7 @@ where = ["src"]
 "uninotifier.web" = ["static/*", "static/fonts/*"]      # the web app's own files (HTML, CSS, JavaScript, icons, font)
 
 # Coverage of the bot's own logic (lines and branches together): python -m coverage run tests/test_architecture.py,
-# then python -m coverage report. tools/ (helpers run by hand: a benchmark, a migration, the screenshot maker) are
+# then python -m coverage report. tools/ (helpers run by hand: the browser checks, the screenshot maker) are
 # left out. CI fails below fail_under (to one decimal); raise it as tests are added, never lower it.
 [tool.coverage.run]
 branch = true

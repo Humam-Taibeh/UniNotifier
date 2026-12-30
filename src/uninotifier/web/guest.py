@@ -258,12 +258,11 @@ def _view(results: dict) -> tuple[dict | None, list]:
             "passed_hours": figures.get("passed_hours"), "record_hours": figures.get("record_hours"),
             "status": portal_pages.english_status(raw_status) if raw_status else None, "status_ar": raw_status,
             "major": major, "terms": data.terms_of(semesters, names, overlay), "owed": owed,
-            "pass_mark": gpa.PASS_MARK, "together": None, "degree": None, "registration": None, "register": None, "fees": fees,
+            "pass_mark": gpa.PASS_MARK, "together": None, "degree": None, "register": None, "fees": fees,
             "next_registered": _next_registered(record.data or {}, names)}
     plan, ahead = portal_pages.plan_of(record.data or {})
     parts = {"together": lambda: _together(results.get("home"), names),     # each on its own: one that fails
              "degree": lambda: _degree(plan, semesters, names, ahead),             # leaves the rest of the record
-             "registration": lambda: data.registration_of(plan, semesters, names),
              "register": lambda: (results.get("extra").data if results.get("extra") is not None else None)}
     for key, build in parts.items():
         try:

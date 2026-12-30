@@ -230,30 +230,6 @@ function regTimeChips(p, key, none) {
   return h("div", { class: "chips reg-times" }, chips, other);
 }
 
-function regRules(g, d) {
-  /* The choices in plain sentences. */
-  const days = REG_DAYS[prefs.lang] || REG_DAYS.en;
-  const p = g.prefs, list = (xs) => xs.map((x) => days[x] || x).join(", ");
-  const known = new Map(((d && d.courses) || []).map((c) => [c.code, regName(c.code, inLang(c.name, c.name_ar || c.name))]));
-  const rules = [g.pick_for_me ? t("regRuleAuto", { n: g.hours[1] })
-    : t("regRuleMine", { n: g.hours[1], x: g.wants.map((w) => (w.must ? "★ " : "") + (known.get(w.code) || w.name || w.code)).join(", ") }),
-    g.ask_first ? t("regRuleAsk") : t("regRuleGo")];
-  if (p.lab_from) rules.push(t("regRuleLabFrom", { x: p.lab_from }));
-  if (p.lab_to) rules.push(t("regRuleLabTo", { x: p.lab_to }));
-  const wishes = [];
-  if (p.prefer_days.length) wishes.push(t("regRulePrefer", { x: list(p.prefer_days) }));
-  if (p.avoid_days.length) wishes.push(t("regRuleAvoid", { x: list(p.avoid_days) }));
-  if (p.max_days) wishes.push(t("regRuleMax", { n: p.max_days }));
-  if (p.style) wishes.push(t(p.style === "few" ? "regRuleFew" : "regRuleLight"));
-  if (p.earliest) wishes.push(t("regRuleFirst", { x: p.earliest }));
-  if (p.latest) wishes.push(t("regRuleLast", { x: p.latest }));
-  const ul = (xs) => h("ul", { class: "reg-rules" }, xs.map((x) => h("li", { dir: "auto", text: x })));
-  return h("div", { class: "reg-groups" },
-    h("div", { class: "reg-group" }, h("span", { class: "reg-tag firm", text: t("regTagRules") }), ul(rules)),
-    h("div", { class: "reg-group" }, h("span", { class: "reg-name" }, h("span", { class: "reg-tag", text: t("regTagWishes") }), infoButton("regWishes")),
-      wishes.length ? ul(wishes) : h("p", { class: "muted small", text: t("regNoWishes") })));
-}
-
 const SEC_DAY = { "ح": 0, "ن": 1, "ث": 2, "ر": 3, "خ": 4, "س": 6 };                    // the portal's day letters, Sunday = 0
 
 function secTime(text) {

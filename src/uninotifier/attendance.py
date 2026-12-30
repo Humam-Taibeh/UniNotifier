@@ -196,23 +196,6 @@ def record_day(day: date, absent: list[str], sched: dict | None = None) -> list[
     return added
 
 
-@_locked
-def remove_one(course: str) -> bool:
-    """Take back the latest absence of a course (a mistaken answer)."""
-    data = load()
-    days = data["absences"].get(course) or []
-    if not days:
-        return False
-    gone = days.pop()
-    if days:
-        data["absences"][course] = days
-    else:
-        data["absences"].pop(course, None)
-    data["answered"].pop(gone, None)
-    save(data)
-    return True
-
-
 def due(now: datetime | None = None, sched: dict | None = None) -> date | None:
     """Today's date when the question about today is to be asked right now, else None."""
     now = now or datetime.now()

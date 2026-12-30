@@ -60,12 +60,12 @@ CSP = ("default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' 
        "object-src 'none'")
 SCREENS = {"/api/today": "today", "/api/inbox": "inbox", "/api/degree": "degree",       # the path -> data.<function>
            "/api/settings": "settings", "/api/tasks": "tasks_screen", "/api/week": "week",
-           "/api/plan": "registration_plan", "/api/finals": "finals_screen", "/api/courses": "courses_screen",
+           "/api/finals": "finals_screen", "/api/courses": "courses_screen",
            "/api/grades": "grades_screen", "/api/record": "record", "/api/guest": "guest",
            "/api/portal-code": "portal_code", "/api/signin": "microsoft_signin", "/api/register": "register_screen"}
 ACTIONS = ("/api/settings", "/api/check", "/api/reminders", "/api/absences", "/api/finals-check",
            "/api/attend-day", "/api/marks", "/api/gpa-plan", "/api/guest", "/api/portal-code", "/api/signin", "/api/done", "/api/update",
-           "/api/push/subscribe", "/api/push/unsubscribe", "/api/push/test", "/api/push/quiet",
+           "/api/push/subscribe", "/api/push/unsubscribe", "/api/push/test",
            "/api/register", "/api/record")   # POST: web/actions.py
 FILES = {"/api/registration.png": ("registration", "image/png"),     # the registration page as the last look saw it
          "/api/photo": ("photo", ""),                               # your photo (its type read from its bytes)
@@ -386,9 +386,6 @@ class Handler(BaseHTTPRequestHandler):
                 if path == "/api/push/unsubscribe":
                     push.unsubscribe(request.get("endpoint"))
                     return self._json(200, {"devices": push.devices()})
-                if path == "/api/push/quiet":
-                    problem = push.set_quiet(request.get("on"), request.get("from"), request.get("to"))
-                    return self._json(400, {"error": problem}) if problem else self._json(200, actions.state())
                 return self._json(200, {"sent": push.test()})
             if path == "/api/record":                   # Transcript & balance → Read from the portal
                 started, problem = actions.record_read()

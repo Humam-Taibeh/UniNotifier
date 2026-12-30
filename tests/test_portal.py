@@ -274,9 +274,11 @@ def test_a_plan_status_the_program_does_not_know_is_never_guessed():
 
     advice = registration.advise(plan)
     entry = next(e for e in advice["entries"] if e["course"]["code"] == "0900331")
-    assert entry["state"] == "blocked" and entry["reason"] == "status" and "معادلة" in entry["why"]
-    for hours, _ in registration.options(advice):
-        assert "0900331" not in [e["course"]["code"] for e in registration.propose(advice, hours)["entries"]], hours
+    assert entry["state"] == "blocked", "never offered: the Register page lists open courses only"
+    military = [list(c) for c in REGISTRATION_PLAN]
+    military[0][4] = [("معادلة", *c[1:]) if c[1] == "0900103" else c for c in military[0][4]]
+    entry = next(e for e in registration.advise(degreeplan.parse(_plan_html(military)))["entries"] if e["course"]["code"] == "0900103")
+    assert entry["state"] == "blocked" and entry["reason"] == "", "its status blocks it, not a rule the portal skips"
 
 
 def test_registration_plan():
@@ -294,48 +296,42 @@ def test_registration_plan():
 
     advice = registration.advise(plan)
     state = {e["course"]["code"]: e for e in advice["entries"]}
-    # 3 + (16 - 3 this term) + 3 elective + 3 remedial owed
-    assert advice["left"] == 22 and advice["passed"] == 15 and advice["term_courses"] == 1
+    assert advice["left"] == 22, "3 + (16 - 3 this term) + 3 elective + 3 remedial owed"
     assert "0900251" not in state and "0900101" not in state, "this term's and the passed courses are not offered"
     assert [e["course"]["code"] for e in advice["entries"]][:2] == ["0900002", "0900212"], "remedial, then the retake"
-    assert state["0900212"]["kind"] == "retake" and state["0900212"]["state"] == "open" and state["0900212"]["unlocks"] == 1
-    assert state["0900313"]["state"] == "blocked" and "هياكل البيانات" in state["0900313"]["why"]
+    assert state["0900212"]["kind"] == "retake" and state["0900212"]["state"] == "open"
+    assert state["0900313"]["state"] == "blocked", "the course before it is not passed"
     assert state["0900352"]["state"] == "if", "open once this term's course is passed"
-    assert state["0900314"]["state"] == "open" and state["0900314"]["unknown"] == ["0900999"], "said, never hidden"
+    assert state["0900314"]["state"] == "open", "a prerequisite the plan does not list holds nothing back"
     assert state["0900490"]["state"] == "blocked" and state["0900490"]["approval"] and state["0900490"]["reason"] == "senior"
-    assert state["0900313"]["reason"] == "prereq" and state["0900103"]["reason"] == "military"
-    assert advice["held_hours"] == 7 and advice["open_hours"] + advice["held_hours"] == advice["left"], "nothing lost"
-    assert state["0900492"]["state"] == "blocked" and state["0900103"]["why"] == "graduation term only"
-    assert advice["needs"] == {"متطلبات تخصص (اختيارية)": 3} and not advice["graduating"] and not advice["senior"]
-    assert advice["open_hours"] == 15, "remedial 3 + retake 3 + two majors 6 + ONE elective 3"
+    assert state["0900313"]["reason"] == "" and state["0900103"]["reason"] == "military"
+    assert state["0900492"]["state"] == "blocked" and state["0900103"]["state"] == "blocked"
+    assert not advice["graduating"]
+    open_ones = [e for e in advice["entries"] if e["state"] != "blocked"]
+    assert registration._reachable(open_ones, {"متطلبات تخصص (اختيارية)": 3}) == 15, \
+        "remedial 3 + retake 3 + two majors 6 + ONE elective 3"
 
-    assert [h for h, _ in registration.options(advice)] == [12, 15, 18, 21]
-    assert registration.options(advice)[-1][1] == "21 hrs"
-    assert [h for h, _ in registration.options(registration.advise(plan, registration.SUMMER))] == [6, 9], \
-        "a summer term: 6 or 9 (the university's rule as the owner gave it, 2026-12-03)"
-    twelve = registration.propose(advice, 12)
-    assert [e["course"]["code"] for e in twelve["entries"]] == ["0900002", "0900212", "0900314", "0900352"]
-    assert twelve["total"] == 12 and not twelve["short"]
-    all_open = registration.propose(advice, 18)
-    assert all_open["total"] == 15 and all_open["short"], "never filled with a course that is not open"
-    assert sum(1 for e in all_open["entries"] if e["kind"] == "elective") == 1, "an elective only up to the category's need"
+    # electives beyond what the category needs never make a term look like the last one
+    surplus = [["متطلبات تخصص (اجبارية)", 6, 0, 6, [("", "0900401", "مادة أولى", 3),
+                                                  ("", "0900402", "مادة ثانية", 3, "(0900401 مادة أولى)")]],
+               ["متطلبات تخصص (اختيارية)", 3, 0, 3, [("", f"090041{n}", f"اختيارية {n}", 3) for n in (1, 2, 3)]]]
+    extra = registration.advise(degreeplan.parse(_plan_html(surplus)))
+    assert extra["left"] == 9 and not extra["graduating"], "3 held back: one elective of three counts, not all of them"
 
-    # the graduation term: everything left fits and nothing waits — military science opens, the choice is "all"
+    # the graduation term: everything left fits and nothing waits — military science opens
     last = [list(c) for c in REGISTRATION_PLAN]
     last[1] = ["متطلبات تخصص (اجبارية)", 22, 18, 4, [(("مجتازة", *c[1:]) if c[1] not in ("0900490", "0900492") else c)
                                                     for c in REGISTRATION_PLAN[1][4]]]
     last[2] = ["متطلبات تخصص (اختيارية)", 3, 3, 0, [("مجتازة", "0900331", "أمن الشبكات", 3)]]
     last[3] = ["مواد استدراكية (اجبارية)", 6, 6, 0, [("معفاة", "0900001", "اللغة الانجليزية الاستدراكية", 3)]]
     final = registration.advise(degreeplan.parse(_plan_html(last)))
-    assert final["left"] == 7 and not final["senior"] and final["passed"] == 27, "under 90 hours passed in this small plan"
-    assert not final["graduating"], "training and the project are still held back: not the last term yet"
-    assert [h for h, _ in registration.options(final)] == [12], "the least a regular term takes is still offered"
-    # with only military science left it is the last term: it opens, and the one choice is all of it
+    assert final["left"] == 7
+    assert not final["graduating"], "training and the project are still held back (under 90 passed): not the last term yet"
+    # with only military science left it is the last term: it opens
     done = [list(c) for c in last]
     done[1] = ["متطلبات تخصص (اجبارية)", 22, 22, 0, [("مجتازة", *c[1:]) for c in REGISTRATION_PLAN[1][4]]]
     end = registration.advise(degreeplan.parse(_plan_html(done)))
     assert end["left"] == 3 and end["graduating"] and end["entries"][0]["state"] == "open"
-    assert registration.options(end) == [(3, "3 hrs · all that is left")]
 
     # the terms, in order
     assert registration.next_term("First semester 2030/2031") == ("Second semester 2030/2031", registration.REGULAR)

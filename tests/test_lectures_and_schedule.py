@@ -754,7 +754,8 @@ def test_teams_meeting_and_attendance_items():
     nxt = activities.next_session(sessions, datetime(2026, 10, 13, 9, 0))
     assert nxt["date"] == "Wed 14 Oct 2026"
     assert activities.next_session(sessions, datetime(2026, 10, 14, 20, 0))["date"] == "Wed 14 Oct 2026", "in progress"
-    assert activities.open_session(sessions)["submit_url"].endswith("sessid=55&sesskey=SECRET")
+    self_marking = next(s for s in sessions if s["submit_url"])
+    assert self_marking["submit_url"].endswith("sessid=55&sesskey=SECRET")
 
     # the messages: no raw URL (Open carries it); nothing leaks the session key
     text = media.build_meeting_message(teams, meeting)
@@ -809,7 +810,7 @@ def test_teams_meeting_and_attendance_items():
 
         def post(self, url, data=None, headers=None):
             posted.append((url, data))
-    result = activities.check_in(Http(), activities.open_session(sessions))
+    result = activities.check_in(Http(), next(s for s in sessions if s["submit_url"]))
     assert result["reason"] == "dry run" and result["plan"]["url"].endswith("/mod/attendance/attendance.php")
     assert result["plan"]["data"] == {"sessid": "55", "sesskey": "SECRET", "status": "101",
                                       "submitbutton": "Save changes"}, result["plan"]
@@ -1188,7 +1189,6 @@ def test_attendance_counts_absences_by_the_rules():
     data["absences"]["Algebra"].append("d6")
     assert attendance.status("Algebra", "normal", data)["state"] == "deprived"
     attendance.save(data)
-    assert attendance.remove_one("Algebra") and attendance.count("Algebra") == 5
     attendance.record_day(sunday, ["Algebra", "Physics", "Data"], sched)          # "I didn't go": absent from every course
     assert attendance.load()["answered"]["2026-11-15"] == "none"
     attendance.mark_asked(monday, datetime(2026, 11, 16, 12, 0))

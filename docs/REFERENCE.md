@@ -33,7 +33,7 @@ second factor, so after the PC was off a while it can open straight at the secon
 
 When the saved session expires and Microsoft asks for verification, `monitor.py` asks you in the app
 (`mfa.py`) instead of failing. The moment it waits, it pushes a notification straight to the paired devices
-(`mfa._tell_app`: urgent, through quiet hours, never kept in the feed), with the number to type when Authenticator
+(`mfa._tell_app`: urgent, never kept in the feed), with the number to type when Authenticator
 shows one, so the number shows on the lock screen: the push is encrypted for each device and the number is never
 written down.
 
@@ -161,10 +161,6 @@ file whose content differs.
 Arabic أسئلة / تمارين too) go to `02_Assignments`; `01_Lectures`
 is for lecture notes, chapter slides and course material. Exam words (midterm, final,
 quiz…) still send a file to `03_Exams`.
-
-`python -m uninotifier.tools.migrate_archive` moved an existing archive to this layout (dry run by
-default, `--apply` to do it; it only renames or moves inside the semester
-folder, never overwrites, and takes the monitor's run lock).
 
 New files (resources; folders are extracted from their zip) are downloaded
 with the existing session, filed by type/name keywords, and recorded
@@ -484,48 +480,27 @@ The same report is available on this PC: `.venv\Scripts\python -m uninotifier.gu
 
 ### Registration rules
 
-What may be registered next term (`registration.py`, `data.registration_plan`) is worked out from the study plan the
-last transcript read brought — every course's status and its prerequisites (المتطلبات السابقة), as the portal lists
-them — so it works for any major and plan year, and it contacts nothing: **Read from the portal** refreshes what it
-knows. **Register for me** offers the courses it finds open and says why the others are not; a guest look-up does the
-same for a friend's plan (`data.registration_of`). The Degree plan screen shows no suggestion of its own.
+Which courses you may register next term (`registration.py`, `data.registration_plan`) is worked out from the study
+plan the last transcript read brought — every course's status and its prerequisites (المتطلبات السابقة), as the portal
+lists them — so it works for any major and plan year, and it contacts nothing: **Read from the portal** refreshes what
+it knows. **Register for me** offers the courses it finds open, the most important first (a remedial course owed, then
+a retake, then the compulsory course the most others wait for); a guest look-up reads a friend's plan the same way
+(`data.registration_of`).
 
-This term's courses are counted as passed: the plan is for the term after them. When a final mark
-comes out as a fail, the portal's plan shows the course as failed, and the next transcript read
-puts it back here as a retake — with whatever it was the prerequisite of closed again.
+This term's courses are counted as passed: the answer is for the term after them. When a final mark comes out as a
+fail, the portal's plan shows the course as failed, and the next transcript read puts it back as a retake — with
+whatever it was the prerequisite of closed again.
 
-The rules also count the hours left, how many of them are open to you and how many are not yet, and can fill each
-load the term allows with a suggestion (`registration.options`). No screen shows these suggestions at the moment;
-what you see is each course and, when it is not open, why. The loads:
+The portal's own list of allowed courses does not apply two of the university's rules, so the program does, and shows
+why on the Register page:
 
-| Term | Choices |
-|------|---------|
-| Regular (first, second) | 12 · 15 · 18 · 21 — 21 only in your graduation term or with an excellent CGPA (said on the proposal) |
-| Summer | 3 · 6 · 9 — 12 only when it is your last term at the university |
-| Graduation term | the choices below what is left, and *all that is left* |
-
-The term is the one after your transcript's newest. It is your **graduation term** when everything left fits in
-the term's highest load and none of it is held back.
-
-The suggestion (`registration.propose`) fills the hours in this order, never with a course that is not open to you:
-
-1. a remedial course you still owe (on top of the plan's hours);
-2. a failed course (retake);
-3. compulsory courses — first the one the most other courses wait for (`opens 6 courses`), then the
-   lower year;
-4. electives, only up to the hours their category still needs.
-
-How hard a course is cannot be known for every major and plan, so the suggestion does not pretend to balance it.
-A course whose prerequisite you are taking now is offered as one you can take *if you pass it this term*. Every
-other course says its reason:
-
-- *after …* — the courses to pass first, by name;
-- *after 90 hrs passed* — field training, the graduation project and its methodology course (a
-  plan with one project or two reads the same), each with the department head's approval;
+- *after 90 hrs passed* — field training, the graduation project and its methodology course, each with the
+  department head's approval;
 - *graduation term only* — military science.
 
-A prerequisite the plan does not list is said (`needs 0900999 — not on your plan, check it`), never guessed. The
-rules are constants at the top of `registration.py`.
+The term is the one after your transcript's newest. It is your **graduation term** when everything left fits in the
+term's highest load (21 hours, or 12 in a summer) and none of it is held back. The rules are constants at the top of
+`registration.py`.
 
 **With the registration period**, the bot watches the portal's registration page and tells you the moment it
 opens (`registration_watch.py`), and **Register for me** (below) can register the week you choose.
@@ -1144,9 +1119,9 @@ a first visit is drawn whole. `web_smoke` checks all of this with motion on. Eac
   whole note behind Read more. A week written in an update as a text table is drawn as one (`weekTable`, which also
   draws Register's week grids): three days or fewer fit the card (`.fit`, the names wrap); a longer week scrolls in `.week-wrap`, whose edge is shaded
   while more of it is beside it. A title is the message's first line without its icon or a closing colon
-  (`feed.split`). Pictures: `notifier._request` hands the picture a call sends (a photo,
-  a file, an album's first) to the feed when it keeps the words for the app (`_for_app`, `held`); a picture sent alone
-  joins the entry kept in the last `ATTACH_WINDOW` seconds. Kept in `data/feed_pictures/<entry id>.png|jpg`, only
+  (`feed.split`). Pictures: `notifier.send_message(words, picture)` keeps a message's
+  picture beside its words; a picture sent alone joins the entry kept in the last `ATTACH_WINDOW` seconds
+  (`feed.attach_picture`). Kept in `data/feed_pictures/<entry id>.png|jpg`, only
   when the bytes are a PNG or JPEG under `PICTURE_MAX`, pruned with their entries, served at
   `GET /api/picture/<entry id>` by the entry (never a path from the request) as the type the bytes say.
   A Moodle item the check saved also has **Open file** and, when the activity has Moodle's own toggle, **Mark as
@@ -1315,15 +1290,11 @@ transcript sync and the app), `attendance.json` under `attendance.lock`.
   service refused it) is a warning and is told once through `failsafe` (`bot:push-nobody`), and the next that
   arrives says it is fixed. The key is
   `data/web_push_key.pem`, made once; the devices `data/web_push.json`. It uses the `cryptography` package
-  (PyCA). A tap opens the app on Updates. **Quiet hours** (`POST /api/push/quiet`, kept in `web_push.json`;
-  off, and the app shows no switch for them): when set, inside them only a reminder or a Microsoft sign-in is pushed; everything else waits
-  and comes as one notification ("N updates while it was quiet") when they end — a single one as itself; the window
-  may cross midnight. **Missed while the bot was off**: the scheduled
+  (PyCA). A tap opens the app on Updates. **Missed while the bot was off**: the scheduled
   check keeps sending (and writing the feed) while the bot, which pushes, is stopped; when the bot is back, what it
   never pushed comes too — an entry up to `MAX_AGE` (an hour) old by itself, older ones up to `MISSED_AGE` (a day)
   together as one notification ("N updates you missed", a single one as itself). Older than that: Updates only.
-  While no push service answers, or quiet hours hold something, the push thread looks every five seconds
-  instead of every second.
+  While no push service answers, the push thread looks every five seconds instead of every second.
 - **The Updates feed** (`feed.py`, `data/web_feed.json`): every notification the scheduled check delivered
   (`monitor/notify.deliver`, and its own messages through `alerts.send`: deadline reminders, closed
   assignments, a new course, health alerts), every Moodle message or notification the Inbox Watch forwarded, your
@@ -1536,6 +1507,7 @@ UniNotifier/
 │   ├── archive.py, grades.py                                           the archive and marks in files
 │   ├── lectures.py, lecturelinks.py, schedule.py, reminders.py, daily.py   time-based messages (daily.py: the once-only claims)
 │   ├── tasks.py              every open task, for the app's Tasks & Reminders
+│   ├── userdata.py           what you typed (reminders, the grade plan), written whole, with daily copies
 │   ├── checkin.py            automatic attendance check-in for the online lectures
 │   ├── classtable.py         your weekly timetable, read from the portal (which days are online)
 │   ├── setup.py              the first-time setup: four questions, Tailscale for the phone; .env written and proved
@@ -1556,8 +1528,8 @@ UniNotifier/
 │   ├── coursenames.py                                     a course known by its Moodle id when Moodle renames it
 │   ├── envcheck.py, doctor.py                             the settings checked before a run; the setup check
 │   ├── zuj_auth.py, mfa.py, notifier.py, paths.py                      sign-in, keeping messages for the app, where files live
-│   └── tools/                finish · login_refresh · record_pages · readme_shots · register · resend_post ·
-│                             migrate_archive · tidy_archive · web_smoke · driver_smoke   (python -m uninotifier.tools.<name>)
+│   └── tools/                finish · login_refresh · record_pages · readme_shots · register ·
+│                             tidy_archive · web_smoke · driver_smoke   (python -m uninotifier.tools.<name>)
 ├── install.bat               the double-click installer (runs scripts/install.ps1)
 ├── UniNotifier.bat           the everyday menu, what the desktop icon opens (runs scripts/menu.ps1)
 ├── backup_usb.bat            double-click: copies the whole project to a USB drive (runs scripts/backup_usb.ps1)
@@ -1766,8 +1738,7 @@ update (the update's whole wording, up to `NOTE_LIMIT`, 2000 characters), for:
   ignored);
 - or a day and time you pick, up to 400 days ahead.
 
-At the exact minute the bot keeps `Reminder` for the app and tells the phone (a reminder comes through quiet
-hours). A note that speaks of an exam, a midterm or a quiz (`reminders.is_exam`) is told three times: 24 hours
+At the exact minute the bot keeps `Reminder` for the app and tells the phone. A note that speaks of an exam, a midterm or a quiz (`reminders.is_exam`) is told three times: 24 hours
 before, an hour before and when it starts — each notice once, a notice whose time had already passed when it was
 set never, and after a time the bot was off only the latest one that is due. In the app a reminder is changed (its
 words or its time: a new time is a new delivery, the same time keeps its notices), snoozed an hour past its own time

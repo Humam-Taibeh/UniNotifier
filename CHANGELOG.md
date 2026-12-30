@@ -6,6 +6,11 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Removed
+- **Quiet hours.** Their screen went long ago, so a setting saved before could not be switched off; nothing is held
+  back now, whatever the file says.
+- `tools.migrate_archive` (the one-time move of an old archive to today's folders) and `tools.resend_post`.
+
 ### Changed
 - **Quicker screens**: a new screen is there the moment you tap, instead of after the old one has faded out, and the
   tab bar, lists and sheets move faster.

@@ -7,8 +7,8 @@ let dataVersion = 0;                  // grows whenever a value the screens read
 const NOT_DRAWN = new Set(["sheet", "guestTimer"]);   // the open sheet is drawn apart (renderSheet); a timer is not drawn
 const app = new Proxy({ tab: "today", arg: "", data: null, failed: {}, filter: "all", paired: null, error: false, loadedAt: 0,
               notice: "", busy: {}, changedAt: {}, seen: {}, prefetched: false, inbox: null, degree: null, settings: null,
-              tasks: null, week: null, courses: null, grades: null, plan: null, record: null, planHours: null,
-              weekDay: null, attendPick: null, recordPick: null, sheet: null, need: null, guest: null,
+              tasks: null, week: null, courses: null, grades: null, record: null, planHours: null,
+              weekDay: null, attendPick: null, sheet: null, need: null, guest: null,
               guestTarget: null, guestTimer: null, guestTab: "overview", guestPlanHours: null,
               seenAt: 0, seenMarked: false, readIds: new Set() }, {   // seenAt: everything up to it is read (Mark all read);
   set(target, key, value) {                                          // readIds: updates read one by one since
@@ -184,7 +184,7 @@ function prefetchTabs() {
   app.prefetched = true;
   const fetchMissing = (keys) => keys.forEach((key) => { if (!app[key] && !document.hidden) loadTab(key); });
   setTimeout(() => fetchMissing(["week", "courses", "inbox", "tasks", "degree", "grades"]), 1200);
-  setTimeout(() => fetchMissing(["settings", "record", "register", "plan"]), 3500);
+  setTimeout(() => fetchMissing(["settings", "record", "register"]), 3500);
 }
 
 let retryTimer = null;
@@ -328,7 +328,7 @@ function watchRecord(started) {
     const read = (app.record && app.record.reading) || {};
     if (read.since && Date.now() - started < 5 * 60000) { render(); watchRecord(started); return; }
     if (read.done && !read.error) notify(t("recordReadDone"));
-    await Promise.all(["grades", "plan", "degree"].map(loadTab));
+    await Promise.all(["grades", "degree"].map(loadTab));
     render();
   }, 4000);
 }
@@ -382,7 +382,6 @@ async function recordDay(day, absent) {
       app.changedAt.week = Date.now();
       if (answer.body.days) app.week = answer.body;
       app.attendPick = null;
-      app.recordPick = null;
       await Promise.all([loadTab("courses"), refresh()]);
       notify(t("attendSaved"));
     } else if (answer.status !== 401) notify(answer.body.error || t("actionFailed"));

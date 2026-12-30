@@ -33,9 +33,30 @@ from pathlib import Path
 
 from uninotifier import archive
 from uninotifier import fileio
-from uninotifier.tools.migrate_archive import LOCK_FILE, STATE_FILE, acquire_lock, free_path, rel
+from uninotifier import paths
+from uninotifier.monitor.state import acquire_lock, release_lock
 
+STATE_FILE = paths.DATA / "saved_items.json"
 _COPY = re.compile(r" \(\d+\)(?=\.[^.]*$|$)")
+
+
+def rel(path: Path) -> str:
+    try:
+        return str(Path(path).relative_to(archive.ARCHIVE_ROOT))
+    except ValueError:
+        return str(path)
+
+
+def free_path(path: Path) -> Path:
+    """`path`, or `path` with " (n)" before the extension if something is there."""
+    if not path.exists():
+        return path
+    n = 1
+    while True:
+        candidate = path.with_name(f"{path.stem} ({n}){path.suffix}")
+        if not candidate.exists():
+            return candidate
+        n += 1
 
 
 def base_name(path: Path) -> str:
@@ -151,7 +172,7 @@ def main() -> int:
         return tidy(args.apply)
     finally:
         if args.apply:
-            LOCK_FILE.unlink(missing_ok=True)
+            release_lock()
 
 
 if __name__ == "__main__":

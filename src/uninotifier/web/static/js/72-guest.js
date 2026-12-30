@@ -233,7 +233,7 @@ function guestRecord(g) {
   if (tab === "degree") {
     voice = "_f";
     try {
-      parts.push(...(r.degree ? planParts(r.degree, r.registration, "guestPlanHours") : [emptyCard(t("noPlan"))]));
+      parts.push(...(r.degree ? planParts(r.degree, "guestPlanHours") : [emptyCard(t("noPlan"))]));
     } finally {
       voice = "";
     }
