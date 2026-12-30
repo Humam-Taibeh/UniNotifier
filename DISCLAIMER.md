@@ -24,7 +24,7 @@ record.
 - **Marks and GPA.** Marks, averages, hours and remaining courses are read from the university's own pages
   and recalculated to help you plan. The portal and your instructors are the official source; when they
   differ, they are right.
-- **Registration.** The Registration Plan is advice from your study plan's rules as published. Register
+- **Registration.** What the app says you may take is advice from your study plan's rules as published. Register
   for me (`AUTO_REGISTER`, off by default) registers only the week you chose, after you say yes; with it
   off, nothing is ever registered, added or dropped for you. The portal is always the official record:
   check your registration there.

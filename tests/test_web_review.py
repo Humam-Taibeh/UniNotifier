@@ -1108,6 +1108,15 @@ def test_narrow_and_arabic_screens_keep_their_parts_tidy():
     assert "@media (max-width: 339px) { .seg.fit > * { font-size: 11.5px; } }" in css
 
 
+def test_every_app_picture_in_the_readme_comes_from_the_tool_that_makes_them():
+    """The wide-screen picture was taken by hand, so it still showed the old sidebar weeks after the redesign."""
+    import re
+    from uninotifier import paths
+    from uninotifier.tools import readme_shots
+    shown = set(re.findall(r"docs/images/(preview-app-[\w-]+\.png)", (paths.ROOT / "README.md").read_text(encoding="utf-8")))
+    assert shown == {name for name, _steps in readme_shots.ROWS} | {readme_shots.DESKTOP}
+
+
 def test_on_a_computer_the_sidebar_stays_still_and_every_screen_starts_at_one_edge():
     """On a computer a change of screen was a picture of the whole window: the sidebar showed twice, one screen lay
     over the other, and names floated across the sidebar. Titles jumped between screens (a scroll bar, a Back link,

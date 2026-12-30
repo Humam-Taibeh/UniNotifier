@@ -1,11 +1,12 @@
 """
-The README's phone pictures: the web app on invented data (the same throw-away home as the browser check, with an
+The README's pictures. The phone ones: the web app on invented data (the same throw-away home as the browser check, with an
 invented registration and degree plan added), each screen inside an iPhone frame with its status bar as a picture of
 a phone shows it: 12:00, full signal, battery 100, the Dynamic Island. Nothing of yours is read.
 
     .venv\\Scripts\\python -m uninotifier.tools.readme_shots [FOLDER]
 
-Three pictures (ROWS) go to FOLDER, docs/images by default. Needs the browser the browser check uses (Playwright).
+Three pictures of phones (ROWS) and one of a computer's window (DESKTOP, Today) go to FOLDER, docs/images by default.
+Needs the browser the browser check uses (Playwright).
 """
 
 import base64
@@ -19,6 +20,7 @@ from uninotifier.tools import web_smoke         # never uninotifier.paths up her
 ROWS = (("preview-app-phone.png", ("today", "courses", "course/" + quote(web_smoke.COURSE), "me")),
         ("preview-app-register.png", ("register", "register:section", "register:schedule", "register:choices")),
         ("preview-app-more.png", ("updates", "plan", "grades", "attendance")))
+DESKTOP, WINDOW = "preview-app-desktop.png", {"width": 1440, "height": 860}
 WIDTH, STATUS, HEIGHT = 390, 54, 844          # an iPhone screen in CSS pixels; the status bar is drawn above the app
 SCALE = 2
 OUT = Path(__file__).resolve().parents[3] / "docs" / "images"
@@ -209,6 +211,10 @@ def main(argv: list[str] | None = None) -> int:
                 frame.wait_for_timeout(300)
                 frame.locator(".row").screenshot(path=str(out / name))
                 print(f"saved {out / name}")
+            page.set_viewport_size(WINDOW)                              # the same pages, as a computer shows them
+            _show(page, "today")
+            page.screenshot(path=str(out / DESKTOP))
+            print(f"saved {out / DESKTOP}")
             browser.close()
     finally:
         httpd.shutdown()

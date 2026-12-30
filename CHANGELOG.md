@@ -33,6 +33,7 @@ All notable changes to this project are documented here. The format follows
   under its title instead of squeezing it, a mark is no longer cut in two, an English line in an Arabic list keeps its
   bullet on the right side, the 4-point average sits under its figure, a device's details show in full, and all five
   Updates filters fit a phone 360 points wide or more.
+- The README no longer describes the next-term suggestion screen that the redesign removed.
 - **Marks of work dated long ago are read**: a course copied from an earlier year keeps its old due dates, so the
   marks of its assignments and quizzes were never looked at.
 - Updates showed only its newest 60 entries, so older messages and marks were missing from the filters.
