@@ -482,20 +482,21 @@ To let someone else see what the bot does with *their* record — once, in the a
 
 The same report is available on this PC: `.venv\Scripts\python -m uninotifier.guest`.
 
-### Registration Plan
+### Registration rules
 
-**Registration Plan** in the app (Me; `data.registration_plan`, the rules in `registration.py`): what to register
-next term. It is worked out from the study plan the last transcript read brought — every course's status and its
-prerequisites (المتطلبات السابقة), as the portal lists them — so it works for any major and plan year, and it
-contacts nothing: **Read from the portal** refreshes what it knows. A guest look-up shows the same for a friend's
-plan (`data.registration_of`).
+What may be registered next term (`registration.py`, `data.registration_plan`) is worked out from the study plan the
+last transcript read brought — every course's status and its prerequisites (المتطلبات السابقة), as the portal lists
+them — so it works for any major and plan year, and it contacts nothing: **Read from the portal** refreshes what it
+knows. **Register for me** offers the courses it finds open and says why the others are not; a guest look-up does the
+same for a friend's plan (`data.registration_of`). The Degree plan screen shows no suggestion of its own.
 
 This term's courses are counted as passed: the plan is for the term after them. When a final mark
 comes out as a fail, the portal's plan shows the course as failed, and the next transcript read
 puts it back here as a retake — with whatever it was the prerequisite of closed again.
 
-It says the hours left, how many of them are open to you and how many are not yet (hours and courses — the two
-add up to what is left), and offers a suggestion for each load the term allows (`registration.options`):
+The rules also count the hours left, how many of them are open to you and how many are not yet, and can fill each
+load the term allows with a suggestion (`registration.options`). No screen shows these suggestions at the moment;
+what you see is each course and, when it is not open, why. The loads:
 
 | Term | Choices |
 |------|---------|
@@ -516,12 +517,12 @@ The suggestion (`registration.propose`) fills the hours in this order, never wit
 
 How hard a course is cannot be known for every major and plan, so the suggestion does not pretend to balance it.
 A course whose prerequisite you are taking now is offered as one you can take *if you pass it this term*. Every
-other course is listed under its reason:
+other course says its reason:
 
-- *Another course comes first* — each course with the one to pass first named under it;
-- *After 90 hrs passed* — field training, the graduation project and its methodology course (a
+- *after …* — the courses to pass first, by name;
+- *after 90 hrs passed* — field training, the graduation project and its methodology course (a
   plan with one project or two reads the same), each with the department head's approval;
-- *Graduation term only* — military science.
+- *graduation term only* — military science.
 
 A prerequisite the plan does not list is said (`needs 0900999 — not on your plan, check it`), never guessed. The
 rules are constants at the top of `registration.py`.
@@ -686,7 +687,7 @@ university's system (`regdriver.py` is the only place that does), so it is off u
   how many fit exactly and how many come close; nothing is saved or asked of the portal.
 - **A new read never empties the page**: while the portal is read again (`looking`), the last look stays on the
   screen with a "Checking the portal for changes" line, and only the steps that need the portal wait (`regBusy`); an
-  answer that arrived by itself and changes the page eases in (`renderSoft`, a View Transition), one that changes
+  answer that arrived by itself and changes the page is drawn at once, with no motion; one that changes
   nothing leaves it as it is.
 - **Edit my week** (`92-register-week.js`, actions `drop` and `clear`, `keep` on `choose`/`drop`): a row on the
   Schedule tab that opens (a `details`, open while a week is being built and again at each step of building one, `regEditFollow`; *Undo all* inside) to the week
@@ -912,7 +913,7 @@ figure is not a disagreement: the comparison moves to the semester before it.
 The study plan's hours (the degree, passed, left, per category — electives and free courses
 included) are never computed: they are the portal's own totals for the signed-in student. A
 course whose status there is a word the bot does not know is shown with that word, is not
-counted as this term's or as failed, and is never offered in the Registration Plan.
+counted as this term's or as failed, and is never offered as one to register.
 
 ### Grade Needed and Course Adjustments
 
@@ -1073,22 +1074,21 @@ Arabic (right to left), light or dark (or as the device is), in Readex Pro (SIL 
 every screen starts at one edge and height in a column in the middle of the window, so a title never jumps: its screens
 have no Back link and no switch that repeats it, and the scroll bar's room is always kept (`scrollbar-gutter`). From
 1280 px a page's cards flow into two columns, each card whole; a narrower window keeps one, and one list in time order
-(Updates), a form and an empty screen stay one column too (`.single`). Moving between screens on a phone cross-fades
-(View Transitions, where the browser has them and copes with them, `SMOOTH_SWAP`; never with Reduce motion). Beside
-the sidebar the old screen leaves in a tenth of a second and the new one settles in two beats, its title and then the
-rest together (`fadeThrough`, `easeIn`); a day, a filter or a tab of the same screen eases in the same way (`turn`).
-A picture of the whole window showed the sidebar twice and one screen over the other, and cards rising one by one read
-as the page loading again. Safari's engine, and so every iPhone
-browser, crashed leaving a long screen through a View Transition: there, too, `swapScreen` draws the new screen and
-fades it in itself (news on the screen you look at simply shows). Delete asks in the app's own sheet (`sheetAsk`), never the browser's
-`confirm`. The change draws the new screen only once the browser has its picture of
-the old one (`moveTo`, `navPending`), waits up to `ROUTE_WAIT` (300 ms) for the next screen's data so it goes straight
+(Updates), a form and an empty screen stay one column too (`.single`). Changing screens (`fadeThrough`), the old one
+fades out in a tenth of a second. On a phone the new one then fades in where it stands: nothing slides or rises, since
+anything that travels there reads as the whole app moving. Beside the sidebar it settles in two beats, its title and
+then the rest together (`easeIn`); a day, a filter or a tab of the same screen eases in the same way there (`turn`).
+Cards rising one by one read as the page loading again. The browser's View Transitions are never used: leaving a long
+screen through one crashed Safari's engine, and so every iPhone browser. With Reduce motion the screen is simply
+drawn. Delete asks in the app's own sheet (`sheetAsk`), never the browser's
+`confirm`. A change draws the new screen only once the old one has faded (`moveTo`,
+`navPending`), waits up to `ROUTE_WAIT` (300 ms) for the next screen's data so it goes straight
 to it, and opens it at its top. `render()` replaces a screen only when its shape or its data objects changed
 (`shapeOf`, `dataVersion`; `adopt` keeps an answer equal apart from its clock); the tab bar and an open sheet are
 likewise rebuilt only when they change. A switch or choice drawn again in a new state moves from its old look, and a
 move the redraw cut carries on on the same clock (`holdMoving`); a Settings switch shows the asked state at once and
 goes back if the PC refuses. A tap on the screen you are on (or Today at the bare address) changes nothing (`route`
-returns early); the fade's overlay lets taps through (`::view-transition { pointer-events: none }`). Hover colours
+returns early). Hover colours
 apply only with a mouse (`@media (hover: hover) and (pointer: fine)`), never where a finger rested. A pressed row darkens
 while pressed (`:active`); bars fill as a screen opens (`.enter`). A fraction is drawn by `frac()` inside an
 isolate, so "1 / 5" reads left to right on the Arabic app too. A few seconds after
@@ -1178,10 +1178,8 @@ a first visit is drawn whole. `web_smoke` checks all of this with motion on. Eac
   fewer than 12 allowed; a summer 6 or 9, 12 only when it is the last). It starts from the quickest plan without
   summer terms (No summer) or with them (Fastest); each term ahead offers only the hours it may take, says what is
   left after it, and the term where nothing is left is the graduation term. Nothing is saved; it assumes every
-  course passed and offered when needed. The Registration Plan for the next term (a suggestion for each number of
-  hours offered; the courses not open yet with their reasons — pure rules over the saved plan, `registration.py`;
-  nothing is ever registered), Open the registration portal, and, folded away, everything still to take, this
-  term's courses and the placement exams. **Next term** (`data._registered_next`, `degree_of(registered=)`): the
+  course passed and offered when needed. Below it, this term's courses, then, folded away, everything still to take
+  and the placement exams; the next term itself is built in Register for me. **Next term** (`data._registered_next`, `degree_of(registered=)`): the
   courses Register's last look found registered on the portal (`register_look.json` rows under the course list's
   codes via `register.listed`, else matched to the plan by name in `_in_plan`; nothing new asked of the portal) show
   between this term and what is still to take, which no longer lists them, each in its group with the schedule's
@@ -1216,8 +1214,8 @@ a first visit is drawn whole. `web_smoke` checks all of this with motion on. Eac
   appears (the app looks every 2 s while it waits, up to 5 minutes). Their page is laid out as yours, in four tabs:
   **Overview** (this term's marks as published, with how many are out and the average so far; when they may
   graduate; the Target GPA calculator), **Degree** (their own study plan, as your Degree plan: hours passed, this
-  term and left, when they may graduate, the Registration Plan for their next term, everything still to take, this
-  term's courses, the placement exams — `data.degree_of`, `data.registration_of`), **Transcript** (the courses
+  term and left, when they may graduate, what they registered for next term, everything still to take, this
+  term's courses, the placement exams — `data.degree_of`), **Transcript** (the courses
   failed and not passed yet, every term), **Meet** (Free together, below) and **Registration** (read only: what they
   registered for next term from their transcript, open or closed, and their registration page). Above the tabs: the cumulative GPA
   (the record's own, and the portal's when it differs), passed hours, status and major, **Free together**

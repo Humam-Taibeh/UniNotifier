@@ -446,22 +446,91 @@ def _walk_instant(page, where: str, problems: list, wide: bool) -> None:
                     problems.append(f"{where}: #{route}: the two columns' first cards are not level ({left} vs {right})")
 
 
+# what a narrow or right-to-left screen gets wrong without being wider than the screen
+UNTIDY = """() => {
+  const rtl = document.documentElement.dir === 'rtl', phone = innerWidth < 960, out = [];
+  const seen = (sel) => [...document.querySelectorAll(sel)].filter((e) => e.getClientRects().length);
+  if (phone) {
+    for (const s of seen('#main .seg')) {
+      if (new Set([...s.children].map((c) => c.offsetTop)).size > 1) out.push('a switch breaks into two rows: ' + s.textContent);
+      for (const c of s.children) {
+        const words = document.createRange();
+        words.selectNodeContents(c);
+        if (words.getBoundingClientRect().height > parseFloat(getComputedStyle(c).fontSize) * 2.2) out.push('a switch word breaks in two: ' + c.textContent);
+      }
+    }
+    for (const b of seen('#main .reminder-row .body')) {
+      const w = b.getBoundingClientRect().width;
+      if (w < 150) out.push('a reminder title is squeezed into ' + Math.round(w) + 'px');
+    }
+  }
+  for (const v of seen('#main .line.kv > .num')) {
+    if (v.getBoundingClientRect().height > parseFloat(getComputedStyle(v).fontSize) * 2.4) out.push('a mark breaks in two: ' + v.textContent);
+  }
+  if (rtl) {
+    for (const li of seen('#main ul.reg-rules > li, #main ul.reg-warn > li')) {
+      if (getComputedStyle(li).direction !== 'rtl') out.push('a bullet hangs off the far side: ' + li.textContent.slice(0, 40));
+    }
+    for (const f of seen('#main .four')) {
+      if (getComputedStyle(f).display !== 'block') continue;
+      const range = document.createRange();
+      range.selectNodeContents(f);
+      if (f.getBoundingClientRect().right - range.getBoundingClientRect().right > 2) out.push('a 4-point average sits on the far side: ' + f.textContent);
+    }
+  }
+  return out;
+}"""
+
+
+def _untidy(page, where: str, screen: str, problems: list) -> None:
+    problems.extend(f"{where}: {screen}: {p}" for p in page.evaluate(UNTIDY))
+
+
 MOTION_PROBE = """() => {
   if (window.__motion) { window.__motion.length = 0; return true; }
   const log = window.__motion = [];
   new MutationObserver(() => log.push(['redraw'])).observe(document.getElementById('main'), { childList: true });
-  const vt = document.startViewTransition && document.startViewTransition.bind(document);
-  if (vt) document.startViewTransition = (cb) => {
-    log.push(['call', scrollY]);
-    return vt(() => { log.push(['update', scrollY]); return cb(); });
-  };
   document.addEventListener('animationstart', (e) => log.push(['anim', e.animationName, String(e.target.className || '')]), true);
   try {
     new PerformanceObserver((l) => l.getEntries().forEach((x) => { if (x.value > 0.001 && !x.hadRecentInput) log.push(['shift', x.value]); }))
       .observe({ type: 'layout-shift' });
   } catch (e) { /* a browser without it: the other checks still run */ }
-  return Boolean(vt);
+  return true;
 }"""
+
+
+# one change of screen, watched frame by frame: did the old screen keep its scroll while it faded, did the new one
+# fade, and where was the new title drawn (on a phone: in one place, nothing slides or rises)
+SCREEN_CHANGE = """async (to) => {
+  const main = document.getElementById('main'), head = () => main.querySelector('h1');
+  const was = head() && head().textContent, y = scrollY, places = new Set();
+  let early = false, faded = false, under = false;
+  location.hash = to;
+  await new Promise((r) => requestAnimationFrame(r));
+  if (navPending) { render(); under = !!head() && head().textContent !== was; }   // news arriving mid-fade draws nothing
+  const t0 = performance.now();
+  while (performance.now() - t0 < 700) {
+    await new Promise((r) => requestAnimationFrame(r));
+    const h = head();
+    faded = faded || main.getAnimations().length > 0;
+    if (!h) continue;
+    if (h.textContent === was) early = early || Math.abs(scrollY - y) > 1;
+    else { const r = h.getBoundingClientRect(); places.add(Math.round(r.left) + ',' + Math.round(r.top)); }
+  }
+  return { early, faded, under, places: [...places] };
+}"""
+
+
+def _screen_change(page, target: str, where: str, problems: list, phone: bool) -> None:
+    seen = page.evaluate(SCREEN_CHANGE, f"#{target}")
+    if seen["early"]:
+        problems.append(f"{where}: going to #{target} jumped the old screen before it had faded")
+    if seen["under"]:
+        problems.append(f"{where}: going to #{target} drew the new screen under the old one's fade")
+    if not seen["faded"]:
+        problems.append(f"{where}: going to #{target} did not fade")
+    if phone and len(seen["places"]) != 1:
+        problems.append(f"{where}: going to #{target} moved the new screen ({seen['places']})")
 
 
 KNOB_SLIDE = """async () => {
@@ -508,32 +577,22 @@ def _motion(page) -> list:
 
 
 def _walk_motion(page, where: str, problems: list) -> None:
-    """With motion on, the app moves like an app: a screen change never draws the new screen before the browser took
-    its picture of the old one (the old one would vanish and the new one fade into itself); the old screen keeps its
-    scroll while it fades; a refresh with nothing new draws nothing; Updates never jumps once shown; a sheet changing
+    """With motion on, the app moves like an app: the old screen keeps its scroll while it fades and the new one fades
+    in; on a phone it comes where it stands, nothing slides or rises; a refresh with nothing new draws nothing; Updates never jumps once shown; a sheet changing
     in place does not slide up again and slides away when closed; the note at the bottom rises once; a switch slides
     at once and smoothly."""
     page.evaluate("location.hash = '#today'")
     page.wait_for_timeout(500)
-    if not page.evaluate(MOTION_PROBE):
-        return                                                        # no View Transitions here: nothing of this to see
+    page.evaluate(MOTION_PROBE)
     size = page.viewport_size
     page.set_viewport_size({"width": size["width"], "height": 420})   # short enough that every screen scrolls
     try:
         for target in ("courses", "updates", "me", "today"):
             page.evaluate("window.scrollTo(0, 99999)")
             page.wait_for_timeout(150)
-            before = page.evaluate("scrollY")
             _motion(page)
-            page.evaluate(f"location.hash = '#{target}'")
-            page.wait_for_timeout(700)
+            _screen_change(page, target, where, problems, size["width"] < 960)
             log = _motion(page)
-            kinds = [e[0] for e in log]
-            if "call" in kinds and "update" in kinds and "redraw" in kinds[kinds.index("call"):kinds.index("update")]:
-                problems.append(f"{where}: going to #{target} drew the new screen before the change (it fades into itself)")
-            update = next((e for e in log if e[0] == "update"), None)
-            if before > 0 and update and update[1] != before:
-                problems.append(f"{where}: going to #{target} jumped the old screen to the top before it faded ({before} -> {update[1]})")
             if page.evaluate("scrollY") != 0:
                 problems.append(f"{where}: #{target} did not open at its top")
             if target == "updates" and any(e[0] == "shift" for e in log):
@@ -547,8 +606,8 @@ def _walk_motion(page, where: str, problems: list) -> None:
         page.evaluate("history.replaceState(null, '', location.pathname)")   # opened at the bare address: Today, no #today
         tab.click()
         page.wait_for_timeout(450)
-        if any(e[0] == "call" for e in _motion(page)):
-            problems.append(f"{where}: tapping the screen you are on faded it into itself")
+        if any(e[0] == "redraw" for e in _motion(page)):
+            problems.append(f"{where}: tapping the screen you are on drew it again")
         shape = page.evaluate("shapeOf(document.getElementById('main'))")
         page.evaluate("refresh()")
         page.wait_for_timeout(1500)
@@ -905,6 +964,7 @@ def _walk_edit_reminder(page, where: str, problems: list, shots: Path | None, na
         body = page.locator("#main .reminder-note .feed-text").first
         if "The very last words." not in body.inner_text() or body.evaluate("p => p.scrollHeight > p.clientHeight + 1"):
             problems.append(f"{where}: Read more did not open the whole reminder")
+        _untidy(page, where, "a long reminder", problems)
         if page.evaluate("document.documentElement.scrollWidth > innerWidth + 1"):
             problems.append(f"{where}: a long reminder widens the Reminders screen")
         if shots:
@@ -1465,6 +1525,13 @@ def _walk_register(page, where: str, problems: list, shots: Path | None, name: s
         text = page.locator(".reg-browse").inner_text()
         if "Dr. Invented" not in text or "Dr. Other" not in text or "12" not in text:
             problems.append(f"{where}: a section does not show its instructor and seats ({text[:80]!r})")
+        # a course you do not hold also has the All / Fits my week switch above its sections: drawn here with the app's
+        # own parts, in its own place, since the course of this walk is one you hold
+        page.evaluate("""() => { document.querySelector('#main .reg-secs').prepend(h('div', { class: 'reg-secs-head', id: 'walk-head' },
+            h('span', { class: 'muted small', text: t('regSecCount', { n: countOf(3, 'section'), m: 2 }) }),
+            segmented(t('regFitOnly'), [['all', t('regFiltAll')], ['fit', t('regFitOnly')]], 'all', () => {}))); }""")
+        _untidy(page, where, "a course's sections", problems)
+        page.evaluate("document.getElementById('walk-head').remove()")
         if shots:
             page.screenshot(path=str(shots / f"{name}-register-courses.png"), full_page=True)
         page.locator(".reg-sec .mini-btn").last.click()               # a full section: watched, shown as an option in Schedule
@@ -1613,6 +1680,7 @@ def _walk_guest(page, where: str, problems: list, shots: Path | None, name: str)
             problems.append(f"{where}: the guest's Registration tab does not show what they registered for next term")
         if page.evaluate("document.documentElement.scrollWidth - window.innerWidth") > 1:
             problems.append(f"{where}: the guest's tab {tab} is wider than the screen")
+        _untidy(page, where, f"the guest's tab {tab}", problems)
         if shots:
             page.screenshot(path=str(shots / f"{name}-guest-tab{tab}.png"), full_page=True)
     if not page.locator("#main .best-card").count() or not page.locator("#main .tw-row").count():
@@ -1728,8 +1796,9 @@ def _walk_iphone(p, port: int, problems: list) -> None:
         page.evaluate(SET_PREFS, {"lang": "ar", "theme": "dark", "motion": "full"})
         page.reload()
         page.wait_for_timeout(1500)
-        if page.evaluate("typeof SMOOTH_SWAP === 'undefined' || SMOOTH_SWAP"):
-            problems.append(f"{where}: the browser's View Transitions are used on this engine")
+        page.evaluate("() => { document.startViewTransition = () => { throw new Error('View Transitions used'); }; }")
+        for target in ("courses", "me", "today"):
+            _screen_change(page, target, where, problems, True)
         steps = [("tap", r) for r in ("courses", "updates", "me", "today", "courses", "me", "updates", "today")]
         steps += [("go", r) for r in ("week", "today", "grades", "attendance", "courses", "plan", "me", "register", "today")]
         for how, name in steps:
@@ -1769,7 +1838,7 @@ def main(argv: list[str] | None = None) -> int:
             browser = p.chromium.launch()
             computer = p.chromium.launch(ignore_default_args=["--hide-scrollbars"])     # scroll bars take room, as on a PC
             # one round with motion on (screen transitions, the pill gliding along the bar), the others with it reduced
-            for width, lang, theme, motion in ((390, "en", "light", "full"), (390, "en", "dark", "reduce"),
+            for width, lang, theme, motion in ((390, "en", "light", "full"), (390, "ar", "light", "reduce"), (390, "en", "dark", "reduce"),
                                                (1366, "ar", "light", "reduce"), (1920, "en", "dark", "full")):
                 where = f"{width}px {lang} {theme} motion={motion}"
                 page = (computer if width >= 960 else browser).new_page(viewport={"width": width, "height": 900})
@@ -1796,6 +1865,7 @@ def main(argv: list[str] | None = None) -> int:
                     wide = page.evaluate("document.documentElement.scrollWidth - window.innerWidth")
                     if wide > 1:
                         problems.append(f"{where}: #{route} is {wide}px wider than the screen")
+                    _untidy(page, where, f"#{route}", problems)
                     if shots:
                         shots.mkdir(parents=True, exist_ok=True)
                         page.screenshot(path=str(shots / f"{width}-{lang}-{theme}-{route.split('/')[0]}.png"), full_page=True)

@@ -110,28 +110,11 @@ function icon(name, size) {
 let skipStagger = false;                           // a screen change animates as a whole: its cards do not also rise one by one
 let animating = false;                              // only a screen's first showing animates in
 
-/* The browser's own screen change (View Transitions) only where its engine copes with it. On Safari, and so on every
-   iPhone browser (they all use its engine), leaving a long screen through one crashed the page: it reloaded at once,
-   so a tap seemed lost and the app would not answer. There the app moves the screen itself (swapScreen). */
-const SMOOTH_SWAP = !!document.startViewTransition &&
-  !(/AppleWebKit/.test(navigator.userAgent) && !/Chrome\/|Chromium\//.test(navigator.userAgent));
-
-function swapScreen(show, ease) {
-  /* A screen change made by the app: the new screen is drawn at once, then (with motion on) it fades in as a whole
-     from the side it comes from, the same look as the browser's change. */
-  if (!ease) { show(); return; }
-  skipStagger = true;
-  try { show(); } finally { skipStagger = false; }
-  const main = document.getElementById("main");
-  if (!main.animate) return;
-  const x = parseFloat(document.documentElement.style.getPropertyValue("--vt-x")) || 0;
-  main.animate([{ opacity: 0, transform: `translate(${x}px, 8px)` }, { opacity: 1, transform: "none" }],
-    { duration: 280, easing: "cubic-bezier(.16, 1, .3, 1)" });
-}
-
-/* A computer's motion. The sidebar is never part of it: the old screen leaves quickly, and the new one settles into
-   place in two beats, the title and then everything under it together. Never one card after another: that reads as a
-   page loading. */
+/* Changing screens. The old screen fades out quickly and the new one comes where it stands: on a phone it only fades,
+   since anything that travels there reads as the whole app sliding. Beside a computer's sidebar the new one settles in
+   two beats, the title and then everything under it together; the sidebar is never part of it. Never one card after
+   another: that reads as a page loading. Never the browser's View Transitions: a long screen left through one crashed
+   Safari's engine (every iPhone browser), so taps seemed lost. */
 const DESK_EASE = "cubic-bezier(.16, 1, .3, 1)";
 
 function easeIn(parts) {
@@ -157,6 +140,7 @@ function fadeThrough(show) {
     if (id !== navSeq || !navPending) return;
     navPending = false; skipStagger = true;
     try { show(); } finally { skipStagger = false; out.cancel(); }
+    if (phoneBar()) { main.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 180, easing: "ease-out" }); return; }
     const page = main.querySelector(":scope > .page");
     easeIn([...(page || main).children]);
   };

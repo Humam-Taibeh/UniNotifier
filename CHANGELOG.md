@@ -7,6 +7,9 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Changed
+- **Calmer motion on a phone**: changing screens no longer slides the whole app in from the side; the old screen fades
+  out and the new one fades in where it stands, the same on every phone. A screen's first showing fades in as a whole,
+  instead of its cards rising one after another.
 - **A reminder made from an update holds all of it**, not the first 70 characters, and the Reminders screen opens
   the whole note with *Read more*.
 - **Updates, Marks starts with every mark**, course by course: the midterm, each marked quiz and assignment.
@@ -25,6 +28,12 @@ All notable changes to this project are documented here. The format follows
   boxes open over a softened page. Cards no longer rise one by one, and nothing moves with *Reduce motion*.
 
 ### Fixed
+- **Tidy narrow and Arabic screens**: in *Register for me*, the *Fits my week* switch no longer
+  breaks in two; the five tabs of *Look up a friend* stay on one row, a reminder's buttons go
+  under its title instead of squeezing it, a mark is no longer cut in two, an English line in an Arabic list keeps its
+  bullet on the right side, the 4-point average sits under its figure, a device's details show in full, and all five
+  Updates filters fit a phone 360 points wide or more.
+- The README no longer describes the next-term suggestion screen that the redesign removed.
 - **Marks of work dated long ago are read**: a course copied from an earlier year keeps its old due dates, so the
   marks of its assignments and quizzes were never looked at.
 - Updates showed only its newest 60 entries, so older messages and marks were missing from the filters.

@@ -851,20 +851,18 @@ def test_a_look_over_every_screen_found_these_and_each_holds():
 
 def test_the_iphone_answers_every_tap_delete_asks_in_the_app_and_a_reminder_from_an_update_is_short():
     """On the owner's iPhone the app stopped answering: leaving a long screen (Courses, Week, Marks) through the
-    browser's View Transitions crashed Safari's engine, the page reloaded at once and taps seemed lost. There the app
-    now moves the screen itself (a fade of the new screen); news on the screen you look at simply shows. Delete asked
+    browser's View Transitions crashed Safari's engine, the page reloaded at once and taps seemed lost. The app now
+    changes screens itself on every phone and computer; news on the screen you look at simply shows. Delete asked
     in the browser's grey box: it asks in the app's own sheet now, naming the reminder. A reminder made from an
     update holds all of it (the owner asked: a cut start said nothing). (web_smoke walks the iPhone.)"""
     import json
     import shutil
     import subprocess
     js = app_js()
-    assert "const SMOOTH_SWAP = !!document.startViewTransition &&" in js and "/AppleWebKit/.test(navigator.userAgent)" in js
-    move = js[js.index("function moveTo("):js.index("function parseHash(")]
-    assert "if (!SMOOTH_SWAP || !phoneBar() || reduce || document.hidden)" in move and "swapScreen(show, !reduce && !document.hidden && !quiet)" in move
-    assert "moveTo(draw, true)" in js, "news on the screen you look at: no fade from nothing"
-    swap = js[js.index("function swapScreen("):js.index("function enter(")]
-    assert "skipStagger = true" in swap and "main.animate([{ opacity: 0" in swap and "finally { skipStagger = false; }" in swap
+    assert "startViewTransition" not in js, "the browser's own screen change is never used"
+    assert "renderSoft" not in js, "news on the screen you look at: no fade from nothing"
+    swap = js[js.index("function fadeThrough("):js.index("function turn(")]
+    assert "skipStagger = true" in swap and "finally { skipStagger = false; out.cancel(); }" in swap
     for box in ("confirm(", "alert(", "prompt("):
         assert f" {box}" not in js and f"({box}" not in js and f"!{box}" not in js, f"the browser's own box: {box}"
     asked = js[js.index("function sheetAsk("):js.index("function sheetLimit(")]
@@ -1044,6 +1042,81 @@ def test_absences_are_green_while_allowed_orange_when_none_is_left_red_over():
     assert 'a.state === "deprived" ? "danger" : a.state === "limit" ? "amber" : ""' in script
 
 
+def test_a_change_of_screen_on_a_phone_only_fades_nothing_slides():
+    """The owner: on the phone the whole app slid in from the side at every tap. The old screen now fades out and the
+    new one fades in where it stands, on every phone alike; only a computer's new screen still settles upward. With
+    motion reduced or the app hidden the screen is simply drawn."""
+    import json
+    import shutil
+    import subprocess
+    from support import app_css
+    js, css = app_js(), app_css()
+    assert "view-transition" not in css and "--vt-x" not in css + js
+    assert ".enter { animation: fade .18s ease-out both; }" in css, "a screen's first showing: no card rises one by one"
+    assert "if (navPending) return;" in js, "nothing is drawn under the old screen while it fades out"
+    pieces = (js[js.index("const DESK_EASE"):js.index("function turn(")]
+              + js[js.index("function moveTo("):js.index("function parseHash(")])
+    program = """
+const log = [];
+let skipStagger = false, navSeq = 0, navPending = false, phone = true, less = false;
+const phoneBar = () => phone, lessMotion = () => less;
+const part = (name) => ({ matches: () => name === "title", querySelector: () => null,
+  animate: (frames) => { log.push(frames); return {}; } });
+const main = { animate: (frames) => { log.push(frames); return { cancel() {}, set onfinish(done) { done(); } }; },
+  getAnimations: () => [], querySelector: () => ({ children: [part("title"), part("card")] }), children: [] };
+const document = { hidden: false, getElementById: () => main };
+const getComputedStyle = () => ({ opacity: "1" });
+globalThis.setTimeout = () => 0;
+""" + pieces + """
+const run = () => { log.length = 0; let shown = 0; moveTo(() => { shown++; }); return { shown, moves: log.slice() }; };
+const out = { phone: run() };
+phone = false; out.computer = run();
+less = true; out.less = run();
+less = false; document.hidden = true; out.hidden = run();
+console.log(JSON.stringify(out));
+"""
+    done = subprocess.run([shutil.which("node"), "-"], input=program, capture_output=True, text=True,
+                          encoding="utf-8", timeout=180)
+    assert done.returncode == 0, done.stderr
+    out = json.loads(done.stdout)
+    assert [run["shown"] for run in out.values()] == [1, 1, 1, 1], "every change shows the new screen once"
+    fades = [frame for frames in out["phone"]["moves"] for frame in frames]
+    assert len(out["phone"]["moves"]) == 2 and all(set(frame) == {"opacity"} for frame in fades), out["phone"]
+    risen = [frame.get("transform", "none") for frames in out["computer"]["moves"] for frame in frames]
+    assert any("translateY" in move for move in risen) and not any("translateX" in move or "translate(" in move for move in risen)
+    assert not out["less"]["moves"] and not out["hidden"]["moves"]
+
+
+def test_narrow_and_arabic_screens_keep_their_parts_tidy():
+    """Found on an Arabic and an English phone: the friend look-up's five tabs broke into two rows, a reminder's title
+    was squeezed beside its three buttons, a mark broke in two ("8 /" then "10"), the bullet of an English line hung
+    off the far side of an Arabic list, the 4-point average sat away from its figure, a device's details were cut and
+    the last Updates filter was off the screen. (web_smoke measures the screens.)"""
+    from support import app_css
+    js, css = app_js(), app_css()
+    assert 'tabs.classList.add("fit")' in js
+    assert ".seg.fit { flex-wrap: nowrap; overflow-x: auto;" in css and ".seg.fit > * { flex: 1 0 auto; padding: 0 5px; }" in css
+    assert ".reminder-row { flex-wrap: wrap; row-gap: 6px; }" in css and ".reminder-row .body { min-width: 160px; }" in css
+    assert ".line.kv > .num { flex-shrink: 0; white-space: nowrap; }" in css
+    assert 'li[dir="auto"] { direction: inherit; unicode-bidi: plaintext; }' in css
+    assert '[dir="rtl"] .four { text-align: right; }' in css
+    assert "white-space: nowrap" not in css[css.index(".facts dd"):].split("}")[0]
+    assert ".chips.filters .chip { padding: 0 11px; }" in css
+    assert ".reg-secs-head .seg > * { white-space: nowrap; }" in css, "a course's sections switch keeps each word whole"
+    assert "@media (max-width: 379px) { .chips.filters { gap: 4px; } .chips.filters .chip { padding: 0 9px; } }" in css
+    assert "@media (max-width: 379px) { .seg.fit > * { padding: 0 2px; } }" in css
+    assert "@media (max-width: 339px) { .seg.fit > * { font-size: 11.5px; } }" in css
+
+
+def test_every_app_picture_in_the_readme_comes_from_the_tool_that_makes_them():
+    """The wide-screen picture was taken by hand, so it still showed the old sidebar weeks after the redesign."""
+    import re
+    from uninotifier import paths
+    from uninotifier.tools import readme_shots
+    shown = set(re.findall(r"docs/images/(preview-app-[\w-]+\.png)", (paths.ROOT / "README.md").read_text(encoding="utf-8")))
+    assert shown == {name for name, _steps in readme_shots.ROWS} | {readme_shots.DESKTOP}
+
+
 def test_on_a_computer_the_sidebar_stays_still_and_every_screen_starts_at_one_edge():
     """On a computer a change of screen was a picture of the whole window: the sidebar showed twice, one screen lay
     over the other, and names floated across the sidebar. Titles jumped between screens (a scroll bar, a Back link,
@@ -1056,7 +1129,8 @@ def test_on_a_computer_the_sidebar_stays_still_and_every_screen_starts_at_one_ed
     assert 'h("a", { href: "#me", class: "desk-only nav-me"' in js and "DESK_GROUPS.flatMap(" in js
     assert ".nav a.desk-only[aria-current=\"page\"]" in css and "placeMark" not in js, "the row is marked: nothing slides"
     assert "!skipStagger && phoneBar();" in js, "no card rises beside a sidebar"
-    assert "if (!phoneBar() && !reduce && !document.hidden && !quiet) { fadeThrough(show); return; }" in js
+    move = js[js.index("function moveTo("):js.index("function parseHash(")]
+    assert "lessMotion() || document.hidden" in move and "fadeThrough(show);" in move
     assert "function easeIn(parts)" in js and "function turn(change, control)" in js
     assert 'el.matches(".reg-save") || el.querySelector(".reg-save") ? 0' in js, "a fixed bar never travels"
     assert "background: var(--surface); color: var(--ink);" in css and "--rail" not in css, "the sidebar wears the theme"
