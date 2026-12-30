@@ -45,7 +45,6 @@
 .best-when { font-size: 18px; font-weight: 600; letter-spacing: -0.01em; }
 .best-card .btn { align-self: flex-start; min-height: 40px; }
 .together-facts { margin: 0 4px; }
-.time-field { min-height: 44px; }
 .code-field { font-size: 26px; letter-spacing: .3em; text-align: center; font-variant-numeric: tabular-nums; min-height: 58px; }
 .timetable-img { width: 100%; height: auto; border-radius: 12px; border: 1px solid var(--line); background: #fff; }
 .card.grad { gap: 6px; }
@@ -95,16 +94,6 @@
 [dir="rtl"] .enter .tw-track .span { transform-origin: right center; }       /* the first showing only, as .enter */
 @keyframes grow-in { from { transform: scaleX(0); opacity: 0; } to { transform: scaleX(1); opacity: 1; } }
 .pair-fields .field.short { flex: 1; min-width: 0; }
-.tiles { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
-.tile-card {
-  border-radius: 18px; background: var(--surface); box-shadow: var(--shadow); padding: 14px; min-height: 108px;
-  display: flex; flex-direction: column; justify-content: space-between; gap: 10px; transition: transform .15s ease;
-}
-.tile-card:active { transform: scale(0.98); }
-.tile-card .tile { width: 36px; height: 36px; border-radius: 11px; }
-.tile-text { display: flex; flex-direction: column; gap: 2px; }
-.tile-text strong { font-size: 15px; font-weight: 600; }
-.tile-text span { font-size: 12px; color: var(--muted); }
 
 /* ------------------------------------------------------------------ Grades and the calculator */
 .card.summary { flex-direction: row; align-items: center; background: var(--accent-soft); box-shadow: none; }
