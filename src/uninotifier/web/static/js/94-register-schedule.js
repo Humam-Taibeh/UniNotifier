@@ -125,15 +125,15 @@ function regPick(key) {
     const head = el.querySelector(".reg-pick-head"), body = el.querySelector(".reg-pick-body");
     if (head && body) {
       el.style.overflow = "hidden";
-      const grow = el.animate([{ height: head.offsetHeight + "px" }, { height: el.offsetHeight + "px" }], { duration: 460, easing: "cubic-bezier(.16, 1, .3, 1)" });
+      const grow = el.animate([{ height: head.offsetHeight + "px" }, { height: el.offsetHeight + "px" }], { duration: 260, easing: "cubic-bezier(.16, 1, .3, 1)" });
       grow.onfinish = grow.oncancel = () => { el.style.overflow = ""; };
       [...body.children].forEach((part, n) => part.animate([{ opacity: 0, transform: "translateY(-10px)" }, { opacity: 1, transform: "none" }],
-        { duration: 400, delay: 40 + Math.min(n * 45, 270), easing: "cubic-bezier(.16, 1, .3, 1)", fill: "backwards" }));
+        { duration: 200, easing: "cubic-bezier(.16, 1, .3, 1)", fill: "backwards" }));
     }
     const old = was && was.key !== key ? [...document.querySelectorAll(".reg-pick")].find((x) => x.dataset.key === was.key) : null;
     if (old && old.offsetHeight < was.height) {
       old.style.overflow = "hidden";
-      const fold = old.animate([{ height: was.height + "px" }, { height: old.offsetHeight + "px" }], { duration: 320, easing: "cubic-bezier(.4, 0, .2, 1)" });
+      const fold = old.animate([{ height: was.height + "px" }, { height: old.offsetHeight + "px" }], { duration: 220, easing: "cubic-bezier(.4, 0, .2, 1)" });
       fold.onfinish = fold.oncancel = () => { old.style.overflow = ""; };
     }
   });

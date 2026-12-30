@@ -7,9 +7,11 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Changed
-- **Calmer motion on a phone**: changing screens no longer slides the whole app in from the side; the old screen fades
-  out and the new one fades in where it stands, the same on every phone. A screen's first showing fades in as a whole,
-  instead of its cards rising one after another.
+- **Quicker screens**: a new screen is there the moment you tap, instead of after the old one has faded out, and the
+  tab bar, lists and sheets move faster.
+- **Calmer motion on a phone**: changing screens no longer slides the whole app in from the side; the new screen fades
+  in where it stands, the same on every phone. A screen's first showing fades in as a whole, instead of its cards
+  rising one after another.
 - **A reminder made from an update holds all of it**, not the first 70 characters, and the Reminders screen opens
   the whole note with *Read more*.
 - **Updates, Marks starts with every mark**, course by course: the midterm, each marked quiz and assignment.
@@ -23,9 +25,9 @@ All notable changes to this project are documented here. The format follows
 - **A new look on a computer**: a sidebar in the theme's colours that never moves, its screens in three groups with your photo
   and Settings at the bottom; every screen starts at one edge in the middle of the window; courses are a card each;
   the switches that repeated the sidebar are gone.
-- **New motion on a computer**: the old screen leaves quickly and the new one settles into place, the title first and
-  then everything under it together; a day, a filter or a tab eases in the same way; cards lift under the pointer and
-  boxes open over a softened page. Cards no longer rise one by one, and nothing moves with *Reduce motion*.
+- **New motion on a computer**: the new screen is there at once and settles into place, its title and everything under
+  it together; a day, a filter or a tab eases in the same way; cards lift under the pointer and boxes open over a
+  softened page. Cards no longer rise one by one, and nothing moves with *Reduce motion*.
 
 ### Fixed
 - **Tidy narrow and Arabic screens**: in *Register for me*, the *Fits my week* switch no longer

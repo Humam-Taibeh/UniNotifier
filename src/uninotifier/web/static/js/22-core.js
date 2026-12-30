@@ -110,42 +110,35 @@ function icon(name, size) {
 let skipStagger = false;                           // a screen change animates as a whole: its cards do not also rise one by one
 let animating = false;                              // only a screen's first showing animates in
 
-/* Changing screens. The old screen fades out quickly and the new one comes where it stands: on a phone it only fades,
-   since anything that travels there reads as the whole app sliding. Beside a computer's sidebar the new one settles in
-   two beats, the title and then everything under it together; the sidebar is never part of it. Never one card after
-   another: that reads as a page loading. Never the browser's View Transitions: a long screen left through one crashed
-   Safari's engine (every iPhone browser), so taps seemed lost. */
+/* Changing screens. The new screen is there the moment you tap: nothing fades out first (an empty beat reads as slow),
+   and it settles from faint, never from blank, where it stands. On a phone it only fades, since anything that travels
+   there reads as the whole app sliding. Beside a computer's sidebar it also settles a few pixels; the sidebar is never
+   part of it. Never one card after another: that reads as a page loading. Never the browser's View Transitions: a long
+   screen left through one crashed Safari's engine (every iPhone browser), so taps seemed lost. */
 const DESK_EASE = "cubic-bezier(.16, 1, .3, 1)";
+const FAINT = .35;
 
-function easeIn(parts) {
+function easeIn(parts, elapsed) {
+  /* elapsed: how far along a screen already is, when it is drawn again while it settles (holdMoving). */
   parts.forEach((el) => {
     if (!el.animate) return;
-    const head = el.matches(".page-head");
     // a bar fixed to the window must not travel with what holds it
-    const rise = el.matches(".reg-save") || el.querySelector(".reg-save") ? 0 : head ? 10 : 18;
-    el.animate([{ opacity: 0, transform: rise ? `translateY(${rise}px)` : "none" }, { opacity: 1, transform: "none" }],
-      { duration: head ? 340 : 420, delay: head ? 0 : 55, easing: DESK_EASE, fill: "backwards" });
+    const rise = el.matches(".reg-save") || el.querySelector(".reg-save") ? 0 : el.matches(".page-head") ? 5 : 8;
+    const settle = el.animate([{ opacity: FAINT, transform: rise ? `translateY(${rise}px)` : "none" }, { opacity: 1, transform: "none" }],
+      { duration: 200, easing: DESK_EASE, id: "arrive" });
+    if (elapsed) settle.currentTime = elapsed;
   });
 }
 
-function fadeThrough(show) {
+function arrive(show) {
   const main = document.getElementById("main");
-  if (!main.animate) { navSeq++; navPending = false; show(); return; }
-  const from = getComputedStyle(main).opacity;         // a change on top of a change goes on from where that one is
+  skipStagger = true;
+  try { show(); } finally { skipStagger = false; }
+  if (!main.animate) return;
   main.getAnimations().forEach((a) => a.cancel());
-  const id = ++navSeq;
-  navPending = true;                                    // nothing else draws until the old screen has left
-  const out = main.animate([{ opacity: from }, { opacity: 0 }], { duration: 90, easing: "cubic-bezier(.4, 0, 1, 1)", fill: "forwards" });
-  const swap = () => {
-    if (id !== navSeq || !navPending) return;
-    navPending = false; skipStagger = true;
-    try { show(); } finally { skipStagger = false; out.cancel(); }
-    if (phoneBar()) { main.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 180, easing: "ease-out" }); return; }
-    const page = main.querySelector(":scope > .page");
-    easeIn([...(page || main).children]);
-  };
-  out.onfinish = swap;
-  setTimeout(swap, 250);                                // a browser that never finishes it still shows the screen
+  if (phoneBar()) { main.animate([{ opacity: FAINT }, { opacity: 1 }], { duration: 120, easing: "ease-out" }); return; }
+  const page = main.querySelector(":scope > .page");
+  easeIn([...(page || main).children]);
 }
 
 function turn(change, control) {

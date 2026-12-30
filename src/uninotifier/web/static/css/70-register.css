@@ -120,7 +120,7 @@ body:has(.reg-save) .toast { bottom: calc(env(safe-area-inset-bottom) + 176px); 
 /* Choices as a list, as Settings is: a small title per group, one card of rows; each row's value under its name */
 .reg-choices { gap: 22px; }
 .reg-more { align-self: center; }
-.reg-more svg { transition: transform .4s cubic-bezier(.16, 1, .3, 1); }
+.reg-more svg { transition: transform .25s cubic-bezier(.16, 1, .3, 1); }
 .reg-more[aria-expanded="true"] svg { transform: rotate(180deg); }
 /* Schedule: one list to pick a week from. Each is a row (its name, how many changes, the new week in a line, what to
    know before picking it); the picked one is ringed and open, and one bar at the foot of the screen registers it. */

@@ -861,8 +861,8 @@ def test_the_iphone_answers_every_tap_delete_asks_in_the_app_and_a_reminder_from
     js = app_js()
     assert "startViewTransition" not in js, "the browser's own screen change is never used"
     assert "renderSoft" not in js, "news on the screen you look at: no fade from nothing"
-    swap = js[js.index("function fadeThrough("):js.index("function turn(")]
-    assert "skipStagger = true" in swap and "finally { skipStagger = false; out.cancel(); }" in swap
+    swap = js[js.index("function arrive("):js.index("function turn(")]
+    assert "skipStagger = true" in swap and "finally { skipStagger = false; }" in swap
     for box in ("confirm(", "alert(", "prompt("):
         assert f" {box}" not in js and f"({box}" not in js and f"!{box}" not in js, f"the browser's own box: {box}"
     asked = js[js.index("function sheetAsk("):js.index("function sheetLimit(")]
@@ -1042,31 +1042,31 @@ def test_absences_are_green_while_allowed_orange_when_none_is_left_red_over():
     assert 'a.state === "deprived" ? "danger" : a.state === "limit" ? "amber" : ""' in script
 
 
-def test_a_change_of_screen_on_a_phone_only_fades_nothing_slides():
-    """The owner: on the phone the whole app slid in from the side at every tap. The old screen now fades out and the
-    new one fades in where it stands, on every phone alike; only a computer's new screen still settles upward. With
-    motion reduced or the app hidden the screen is simply drawn."""
+def test_a_change_of_screen_answers_the_tap_at_once_and_slides_nothing_on_a_phone():
+    """The owner: on the phone the whole app slid in from the side at every tap; with the slide gone it still felt slow,
+    since the old screen faded out first and an empty beat came before the new one. The new screen is now there at the
+    tap and settles from faint, never from blank: on a phone it only fades, beside a computer's sidebar it also settles a
+    few pixels. With motion reduced or the app hidden it is simply drawn."""
     import json
     import shutil
     import subprocess
+    import re
     from support import app_css
     js, css = app_js(), app_css()
     assert "view-transition" not in css and "--vt-x" not in css + js
-    assert ".enter { animation: fade .18s ease-out both; }" in css, "a screen's first showing: no card rises one by one"
-    assert "if (navPending) return;" in js, "nothing is drawn under the old screen while it fades out"
+    assert ".enter { animation: fade .12s ease-out both; }" in css, "a screen's first showing: no card rises one by one"
+    assert "navPending" not in js, "nothing waits for the old screen to leave"
     pieces = (js[js.index("const DESK_EASE"):js.index("function turn(")]
               + js[js.index("function moveTo("):js.index("function parseHash(")])
     program = """
 const log = [];
-let skipStagger = false, navSeq = 0, navPending = false, phone = true, less = false;
+let skipStagger = false, phone = true, less = false;
 const phoneBar = () => phone, lessMotion = () => less;
-const part = (name) => ({ matches: () => name === "title", querySelector: () => null,
-  animate: (frames) => { log.push(frames); return {}; } });
-const main = { animate: (frames) => { log.push(frames); return { cancel() {}, set onfinish(done) { done(); } }; },
-  getAnimations: () => [], querySelector: () => ({ children: [part("title"), part("card")] }), children: [] };
+const animate = (frames, timing) => { log.push([frames, timing]); return {}; };
+const part = (name) => ({ matches: () => name === "title", querySelector: () => null, animate });
+const main = { animate, getAnimations: () => [], querySelector: () => ({ children: [part("title"), part("card")] }),
+  children: [] };
 const document = { hidden: false, getElementById: () => main };
-const getComputedStyle = () => ({ opacity: "1" });
-globalThis.setTimeout = () => 0;
 """ + pieces + """
 const run = () => { log.length = 0; let shown = 0; moveTo(() => { shown++; }); return { shown, moves: log.slice() }; };
 const out = { phone: run() };
@@ -1079,12 +1079,35 @@ console.log(JSON.stringify(out));
                           encoding="utf-8", timeout=180)
     assert done.returncode == 0, done.stderr
     out = json.loads(done.stdout)
-    assert [run["shown"] for run in out.values()] == [1, 1, 1, 1], "every change shows the new screen once"
-    fades = [frame for frames in out["phone"]["moves"] for frame in frames]
-    assert len(out["phone"]["moves"]) == 2 and all(set(frame) == {"opacity"} for frame in fades), out["phone"]
-    risen = [frame.get("transform", "none") for frames in out["computer"]["moves"] for frame in frames]
-    assert any("translateY" in move for move in risen) and not any("translateX" in move or "translate(" in move for move in risen)
+    assert [run["shown"] for run in out.values()] == [1, 1, 1, 1], "every change shows the new screen before anything moves"
+    (frames, timing), = out["phone"]["moves"]
+    assert all(set(frame) == {"opacity"} for frame in frames) and frames[0]["opacity"] >= .3, out["phone"]
+    assert timing["duration"] <= 130 and not timing.get("delay")
+    moves = out["computer"]["moves"]
+    assert len(moves) == 2
+    for frames, timing in moves:
+        assert frames[0]["opacity"] >= .3 and timing["duration"] <= 220 and not timing.get("delay"), (frames, timing)
+        risen = re.findall(r"-?\d+", frames[0].get("transform", ""))
+        assert "translateX" not in frames[0].get("transform", "") and all(abs(int(px)) <= 8 for px in risen), frames[0]
     assert not out["less"]["moves"] and not out["hidden"]["moves"]
+
+
+def test_nothing_in_the_app_takes_long_to_move():
+    """The owner: the motion felt slow. Every movement that answers a tap, waits included, is over in about a third of a
+    second (the spinner and the dot that pulses are not answers to a tap)."""
+    import re
+    from support import app_css
+    js, css = app_js(), app_css()
+    assert max(int(ms) for ms in re.findall(r"duration: (\d+)", js)) <= 320
+
+    def seconds(rule):
+        return [float(n) / (1000 if unit == "ms" else 1) for n, unit in re.findall(r"(?<![\w.])(\d*\.?\d+)(ms|s)\b", rule)]
+
+    rules = [r for r in re.findall(r"(?:animation|transition)[\w-]*:[^;}]+", css) if not re.search(r"\b(spin|pulse)\b", r)]
+    slow = [rule for rule in rules if any(t > .35 for t in seconds(rule))]
+    assert not slow, slow
+    waits = [t for rule in rules if rule.startswith("animation-delay") for t in seconds(rule)]
+    assert waits and max(waits) <= .12, "a part that waits its turn waits a moment, never longer"
 
 
 def test_narrow_and_arabic_screens_keep_their_parts_tidy():
@@ -1130,8 +1153,9 @@ def test_on_a_computer_the_sidebar_stays_still_and_every_screen_starts_at_one_ed
     assert ".nav a.desk-only[aria-current=\"page\"]" in css and "placeMark" not in js, "the row is marked: nothing slides"
     assert "!skipStagger && phoneBar();" in js, "no card rises beside a sidebar"
     move = js[js.index("function moveTo("):js.index("function parseHash(")]
-    assert "lessMotion() || document.hidden" in move and "fadeThrough(show);" in move
-    assert "function easeIn(parts)" in js and "function turn(change, control)" in js
+    assert "lessMotion() || document.hidden" in move and "arrive(show);" in move
+    assert "function easeIn(parts, elapsed)" in js and "function turn(change, control)" in js
+    assert 'a.id === "arrive"' in js, "a screen drawn again while it settles goes on settling"
     assert 'el.matches(".reg-save") || el.querySelector(".reg-save") ? 0' in js, "a fixed bar never travels"
     assert "background: var(--surface); color: var(--ink);" in css and "--rail" not in css, "the sidebar wears the theme"
     assert ".seg.phone-switch { display: none; }" in css, "no switch repeats the sidebar"

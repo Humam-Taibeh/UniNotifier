@@ -54,13 +54,13 @@ function placeLens(animate) {
     return;
   }
   lensSet(x, 1, 1, true);
-  const d = x - from, s = Math.min(0.32, Math.abs(d) / 420);
+  const d = x - from, s = Math.min(0.16, Math.abs(d) / 700);
   lens.el.animate([
     { transform: `translateX(${from}px) scale(1, 1)` },
-    { transform: `translateX(${from + d * 0.62}px) scale(${1 + s}, ${1 - s * 0.45})`, offset: 0.42 },
-    { transform: `translateX(${x + d * 0.05}px) scale(${1 - s * 0.18}, ${1 + s * 0.12})`, offset: 0.74 },
+    { transform: `translateX(${from + d * 0.7}px) scale(${1 + s}, ${1 - s * 0.4})`, offset: 0.45 },
+    { transform: `translateX(${x + d * 0.02}px) scale(${1 - s * 0.1}, ${1 + s * 0.06})`, offset: 0.8 },
     { transform: `translateX(${x}px) scale(1, 1)` }],
-    { duration: 540, easing: "cubic-bezier(.3, .7, .25, 1)" });
+    { duration: 300, easing: "cubic-bezier(.3, .7, .25, 1)" });
 }
 
 function tabAt(nav, center) {
@@ -124,7 +124,7 @@ function lensUp(e) {
     lensSet(target.offsetLeft);                       // settles with the bar's spring (app.css)
     const name = target.getAttribute("href");
     if (name && name.slice(1) !== app.tab) location.hash = name;   // another screen (or this tab's own top screen)
-    else if (!navPending) window.scrollTo({ top: 0, behavior: lessMotion() ? "auto" : "smooth" });   // the tab you are on: back to its top
+    else window.scrollTo({ top: 0, behavior: lessMotion() ? "auto" : "smooth" });   // the tab you are on: back to its top
   }
 }
 
@@ -186,7 +186,6 @@ WIDE.addEventListener("change", () => { if (!typing()) render(); });     // into
 matchMedia("(min-width: 960px)").addEventListener("change", () => { placeLens(false); if (!typing()) render(); });
 
 let drawn = "";                                      // what #main shows now, as text (see drawnKey)
-let navPending = false;                              // a screen change is waiting for the old screen to fade out
 
 function shapeOf(node) {
   /* A part of the screen as plain text (tags, attributes, words), without its one-time entrance marks: the same part
@@ -241,8 +240,17 @@ function holdMoving(main) {
         knob: knob ? getComputedStyle(knob).transform : null, moves: moves(el), knobMoves: moves(knob) });
     }
   } catch (e) { return () => {}; }                       // only looks: the screen is drawn whatever happens
+  // a computer's screen still settling (easeIn, 22-core.js): the new parts go on from the same point, never a snap
+  const first = main.querySelector(":scope > .page > *");
+  const arriving = first && first.getAnimations ? first.getAnimations().find((a) => a.id === "arrive") : null;
+  const elapsed = arriving && arriving.playState === "running" ? Number(arriving.currentTime) || 1 : 0;
   const carry = (el, list) => list.forEach((m) => { el.animate(m.frames, m.timing).startTime = m.start; });
-  return () => { try { moveAll(main, before, carry); } catch (e) { /* only looks: the screen is drawn whatever happens */ } };
+  return () => {
+    try {
+      moveAll(main, before, carry);
+      if (elapsed) easeIn([...main.querySelectorAll(":scope > .page > *")], elapsed);
+    } catch (e) { /* only looks: the screen is drawn whatever happens */ }
+  };
 }
 
 function moveAll(main, before, carry) {
@@ -289,10 +297,10 @@ function listParts(el) {
 function pourIn(el) {
   const { body, top } = listParts(el);
   el.style.overflow = "hidden";
-  const grow = el.animate([{ height: top + "px" }, { height: el.offsetHeight + "px" }], { duration: 460, easing: "cubic-bezier(.16, 1, .3, 1)" });
+  const grow = el.animate([{ height: top + "px" }, { height: el.offsetHeight + "px" }], { duration: 260, easing: "cubic-bezier(.16, 1, .3, 1)" });
   grow.onfinish = grow.oncancel = () => { el.style.overflow = ""; };
-  body.forEach((part, n) => part.animate([{ opacity: 0, transform: "translateY(-14px) scale(.97)" }, { opacity: 1, transform: "none" }],
-    { duration: 420, delay: 50 + Math.min(n * 55, 330), easing: "cubic-bezier(.16, 1, .3, 1)", fill: "backwards" }));
+  body.forEach((part) => part.animate([{ opacity: 0, transform: "translateY(-8px)" }, { opacity: 1, transform: "none" }],
+    { duration: 200, easing: "cubic-bezier(.16, 1, .3, 1)", fill: "backwards" }));
 }
 
 function foldAway(el) {
@@ -302,8 +310,8 @@ function foldAway(el) {
   el.classList.add("folding");
   el.style.overflow = "hidden";
   const fades = body.map((part) => part.animate([{ opacity: 1 }, { opacity: 0, transform: "translateY(-8px) scale(.98)" }],
-    { duration: 200, easing: "cubic-bezier(.4, 0, 1, 1)", fill: "forwards" }));
-  const shrink = el.animate([{ height: el.offsetHeight + "px" }, { height: top + "px" }], { duration: 320, easing: "cubic-bezier(.4, 0, .2, 1)", fill: "forwards" });
+    { duration: 120, easing: "cubic-bezier(.4, 0, 1, 1)", fill: "forwards" }));
+  const shrink = el.animate([{ height: el.offsetHeight + "px" }, { height: top + "px" }], { duration: 220, easing: "cubic-bezier(.4, 0, .2, 1)", fill: "forwards" });
   const done = () => {
     el.open = false;
     [shrink, ...fades].forEach((a) => a.cancel());
@@ -335,9 +343,6 @@ document.addEventListener("toggle", (e) => {
 
 function render() {
   if (!booted) return;                               // the start draws once what this device keeps is read
-  // while the old screen fades out, drawing now would swap it under the fade (it vanishes, the new one fades into
-  // itself): the change draws the newest state itself
-  if (navPending) return;
   const main = document.getElementById("main");
   const r = ROUTES[app.tab] || ROUTES.today;
   const missing = r.needs.filter((key) => !app[key]);
@@ -386,12 +391,10 @@ function render() {
   guestWatch();
 }
 
-let navSeq = 0;
-
 function moveTo(show) {
-  /* Going to another screen (fadeThrough, 22-core.js). With motion reduced or the app hidden it is simply drawn. */
-  if (lessMotion() || document.hidden) { navSeq++; navPending = false; show(); return; }
-  fadeThrough(show);
+  /* Going to another screen (arrive, 22-core.js). With motion reduced or the app hidden it is simply drawn. */
+  if (lessMotion() || document.hidden) { show(); return; }
+  arrive(show);
 }
 
 function parseHash() {
@@ -435,7 +438,7 @@ function route() {
   // then the screen rising again under the fade); a slow answer shows the spinner after ROUTE_WAIT
   const missing = (ROUTES[name] || ROUTES.today).needs.some((key) => !app[key]);
   const ready = missing ? Promise.race([loads, new Promise((done) => setTimeout(done, ROUTE_WAIT))]) : Promise.resolve();
-  // from the top; the old screen keeps its place while it fades (the scroll is part of the change)
+  // drawn from the top, the scroll and the new screen in the same frame
   const started = ready.then(() => { if (token === routeToken) moveTo(() => { render(); window.scrollTo(0, 0); }); });
   Promise.all([loads, started]).then(() => { if (typing()) app.stale = true; else render(); });
   document.getElementById("main").focus({ preventScroll: true });

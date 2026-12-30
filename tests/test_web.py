@@ -349,8 +349,9 @@ def test_the_app_moves_without_glitches():
     script = app_js()
     assert re.search(r"const moved = holdMoving\(main\);\s*main\.replaceChildren\(\.\.\.kids\);", script)
     assert "app.busy[name] = { on };" in script and "asked ? asked.on : s.on" in script
-    # an older screen change never draws over a newer one; the wide screen's pill slides with the change
-    assert "if (id !== navSeq || !navPending) return;" in script and "if (phoneBar()) renderNav();" in script
+    # a change of screen is drawn at the tap, so an older one never draws over a newer one
+    assert "if (token === routeToken) moveTo(" in script, "an older screen asked for never comes after a newer one"
+    assert "arrive(show);" in script and "if (phoneBar()) renderNav();" in script
     assert 'NOT_DRAWN = new Set(["sheet"' in script, "an open sheet never redraws the screen behind it"
     assert "el.inert = true" in script, "a closing sheet is no longer usable"
     assert re.search(r"main\.replaceChildren\(\.\.\.kids\);\s*keepLists\(main\);", script), "a list stays as you left it"

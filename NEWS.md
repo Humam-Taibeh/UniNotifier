@@ -4,6 +4,10 @@ What is new, in plain words, for the people who use UniNotifier. The bot shows t
 does not have yet when it tells its owner that a new version is ready (newest first; one entry is
 `## YYYY-MM-DD — Title`, then the text). The full list of changes is in [CHANGELOG.md](CHANGELOG.md).
 
+## 2026-12-30 — Screens open the moment you tap
+
+- A new screen is there at once, and the bar, lists and sheets move faster.
+
 ## 2026-12-30 — Calmer screens on your phone
 
 - Moving between screens no longer slides the whole app sideways: the new screen simply fades in.

@@ -499,36 +499,41 @@ MOTION_PROBE = """() => {
 }"""
 
 
-# one change of screen, watched frame by frame: did the old screen keep its scroll while it faded, did the new one
-# fade, and where was the new title drawn (on a phone: in one place, nothing slides or rises)
+# one change of screen, watched frame by frame: how long after the tap was the new screen there, how faint did it ever
+# get, when was it still again, and where was its title drawn (on a phone: in one place, nothing slides or rises)
 SCREEN_CHANGE = """async (to) => {
   const main = document.getElementById('main'), head = () => main.querySelector('h1');
-  const was = head() && head().textContent, y = scrollY, places = new Set();
-  let early = false, faded = false, under = false;
-  location.hash = to;
-  await new Promise((r) => requestAnimationFrame(r));
-  if (navPending) { render(); under = !!head() && head().textContent !== was; }   // news arriving mid-fade draws nothing
+  const moving = () => [main, ...main.querySelectorAll(':scope > .page > *')];
+  const was = head() && head().textContent, places = new Set();
+  let shown = null, settled = null, faint = 1, faded = false;
   const t0 = performance.now();
+  location.hash = to;
   while (performance.now() - t0 < 700) {
     await new Promise((r) => requestAnimationFrame(r));
-    const h = head();
-    faded = faded || main.getAnimations().length > 0;
-    if (!h) continue;
-    if (h.textContent === was) early = early || Math.abs(scrollY - y) > 1;
-    else { const r = h.getBoundingClientRect(); places.add(Math.round(r.left) + ',' + Math.round(r.top)); }
+    const h = head(), now = Math.round(performance.now() - t0);
+    const busy = moving().some((e) => e.getAnimations().length > 0);
+    faded = faded || busy;
+    faint = Math.min(faint, ...moving().map((e) => Number(getComputedStyle(e).opacity)));
+    if (!h || h.textContent === was) continue;
+    if (shown === null) shown = now;
+    if (!busy && settled === null) settled = now;
+    const r = h.getBoundingClientRect();
+    places.add(Math.round(r.left) + ',' + Math.round(r.top));
   }
-  return { early, faded, under, places: [...places] };
+  return { shown, settled, faint, faded, places: [...places] };
 }"""
 
 
 def _screen_change(page, target: str, where: str, problems: list, phone: bool) -> None:
     seen = page.evaluate(SCREEN_CHANGE, f"#{target}")
-    if seen["early"]:
-        problems.append(f"{where}: going to #{target} jumped the old screen before it had faded")
-    if seen["under"]:
-        problems.append(f"{where}: going to #{target} drew the new screen under the old one's fade")
+    if seen["shown"] is None or seen["shown"] > 80:
+        problems.append(f"{where}: going to #{target} did not show the new screen at once ({seen['shown']} ms)")
+    if seen["faint"] < .3:
+        problems.append(f"{where}: going to #{target} blinked to an empty screen (opacity {seen['faint']:.2f})")
     if not seen["faded"]:
         problems.append(f"{where}: going to #{target} did not fade")
+    if seen["settled"] is None or seen["settled"] > 450:
+        problems.append(f"{where}: going to #{target} took too long to settle ({seen['settled']} ms)")
     if phone and len(seen["places"]) != 1:
         problems.append(f"{where}: going to #{target} moved the new screen ({seen['places']})")
 
@@ -577,8 +582,8 @@ def _motion(page) -> list:
 
 
 def _walk_motion(page, where: str, problems: list) -> None:
-    """With motion on, the app moves like an app: the old screen keeps its scroll while it fades and the new one fades
-    in; on a phone it comes where it stands, nothing slides or rises; a refresh with nothing new draws nothing; Updates never jumps once shown; a sheet changing
+    """With motion on, the app moves like an app: the new screen is there at the tap and settles quickly, never from a
+    blank one; on a phone it only fades where it stands, nothing slides or rises; a refresh with nothing new draws nothing; Updates never jumps once shown; a sheet changing
     in place does not slide up again and slides away when closed; the note at the bottom rises once; a switch slides
     at once and smoothly."""
     page.evaluate("location.hash = '#today'")
@@ -677,19 +682,34 @@ DESK_CHANGE = """async (to) => {
   const main = document.getElementById('main');
   const seen = new Set([places()]), t0 = performance.now();
   let faded = false;
+  const moving = () => [main, ...main.querySelectorAll(':scope > .page > *')].some((e) => e.getAnimations().length > 0);
   location.hash = to;
   while (performance.now() - t0 < 700) {
     await new Promise((r) => requestAnimationFrame(r));
-    seen.add(places()); faded = faded || main.getAnimations().length > 0;
+    seen.add(places()); faded = faded || moving();
   }
   if (native) document.startViewTransition = native;
   const rising = document.querySelectorAll('#main .enter').length;
   const row = document.querySelector('#nav a.desk-only[aria-current="page"]');
   row.click();                                       // the screen you are on, clicked again
   await new Promise((r) => requestAnimationFrame(r));
-  return { used, places: seen.size, faded, rising, again: main.getAnimations().length,
+  return { used, places: seen.size, faded, rising, again: moving() ? 1 : 0,
     left: main.getAnimations().length + main.querySelectorAll(':scope > .page > *').length
       - [...main.querySelectorAll(':scope > .page > *')].filter((e) => getComputedStyle(e).opacity === '1').length };
+}"""
+
+
+# a new answer can redraw a screen while it is still settling: did the new parts go on, or snap to full
+DESK_REDRAW = """async () => {
+  const frame = () => new Promise((r) => requestAnimationFrame(r));
+  const main = document.getElementById('main'), first = () => main.querySelector(':scope > .page > *');
+  const settling = () => !!first() && first().getAnimations().some((a) => a.id === 'arrive' && a.playState === 'running');
+  location.hash = '#courses';
+  await frame(); await frame();
+  const had = settling(), was = first();
+  drawn = '';                                                 // as a new answer does: the screen is drawn again
+  render();
+  return { had, redrawn: first() !== was, kept: settling() };
 }"""
 
 
@@ -739,6 +759,10 @@ def _walk_desktop(page, where: str, problems: list, moving: bool) -> None:
         problems.append(f"{where}: part of the new screen stayed faded after the change")
     if seen["again"]:
         problems.append(f"{where}: clicking the screen you are on faded it again")
+    if moving:
+        drawn = page.evaluate(DESK_REDRAW)
+        if not drawn["had"] or not drawn["redrawn"] or not drawn["kept"]:
+            problems.append(f"{where}: a screen drawn again while it settles snapped instead of going on ({drawn})")
     size = page.viewport_size
     page.set_viewport_size({"width": 1100, "height": size["height"]})   # a smaller window: one column, the same edge
     edges = {}
