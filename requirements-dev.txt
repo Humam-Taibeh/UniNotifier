@@ -1,4 +1,4 @@
 -r requirements.txt
 pyflakes==4.1.0
-pylint==4.2.0
+pylint==4.2.1
 coverage==7.18.0
