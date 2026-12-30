@@ -112,9 +112,8 @@ def tasks_screen(now: datetime | None = None) -> dict:
 
 
 def registration_plan() -> dict:
-    """Registration Plan for the term after this one, from the last transcript's study plan (registration.py — pure
-    rules, no portal): every course still to take, open or not yet and why, and a suggestion for each number of hours
-    offered. Reasons go as codes (the app words them in its language); never registers anything."""
+    """What you may register in the term after this one, from the last transcript's study plan (registration.py —
+    pure rules, no portal), for the Register page; never registers anything."""
     try:
         saved = fileio.read_json_cached(TRANSCRIPT_FILE)
         found = saved["result"]["data"]
@@ -139,16 +138,10 @@ def registration_of(plan, semesters: list, names: "Names | None") -> dict:
     def entry(e: dict) -> dict:
         course = e["course"]
         return {"code": course["code"], "name_en": names.en.get(course["code"]), "name_ar": course["name"],
-                "hours": course["hours"], "kind": e["kind"], "state": e["state"], "reason": e.get("reason"),
-                "waits": [{"name_en": names.en.get(w["code"]), "name_ar": w["name"]} for w in e.get("waits") or []],
-                "unknown": list(e.get("unknown") or []), "approval": bool(e.get("approval"))}
-    proposals = []
-    for hours, label in registration.options(advice) if advice["left"] else []:
-        picked = registration.propose(advice, hours)
-        proposals.append({"hours": hours, "codes": [e["course"]["code"] for e in picked["entries"]],
-                          "total": picked["total"], "short": picked["short"]})
-    return {"available": True, "term": term, "kind": kind, "left": advice["left"], "open_hours": advice["open_hours"],
-            "graduating": advice["graduating"], "entries": [entry(e) for e in advice["entries"]], "proposals": proposals}
+                "hours": course["hours"], "kind": e["kind"], "state": e["state"], "reason": e["reason"],
+                "approval": e["approval"]}
+    return {"available": True, "term": term, "kind": kind, "graduating": advice["graduating"],
+            "entries": [entry(e) for e in advice["entries"]]}
 
 
 def register_screen() -> dict:

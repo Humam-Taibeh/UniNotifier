@@ -364,7 +364,7 @@ function render() {
   else if (app.tab === "me") view = viewMe(app.data);
   else if (app.tab === "grades") view = viewGrades(app.grades);
   else if (app.tab === "need") view = viewNeed(app.grades, app.arg);
-  else if (app.tab === "plan") view = viewPlan(app.degree, app.plan);
+  else if (app.tab === "plan") view = viewPlan(app.degree);
   else if (app.tab === "reminders") view = viewReminders(app.tasks);
   else if (app.tab === "attendance") view = viewAttendance(app.week);
   else if (app.tab === "record") view = viewRecord(app.record);

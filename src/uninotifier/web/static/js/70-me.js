@@ -191,16 +191,6 @@ function viewNeed(gr, wanted) {
   return h("div", { class: "page narrow" }, parts);
 }
 
-function reasonText(e) {
-  if (e.reason === "senior") return t("reason_senior");
-  if (e.reason === "military") return t("reason_military");
-  if (e.reason === "status") return t("reason_status");
-  const waits = (e.waits || []).map((w) => inLang(w.name_en, w.name_ar)).filter(Boolean);
-  const joined = waits.join(prefs.lang === "ar" ? " و" : " and ");
-  if (e.state === "if") return waits.length ? t("reason_if", { x: joined }) : "";
-  return waits.length ? t("reason_prereq", { x: joined }) : "";
-}
-
 function courseRow(c, choice, nm) {
   const failed = c.status === "failed";
   return h("div", { class: "row slim" },
@@ -218,10 +208,10 @@ function examLine(exam) {
     exam.status === "exempt" ? null : h("span", { class: "end num", text: hours(exam.hours) }));
 }
 
-function viewPlan(d, p) {
+function viewPlan(d) {
   const parts = [pageHead(t("yourDegree"), t("plan"))];
   if (!d || !d.available) return h("div", { class: "page narrow single" }, parts, emptyCard(t("degreeMissing")));
-  return h("div", { class: "page narrow" }, parts, planParts(d, p, "planHours"));
+  return h("div", { class: "page narrow" }, parts, planParts(d, "planHours"));
 }
 
 function graduationCard(gr) {
@@ -354,8 +344,8 @@ function sheetPlanPair(s) {
     h("button", { type: "button", class: "btn", onClick: closeSheet, text: t("cancel") })) };
 }
 
-function planParts(d, p, hoursKey) {
-  /* The Degree plan's content, for yours and a friend's: progress, when they may graduate, next term's plan, what is
+function planParts(d, hoursKey) {
+  /* The Degree plan's content, for yours and a friend's: progress, when they may graduate, next term's courses, what is
      still to take, this term's courses, placement exams. hoursKey: where the chosen number of hours is kept. */
   const parts = [];
   let i = 1;

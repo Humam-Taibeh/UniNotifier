@@ -67,7 +67,7 @@ def candidates() -> list:
     try:
         from uninotifier.web import data
         for entry in data.registration_plan().get("entries") or []:
-            if entry.get("state") == "open" and not entry.get("approval") and entry.get("kind") != "remedial_done":
+            if entry.get("state") == "open" and not entry.get("approval"):
                 out.append({"code": entry["code"], "name": entry.get("name_en") or entry["name_ar"], "name_ar": entry["name_ar"],
                             "hours": entry["hours"], "kind": entry.get("kind")})
     except Exception as e:                                  # no study plan yet: the page says so

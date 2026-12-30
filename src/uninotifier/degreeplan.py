@@ -24,7 +24,6 @@ import re
 
 from lxml import html as lxml_html
 
-FSI, PDI = "⁨", "⁩"                # an isolated name (registration.py)
 STATUSES = {"مجتازة": "passed", "قيد الدراسة": "in_progress", "راسب": "failed", "معفاة": "exempt"}
 DONE = ("passed", "exempt")
 REMEDIAL = "استدراكي"

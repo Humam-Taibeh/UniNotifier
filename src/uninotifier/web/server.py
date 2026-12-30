@@ -60,7 +60,7 @@ CSP = ("default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' 
        "object-src 'none'")
 SCREENS = {"/api/today": "today", "/api/inbox": "inbox", "/api/degree": "degree",       # the path -> data.<function>
            "/api/settings": "settings", "/api/tasks": "tasks_screen", "/api/week": "week",
-           "/api/plan": "registration_plan", "/api/finals": "finals_screen", "/api/courses": "courses_screen",
+           "/api/finals": "finals_screen", "/api/courses": "courses_screen",
            "/api/grades": "grades_screen", "/api/record": "record", "/api/guest": "guest",
            "/api/portal-code": "portal_code", "/api/signin": "microsoft_signin", "/api/register": "register_screen"}
 ACTIONS = ("/api/settings", "/api/check", "/api/reminders", "/api/absences", "/api/finals-check",

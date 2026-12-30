@@ -58,7 +58,7 @@ const ROUTES = {
   me: { place: "me", needs: [], optional: ["degree"] },
   grades: { place: "courses", needs: ["grades"] },
   need: { place: "courses", needs: ["grades"], back: "grades" },
-  plan: { place: "me", needs: ["degree"], optional: ["plan"], back: "me" },
+  plan: { place: "me", needs: ["degree"], back: "me" },
   reminders: { place: "today", needs: ["tasks"], back: "today" },
   attendance: { place: "courses", needs: ["week"] },
   record: { place: "me", needs: ["record"], back: "me" },
@@ -72,5 +72,5 @@ const DESK_GROUPS = [["navStudy", ["today", "week", "courses", "updates"]], ["me
                      ["meTools", ["reminders", "register", "guest"]]];          // a computer's sidebar
 const DESK = DESK_GROUPS.flatMap(([, names]) => names);
 const EXTRA = { inbox: "/api/inbox", degree: "/api/degree", settings: "/api/settings", tasks: "/api/tasks", week: "/api/week",
-                courses: "/api/courses", grades: "/api/grades", plan: "/api/plan", record: "/api/record", guest: "/api/guest", register: "/api/register" };
+                courses: "/api/courses", grades: "/api/grades", record: "/api/record", guest: "/api/guest", register: "/api/register" };
 const REFRESH_MS = 60 * 1000;

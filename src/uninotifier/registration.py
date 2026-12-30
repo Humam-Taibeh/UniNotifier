@@ -1,19 +1,17 @@
 """
-What to register next term — pure rules over the study plan (degreeplan.py): no portal,
+What you may register next term — pure rules over the study plan (degreeplan.py): no portal,
 nothing sent.
 
 The plan says what is left, what each course needs first (prereqs) and how every course stands.
-From that, for the term after this one:
+advise() reads that for the term after this one: every course still to take, open to you or not,
+the most important first. The Register page offers only the open ones, and holds back what the
+university's rules do (constants below), which the portal's own list does not apply.
 
-  advise()     every course still to take, as open to you or not yet — and why
-  options()    the hours you may ask for (the buttons)
-  propose()    the courses for that many hours, the most important first
+This term's courses are counted as passed. A course that ends up failed shows as failed on the
+plan, and comes back here by itself as a retake — with whatever it was the prerequisite of closed
+again.
 
-This term's courses are counted as passed: the advice is for the term after them. A course that
-ends up failed shows as failed on the plan, and comes back here by itself as a retake — with
-whatever it was the prerequisite of closed again.
-
-The rules (the university's, as its students know them — constants below):
+The rules (the university's, as its students know them):
   - a regular term: 12 to 18 hours; 21 in the graduation term, or with an excellent CGPA
   - a summer term: up to 9 hours; 12 only when it is the student's last term at the university
   - the graduation term: everything left fits in the term and nothing is held back by a prerequisite
@@ -27,8 +25,6 @@ The rules (the university's, as its students know them — constants below):
 import re
 
 from uninotifier import degreeplan
-from uninotifier.degreeplan import FSI, PDI
-from uninotifier.notifier import escape_md
 
 REGULAR, SUMMER = "regular", "summer"
 REGULAR_HOURS = (12, 15, 18)
@@ -79,22 +75,18 @@ def _is_choice(category: dict) -> bool:
     return sum(c["hours"] for c in category["courses"]) > category["required"]
 
 
-def _prerequisites(course: dict, by_code: dict) -> tuple[str, list[dict], list[str]]:
-    """("open" | "if" | "blocked", the courses it waits for, codes the plan does not list)."""
-    waits, pending, unknown = [], [], []
+def _prerequisites(course: dict, by_code: dict) -> str:
+    """"open" | "if" (this term's courses must be passed first) | "blocked". A code the plan does not list holds
+    nothing back."""
+    pending = False
     for code in course.get("prereqs") or []:
         before = by_code.get(code)
-        if before is None:
-            unknown.append(code)
-        elif before["status"] in degreeplan.DONE:
+        if before is None or before["status"] in degreeplan.DONE:
             continue
-        elif before["status"] == "in_progress":
-            pending.append(before)
-        else:
-            waits.append(before)
-    if waits:
-        return "blocked", waits, unknown
-    return ("if", pending, unknown) if pending else ("open", [], unknown)
+        if before["status"] != "in_progress":
+            return "blocked"
+        pending = True
+    return "if" if pending else "open"
 
 
 def _unlocks(plan: dict) -> dict[str, int]:
@@ -119,12 +111,10 @@ def advise(plan: dict, kind: str = REGULAR) -> dict:
     """Where the student stands for the term after this one, and every course still to take:
 
       {"left": hours left once this term is passed (remedial courses owed included),
-       "passed": the plan's hours passed by then, "term_courses": this term's courses (counted as passed),
-       "graduating": the term can be the last one, "senior": the final year,
+       "graduating": the term can be the last one,
        "entries": [{"course", "category", "kind": remedial | retake | compulsory | elective,
-                    "state": open | if | blocked, "waits": [courses], "why": text when blocked,
-                    "approval": bool, "unlocks": n, "unknown": [codes]}]  — the most important first,
-       "needs": {category name: elective hours it still needs}, "open_hours": hours open to register}
+                    "state": open | if | blocked, "approval": bool,
+                    "reason": "senior" | "military" when that rule holds it back, else ""}]  — the most important first}
     """
     by_code = {c["code"]: c for cat in plan["categories"] for c in cat["courses"]}
     unlocks = _unlocks(plan)
@@ -147,36 +137,26 @@ def advise(plan: dict, kind: str = REGULAR) -> dict:
         for course in category["courses"]:
             if course["status"] in degreeplan.DONE or course["status"] == "in_progress":
                 continue
-            state, waits, unknown = _prerequisites(course, by_code)
             entries.append({"course": course, "category": category["name"],
                             "kind": ("remedial" if remedial else "retake" if course["status"] == "failed"
                                      else "elective" if choice else "compulsory"),
-                            "state": state, "waits": waits, "why": "", "reason": "prereq", "approval": False,
-                            "unlocks": unlocks.get(course["code"], 0), "unknown": unknown})
-    senior = passed >= SENIOR_HOURS
+                            "state": _prerequisites(course, by_code), "reason": "", "approval": False})
     for entry in entries:
         if _SENIOR.search(entry["course"]["name"]):
             entry["approval"] = True
-            if not senior:
-                entry["state"], entry["why"], entry["reason"] = "blocked", (
-                    f"after {SENIOR_HOURS} hrs passed, with the department head's approval"), "senior"
+            if passed < SENIOR_HOURS:
+                entry["state"], entry["reason"] = "blocked", "senior"
     # the last term: all that is left fits in it, with nothing held back (military science waits for this very term)
     top = REGULAR_TOP if kind == REGULAR else SUMMER_TOP
     graduating = 0 < left <= top and _reachable(entries, needs) >= left
     for entry in entries:
         if _MILITARY.search(entry["course"]["name"]) and not graduating:
-            entry["state"], entry["why"], entry["reason"] = "blocked", "graduation term only", "military"
-        if entry["course"]["status"] == "other":      # a status this program does not know: never suggested
-            entry["state"], entry["reason"] = "blocked", "status"
-            entry["why"] = f"the portal marks it «{entry['course'].get('status_text') or '?'}» — check it there"
-        if entry["state"] == "blocked" and not entry["why"]:
-            entry["why"] = "after " + " and ".join(_name(c) for c in entry["waits"])
-    entries.sort(key=lambda e: (_ORDER[e["kind"]], -e["unlocks"], _level(e["course"]), e["course"]["code"]))
-    term_courses = sum(1 for c in by_code.values() if c["status"] == "in_progress")
-    return {"left": left, "passed": passed, "term_courses": term_courses, "graduating": graduating,
-            "held_hours": left - _reachable([e for e in entries if e["state"] != "blocked"], needs),
-            "senior": senior, "entries": entries, "needs": needs, "kind": kind,
-            "open_hours": _reachable([e for e in entries if e["state"] != "blocked"], needs)}
+            entry["state"], entry["reason"] = "blocked", "military"
+        if entry["course"]["status"] == "other":      # a status this program does not know: never offered
+            entry["state"] = "blocked"
+    entries.sort(key=lambda e: (_ORDER[e["kind"]], -unlocks.get(e["course"]["code"], 0), _level(e["course"]),
+                                e["course"]["code"]))
+    return {"left": left, "graduating": graduating, "entries": entries}
 
 
 def _reachable(entries: list[dict], needs: dict) -> float:
@@ -194,39 +174,3 @@ def _reachable(entries: list[dict], needs: dict) -> float:
             chosen[entry["category"]] += hours
         total += hours
     return total
-
-
-def options(advice: dict) -> list[tuple[int, str]]:
-    """The hours to choose from, as (hours, button text). A regular term: 12 / 15 / 18, and 21
-    (the graduation term or an excellent CGPA); a summer term: 3 / 6 / 9, and 12 in the last term.
-    In the graduation term the last choice is everything that is left."""
-    left = int(advice["left"]) if float(advice["left"]).is_integer() else advice["left"]
-    if advice["kind"] == SUMMER:
-        base = [(h, f"{h} hrs") for h in SUMMER_HOURS]
-    else:
-        base = [(h, f"{h} hrs") for h in REGULAR_HOURS] + ([] if advice["graduating"] else [(REGULAR_TOP, f"{REGULAR_TOP} hrs")])
-    if advice["graduating"]:
-        return [(h, text) for h, text in base if h < left] + [(left, f"{left:g} hrs · all that is left")]
-    return [(h, text) for h, text in base if h <= max(left, base[0][0])]
-
-
-def propose(advice: dict, hours: float) -> dict:
-    """The courses for `hours`: taken in the advice's order, an elective category only up to what it
-    needs, never past the hours asked for. {"entries", "total", "short": the hours could not be filled}."""
-    picked, total, chosen = [], 0.0, dict.fromkeys(advice["needs"], 0.0)
-    for entry in advice["entries"]:
-        size = entry["course"]["hours"]
-        if entry["state"] == "blocked" or total + size > hours:
-            continue
-        if entry["category"] in chosen:
-            if chosen[entry["category"]] >= advice["needs"][entry["category"]]:
-                continue
-            chosen[entry["category"]] += size
-        picked.append(entry)
-        total += size
-    return {"entries": picked, "total": total, "short": total < hours}
-
-# ---------------------------------------------------------------- the text
-
-def _name(course: dict) -> str:
-    return f"{FSI}{escape_md(course['name'] or course['code'])}{PDI}"
