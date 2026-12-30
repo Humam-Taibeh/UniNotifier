@@ -55,6 +55,11 @@
 .page > .seg { align-self: stretch; }
 .seg.wide { display: flex; }
 .seg.wide > * { flex: 1; text-align: center; }
+.seg.fit { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }     /* one row; a very narrow phone slides it */
+.seg.fit::-webkit-scrollbar { display: none; }
+.seg.fit > * { flex: 1 0 auto; padding: 0 5px; }
+@media (max-width: 379px) { .seg.fit > * { padding: 0 2px; } }
+@media (max-width: 339px) { .seg.fit > * { font-size: 11.5px; } }
 
 .card { border-radius: 18px; background: var(--surface); box-shadow: var(--shadow); }
 .card.padded, .card.attend, .card.summary, .card.status-card, .card.next-class, .card.absence-card, .card.marks-card, .card.form {
@@ -72,6 +77,9 @@
 .line .grow { display: flex; flex-direction: column; gap: 1px; }
 .line.kv { font-size: 14px; color: var(--muted); padding: 2px 0; }
 .line.kv b { color: var(--ink); }
+.line.kv > .num { flex-shrink: 0; white-space: nowrap; }        /* a mark is never cut in two */
+/* a line in the other language keeps its bullet on the page's side */
+li[dir="auto"] { direction: inherit; unicode-bidi: plaintext; }
 .line.foot-line { padding-top: 10px; border-top: 1px solid var(--line); font-size: 14px; }
 
 /* rows */
@@ -113,7 +121,7 @@ a.row:active, button.row-btn:active, .course-row:active, .rb-course-head:active:
 .facts { margin: 0; display: grid; grid-template-columns: 1fr 1fr; gap: 1px; border-radius: 14px; overflow: hidden; background: var(--line); }
 .facts > div { background: var(--surface); padding: 10px 12px; display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .facts dt { font-size: 11px; color: var(--muted); }
-.facts dd { margin: 0; font-size: 14px; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.facts dd { margin: 0; font-size: 14px; font-weight: 500; overflow-wrap: anywhere; }
 .btn.danger-btn.sure { background: var(--danger); border-color: var(--danger); color: var(--surface); }
 .chev { color: var(--muted); display: inline-flex; }
 .tick { width: 22px; height: 22px; border-radius: 7px; background: var(--accent); color: var(--accent-ink); display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; }
@@ -156,4 +164,6 @@ a.row:active, button.row-btn:active, .course-row:active, .rb-course-head:active:
   border: 1px solid var(--line-2); background: transparent; color: var(--ink); font-size: 13px; font-weight: 500; cursor: pointer;
 }
 .chip.on { background: var(--ink); color: var(--bg); border-color: var(--ink); }
+.chips.filters .chip { padding: 0 11px; }                       /* all five filters on a phone's screen */
+@media (max-width: 379px) { .chips.filters { gap: 4px; } .chips.filters .chip { padding: 0 9px; } }
 .chip.missed { background: var(--amber-soft); color: var(--amber-ink); border-color: var(--amber); font-weight: 600; }

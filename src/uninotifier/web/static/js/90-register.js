@@ -141,7 +141,7 @@ function regWatch() {
   reg.timer = setTimeout(async () => {
     try { if (app.tab === "register") await loadTab("register"); } catch (e) { /* asked again below */ }
     reg.timer = null;
-    if (app.tab === "register" && !typing()) renderSoft();
+    if (app.tab === "register" && !typing()) render();
     regWatch();
   }, gap);
 }
@@ -293,7 +293,7 @@ function regAutoLook(d) {
   // never under a sheet you are reading: a step you are about to take is not taken from you while you decide
   if (!w.open || !d.login || d.looking || d.busy || reg.busy || app.sheet || !old || (reg.autoAt && Date.now() - reg.autoAt < 120000)) return;
   reg.autoAt = Date.now();
-  setTimeout(async () => { regTake(await regAct({ action: "look", deep: true }, "look")); renderSoft(); }, 300);
+  setTimeout(async () => { regTake(await regAct({ action: "look", deep: true }, "look")); render(); }, 300);
 }
 
 function regShut(d) {

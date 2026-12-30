@@ -46,7 +46,7 @@
 @media (min-width: 960px) { .toast { bottom: 32px; } }
 
 /* ------------------------------------------------------------------ motion */
-.enter { animation: rise .32s cubic-bezier(.2, .8, .2, 1) both; animation-delay: calc(var(--i, 0) * 35ms); }
+.enter { animation: fade .18s ease-out both; }        /* a screen's first showing: all together, nothing travels */
 /* a screen that opens fills its bars as it rises: marks, absences one cell after another */
 .enter .bar i { animation: grow-in .7s cubic-bezier(.2, .8, .2, 1) both; animation-delay: calc(var(--i, 0) * 35ms + .12s); transform-origin: left center; }
 .enter .cells i.used, .enter .cells i.over { animation: grow-in .4s cubic-bezier(.2, .8, .2, 1) both; transform-origin: left center; }

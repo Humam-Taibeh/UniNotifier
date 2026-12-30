@@ -686,7 +686,7 @@ university's system (`regdriver.py` is the only place that does), so it is off u
   how many fit exactly and how many come close; nothing is saved or asked of the portal.
 - **A new read never empties the page**: while the portal is read again (`looking`), the last look stays on the
   screen with a "Checking the portal for changes" line, and only the steps that need the portal wait (`regBusy`); an
-  answer that arrived by itself and changes the page eases in (`renderSoft`, a View Transition), one that changes
+  answer that arrived by itself and changes the page is drawn at once, with no motion; one that changes
   nothing leaves it as it is.
 - **Edit my week** (`92-register-week.js`, actions `drop` and `clear`, `keep` on `choose`/`drop`): a row on the
   Schedule tab that opens (a `details`, open while a week is being built and again at each step of building one, `regEditFollow`; *Undo all* inside) to the week
@@ -1073,22 +1073,21 @@ Arabic (right to left), light or dark (or as the device is), in Readex Pro (SIL 
 every screen starts at one edge and height in a column in the middle of the window, so a title never jumps: its screens
 have no Back link and no switch that repeats it, and the scroll bar's room is always kept (`scrollbar-gutter`). From
 1280 px a page's cards flow into two columns, each card whole; a narrower window keeps one, and one list in time order
-(Updates), a form and an empty screen stay one column too (`.single`). Moving between screens on a phone cross-fades
-(View Transitions, where the browser has them and copes with them, `SMOOTH_SWAP`; never with Reduce motion). Beside
-the sidebar the old screen leaves in a tenth of a second and the new one settles in two beats, its title and then the
-rest together (`fadeThrough`, `easeIn`); a day, a filter or a tab of the same screen eases in the same way (`turn`).
-A picture of the whole window showed the sidebar twice and one screen over the other, and cards rising one by one read
-as the page loading again. Safari's engine, and so every iPhone
-browser, crashed leaving a long screen through a View Transition: there, too, `swapScreen` draws the new screen and
-fades it in itself (news on the screen you look at simply shows). Delete asks in the app's own sheet (`sheetAsk`), never the browser's
-`confirm`. The change draws the new screen only once the browser has its picture of
-the old one (`moveTo`, `navPending`), waits up to `ROUTE_WAIT` (300 ms) for the next screen's data so it goes straight
+(Updates), a form and an empty screen stay one column too (`.single`). Changing screens (`fadeThrough`), the old one
+fades out in a tenth of a second. On a phone the new one then fades in where it stands: nothing slides or rises, since
+anything that travels there reads as the whole app moving. Beside the sidebar it settles in two beats, its title and
+then the rest together (`easeIn`); a day, a filter or a tab of the same screen eases in the same way there (`turn`).
+Cards rising one by one read as the page loading again. The browser's View Transitions are never used: leaving a long
+screen through one crashed Safari's engine, and so every iPhone browser. With Reduce motion the screen is simply
+drawn. Delete asks in the app's own sheet (`sheetAsk`), never the browser's
+`confirm`. A change draws the new screen only once the old one has faded (`moveTo`,
+`navPending`), waits up to `ROUTE_WAIT` (300 ms) for the next screen's data so it goes straight
 to it, and opens it at its top. `render()` replaces a screen only when its shape or its data objects changed
 (`shapeOf`, `dataVersion`; `adopt` keeps an answer equal apart from its clock); the tab bar and an open sheet are
 likewise rebuilt only when they change. A switch or choice drawn again in a new state moves from its old look, and a
 move the redraw cut carries on on the same clock (`holdMoving`); a Settings switch shows the asked state at once and
 goes back if the PC refuses. A tap on the screen you are on (or Today at the bare address) changes nothing (`route`
-returns early); the fade's overlay lets taps through (`::view-transition { pointer-events: none }`). Hover colours
+returns early). Hover colours
 apply only with a mouse (`@media (hover: hover) and (pointer: fine)`), never where a finger rested. A pressed row darkens
 while pressed (`:active`); bars fill as a screen opens (`.enter`). A fraction is drawn by `frac()` inside an
 isolate, so "1 / 5" reads left to right on the Arabic app too. A few seconds after

@@ -90,7 +90,6 @@
   [data-theme="dark"] .nav.pressing .nav-lens { background: rgba(255, 255, 255, 0.1); }
   .nav.pressing .nav-lens::after { opacity: 1; }
   .nav.pressing a { transition: transform .22s cubic-bezier(.2, .9, .3, 1.35), opacity .2s ease, color .2s ease; }
-  .nav { view-transition-name: tab-bar; }      /* a screen change never cross-fades a frozen copy of the bar */
   .nav.pressing a:not(.under) { opacity: .72; color: var(--ink); font-weight: 500; }
   .nav.pressing a.under { transform: scale(1.12); opacity: 1; color: var(--accent); font-weight: 600; }
 }

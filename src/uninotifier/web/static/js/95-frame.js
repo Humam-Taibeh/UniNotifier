@@ -186,7 +186,7 @@ WIDE.addEventListener("change", () => { if (!typing()) render(); });     // into
 matchMedia("(min-width: 960px)").addEventListener("change", () => { placeLens(false); if (!typing()) render(); });
 
 let drawn = "";                                      // what #main shows now, as text (see drawnKey)
-let navPending = false;                              // a screen change is waiting for the browser's picture of the old one
+let navPending = false;                              // a screen change is waiting for the old screen to fade out
 
 function shapeOf(node) {
   /* A part of the screen as plain text (tags, attributes, words), without its one-time entrance marks: the same part
@@ -333,18 +333,10 @@ document.addEventListener("toggle", (e) => {
   if (el.open && !lessMotion()) pourIn(el);
 }, true);
 
-let softly = false;
-
-function renderSoft() {
-  /* render() for an answer that arrived by itself: unchanged, nothing moves; changed, the screen eases into it. */
-  softly = true;
-  try { render(); } finally { softly = false; }
-}
-
 function render() {
   if (!booted) return;                               // the start draws once what this device keeps is read
-  // while a screen change waits for its picture of the old screen, drawing now would put the new screen in that
-  // picture (the old screen vanishes, the new one fades into itself): the change draws the newest state itself
+  // while the old screen fades out, drawing now would swap it under the fade (it vanishes, the new one fades into
+  // itself): the change draws the newest state itself
   if (navPending) return;
   const main = document.getElementById("main");
   const r = ROUTES[app.tab] || ROUTES.today;
@@ -381,20 +373,13 @@ function render() {
   // a row of chips keeps where it was scrolled and an animation is never cut
   if (key !== drawn || !main.firstChild) {
     drawn = key;
-    const draw = () => {
-      const moved = holdMoving(main);
-      main.replaceChildren(...kids);
-      keepLists(main);
-      drawnTab = app.tab;
-      flowColumns();
-      moved();
-      runDrawn();                                    // measures of the new screen, before it is painted
-    };
-    // news that came by itself (not a tap) changing the screen you look at: the screen eases into the new one
-    if (softly && drawnTab === app.tab && main.firstChild && !app.sheet && !typing()) {
-      document.documentElement.style.setProperty("--vt-x", "0px");
-      moveTo(draw, true);
-    } else draw();
+    const moved = holdMoving(main);
+    main.replaceChildren(...kids);
+    keepLists(main);
+    drawnTab = app.tab;
+    flowColumns();
+    moved();
+    runDrawn();                                      // measures of the new screen, before it is painted
   } else runDrawn();
   if (shown && !opening.screen) opening.screen = performance.now();     // the first real screen of this opening
   showToast();
@@ -403,23 +388,10 @@ function render() {
 
 let navSeq = 0;
 
-function moveTo(show, quiet) {
-  /* Going to another screen. On a phone the old one fades into the new, where the browser does it well (View
-     Transitions), and elsewhere the app fades the new screen in itself. A computer has its own change (fadeThrough,
-     22-core.js): a picture of the whole window would double the sidebar. News on the screen you look at simply shows,
-     and with motion reduced the screen simply changes. */
-  const reduce = prefs.motion === "reduce" || matchMedia("(prefers-reduced-motion: reduce)").matches;
-  if (!phoneBar() && !reduce && !document.hidden && !quiet) { fadeThrough(show); return; }
-  if (!SMOOTH_SWAP || !phoneBar() || reduce || document.hidden) { navSeq++; navPending = false; swapScreen(show, !reduce && !document.hidden && !quiet); return; }
-  navPending = true;
-  const id = ++navSeq;                                           // a newer change owns the screen: an older one is done
-  const update = () => {
-    if (id !== navSeq || !navPending) return;
-    navPending = false; skipStagger = true;
-    try { show(); } finally { skipStagger = false; }
-  };
-  setTimeout(update, 1000);                                      // a browser that never runs the change still shows it
-  try { document.startViewTransition(update); } catch (e) { update(); }
+function moveTo(show) {
+  /* Going to another screen (fadeThrough, 22-core.js). With motion reduced or the app hidden it is simply drawn. */
+  if (lessMotion() || document.hidden) { navSeq++; navPending = false; show(); return; }
+  fadeThrough(show);
 }
 
 function parseHash() {
@@ -431,19 +403,6 @@ function parseHash() {
   let arg = "";
   try { arg = decodeURIComponent(rest.join("/")); } catch (e) { arg = ""; }
   return ROUTES[name] ? { name, arg } : { name: "today", arg: "" };
-}
-
-function slideFor(before, name) {
-  /* Which way the new screen enters: deeper and later tabs from the end side, going back and earlier tabs from the
-     start side (mirrored in Arabic). 0: the same place, only a fade. */
-  const from = ROUTES[before], to = ROUTES[name];
-  if (!from || !to || before === name) return 0;
-  let way = 1;
-  const siblings = ["today", "week"];                              // the two sides of the same switch
-  if (from.place !== to.place) way = PLACES.indexOf(to.place) > PLACES.indexOf(from.place) ? 1 : -1;
-  else if (siblings.includes(before) && siblings.includes(name)) way = siblings.indexOf(name) > siblings.indexOf(before) ? 1 : -1;
-  else if (from.back === name || (from.back && !to.back)) way = -1;
-  return document.documentElement.dir === "rtl" ? -way : way;
 }
 
 let routeToken = 0;                                   // the latest screen asked for: an older one never moves the screen
@@ -468,7 +427,6 @@ function route() {
   app.lastArg = arg;
   if (app.sheet) closeSheet();
   if (app.wantCode && app.paired) refresh();          // the code notification tapped in an open app: look now
-  document.documentElement.style.setProperty("--vt-x", slideFor(before, name) * 28 + "px");
   // the bar, or the sidebar, answers the click at once, before the screen comes
   renderNav();
   const token = ++routeToken;

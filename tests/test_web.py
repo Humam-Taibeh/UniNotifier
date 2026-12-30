@@ -355,7 +355,7 @@ def test_the_app_moves_without_glitches():
     assert "el.inert = true" in script, "a closing sheet is no longer usable"
     assert re.search(r"main\.replaceChildren\(\.\.\.kids\);\s*keepLists\(main\);", script), "a list stays as you left it"
     assert "function regReady(d)" in script and "if (regReady(d)) {" in script, "Register keeps its last look while it reads"
-    assert script.count("renderSoft()") >= 2, "an answer that came by itself eases in"
+    assert "if (app.tab === \"register\" && !typing()) render();" in script, "an answer that came by itself simply shows"
 
 
 def test_the_app_files_are_safe_and_complete():

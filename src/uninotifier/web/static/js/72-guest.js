@@ -225,9 +225,10 @@ function guestRecord(g) {
      Transcript (failed courses, every term) and Free time (with you). */
   const r = g.record;
   const tab = ["overview", "degree", "terms", "together", "register"].includes(app.guestTab) ? app.guestTab : "overview";
-  const parts = [enter(guestSummary(g), 1),
-    enter(segmented(t("guest"), [["overview", t("tabOverview")], ["degree", t("tabDegree")], ["terms", t("tabTerms")], ["together", t("tabTogether")], ["register", t("tabRegister")]],
-      tab, (v) => { app.guestTab = v; app.seen.guest = false; document.documentElement.style.setProperty("--vt-x", "0px"); moveTo(render); }), 2)];
+  const tabs = segmented(t("guest"), [["overview", t("tabOverview")], ["degree", t("tabDegree")], ["terms", t("tabTerms")], ["together", t("tabTogether")], ["register", t("tabRegister")]],
+    tab, (v) => { app.guestTab = v; app.seen.guest = false; moveTo(render); });
+  tabs.classList.add("fit");                           // five tabs stay on one row, also on a narrow phone
+  const parts = [enter(guestSummary(g), 1), enter(tabs, 2)];
   let i = 3;
   if (tab === "degree") {
     voice = "_f";
