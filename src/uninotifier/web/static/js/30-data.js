@@ -76,7 +76,7 @@ async function api(path, options) {
   const stop = new AbortController();
   const timer = setTimeout(() => stop.abort(), API_TIMEOUT);
   try {
-    const response = await fetch(path, Object.assign({ credentials: "same-origin", headers: { Accept: "application/json" },
+    const response = await fetch(path, Object.assign({ credentials: "same-origin", headers: { Accept: "application/json", "X-Language": prefs.lang },
       signal: stop.signal }, options || {}));
     if (response.status === 401) { app.paired = false; dropSaved(); return null; }
     if (!response.ok) throw new Error("HTTP " + response.status);

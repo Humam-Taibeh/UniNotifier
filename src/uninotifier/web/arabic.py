@@ -1,14 +1,16 @@
 """
 The app's answers in Arabic. The server writes why something was not done in English; the app says which language
 it is showing (the X-Language header), and an Arabic one gets the same answer here. A message with no entry is
-sent as it is. `{}` stands for what changes (a number, a course), kept as it is in its place; a test keeps every
-message the app can be answered with listed.
+sent as it is. `{}` stands for what changes (a number, a course, a reason): it goes to its place, in Arabic when
+it has an entry of its own. A test keeps every message the app can be answered with listed.
 """
 
 import re
 
 MESSAGES = {
     # the server
+    "unavailable": "الخدمة مش متاحة هلأ. جرب مرة تانية.",
+    "too large": "الطلب أكبر من اللازم.",
     "Unknown action.": "هاد الإجراء مش معروف.",
     "The absences themselves were saved.": "الغيابات نفسها انحفظت.",
     "The mark itself was saved.": "العلامة نفسها انحفظت.",
@@ -24,6 +26,14 @@ MESSAGES = {
     "This sign-in no longer takes a text message.": "تسجيل الدخول هاد ما عاد يقبل رسالة نصية.",
     # settings, reminders, absences, marks
     "That setting is not known.": "هاد الإعداد مش معروف.",
+    "The settings file could not be saved — nothing was changed.": "ما انحفظ ملف الإعدادات، وما تغير إشي.",
+    "Auto Check-In needs the portal login (PORTAL_USERNAME, PORTAL_PASSWORD) to know your online days.":
+        "تسجيل الحضور التلقائي بده دخول البوابة (PORTAL_USERNAME و PORTAL_PASSWORD) عشان يعرف أيامك الأونلاين.",
+    # transcript and balance
+    "Reading your record needs the portal login (PORTAL_USERNAME, PORTAL_PASSWORD in .env).":
+        "قراءة سجلك بدها دخول البوابة (PORTAL_USERNAME و PORTAL_PASSWORD بملف .env).",
+    "the portal's pages were not found": "ما لقينا صفحات البوابة",
+    "the portal could not be read": "ما قدرنا نقرأ البوابة",
     "Type the midterm mark and what it is out of.": "اكتب علامة الميد ومن كم هي.",
     "A midterm is out of 1 to 100, e.g. 24 out of 30.": "الميد بيكون من 1 لـ 100، مثلاً 24 من 30.",
     "Your midterm mark cannot be more than what it is out of.": "علامة الميد ما بتصير أكبر من اللي هي منه.",
@@ -147,7 +157,7 @@ MESSAGES = {
     "There is nothing waiting for your yes.": "ما في إشي مستني موافقتك.",
     "The plan changed since you saw it: look at it again and say yes.": "الخطة تغيرت من وقت ما شفتها: شوفها مرة تانية ووافق.",
     "Not while it is on or the portal is being read. Try again in a minute.":
-        "مش وهو شغال أو والبوابة عم تنقرأ. جرب كمان دقيقة.",
+        "ما بصير وهو شغال أو البوابة عم تنقرأ. جرب كمان دقيقة.",
     "Open Register while registration is open first: then I can practise on what the portal showed.":
         "افتح «سجّل عني» والتسجيل مفتوح بالأول: بعدها بقدر أتدرب على اللي عرضته البوابة.",
     "That is not a course you hold.": "هاي مش مادة مسجلها.",
@@ -157,6 +167,45 @@ MESSAGES = {
     "The app already knows which course that is.": "التطبيق أصلاً بعرف أي مادة هاي.",
     "You hold that course already.": "هاي المادة معك من قبل.",
     "The portal did not answer ({}). Try again in a minute.": "البوابة ما ردت ({}). جرب كمان دقيقة.",
+    "The portal does not let you take {}: {}": "البوابة ما بتسمحلك تاخد {}: {}",
+    "it is not open to you.": "مش مفتوحة إلك.",
+    "That does not work: {}": "هيك ما بزبط: {}",
+    # what a message gives as its reason: a rule of yours, or what is wrong with the choices
+    "lab": "مختبر",
+    "lecture": "محاضرة",
+    "Sun": "الأحد",
+    "Mon": "الاثنين",
+    "Tue": "الثلاثاء",
+    "Wed": "الأربعاء",
+    "Thu": "الخميس",
+    "Sat": "السبت",
+    "it is on {}, a day you never come": "بتيجي يوم {}، وهاد يوم ما بتيجي فيه أبداً",
+    "it is on {}, a day you made a must to skip": "بتيجي يوم {}، وهاد يوم خليت تركه إجباري",
+    "it starts {}, before {}, a must of yours": "بتبدأ {}، قبل {}، وهاد شرط إجباري عندك",
+    "it ends {}, after {}, a must of yours": "بتخلص {}، بعد {}، وهاد شرط إجباري عندك",
+    "its lab starts {}, before {}, the earliest you want a lab": "مختبرها بيبدأ {}، قبل {}، وهو أبكر وقت بدك فيه مختبر",
+    "its lab ends {}, after {}, the latest you want a lab": "مختبرها بيخلص {}، بعد {}، وهو آخر وقت بدك فيه مختبر",
+    "it takes {} {}-{}, a time you keep free": "بتاخد يوم {} من {} لـ {}، وهاد وقت مخليه فاضي",
+    "it is taught by {}, a teacher you made a must to avoid": "بدرّسها {}، ودكتور خليت تجنبه إجباري",
+    "you would come {} days, more than {}": "رح تيجي {} أيام، أكتر من {}",
+    "{} has a {} wait, more than {}": "يوم {} فيه انتظار {}، أكتر من {}",
+    "{} has a {} break, and you asked for no breaks": "يوم {} فيه استراحة {}، وإنت طالب بلا استراحات",
+    "the longest wait": "أطول انتظار",
+    "no goal: write {} in the data folder": "ما في اختيارات محفوظة: اكتب {} بمجلد data",
+    "the goal cannot be used: {}": "الاختيارات المحفوظة ما بتنفع: {}",
+    "the goal lists no courses": "الاختيارات ما فيها ولا مادة",
+    "the portal user name and password are not set in .env": "اسم مستخدم البوابة وكلمة السر مش مضبوطين بملف .env",
+    "the goal must be an object": "شكل الاختيارات غلط",
+    "every wanted course needs a code or a name": "كل مادة لازم إلها رمز أو اسم",
+    "hours must be [least, most] with 0 < least <= most <= 24": "الساعات لازم تكون أقل حد وأكتر حد، من 1 لـ 24",
+    "prefs must be an object": "شكل التفضيلات غلط",
+    "a free time needs a day, a start and an end": "وقت الفراغ بده يوم وبداية ونهاية",
+    "a free time must end after it starts": "وقت الفراغ لازم يخلص بعد ما يبدأ",
+    "the latest lab time must be after midnight": "آخر وقت للمختبر لازم يكون بعد نص الليل",
+    "labs must end after they start: the earliest lab time must be before the latest":
+        "أبكر وقت للمختبر لازم يكون قبل آخر وقت",
+    "the longest wait must be a number of minutes": "أطول انتظار لازم يكون عدد دقايق",
+    "the longest wait must be between 0 (no breaks) and 600 minutes": "أطول انتظار لازم يكون من 0 (بلا استراحات) لـ 600 دقيقة",
 }
 
 _PATTERNS = [(re.compile("(.+?)".join(map(re.escape, english.split("{}"))), re.S), arabic)
@@ -171,5 +220,15 @@ def arabic(message: str) -> str:
         found = pattern.fullmatch(message)
         if found:
             parts = translated.split("{}")
-            return "".join(part + value for part, value in zip(parts, (*found.groups(), "")))
+            return "".join(part + value for part, value in zip(parts, (*map(arabic, found.groups()), "")))
     return message
+
+
+def answer(payload: dict) -> dict:
+    """An answer to the app, what it says in Arabic: why something was not done (`error`), a `note`, and why the
+    record could not be read."""
+    out = {key: arabic(value) if key in ("error", "note") and isinstance(value, str) else value
+           for key, value in payload.items()}
+    if isinstance(out.get("reading"), dict):
+        out["reading"] = answer(out["reading"])
+    return out
