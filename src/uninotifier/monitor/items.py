@@ -12,12 +12,17 @@ import math
 from uninotifier import activities
 from uninotifier import archive
 from uninotifier import envcheck
+from uninotifier import failsafe
 from uninotifier import grades
 from uninotifier import media
 from uninotifier import moodle
 from uninotifier.monitor import config
 
 log = logging.getLogger("uninotifier")
+
+FILE_TRIES = 10                 # a file that does not come is tried on the next checks this many times,
+FILE_LATER = 3600               # then once an hour
+_ONCE = 10 * 365 * 86400        # a report that was delivered is not sent again; one that was not is
 
 
 # ------------------------------------------------------- item handling
@@ -100,9 +105,38 @@ def saved_file(record: dict | None) -> Path | None:
     return path if path is not None and path.exists() else None
 
 
+def file_due(saved: dict, item_id: str, now: float, manual: bool = False) -> bool:
+    """May this item's file be downloaded on this run? One that keeps failing is tried on the next checks
+    FILE_TRIES times, then every FILE_LATER; a manual check tries at once."""
+    failed = saved["downloads"].get(item_id)                          # [failures, when the last one was]
+    return manual or failed is None or failed[0] < FILE_TRIES or now - failed[1] >= FILE_LATER
+
+
+def fetch_item(context, sesskey: str, item_id: str, item: dict, saved: dict, now: float) -> dict:
+    """process_item, keeping count of a file that does not come: not asked for while it is not due, and the owner
+    is told once it keeps failing."""
+    record = saved["files"].get(item_id)
+    if (media.classify(item) == "file" and saved_file(record) is None
+            and not file_due(saved, item_id, now, config.MANUAL_RUN)):
+        return {"kind": "unknown"}
+    artifact = process_item(context, sesskey, item, record)
+    failures = saved["downloads"]
+    if artifact.pop("failed", False):
+        count = failures.get(item_id, [0])[0] + 1
+        failures[item_id] = [count, now]
+        if count >= FILE_TRIES:
+            failsafe.report(f"monitor:download:{item_id}", "A course file could not be downloaded",
+                            f"“{item['name']}” ({item['course']}) failed {count} times. Open it on Moodle to get "
+                            "it; it is tried again every hour.", cooldown=_ONCE, wait=False)
+    elif artifact.get("path"):
+        failures.pop(item_id, None)
+    return artifact
+
+
 def process_item(context, sesskey: str, item: dict, record: dict | None = None) -> dict:
     """Handle one item according to its kind (download / resolve). Returns
-    an artifact dict: kind, and as produced: path, size, target, grade.
+    an artifact dict: kind, and as produced: path, size, target, grade, and "failed" when a file did not
+    come.
 
     `record`: the item's saved "files" record, when an earlier run already saved its file. That
     happens when the file was saved but its message could not be kept: the item comes round
@@ -147,6 +181,7 @@ def process_item(context, sesskey: str, item: dict, record: dict | None = None) 
         else:
             log.warning("    could not download %s", item["name"])
             artifact["kind"] = "unknown"
+            artifact["failed"] = True
 
     elif kind == "link":
         target = media.resolve_url_target(context, item["url"])

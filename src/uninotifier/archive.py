@@ -450,9 +450,8 @@ def download_folder(context, sesskey: str, cmid: str, folder_name: str,
     try:
         zip_path.write_bytes(resp.body())
         with zipfile.ZipFile(zip_path) as zf:
-            for member in zf.namelist():
-                ensure_inside_archive(target_dir / member)  # blocks zip-slip
-            zf.extractall(target_dir)
+            for member in zf.infolist():
+                _unpack(zf, member, target_dir)
     except BaseException:
         # nothing half-made stays behind: the next check tries again under the same name
         # (left there, every retry used to add "name (1)", "name (2)", …)
@@ -461,6 +460,29 @@ def download_folder(context, sesskey: str, cmid: str, folder_name: str,
     finally:
         zip_path.unlink(missing_ok=True)
     return target_dir
+
+
+def _unpack(zf: zipfile.ZipFile, member: zipfile.ZipInfo, folder: Path) -> None:
+    """One member of a folder's zip. Its names are remote content, so each part goes through safe_name (a
+    reserved or over-long name is renamed, never lost) and a second file of the same name lands beside the first."""
+    parts = [safe_name(part) for part in member.filename.replace("\\", "/").split("/") if part not in ("", ".", "..")]
+    if not parts:
+        return
+    into = folder
+    for part in parts if member.is_dir() else parts[:-1]:
+        into = _subfolder(into, part)
+    if not member.is_dir():
+        with zf.open(member) as source, open(_unique_path(into, parts[-1]), "xb") as out:
+            shutil.copyfileobj(source, out)
+
+
+def _subfolder(parent: Path, name: str) -> Path:
+    """`name` under `parent`, made when missing; beside it under the next free name when a file holds it."""
+    path, n = parent / name, 1
+    while path.is_file():
+        path, n = parent / f"{name} ({n})", n + 1
+    ensure_inside_archive(path).mkdir(exist_ok=True)
+    return path
 
 
 def path_size(path: Path) -> int:

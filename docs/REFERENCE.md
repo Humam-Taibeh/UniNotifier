@@ -168,6 +168,10 @@ with the existing session, filed by type/name keywords, and recorded
 file opens straight from its update in the app (`/api/file/`), beside *Mark as
 done* when the item has one; every update opens its Moodle page.
 
+A file that does not download is tried on the next checks ten times, then once an hour, and you are told once
+(`items.file_due`, `items.fetch_item`); a manual check tries it at once. A
+folder's zip is unpacked member by member under `archive.safe_name`.
+
 ## Deep check & smart handling
 
 Each run scans every course three ways and merges the results: the full

@@ -1,6 +1,6 @@
 """The course archive: downloads, folders, versions, what is announced."""
 
-from support import (_package)
+from support import (OUTBOX, _fresh_failsafe, _package)
 
 import importlib
 import json
@@ -649,6 +649,132 @@ def test_a_folder_download_that_fails_leaves_nothing_behind():
             assert folder.name == "Sheets" and [p.name for p in folder.iterdir()] == ["sheet 1.pdf"]
         finally:
             archive.ARCHIVE_ROOT, archive._ARCHIVE_ROOT_RESOLVED = keep
+
+
+def test_a_folder_zip_is_unpacked_under_safe_names():
+    """A Moodle folder's zip was unpacked with the names inside it: a file called "nul" vanished without a word,
+    and one very long name failed the whole folder, on every check."""
+    import io
+    import zipfile
+
+    body = io.BytesIO()
+    with zipfile.ZipFile(body, "w") as zf:
+        for name, data in (("nul", b"device name"), ("x" * 300 + ".txt", b"long"), ("Week 1/notes.txt", b"one"),
+                           ("Week 1/Notes.txt", b"two"), ("../escape.txt", b"outside"), ("_download.zip", b"theirs"),
+                           ("Week 2/", b""), ("twin.", b"the file"), ("Twin/inside.txt", b"in the folder")):
+            zf.writestr(name, data)
+
+    class Resp:
+        ok, headers = True, {"content-type": "application/zip"}
+
+        def body(self):
+            return body.getvalue()
+
+    class Ctx:
+        def __init__(self):
+            self.request = self
+
+        def get(self, url, timeout=0):
+            return Resp()
+
+    with tempfile.TemporaryDirectory() as tmp:
+        keep = archive.ARCHIVE_ROOT, archive._ARCHIVE_ROOT_RESOLVED
+        archive.ARCHIVE_ROOT, archive._ARCHIVE_ROOT_RESOLVED = Path(tmp), Path(tmp).resolve()
+        try:
+            folder = archive.download_folder(Ctx(), "key", "5", "Sheets", Path(tmp))
+            files = {p.relative_to(folder).as_posix(): p.read_bytes() for p in folder.rglob("*") if p.is_file()}
+            assert files.pop("_nul") == b"device name", files
+            assert {files.pop("Week 1/notes.txt"), files.pop("Week 1/Notes (1).txt")} == {b"one", b"two"}, files
+            assert files.pop("escape.txt") == b"outside" and files.pop("_download (1).zip") == b"theirs", files
+            assert files.pop("twin") == b"the file" and files.pop("Twin (1)/inside.txt") == b"in the folder", files
+            [(long_name, data)] = files.items()
+            assert data == b"long" and len(long_name) <= archive.NAME_LIMIT and long_name.endswith(".txt")
+            assert (folder / "Week 2").is_dir()
+            assert [p.name for p in Path(tmp).iterdir()] == ["Sheets"], "nothing beside the folder"
+        finally:
+            archive.ARCHIVE_ROOT, archive._ARCHIVE_ROOT_RESOLVED = keep
+
+
+def test_a_file_that_never_downloads_is_backed_off():
+    """A file that could not be downloaded was asked for again on every check, a request a minute for ever, and
+    its owner never heard: some tries, then once an hour, and told once."""
+    import requests
+    from uninotifier import failsafe
+    from uninotifier.monitor import config, items, state
+
+    item = {"type": "resource", "course": "C", "name": "Notes",
+            "url": "https://example.invalid/mod/resource/view.php?id=1"}
+    answer, asked = [None], []
+
+    def download(context, url, dest):
+        asked.append(url)
+        if isinstance(answer[0], Exception):
+            raise answer[0]
+        return answer[0]
+
+    def tries(saved, *, at):
+        return items.fetch_item(None, "s", "1", item, saved, at)
+
+    def told():
+        failsafe.wait_idle()
+        return [t for t in OUTBOX if "could not be downloaded" in t]
+
+    def fail(saved, times, at):
+        for n in range(times):
+            assert tries(saved, at=at + n * 60)["kind"] == "unknown"
+        return at + (times - 1) * 60
+
+    assert "downloads" in state.STATE_KEYS
+    with tempfile.TemporaryDirectory() as tmp:
+        keep = archive.ARCHIVE_ROOT, archive._ARCHIVE_ROOT_RESOLVED, archive.download_resource, config.MANUAL_RUN
+        archive.ARCHIVE_ROOT, archive._ARCHIVE_ROOT_RESOLVED = Path(tmp), Path(tmp).resolve()
+        archive.download_resource, config.MANUAL_RUN = download, False
+        _fresh_failsafe()
+        try:
+            # a dropped or cut connection counts too: a server can do that for one file, every time
+            for error in (None, requests.ConnectionError("closed"), requests.exceptions.ChunkedEncodingError("cut"),
+                          requests.ReadTimeout("too slow")):
+                saved, answer[0] = {"files": {}, "downloads": {}}, error
+                last = fail(saved, items.FILE_TRIES - 1, 1_000_000.0)
+                assert items.file_due(saved, "1", last + 60), "a few failures are tried again at once"
+                last = fail(saved, 1, last + 60)
+                assert not items.file_due(saved, "1", last + 60), "no more every check"
+                assert items.file_due(saved, "1", last + items.FILE_LATER)
+            assert len(told()) == 1 and "Notes" in told()[0], OUTBOX
+
+            # not due: nothing is asked, also when the item is read again as new
+            before = len(asked)
+            assert tries(saved, at=last + 60) == {"kind": "unknown"} and len(asked) == before
+            # ... except by a manual check
+            config.MANUAL_RUN = True
+            tries(saved, at=last + 60)
+            assert len(asked) == before + 1
+            config.MANUAL_RUN = False
+            tries(saved, at=last + 3 * items.FILE_LATER)
+            assert len(told()) == 1, "told once"
+
+            # it arrives after all: forgotten
+            path = Path(tmp) / "notes.txt"
+            path.write_bytes(b"text")
+            answer[0] = {"path": path, "sha256": "x", "modified": None}
+            assert tries(saved, at=last + 5 * items.FILE_LATER)["path"] == str(path)
+            assert saved["downloads"] == {}
+
+            # a message that could not be sent is tried again, not lost
+            saved, answer[0] = {"files": {}, "downloads": {}}, None
+            _fresh_failsafe()
+            send, fallback = failsafe.send, failsafe.fallback
+            failsafe.send = failsafe.fallback = lambda text: False
+            try:
+                fail(saved, items.FILE_TRIES, 1_000_000.0)
+                failsafe.wait_idle()
+            finally:
+                failsafe.send, failsafe.fallback = send, fallback
+            tries(saved, at=2_000_000.0)
+            assert len(told()) == 1, OUTBOX
+        finally:
+            (archive.ARCHIVE_ROOT, archive._ARCHIVE_ROOT_RESOLVED, archive.download_resource,
+             config.MANUAL_RUN) = keep
 
 
 def test_a_long_name_never_ends_in_a_space_or_a_dot():
