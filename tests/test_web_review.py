@@ -2,6 +2,7 @@
 the registration page fed by the minute watch, and the Degree plan without a next-term block."""
 
 import os
+import socket
 import tempfile
 import time
 from pathlib import Path
@@ -34,9 +35,69 @@ def test_a_state_file_is_parsed_again_only_when_it_changed():
             Path.read_text = real
 
 
+def _half_sent(port: int, text: bytes) -> socket.socket:
+    """A connection that sends the start of a request and then nothing."""
+    sender = socket.create_connection(("127.0.0.1", port), timeout=5)
+    sender.sendall(text)
+    return sender
+
+
+def test_a_request_that_trickles_in_is_dropped():
+    """The silence timeout starts again with every byte, so a sender of one byte now and then would keep a place
+    for ever: the whole request has REQUEST_SECONDS to arrive."""
+    from uninotifier.web import server
+    keep = server.REQUEST_SECONDS
+    server.REQUEST_SECONDS = 1.0
+    srv = _Server()
+    sender = None
+    try:
+        sender = _half_sent(srv.port, b"GET / HTTP/1.1\r\nX-Slow: ")
+        sender.settimeout(0.2)
+        closed, started = False, time.monotonic()
+        while not closed and time.monotonic() - started < 6:
+            try:
+                sender.sendall(b"a")
+                closed = sender.recv(100) == b""
+            except TimeoutError:
+                pass                                    # still open: nothing to read yet
+            except OSError:
+                closed = True
+        assert closed, "the connection is still open after six seconds of trickling"
+    finally:
+        server.REQUEST_SECONDS = keep
+        if sender:
+            sender.close()
+        srv.close()
+
+
+def test_slow_senders_never_keep_others_waiting():
+    """Far more requests that never finish than the server has places for: the next visitor is served at once,
+    the longest-arriving ones are let go, and every place is given back afterwards."""
+    from uninotifier.web import server
+    srv = _Server()
+    senders = []
+    try:
+        senders = [_half_sent(srv.port, b"GET / HTTP/1.1\r\n") for _ in range(server.MAX_CONNECTIONS * 6)]
+        time.sleep(0.5)
+        started = time.monotonic()
+        assert srv.ask("GET", "/")[0] == 200
+        assert time.monotonic() - started < 5
+        senders[0].settimeout(5)
+        try:
+            assert senders[0].recv(100) == b"", "the first one is still being read"
+        except ConnectionError:
+            pass
+        for _ in range(server.MAX_CONNECTIONS + 5):
+            assert srv.ask("GET", "/")[0] == 200, "a place was kept"
+    finally:
+        for sender in senders:
+            sender.close()
+        srv.close()
+
+
 def test_wrong_pairing_codes_are_turned_away_after_a_burst():
-    """A flood of wrong codes on the public link cannot keep the server busy: after ten in a minute the next
-    tries get 429, and the right code is still refused until the minute passes."""
+    """A flood of wrong codes on the public link cannot keep the server busy: after ten in a minute the next wrong
+    ones get 429. The right code still pairs: a stranger's guesses never lock the owner out."""
     from uninotifier.web import server
     with tempfile.TemporaryDirectory() as tmp:
         auth, keep = _isolated_auth(tmp)
@@ -46,13 +107,41 @@ def test_wrong_pairing_codes_are_turned_away_after_a_burst():
             for _ in range(server.PAIR_FAILS):
                 assert srv.pair("wrong")[0] == 403
             assert srv.pair("wrong")[0] == 429
-            assert srv.pair(auth.new_pairing())[0] == 429
-            server._pair_failed.clear()
-            assert srv.pair(auth.new_pairing())[0] == 303
+            assert srv.pair(auth.new_pairing())[0] == 303, "the owner's own code, straight after the burst"
+            assert srv.pair("wrong")[0] == 429
         finally:
             server._pair_failed.clear()
             srv.close()
             auth.STATE_FILE = keep
+
+
+def test_a_device_check_survives_a_save_in_the_middle_of_it():
+    """A thread saving the devices file empties the cache: a check running at that moment answers from what it
+    had read, never from the emptied cache."""
+    from uninotifier.web import auth as module
+
+    class ClearedRightAfterReading(dict):
+        def __getitem__(self, key):
+            value = super().__getitem__(key)
+            if key == "mtime":
+                super().update(mtime=None, state=None)          # another thread's _save lands here
+            return value
+
+    with tempfile.TemporaryDirectory() as tmp:
+        auth, keep = _isolated_auth(tmp)
+        keep_cache = module._cache
+        try:
+            code = auth.new_pairing()
+            token = auth.redeem(code)
+            old = time.time() - 60
+            os.utime(auth.STATE_FILE, (old, old))
+            assert auth.check(token)
+            module._cache = ClearedRightAfterReading(module._cache)
+            assert auth.check(token) == auth.OK
+        finally:
+            module._cache = keep_cache
+            auth.STATE_FILE = keep
+            module._cache.update(mtime=None, state=None)
 
 
 def test_pages_are_always_checked_with_the_server_and_pushes_never_follow_redirects():

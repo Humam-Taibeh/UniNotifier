@@ -1328,7 +1328,11 @@ transcript sync and the app), `attendance.json` under `attendance.lock`.
   without a session. A Host that is not this PC (or `WEB_HOST`) is refused, so a web page elsewhere cannot reach
   the app through DNS rebinding (the tunnel must pass the original Host on); a POST must carry exactly one of the
   app's own origins (scheme, name and port). A body is at most 16 KB, a silent connection is dropped after 15 s,
-  and a failure inside a request is logged redacted and reported, never printed raw. Every answer has a strict
+  a whole request has 20 s to arrive, only a request that is all here takes one of the 32 places (given back before
+  its answer is sent), and at most 64 are being read, the longest one let go for a newer, so a sender that never
+  finishes keeps nobody waiting. After ten wrong pairing codes in
+  a minute the next wrong ones get 429; the right code still pairs. A failure inside a request is logged redacted and
+  reported, never printed raw. Every answer has a strict
   Content-Security-Policy (no inline script or style, nothing from other sites), no framing, no referrer. No
   request line is logged (a pairing code travels in one).
 - **No cost to the university.** A screen reads the bot's own files (`web/data.py`: the timetable, the last
