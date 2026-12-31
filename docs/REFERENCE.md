@@ -782,7 +782,8 @@ university's system (`regdriver.py` is the only place that does), so it is off u
   differ, `also_named` {list code: the schedule's other name}) and shows that name in brackets (`regName`); the look
   file keeps the portal's own words. A locked course is listed under the list's code too (`locked: true`, from
   `Pick.also`), so it counts as yours on Courses and says it can only be changed on the portal (`regLockedHold`, no
-  button; `_choose` refuses it). A held course no section, face or name ties to anything can be paired by you with a
+  button; `_choose` refuses it). Edit my week offers it no move and no drop (`regFixed`). A held course no list
+  shows at all is in *Your courses* too, from your schedule, marked *not on the list* (`regUnlisted`). A held course no section, face or name ties to anything can be paired by you with a
   course of your study plan (`pair`, `register._pair`: one you hold, a plan course still to take with the same hours
   that you do not hold already, never one tied to another course; `plan` null takes it back, even once the course is
   gone from the look). A pair is kept in its own file (`data/register_pairs.json`, `autoregister.PAIRS_FILE`), never
@@ -1558,7 +1559,7 @@ UniNotifier/
 ├── requirements.txt          exact package versions (requirements-dev.txt adds pyflakes, pylint and coverage)
 ├── constraints.txt           exact versions of what those packages bring with them
 ├── SECURITY.md, CONTRIBUTING.md   reporting a vulnerability privately; the rules the tests enforce
-├── DISCLAIMER.md             not official; it assists and never decides; the student's own responsibility
+├── DISCLAIMER.md             not official; the university's record counts; the student's own responsibility
 ├── CODE_OF_CONDUCT.md, CHANGELOG.md   how people treat each other here; what changed in each version
 ├── .env.example, schedule.example.json   the templates — copied to .env and schedule.json (git-ignored)
 ├── assets/                   your timetable PDF / PNG (git-ignored, optional)

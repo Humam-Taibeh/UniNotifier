@@ -32,8 +32,8 @@ function regWeekEditor(d) {
   const days = REG_DAYS[prefs.lang] || REG_DAYS.en;
   const times = new Map(), meets = new Set(week.map((e) => e.day));
   week.forEach((e) => times.set(`${e.start}-${e.end}`, [e.start, e.end]));
-  const usable = (c) => week.some((e) => e.code === c.code)
-    || (c.allowed !== false && !(d.held_back || {})[c.code] && ((look.courses || []).find((x) => x.code === c.code) || {}).allowed !== false);
+  const usable = (c) => !regFixed(look, c.code) && (week.some((e) => e.code === c.code)
+    || (c.allowed !== false && !(d.held_back || {})[c.code] && ((look.courses || []).find((x) => x.code === c.code) || {}).allowed !== false));
   // the times of a course you cannot take are no row and no column: nothing could be put there
   (look.catalog || []).filter(usable).forEach((c) => (c.sections || []).forEach((s) => regSlots(s.time).forEach((x) => {
     times.set(`${x.start}-${x.end}`, [x.start, x.end]);
@@ -117,12 +117,13 @@ function sheetRegCell(s) {
   };
   const close = h("button", { type: "button", class: "btn", onClick: closeSheet, text: t("cancel") });
   if (s.entry) {
-    const e = s.entry, c = (look.catalog || []).find((x) => x.code === e.code);
+    const e = s.entry, fixed = regFixed(look, e.code), c = fixed ? null : (look.catalog || []).find((x) => x.code === e.code);
     const others = c ? c.sections.filter((x) => x.number !== e.section && (!e.lab === !isLab(x.activity))) : [];
     return { label: regName(e.code, e.name), el: h("div", { class: "sheet-body reg-clash" },
       h("h2", { dir: "auto", text: regName(e.code, e.name) }),
       h("p", { class: "muted small", dir: "auto", text: `${t("regSection", { s: e.section })} · ${when}` }),
-      others.length ? h("span", { class: "label", text: t("regMoveTo") }) : h("p", { class: "muted small", text: c ? t("regNoOtherSection") : t("regNotOnList") }),
+      others.length ? h("span", { class: "label", text: t("regMoveTo") })
+        : h("p", { class: "muted small", dir: "auto", text: fixed ? t("regLockedHold") : c ? t("regNoOtherSection") : t("regNotOnList") }),
       others.map((x) => pickBtn(c, x, t("regSwapTo", { s: x.number }))),
       c ? h("button", { type: "button", class: "btn danger-btn", disabled: busy, text: t("regDropIt", { y: regName(e.code, e.name) }),
         onClick: async () => { const a = await regAct({ action: "drop", code: e.code, keep: true }, "drop"); if (a) { closeSheet(); reg.pick = ""; regEditFollow(); regTake(a); } render(); } }) : null,
@@ -133,7 +134,7 @@ function sheetRegCell(s) {
   (look.catalog || []).forEach((c) => {
     const course = (look.courses || []).find((x) => x.code === c.code);
     const mine = inWeek.has(c.code);
-    if (!mine && (c.allowed === false || (course && course.allowed === false) || (d.held_back || {})[c.code])) return;
+    if (regFixed(look, c.code) || (!mine && (c.allowed === false || (course && course.allowed === false) || (d.held_back || {})[c.code]))) return;
     c.sections.forEach((sec) => { if (regSlots(sec.time).some((x) => x.start === s.block[0] && x.end === s.block[1] && x.days[s.day])) (mine ? moves : fits).push([c, sec]); });
   });
   fits.sort((a, b) => (b[1].open - a[1].open) || (regFits(regNote(d, b[0].code, b[1])) - regFits(regNote(d, a[0].code, a[1]))));

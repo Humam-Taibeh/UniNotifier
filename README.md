@@ -33,8 +33,8 @@
 </p>
 
 **Register for me:** it watches the portal's seats and registers your courses for you, even while you sleep. See every
-section with its days, seats and clashes, edit your week class by class, set the rules that must hold, and say yes
-before anything is registered.
+section with its days, seats and clashes, edit your week class by class and set the rules that must hold. It changes
+nothing until you say yes to a week, or start a watch that registers by your rules.
 
 <p align="center">
   <img src="docs/images/preview-app-more.png" width="100%" alt="The web app in four iPhone frames: Updates with a released grade, a message and new files; the degree plan with this term and next term; Grades with the GPA; and Attendance course by course">
@@ -79,7 +79,7 @@ Every behaviour is described in depth in **[docs/REFERENCE.md](docs/REFERENCE.md
 | 🎉 **Your marks, found for you** | The mark of a quiz or assignment the moment Moodle shows it, with a picture of the page; and your row in any marks file an instructor uploads (Excel, Word, PDF, text) — found by the `STUDENT_ID` in your `.env`. A marks file it could not read says so. |
 | 📊 **Grades & GPA** | Grade Needed for a semester or cumulative target; enter a course's coursework total once (42 of 60) to see the best mark it can still reach and what the final needs. Transcript and balance when you ask, Finals Watch announcing each released grade. |
 | 🎓 **Your degree, from your own plan** | The transcript counts your study plan as the portal lists it — any major, any plan year: hours passed, this term, failed and not retaken, left now and after this term, the placement exams, and everything still to take, group by group. A guest look-up does the same for a friend. |
-| 🗓️ **Planning ahead** | **Degree plan** splits the hours you have left over the terms ahead (12–18 a regular term, up to 21 in your graduation term, 6 or 9 in a summer, 12 in your last one) and says which term you finish in; this term's courses count as passed and nothing is saved. For the term itself, **Register for me** shows the courses you can take and why the others are not open to you yet, and the bot tells you when the portal's registration opens. It registers nothing until you say yes to a week (`AUTO_REGISTER`, off by default). |
+| 🗓️ **Planning ahead** | **Degree plan** splits the hours you have left over the terms ahead (12–18 a regular term, up to 21 in your graduation term, 6 or 9 in a summer, 12 in your last one) and says which term you finish in; this term's courses count as passed and nothing is saved. For the term itself, **Register for me** shows the courses you can take and why the others are not open to you yet, and the bot tells you when the portal's registration opens. It changes nothing until you say yes to a week, or start a watch that then registers by itself a week that meets your rules (`AUTO_REGISTER`, off by default). |
 | 📝 **Midterm marks, the moment they appear** | With the portal login set, the bot reads the exams site (`exams.zuj.edu.jo`, the same sign-in) every minute and sends each mark as it appears — the exam, the mark out of its maximum, the percentage — and tells you if a mark is changed later, or taken off again. It starts by saying which courses already have a mark and which it is waiting for. |
 | 🎒 **Absences, counted for you** | After your last lecture of the day the app asks whether you went (once more at 10 PM if you did not answer), keeps the count per course, and warns you before a course's absence limit. With the portal login it also tells you when your tuition balance changes and when course registration opens. |
 | 🛡️ **Quiet and self-healing** | ~10-second plain-HTTP checks of everything every minute, retries, maintenance detection, Microsoft 2FA answered in the app, a bot that restarts itself, and alerts when something needs you. |
@@ -583,7 +583,8 @@ fresh clone passes exactly like a configured PC. Architecture, every module and 
   chose it: *Mark as done* for new material (`AUTO_MARK_DONE`) and online-lecture check-in
   (`AUTO_CHECK_IN`) — both off by default. The *Mark as done* button you press yourself always works.
   Assignments and quizzes are never touched. On the portal it only reads, unless you switch on Register
-  for me (`AUTO_REGISTER`, off by default), which registers only the week you chose and said yes to.
+  for me (`AUTO_REGISTER`, off by default), which registers the week you said yes to, or, once you start a watch,
+  a week that meets your rules.
 - **Your messages stay on your PC.** What the bot sends you — marks, balance, screenshots — is kept on
   your PC for the app's Inbox; a phone notification travels encrypted for your device alone. A friend's
   login for Guest is typed into the app, used once and never saved.
@@ -611,7 +612,7 @@ UniNotifier is an independent student project that helps a student keep up with 
 not affiliated with, endorsed or supported by Al-Zaytoonah University of Jordan, Moodle, Microsoft,
 Tailscale or Cambridge. It signs in with *your own* account, the way you would, at a gentle pace.
 
-- **It assists; it never decides.** Your attendance, marks and registration are always what your
+- **The university's record is what counts.** Your attendance, marks and registration are always what your
   instructors and the university record. Automatic check-in only does what you could do yourself — it
   marks you Present whether or not you attend, so switch it off for a lecture you will miss.
 - **You must attend.** Automatic check-in is a reminder-and-button helper, not a replacement for attending.

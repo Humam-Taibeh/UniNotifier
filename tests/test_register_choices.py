@@ -1701,3 +1701,53 @@ def test_your_yes_is_for_the_plan_you_saw_and_an_exclude_names_one_course_only()
         autoregister.armed = kept
         restore(keep)
 
+
+def test_a_course_you_hold_that_no_list_shows_is_still_yours_and_nothing_offers_to_change_a_fixed_one():
+    """The portal stops listing a course you hold: Your courses showed five of six. It is listed from your schedule. A
+    course the app cannot change (locked) offers no Move or Drop in Edit my week, and no section to move it to: the
+    server refuses both."""
+    from support import app_js
+    script = app_js()
+    whole = lambda name: re.search(r"function %s\(.*?\n\}\n" % name, script, re.S).group(0)     # noqa: E731
+    parts = [re.search(r"const isLab = .*?\n", script).group(0)] + [whole(n) for n in ("regMain", "regHeldHours", "regUnlisted", "regFixed")]
+    node = shutil.which("node")
+    assert node
+    # the schedule may write a course's lab row first: the name is the lecture's, and no order loses its hours
+    look = ("{ rows: [{ code: '1000001', name: 'A', hours: 3 }, { code: '0900003', name: 'Gone lab', hours: 0, activity: 'عملي' },"
+            " { code: '0900003', name: 'Gone', hours: 3, activity: 'نظري' },"
+            " { code: '1000002', portal_code: '0900002', name: 'B', hours: 3, locked: true }] }")
+    calls = (f"[regUnlisted({look}, [{{ code: '1000001' }}, {{ code: '1000002' }}]), regUnlisted({{}}, []),"
+             f" ['1000002', '0900002', '1000001', '0900003'].map((c) => regFixed({look}, c)),"
+             " regHeldHours([{ code: 'x', hours: 3 }, { code: 'x', hours: 0 }, { code: 'y', hours: 2 }]),"
+             " regMain([{ name: 'only', activity: 'عملي' }]).map((r) => r.name)]")
+    done = subprocess.run([node, "-"], input="\n".join(parts) + f"\nconsole.log(JSON.stringify({calls}));",
+                          capture_output=True, text=True, encoding="utf-8", timeout=180)
+    assert done.returncode == 0, done.stderr
+    gone, nothing, fixed, hours, lab_only = json.loads(done.stdout)
+    assert gone == [{"code": "0900003", "name": "Gone", "hours": 3, "allowed": True, "sections": [], "unlisted": True}], gone
+    assert nothing == [] and fixed == [True, True, False, False], "by the list's code and by the schedule's"
+    assert hours == 5 and lab_only == ["only"], (hours, lab_only)
+    assert "regUnlisted(look, listed)" in script, "Your courses lists it"
+    assert script.count("regHeldHours(") == 3, "the totals and the heading count the same way"
+    assert "const usable = (c) => !regFixed(look, c.code)" in script, "the grid draws no times of its sections"
+    assert "fixed = regFixed(look, e.code)" in script, "the class sheet"
+    assert "if (regFixed(look, c.code) ||" in script, "the free time"
+
+
+def test_a_lab_row_s_name_is_not_shown_as_the_course_s_other_name():
+    """The schedule writes a course's lab as "Name-عملي": shown in brackets after the list's name, the course read twice.
+    The other name is the lecture's, and only when it really is another name."""
+    from uninotifier.web import register
+    lecture, lab = sec("1", "[ 11:00_12:30 ] ح (و) ث (و)"), sec("1", "[ 10:00_12:00 ] خ (و)", "عملي")
+    offers = [rp.Offer("1000001", "برمجة البيانات", 3.0, True, "", {"نظري": (lecture,), "عملي": (lab,)})]
+    keep = sandbox()
+    try:
+        for title, expected in (("برمجة البيانات", {}), ("البرمجة القديمة", {"1000001": "البرمجة القديمة"})):
+            rows = [rs.Registered("0900001", title + suffix, hours, "1", activity, True, slot.slots, "room")
+                    for suffix, hours, activity, slot in (("-عملي", 0.0, "عملي", lab), ("", 3.0, "نظري", lecture))]
+            look = {"catalog": regsim.catalog_to_dict(offers), "rows": [register._row_to_dict(r) for r in rows]}
+            autoregister.ALIASES_FILE.write_text(json.dumps({"1000001": {"code": "0900001", "name": title}}), encoding="utf-8")
+            shown, _held, also = register.listed(look)
+            assert [r["code"] for r in shown] == ["1000001", "1000001"] and also == expected, (title, also)
+    finally:
+        restore(keep)
