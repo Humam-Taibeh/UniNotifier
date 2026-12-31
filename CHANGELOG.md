@@ -46,6 +46,9 @@ All notable changes to this project are documented here. The format follows
   softened page. Cards no longer rise one by one, and nothing moves with *Reduce motion*.
 
 ### Fixed
+- **The state backup no longer grows by hundreds of megabytes.** Every check noted when it last looked for each mark,
+  and that alone was committed, about a thousand times a day, into a repository git never packed. Only a real change
+  is committed now, and git packs the repository when it is due.
 - **A damaged list of phones is never written over.** `web_push.json` that could not be read counted as empty, so the
   next write switched every phone's notifications off without a word. It is now left as it is, nothing is marked as
   sent, and you are told.

@@ -1468,7 +1468,10 @@ sent by a background worker beside the work, in order, and the process ends only
 Optional, and never in the code repository: `data/` is git-ignored. `python -m uninotifier.gitsync --init
 <url of an empty PRIVATE repository>` makes `data/` a git repository of its own, whose `.gitignore` admits
 only `saved_items.json`, `gpa.json` and `reminders.json` — sessions, cookies, caches and logs never leave the
-PC. After each run a change is committed (`sync: update tracker state`) and pushed. With no network (or no
+PC. After each run a change is committed (`sync: update tracker state`) and pushed; when the only change is the
+time a mark was last looked for, there is nothing to commit. After a commit git packs the repository when it is due
+(`git gc --auto`, asked for by name and in the foreground: the lock an interrupted run leaves behind switches git's own
+tidy-up off for good). With no network (or no
 remote: run `--init` without a URL for local history only) the commit stays local and a later run pushes it;
 the check never fails because of git. A credential-account pin of the code repository
 (`credential.https://github.com.username`) is copied, so a credential manager holding several GitHub
