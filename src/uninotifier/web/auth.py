@@ -72,7 +72,8 @@ def _load() -> dict:
         raise Unreadable(type(e).__name__) from e
     mtime = (info.st_mtime_ns, info.st_size)
     fresh = time.time() - info.st_mtime < FRESH_SECONDS     # Windows' clock ticks ~15 ms: two quick writes look alike
-    if _cache["mtime"] != mtime or fresh:
+    cached = dict(_cache)                       # taken once: another thread's save may empty it meanwhile
+    if cached["mtime"] != mtime or fresh:
         try:
             state = json.loads(STATE_FILE.read_text(encoding="utf-8"))
         except FileNotFoundError:
@@ -83,8 +84,9 @@ def _load() -> dict:
             raise Unreadable("not an object")
         if not isinstance(state.get("sessions"), dict):
             state["sessions"] = {}
-        _cache.update(mtime=mtime, state=state)
-    return json.loads(json.dumps(_cache["state"]))
+        cached = {"mtime": mtime, "state": state}
+        _cache.update(cached)
+    return json.loads(json.dumps(cached["state"]))
 
 
 def _save(state: dict) -> None:

@@ -9,7 +9,11 @@ listening on this PC only (127.0.0.1:WEB_PORT). It is the way in: always on whil
   guards    the Host header must be this PC (or WEB_HOST, the tunnel's https name — the tunnel must pass the
             original Host on) so a web page elsewhere cannot reach it through DNS rebinding; a POST must carry
             exactly one of the app's own origins; every answer has a strict Content-Security-Policy, no framing,
-            no referrer; a request body is at most MAX_BODY; a silent connection is dropped after TIMEOUT.
+            no referrer; a request body is at most MAX_BODY.
+  slow      a silent connection is dropped after TIMEOUT, and a whole request has REQUEST_SECONDS to arrive. Only a
+  senders   request that is all here takes one of the MAX_CONNECTIONS places, and gives it back before its answer is
+            sent; at most MAX_ARRIVING are being read, the longest one let go for a newer. So a sender that never
+            finishes keeps nobody waiting.
   cookies   HttpOnly, SameSite=Strict; behind WEB_HOST also Secure under the __Host- name. Renewed while in use.
   speed     the pages go gzipped to a browser that takes it, each with an ETag (a copy it has: 304, no body); sw.js
             names its cache after a hash of the other pages (BUILD_MARK), so a new version is a new service worker.
@@ -17,9 +21,11 @@ listening on this PC only (127.0.0.1:WEB_PORT). It is the way in: always on whil
             redacted and reported through failsafe, never printed raw.
 """
 
+import contextlib
 import gzip
 import hashlib
 import html
+import io
 import json
 import logging
 import threading
@@ -37,6 +43,8 @@ log = logging.getLogger("uninotifier")
 DEFAULT_PORT = 8765
 BIND = "127.0.0.1"
 TIMEOUT = 15                                   # seconds a connection may stay silent
+REQUEST_SECONDS = 20                           # seconds a whole request (line, headers, body) has to arrive
+LOOK_EVERY = 0.25                              # seconds a read waits before it looks whether it was let go
 STATIC_DIR = Path(__file__).resolve().parent / "static"
 STYLES = ("css/10-tokens.css", "css/20-frame.css", "css/30-page.css", "css/40-today-courses.css", "css/50-me-grades-plan.css",
           "css/60-sheets-motion.css", "css/70-register.css", "css/80-desktop.css")      # the app's styles, served as one /app.css in this order
@@ -118,7 +126,8 @@ def host_name(header: str) -> str:
 
 
 PAIR_FAILS = 10                # wrong pairing codes a minute before the next ones are turned away
-MAX_CONNECTIONS = 32           # requests handled at once; more wait (a flood of idle connections cannot take every thread)
+MAX_CONNECTIONS = 32           # requests worked on at once; more wait
+MAX_ARRIVING = 64              # requests being read at once; one more lets the longest one go
 _pair_failed: list = []
 _pair_lock = threading.Lock()
 
@@ -136,10 +145,62 @@ def _pair_fail() -> None:
         _pair_failed.append(time.time())
 
 
+class _Arriving(io.RawIOBase):
+    """A request as it arrives, with one deadline for all of it: TIMEOUT only bounds a silence, so a sender of
+    one byte now and then would keep its place for ever."""
+
+    def __init__(self, sock):
+        super().__init__()
+        self.sock, self.since, self.dropped = sock, time.monotonic(), False
+
+    def readable(self) -> bool:
+        return True
+
+    def readinto(self, buffer) -> int:
+        until = min(time.monotonic() + TIMEOUT, self.since + REQUEST_SECONDS)
+        try:
+            while not self.dropped:
+                left = until - time.monotonic()
+                if left <= 0:
+                    raise TimeoutError("the request took too long to arrive")
+                # short waits: being let go is noticed here (Windows does not wake a waiting read)
+                self.sock.settimeout(min(LOOK_EVERY, left))
+                with contextlib.suppress(TimeoutError):
+                    return self.sock.recv_into(buffer)
+            raise ConnectionAbortedError("let go for a newer request")
+        finally:
+            self.sock.settimeout(TIMEOUT)          # the answer's own limit
+
+
 class Handler(BaseHTTPRequestHandler):
     server_version = "UniNotifier"
     sys_version = ""
     timeout = TIMEOUT
+    working = False                                # holding one of the server's places
+
+    def setup(self):
+        super().setup()
+        self.rfile.close()
+        self.arriving = _Arriving(self.connection)
+        self.rfile = io.BufferedReader(self.arriving)
+        self.server.admit(self.arriving)
+
+    def _arrived(self) -> None:
+        """The whole request is here: it takes one of the places for those being worked on."""
+        self.server.arriving.discard(self.arriving)
+        self.server.places.acquire()
+        self.working = True
+
+    def _worked(self) -> None:
+        """The answer is ready: a slow reader of it holds no place."""
+        if self.working:
+            self.working = False
+            self.server.places.release()
+
+    def finish(self):
+        self.server.arriving.discard(self.arriving)
+        self._worked()
+        super().finish()
 
     def log_message(self, format, *args):             # noqa: A002 - the base class's name
         pass                                          # a pairing code travels in the request line
@@ -148,6 +209,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def _send(self, status: int, body: bytes = b"", kind: str = "text/plain; charset=utf-8",
               extra: list | None = None, cache: str = "no-store") -> None:
+        self._worked()
         self.send_response(status)
         self.send_header("Content-Type", kind)
         if status != 304:                             # a 304's length would be taken as the file's (RFC 9110 8.6)
@@ -226,6 +288,7 @@ class Handler(BaseHTTPRequestHandler):
         self.do_GET()
 
     def do_GET(self):
+        self._arrived()
         if not self._host_ok():
             return self._send(421, b"Unknown host")
         url = urlsplit(self.path)
@@ -287,11 +350,12 @@ class Handler(BaseHTTPRequestHandler):
         body = self._body()
         if body is None:
             return None
+        self._arrived()
         path = urlsplit(self.path).path
         if path == "/pair":
-            if _pair_blocked():
-                return self._send(429, b"Too many tries. Wait a minute.")
             code = parse_qs(body.decode("utf-8", "replace")).get("code", [""])[0]
+            if _pair_blocked() and not auth.pairing_open(code):      # a stranger's guesses never lock the owner out
+                return self._send(429, b"Too many tries. Wait a minute.")
             token = auth.redeem(code, self.headers.get("User-Agent", ""))
             if not token:
                 _pair_fail()
@@ -579,13 +643,18 @@ class Server(ThreadingHTTPServer):
     daemon_threads = True
     request_queue_size = 128      # the base class waits for only 5: the tunnel opens a dozen connections at once (the app's
                                   # files), and on Windows the ones beyond the queue are refused, which the tunnel shows as 502
-    _slots = threading.BoundedSemaphore(MAX_CONNECTIONS)
 
-    def process_request_thread(self, request, client_address):
-        with self._slots:
-            super().process_request_thread(request, client_address)
+    def admit(self, request) -> None:
+        """A new request is arriving. Past MAX_ARRIVING the one arriving longest is let go: the newest, the owner's
+        own among them, is always read at once."""
+        waiting = [r for r in list(self.arriving) if not r.dropped]
+        self.arriving.add(request)
+        if len(waiting) >= MAX_ARRIVING:
+            min(waiting, key=lambda r: r.since).dropped = True
 
     def __init__(self, *args, **kwargs):
+        self.places = threading.BoundedSemaphore(MAX_CONNECTIONS)
+        self.arriving: set = set()                 # the requests not fully here yet (_Arriving)
         # the app's files, read once (before the port is taken): the pages a browser gets always match this server's
         # code — an app.js from a newer copy on disk would ask for screens this running server does not have yet
         self.static = {name: read_static(name) for name, _ in STATIC.values()}

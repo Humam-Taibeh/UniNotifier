@@ -6,6 +6,12 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Security
+- **Slow senders can no longer freeze the app.** A request has 20 seconds to arrive, and reading one no longer takes one
+  of the places the app answers in, so senders that never finish keep nobody waiting. Before, 32 connections sending a
+  byte every few seconds stopped the app for everyone.
+- Wrong pairing codes no longer lock out the right one: your own link pairs even while a stranger is guessing.
+
 ### Fixed
 - **Register for me** no longer reads a course your schedule names by an older code as the course list's section of
   the same number when the times differ. It drew your week wrong, showed a clash that was not there and could offer
