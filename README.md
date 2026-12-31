@@ -127,7 +127,8 @@ irm https://github.com/Humam-Taibeh/UniNotifier/raw/main/scripts/get.ps1 | iex
 It gets **Git** and **Python** if your PC does not have them (press **Yes** if Windows asks to allow it),
 downloads UniNotifier into a folder named `UniNotifier` in your user folder, and starts the installer. The
 first time it takes a few minutes. Wait until it says **"UniNotifier setup - four short questions"** — then go
-on below. The line runs [scripts/get.ps1](scripts/get.ps1); you can read it first. Running the line again is
+on below. It installs the latest release.
+The line runs [scripts/get.ps1](scripts/get.ps1); you can read it first. Running the line again is
 safe: it updates the copy and keeps everything you typed.
 
 <details>
@@ -147,6 +148,8 @@ git clone https://github.com/Humam-Taibeh/UniNotifier.git
 cd UniNotifier
 .\install.bat
 ```
+
+This takes the newest code, which can be ahead of the latest release; the one line above takes the release.
 
 > **Use `git clone`, not Download ZIP:** only a cloned copy is told about new versions and fixes and can install
 > them with one tap (see [Updating](#updating-pausing-uninstalling)). Keep the project in your user folder, not
@@ -466,8 +469,9 @@ project folder: double-click `install.bat` there again, so the tasks and the des
 **The app tells you when a new release is ready** — once a day the bot looks at the repository you cloned and tells you in **Updates** what is new, in plain words (the developer writes these notes in [NEWS.md](NEWS.md); a notice about a known problem reaches you the same way). In **Me → Settings → New version**, **Update now** installs it and restarts the bot — about a minute, your `.env`, `schedule.json` and data untouched — and the same place looks at once whenever you open it. Only finished releases are offered. Nothing is ever installed without your press, and a version whose code does not load is taken back. This needs a copy made with `git clone`. By hand, it is:
 
 ```powershell
-# update to the latest version
-git pull
+# update to the latest release (its tag is on GitHub's Releases page)
+git fetch --tags
+git merge --ff-only v1.2.0
 .venv\Scripts\pip install -r requirements.txt
 .venv\Scripts\python -m playwright install chromium               # a new Playwright needs its own Chromium
 powershell -ExecutionPolicy Bypass -File scripts\setup_tasks.ps1     # restarts the bot on the new code

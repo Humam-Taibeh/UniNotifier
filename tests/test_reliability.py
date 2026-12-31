@@ -93,6 +93,55 @@ def test_healthcheck():
             os.environ[healthcheck.ENV_NAME] = saved_env
 
 
+def test_the_one_line_install_takes_the_latest_release():
+    """The install line cloned main, so a new student got work that was not released, past every check an update
+    has. It takes the newest release, and running it again never goes back."""
+    import subprocess
+    import tempfile
+
+    def git(where, *args):
+        done = subprocess.run(["git", "-c", "user.name=Test", "-c", "user.email=test@example.invalid",
+                               "-c", "commit.gpgsign=false", "-c", "tag.gpgsign=false", "-c", "core.hooksPath=", *args],
+                              cwd=where, capture_output=True, text=True)
+        assert done.returncode == 0, (args, done.stderr)
+
+    with tempfile.TemporaryDirectory() as tmp:
+        origin, copy = Path(tmp) / "origin", Path(tmp) / "copy"
+        (origin / "scripts").mkdir(parents=True)
+        (origin / "scripts" / "install.ps1").write_text("exit 0\n", encoding="utf-8")
+        git(origin, "init", "--quiet", "--initial-branch=main")
+
+        def publish(version, tag=None):
+            (origin / "version.txt").write_text(version, encoding="utf-8")
+            git(origin, "add", "-A"); git(origin, "commit", "--quiet", "-m", f"feat: {version}")
+            if tag:
+                git(origin, "tag", tag)
+
+        def install():
+            done = subprocess.run(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File",
+                                   str(Path(__file__).resolve().parents[1] / "scripts" / "get.ps1")],
+                                  env={**os.environ, "UNINOTIFIER_REPO": str(origin), "UNINOTIFIER_DIR": str(copy)},
+                                  capture_output=True, text=True, timeout=120)
+            assert done.returncode == 0 and "[FAIL]" not in done.stdout, (done.stdout, done.stderr)
+            return (copy / "version.txt").read_text(encoding="utf-8")
+
+        publish("one", "v1.2.0")
+        publish("two", "v1.10.0")
+        publish("unfinished")
+        assert install() == "two"
+        publish("three", "v1.11.0")
+        publish("unfinished again")
+        assert install() == "three", "running it again takes the next release"
+        git(origin, "tag", "v1.12.0")
+        git(origin, "tag", "-d", "v1.12.0")
+        publish("withdrawn", "v1.13.0")
+        git(copy, "fetch", "--quiet", "--tags")
+        git(origin, "tag", "-d", "v1.13.0")
+        assert install() == "three", "a withdrawn release is not installed"
+        git(copy, "merge", "--quiet", "--ff-only", "origin/main")
+        assert install() == "withdrawn", "a copy ahead of the latest release is left where it is"
+
+
 def test_new_versions_and_news():
     """A cloned copy is told once about each new version, in the developer's own words (NEWS.md);
     Update Now only fast-forwards a clean copy, and a version that does not start is taken back."""

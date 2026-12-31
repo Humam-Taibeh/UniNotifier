@@ -8,7 +8,8 @@ All notable changes to this project are documented here. The format follows
 
 ### Changed
 - **Update now offers releases only** (a tag `vX.Y.Z`), not the latest commit on `main`: unfinished work no longer
-  reaches students. A release withdrawn on GitHub is no longer installed.
+  reaches students. A release whose tag is deleted is no longer installed.
+  The one-line install takes the latest release too.
 
 ### Fixed
 - A course's new name on Moodle is not missed when its file is rewritten twice within a few milliseconds.

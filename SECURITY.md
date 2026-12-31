@@ -29,7 +29,7 @@ you'd like to be.
 | Version | Supported |
 |---|---|
 | Latest release and `main` | ✅ |
-| Anything older | ❌ — update with `git pull` (see the README) |
+| Anything older | ❌ — press **Update now**, or see *Updating* in the README |
 
 ## What counts
 
