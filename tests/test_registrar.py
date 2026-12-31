@@ -1909,6 +1909,11 @@ def test_a_course_you_hold_under_another_code_is_remembered_and_never_added_besi
         assert autoregister._read(autoregister.ALIASES_FILE)["1000006"] == {"code": "0900006", "name": "النماذج القديمة"}
         moved = rs.parse_slots("[ 08:00_09:30 ] خ (و)")
         page.rows = [rs.Registered("0900006", "النماذج القديمة", 3.0, "1", "نظري", True, moved, "another room")] + rows[1:]
+        snap = autoregister.gather(page, wants)             # the list's section 1 is at another time: it is not this one
+        assert [(p.code, p.also, p.sections[0].slots) for p in snap.locked] == [("0900006", "1000006", moved)], \
+            "still that course, kept at the times the portal shows you"
+        assert all(p.code != "1000006" for s in snap.plan.schedules for p in s.picks if p.kind != "locked"), "never beside itself"
+        page.offers["1000006"] = offer("1000006", "بحوث العمليات", sec("1", "[ 08:00_09:30 ] خ (و)"))     # the section moved
         assert "1000006" in {p.code for p in autoregister.gather(page, wants).held}, "tied by the face it was learned under"
         page.rows = [rs.Registered("0900006", "النماذج القديمة", 3.0, "7", "نظري", True, moved, "x")] + rows[1:]
         snap = autoregister.gather(page, wants)

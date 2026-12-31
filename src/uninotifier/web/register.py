@@ -710,6 +710,10 @@ def _releases(snapshot: autoregister.Snapshot) -> list:
         # on the list but its sections were not read this time: not gone from the portal, only unread
         if any(o.code == course.also and not o.seen for o in snapshot.offers):
             continue
+        # the list shows that section number at other times: yours may only be one the app cannot tie, never given up
+        if any((s.number, s.activity) == (mine.number, mine.activity or s.activity) for o in snapshot.offers
+               if o.code == course.also for group in o.activities.values() for s in group for mine in course.sections):
+            continue
         try:
             plan, gone, _rest = rp.released(goal, snapshot.offers, snapshot.held, snapshot.locked, (course.code,),
                                             budget=OTHER_BUDGET)
@@ -976,21 +980,24 @@ def listed(look: dict) -> tuple:
     app cannot change from here (`locked`: its section is not on the list) is still shown under the list's code when
     it is that course (by name or a face learned), so it is never offered as one you could take; and one you paired
     with a course of your study plan yourself (pair, autoregister.PAIRS_FILE) is shown under the plan's code
-    (`paired`). Reads the look only
-    and never fails: the rows as they were when the look cannot be read."""
+    (`paired`). A locked row whose number the list gives to another section has no section in `held`, so that section
+    is not shown as yours. Reads the look only and never fails: the rows as they were when the look cannot be read."""
     raw = [r for r in look.get("rows") or [] if isinstance(r, dict)]
     locked_as: dict = {}
+    on_list, numbered = [False] * len(raw), set()
     try:
         offers = regsim.catalog_from_dict(look.get("catalog"))
         aliases = autoregister._read(autoregister.ALIASES_FILE)
         parsed = [_row_from_dict(r) for r in raw]
-        ties = [autoregister._tie(r, offers, aliases)[0] for r in parsed]
+        tied = [autoregister._tie(r, offers, aliases) for r in parsed]
+        ties, on_list = [o for o, _ in tied], [s is not None for _, s in tied]
         # a course is renamed only as the helper holds it whole: one it keeps under the portal's code (a part that does
         # not tie, a row without times) stays under that code on every row, so it is never split in two
         held_picks, locked_picks = autoregister._split_held(parsed, offers, aliases)
         whole, kept = {p.code for p in held_picks}, {p.code for p in locked_picks}
         ties = [o if o is not None and o.code in whole and r.code not in kept else None for r, o in zip(parsed, ties)]
         names = {o.code: o.name for o in offers}
+        numbered = {(o.code, s.activity, s.number) for o in offers for group in o.activities.values() for s in group}
         pairs = autoregister._read(autoregister.PAIRS_FILE)
         for p in locked_picks:              # all of the course's rows together, under one code: never split in two
             if p.also:
@@ -1000,7 +1007,7 @@ def listed(look: dict) -> tuple:
         log.info("Register page: the courses you hold could not be tied to the course list (%s)", type(e).__name__)
         ties = [None] * len(raw)
     rows, held, also = [], [], {}
-    for row, offer in zip(raw, ties):
+    for row, offer, found in zip(raw, ties, on_list):
         shown = dict(row)
         other = str(row.get("name") or "")
         if offer is None and row.get("code") in locked_as:
@@ -1014,7 +1021,12 @@ def listed(look: dict) -> tuple:
             if other and rp.norm(offer.name) != rp.norm(other):        # brackets only for a course under another code
                 also[offer.code] = other
         rows.append(shown)
-        held.append({"code": shown.get("code"), "section": shown.get("section"), "activity": shown.get("activity")})
+        section = shown.get("section")
+        if shown.get("locked") and not found and any(
+                (code, number) == (shown.get("code"), section) and shown.get("activity") in ("", None, activity)
+                for code, activity, number in numbered):
+            section = ""                                    # the list's section of this number is another one
+        held.append({"code": shown.get("code"), "section": section, "activity": shown.get("activity")})
     return rows, held, also
 
 
