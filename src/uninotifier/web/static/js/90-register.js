@@ -350,7 +350,7 @@ function regAskCard(d) {
     h("p", { class: "muted small", dir: "auto", text: t("regGives", { x: String(w.why || "").split("; ").map(regRuleWords).join("; ") }) }),
     h("div", { class: "reg-nav" },
       h("button", { type: "button", class: "btn primary", disabled: !!reg.busy || null, text: t("regYes"),
-        onClick: async () => { regTake(await regAct({ action: "approve" }, "approve")); render(); } }),
+        onClick: async () => { regTake(await regAct({ action: "approve", signature: w.signature }, "approve")); render(); } }),
       h("button", { type: "button", class: "btn", disabled: !!reg.busy || null, text: t("regNo"),
         onClick: async () => { regTake(await regAct({ action: "stop" }, "stop")); render(); } })));
 }

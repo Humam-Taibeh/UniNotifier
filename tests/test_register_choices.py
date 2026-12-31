@@ -1514,3 +1514,190 @@ def test_a_course_whose_section_number_the_list_shows_at_another_time_is_never_o
         assert offered == {"2": [], "7": ["تراكيب البيانات"]}, offered
     finally:
         restore(keep)
+
+
+def test_the_rules_page_never_takes_over_the_swapping_of_an_earlier_yes():
+    """A yes to a week is kept as a run that swaps what you hold and asks nothing. The rules page has no control for
+    either of those, yet it copied both into the next watch, so "Start watching" could drop a course on its own."""
+    from uninotifier.web import register
+    keep = sandbox()
+    kept = (register.LOOK_FILE, register.candidates)
+    register.LOOK_FILE = autoregister.GOAL_FILE.parent / "look.json"
+    register.candidates = lambda: [{"code": "1000001", "name": "Course A", "name_ar": "x", "hours": 3, "kind": "compulsory"}]
+    try:
+        register.fileio.write_json_atomic(autoregister.GOAL_FILE, {
+            "wants": [{"code": "1000001", "name": "x", "must": True}], "hours": [3, 9], "mode": "improve",
+            "ask_first": False, "pins": {"1000001": ["نظري|1"]}, "follow": True, "armed": False})
+        shown = register.screen()["goal"]
+        assert shown["mode"] == "fill" and shown["ask_first"] is True, shown
+        answer, problem = register.act({"action": "save", "goal": {**shown, "mode": "improve"}})
+        stored = autoregister._read(autoregister.GOAL_FILE)
+        assert not problem and stored["mode"] == "fill" and stored["ask_first"] is True and "pins" not in stored, stored
+        answer, problem = register.act({"action": "save", "goal": {**answer["goal"], "ask_first": False}})
+        assert not problem and answer["goal"]["ask_first"] is False, "what you chose on this page is kept"
+    finally:
+        register.LOOK_FILE, register.candidates = kept
+        restore(keep)
+
+
+def _clashing():
+    """One course you hold and one you want, at the same time."""
+    offers = [offer("1000001", "Course Wanted", sec("1", "[ 09:30_11:00 ] ح (و) ث (و)")),
+              offer("1000002", "Course Held", sec("1", "[ 09:30_11:00 ] ح (و) ث (و)"))]
+    held = rs.Registered("1000002", "Course Held", 3.0, "1", "نظري", True, offers[1].activities["نظري"][0].slots, "room")
+    return offers, held
+
+
+def test_ask_me_first_asks_before_a_course_you_hold_is_dropped():
+    keep = sandbox()
+    try:
+        offers, held = _clashing()
+        page = FakePage(offers, before=[held])
+        wanted = rp.goal_from_dict({"wants": [{"code": "1000001", "must": True}], "hours": [3, 6], "mode": "improve"})
+        out = autoregister.cycle(page, wanted, "pw")
+        assert out.kind == "asks" and "Course Held would be dropped" in out.text, (out.kind, out.text)
+        assert not any(entry[0] == "remove" for entry in page.log), page.log
+    finally:
+        restore(keep)
+
+
+def _yes(pins: list, hours: list, **more) -> "rp.Goal":
+    """The goal a yes to a week leaves: those courses, in section 1."""
+    return rp.goal_from_dict({"wants": [{"code": c, "must": True} for c in pins], "hours": hours, "mode": "improve",
+                              "ask_first": False, "pins": {c: ["نظري|1"] for c in pins}, "stay": [], "follow": True, **more})
+
+
+def _holding(*offers):
+    return [rs.Registered(o.code, o.name, 3.0, "1", "نظري", True, o.activities["نظري"][0].slots, "room") for o in offers]
+
+
+def _dropped(page) -> list:
+    return [entry[1] for entry in page.log if entry[0] == "remove"]
+
+
+def test_the_run_of_a_yes_asks_before_it_drops_what_the_yes_did_not_name():
+    """The yes named what leaves. A course you add by hand while the run waits was no part of it: it can take the time,
+    the hours or a must rule a course of the week needs, and none of those may remove anything by itself."""
+    keep = sandbox()
+    try:
+        offers, held = _clashing()
+        page = FakePage(offers, before=[held])
+        out = autoregister.cycle(page, _yes(["1000001"], [3, 6]), "pw")
+        assert out.kind == "asks" and "Course Held would be dropped" in out.text and not _dropped(page), (out.kind, page.log)
+        page = FakePage(offers, before=[held])            # the same course, held when you said yes: the yes drops it
+        out = autoregister.cycle(page, _yes(["1000001"], [3, 6], stay=["1000002"]), "pw")
+        assert out.kind == "registered" and _dropped(page) == ["1000002"], (out.kind, page.log)
+
+        # no time clash at all: the hours of a course added by hand leave no room for the week
+        a = offer("1000001", "Alpha", sec("1", "[ 08:00_09:30 ] ح (و)"))
+        b = offer("1000002", "Beta", sec("1", "[ 11:00_12:30 ] ن (و)"))
+        c = offer("1000003", "Gamma", sec("1", "[ 09:30_11:00 ] ح (و)"))
+        d = offer("1000004", "Delta", sec("1", "[ 12:30_14:00 ] ح (و)"))
+        page = FakePage([a, b, c, d], before=_holding(a, b, d))
+        out = autoregister.cycle(page, _yes(["1000001", "1000002", "1000003"], [6, 9]), "pw")
+        assert out.kind == "asks" and "would be dropped" in out.text and not _dropped(page), (out.kind, page.log)
+
+        # nor a must rule broken by two courses added by hand on other days
+        e = offer("1000005", "Epsilon", sec("1", "[ 12:30_14:00 ] ر (و)"))
+        page = FakePage([a, c, d, e], before=_holding(a, d, e))
+        autoregister.cycle(page, _yes(["1000001", "1000003"], [3, 12], prefs={"max_days": 1, "firm": ["max_days"]}), "pw")
+        assert not _dropped(page), page.log
+    finally:
+        restore(keep)
+
+
+def test_a_lecture_is_never_dropped_because_its_lab_sits_under_another_code():
+    keep = sandbox()
+    try:
+        x = rp.Offer("1000001", "Course Held", 3.0, True, "", {"نظري": (sec("1", "[ 09:30_11:00 ] ح (و)"),),
+                                                              "عملي": (sec("1", "[ 14:00_15:00 ] ن (و)", activity="عملي"),)})
+        y = offer("1000002", "Course New", sec("1", "[ 11:00_12:30 ] ح (و)"))
+        lab = rs.Registered("9000001", "Course Held", 0.0, "1", "عملي", True, rs.parse_slots("[ 12:30_13:30 ] ر (و)"), "r")
+        for wanted in (_yes(["1000001", "1000002"], [3, 6]),
+                       rp.goal_from_dict({"wants": [{"code": "1000002", "must": True}], "hours": [3, 9], "mode": "improve"})):
+            page = FakePage([x, y], before=_holding(x) + [lab])
+            out = autoregister.cycle(page, wanted, "pw")
+            assert out.kind == "registered" and not _dropped(page), (out.kind, out.text, page.log)   # kept whole, never asked
+            assert {"1000001", "1000002", "9000001"} <= {r.code for r in page.rows}, page.rows
+    finally:
+        restore(keep)
+
+
+def test_an_approval_covers_exactly_the_drops_it_was_shown():
+    """A goal written by hand to swap without asking still asks before a whole course goes; your yes names those courses,
+    so one that appears later is asked about again. What you exclude is named already."""
+    keep = sandbox()
+    try:
+        offers, held = _clashing()
+        swap = {"wants": [{"code": "1000001", "must": True}], "hours": [3, 6], "mode": "improve", "ask_first": False}
+        page = FakePage(offers, before=[held])
+        out = autoregister.cycle(page, rp.goal_from_dict(swap), "pw")
+        assert out.kind == "asks" and not _dropped(page), (out.kind, page.log)
+        approved = autoregister.plan_signature(out.snapshot.plan.best, autoregister.unnamed_drops(out.snapshot))
+
+        more = offer("1000003", "Course Later", sec("1", "[ 09:30_11:00 ] ح (و)"))
+        page = FakePage(offers + [more], before=[held] + _holding(more))
+        out = autoregister.cycle(page, rp.goal_from_dict(swap), "pw", approved)
+        assert out.kind == "asks" and "Course Later would be dropped" in out.text and not _dropped(page), (out.text, page.log)
+
+        page = FakePage(offers, before=[held])
+        out = autoregister.cycle(page, rp.goal_from_dict(swap), "pw", approved)
+        assert out.kind == "registered" and _dropped(page) == ["1000002"], (out.kind, page.log)
+        page = FakePage(offers, before=[held])
+        out = autoregister.cycle(page, rp.goal_from_dict({**swap, "exclude": ["1000002"]}), "pw")
+        assert out.kind == "registered" and _dropped(page) == ["1000002"], (out.kind, page.log)
+    finally:
+        restore(keep)
+
+
+def test_a_yes_to_a_drop_is_used_once():
+    """The run goes on watching a full section after it registered. A course you then take back by hand was not part of
+    the yes you gave before: it is asked about again."""
+    keep = sandbox()
+    try:
+        offers, held = _clashing()
+        full = offer("1000003", "Course Full", sec("1", "[ 14:00_15:30 ] ح (و)", seats=0))
+        page = FakePage(offers + [full], before=[held])
+        raw = {"until": "2999-01-01T00:00:00"}
+        swap = rp.goal_from_dict({"wants": [{"code": "1000001", "must": True}, {"code": "1000003"}], "hours": [3, 9],
+                                  "mode": "improve", "ask_first": False})
+        rounds = []
+
+        def sleep(_seconds):
+            rounds.append(autoregister._read(autoregister.STATE_FILE).get("status"))
+            if len(rounds) == 1:                        # it asked: say yes
+                autoregister.fileio.write_json_atomic(autoregister.APPROVAL_FILE, {
+                    "signature": autoregister._read(autoregister.STATE_FILE)["waiting"]["signature"]})
+            elif len(rounds) == 2:                      # it swapped: take the course back by hand
+                page.rows = [held]
+            else:
+                autoregister.STOP_FILE.write_text("stop", encoding="utf-8")
+        autoregister.run(page, swap, raw, "pw", lambda *a: None, sleep=sleep)
+        assert rounds == ["asks", "registered", "asks"] and _dropped(page) == ["1000002"], (rounds, page.log)
+    finally:
+        restore(keep)
+
+
+def test_your_yes_is_for_the_plan_you_saw_and_an_exclude_names_one_course_only():
+    from uninotifier.web import register
+    keep = sandbox()
+    kept = autoregister.armed
+    autoregister.armed = lambda raw=None: True
+    try:
+        autoregister.save_state(status="asks", waiting={"signature": "new", "why": "x", "summary": "s", "grid": []})
+        for sent in ({"action": "approve"}, {"action": "approve", "signature": "old"}):
+            answer, problem = register.act(sent)
+            assert answer is None and problem and not autoregister.APPROVAL_FILE.exists(), sent
+        answer, problem = register.act({"action": "approve", "signature": "new"})
+        assert not problem and autoregister._read(autoregister.APPROVAL_FILE) == {"signature": "new"}
+
+        a = offer("1000001", "Course Wanted", sec("1", "[ 09:30_11:00 ] ح (و)"))
+        b = offer("1000002", "Advanced Web Applications Development", sec("1", "[ 09:30_11:00 ] ح (و)"))
+        page = FakePage([a, b], before=_holding(b))
+        out = autoregister.cycle(page, rp.goal_from_dict({"wants": [{"code": "1000001", "must": True}], "hours": [3, 6],
+                                 "mode": "improve", "exclude": ["Web Applications Development"]}), "pw")
+        assert not _dropped(page), (out.kind, page.log)
+    finally:
+        autoregister.armed = kept
+        restore(keep)
+

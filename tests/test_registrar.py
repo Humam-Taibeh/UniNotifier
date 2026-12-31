@@ -831,7 +831,7 @@ def test_the_register_page_walks_from_a_goal_to_a_yes():
         assert register.act({"action": "practice", "scenario": "empty"})[0] is None and register.act({"action": "look"})[0] is None
         autoregister.save_state(status="asks", waiting={"signature": "abc", "why": "x", "summary": "s", "grid": []})
         assert register.screen()["status"] == "asks"
-        answer, problem = register.act({"action": "approve"})
+        answer, problem = register.act({"action": "approve", "signature": "abc"})
         assert not problem and autoregister._read(autoregister.APPROVAL_FILE) == {"signature": "abc"}
         answer, problem = register.act({"action": "stop"})
         assert not problem and not answer["armed"] and autoregister.STOP_FILE.exists()
