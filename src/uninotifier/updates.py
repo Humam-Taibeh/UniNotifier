@@ -50,7 +50,7 @@ _RELEASE = re.compile(r"v(\d+)\.(\d+)\.(\d+)")
 # Run by the new version's Python in a process of its own (argv[1]: the project folder): every module is imported,
 # from that folder. tools/ are run by hand and __main__ files run their command: neither is part of starting.
 _START_CHECK = """
-import importlib, pkgutil, sys
+import ast, importlib, pkgutil, sys
 from pathlib import Path
 source = Path(sys.argv[1]) / "src"
 sys.path.insert(0, str(source))
@@ -59,6 +59,14 @@ assert Path(uninotifier.__file__).resolve().is_relative_to(source.resolve()), "a
 for module in pkgutil.walk_packages(uninotifier.__path__, "uninotifier."):
     if not module.name.startswith("uninotifier.tools") and not module.name.endswith("__main__"):
         importlib.import_module(module.name)
+# the launchers (bot.py, monitor.py) are not run; what they import from the package must be there
+for launcher in sorted(Path(sys.argv[1]).glob("*.py")):
+    for node in ast.walk(ast.parse(launcher.read_bytes())):
+        if isinstance(node, ast.ImportFrom) and (node.module or "").split(".")[0] == "uninotifier":
+            found = importlib.import_module(node.module)
+            for alias in node.names:
+                if not hasattr(found, alias.name):
+                    raise ImportError(f"{launcher.name}: cannot import {alias.name} from {node.module}")
 """
 
 

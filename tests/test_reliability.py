@@ -119,7 +119,7 @@ def test_new_versions_and_news():
 
     def git(where, *args):
         done = subprocess.run(["git", "-c", "user.name=Test", "-c", "user.email=test@example.invalid",
-                               "-c", "commit.gpgsign=false", "-c", "core.hooksPath=", *args],
+                               "-c", "commit.gpgsign=false", "-c", "tag.gpgsign=false", "-c", "core.hooksPath=", *args],
                               cwd=where, capture_output=True, text=True)
         assert done.returncode == 0, (args, done.stderr)
         return done.stdout.strip()
@@ -129,7 +129,8 @@ def test_new_versions_and_news():
     def release(where):
         """The next release, tagged on the last commit: only a release reaches a copy."""
         releases.append(f"v1.{len(releases)}.0")
-        git(where, "tag", releases[-1])
+        annotated = ["-a", "-m", "a release"] if len(releases) % 2 == 0 else []      # both kinds of tag
+        git(where, "tag", *annotated, releases[-1])
 
     keep_state = updates.STATE_FILE
     with tempfile.TemporaryDirectory() as tmp:
@@ -156,6 +157,11 @@ def test_new_versions_and_news():
             git(origin, "add", "-A"); git(origin, "commit", "--quiet", "-m", "feat: the second version")
             assert updates.look(copy)["behind"] == 0, "a commit that is not released yet is offered to nobody"
             assert updates.apply(copy) == "Already on the newest version."
+            git(origin, "checkout", "--quiet", "-b", "side")
+            git(origin, "commit", "--quiet", "--allow-empty", "-m", "feat: not on the branch a copy follows")
+            git(origin, "tag", "v9.0.0")
+            git(origin, "checkout", "--quiet", "main")
+            assert updates.look(copy)["behind"] == 0, "a release beside the followed branch is not offered"
             release(origin)
             found = updates.check(lambda text: sent.append(text) or True, root=copy)
             assert found["behind"] == 1 and [e["title"] for e in found["news"]] == ["2030-02-01 — Second"]
@@ -250,6 +256,18 @@ def test_new_versions_and_news():
                 except updates.UpdateError as e:
                     assert "does not start" in str(e) and said in str(e) and "back on the version it had" in str(e), str(e)
                 assert git(copy, "rev-parse", "HEAD") == before and not (copy / "src").exists()
+            # ... and a launcher that asks the package for a name it does not have
+            (package / "part.py").write_text("import json\n", encoding="utf-8")
+            (origin / "bot.py").write_text("from uninotifier.part import main\n", encoding="utf-8")
+            git(origin, "add", "-A"); git(origin, "commit", "--quiet", "-m", "fix: the launcher cannot start")
+            release(origin)
+            try:
+                updates.apply(copy)
+                raise AssertionError("a launcher that cannot import must be refused")
+            except updates.UpdateError as e:
+                assert "does not start" in str(e) and "main" in str(e), str(e)
+            assert git(copy, "rev-parse", "HEAD") == before and not (copy / "src").exists()
+            (origin / "bot.py").write_text("print('two')\n", encoding="utf-8")
             (package / "part.py").write_text("import json\n", encoding="utf-8")
             git(origin, "add", "-A"); git(origin, "commit", "--quiet", "-m", "fix: it starts")
             release(origin)
