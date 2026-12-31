@@ -34,8 +34,10 @@ always-on bot, `src/uninotifier/web/` the app it serves), `tests/` (one file per
   straight to the sign-in waiting for it, and a Microsoft sign-in number reaches the phone only by encrypted push.
 - Every log line and alert goes through `notifier.redact`. Every `requests` call has a timeout. Every catch-all
   reports through `failsafe`.
-- Actions that change something on university systems (attendance check-in, Mark as done) are opt-in settings,
-  off by default, and never touch assignments, quizzes or registration.
+- Actions that change something on university systems (attendance check-in, Mark as done, Register for me) are
+  opt-in settings, off by default, and never touch assignments or quizzes. Only Register for me changes a
+  registration (`src/uninotifier/regdriver.py` is the only place that does): after the owner's yes to a week, or by a
+  watch the owner started, within its rules. A held course is dropped only after a yes, or an `exclude`, that names it.
 - Portal and Moodle reads keep their documented intervals; no new polling without the owner's approval.
 - Caching: a drawn timetable is redrawn only when `timetable_image.signature()` changes; portal answers are kept
   for the app (`portal_flow`) and read again when you ask; HTTP sessions are pooled; a state file is re-read only
@@ -72,8 +74,9 @@ While working
    (the browser check shows them).
 6. Login, data, input, files, network or a new package: think how it could be abused and test that.
 7. Never expose secrets or personal data. No tool or assistant signatures in commits or files.
-8. Push, force-push, merge, delete, deploy or change settings only after the owner says yes. The owner pushes.
-   Never test on live data.
+8. Work that is finished and checked (step 9) is pushed, merged and deployed without asking again. Ask first
+   before a force-push, deleting anything, changing a repository or account setting, or any new request to a
+   university site. Never test on live data.
 
 Finishing
 9. Run the check commands again. For anything non-trivial, have a separate reviewer with a fresh context look.

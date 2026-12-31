@@ -11,7 +11,7 @@ say which sites and apps it works with. The university's own systems — Moodle 
 registration portal (`portal.zuj.edu.jo`) and the exams site (`exams.zuj.edu.jo`) — are always the official
 record.
 
-## It assists; it never decides
+## The university's record is what counts
 
 - **You must attend.** A check-in made by the bot does **not** replace being in the lecture. Even when the bot
   has checked you in, you have to be present; your instructor may verify attendance in the lecture.
@@ -24,10 +24,13 @@ record.
 - **Marks and GPA.** Marks, averages, hours and remaining courses are read from the university's own pages
   and recalculated to help you plan. The portal and your instructors are the official source; when they
   differ, they are right.
-- **Registration.** What the app says you may take is advice from your study plan's rules as published. Register
-  for me (`AUTO_REGISTER`, off by default) registers only the week you chose, after you say yes; with it
-  off, nothing is ever registered, added or dropped for you. The portal is always the official record:
-  check your registration there.
+- **Registration.** What the app says you may take is advice from your study plan's rules as published. With
+  Register for me off (`AUTO_REGISTER`, the default), nothing is ever registered, added or dropped for you. Switched
+  on, it changes your registration only after you tell it to: yes to a week you picked, which registers that week,
+  or a **watch** you start with your rules, after which it registers by itself, without asking again, a week that
+  meets them (one that bends a rule still waits for your yes, unless you chose *Go ahead*). A change can move you to
+  another section; a course you hold is dropped only after a yes that names it. It can still be wrong: the portal is
+  the official record, so check your registration there.
 - **Moodle.** Automatic *Mark as done* (`AUTO_MARK_DONE`, off by default) ticks a file the bot saved for you.
   Your instructor's completion report then shows it as done. Assignments, quizzes and forums are never
   touched, and nothing is ever submitted.

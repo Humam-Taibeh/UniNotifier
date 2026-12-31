@@ -22,6 +22,9 @@ All notable changes to this project are documented here. The format follows
 - **Register for me** no longer reads a course your schedule names by an older code as the course list's section of
   the same number when the times differ. It drew your week wrong, showed a clash that was not there and could offer
   to drop the course.
+- **The documents say what Register for me does.** A watch you start registers by itself a week that meets your rules,
+  without asking again, and a yes that names a course can drop it for good. The README, the disclaimer and the
+  roadmap said only "the week you said yes to" and "never drops a course".
 
 ### Removed
 - **Quiet hours.** Their screen went long ago, so a setting saved before could not be switched off; nothing is held
