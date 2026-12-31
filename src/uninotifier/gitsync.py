@@ -8,10 +8,14 @@ off-PC copy, make data/ a git repository of its own (once):
 
 From then on, when one of the backed-up files (saved_items.json, gpa.json,
 reminders.json — never sessions or secrets) has changed, each check commits and
-pushes it. They are added by name, so an edited or deleted data/.gitignore can
-never let a session in (the .gitignore itself is put back). Never raises and never blocks long:
-with no network (or no remote yet) the commit simply stays local and is pushed
-by the first run that has a connection. Without data/.git, nothing happens.
+pushes it. A file whose only change is when something was last looked at
+(VOLATILE) is not worth a commit. After a commit git packs the repository when
+it needs to: the lock an interrupted run leaves behind switches git's own tidy-up
+off for good, so it is asked for by name. The files are added by name, so an
+edited or deleted data/.gitignore can never let a session in (the .gitignore
+itself is put back). Never raises and never blocks long: with no network (or no
+remote yet) the commit simply stays local and is pushed by the first run that
+has a connection. Without data/.git, nothing happens.
 
 "Never blocks long" needs care on Windows: a stalled HTTPS push leaves git's
 helpers (git-remote-https, the credential manager) holding the output pipes,
@@ -22,6 +26,7 @@ the whole process tree, git itself gives up on a transfer that stalls, and
 the credential manager may never open a window.
 """
 
+import json
 import logging
 import os
 import subprocess
@@ -42,7 +47,10 @@ STATE_GITIGNORE = ("# UniNotifier state backup: only the files listed with ! are
                    + "".join(f"!{name}\n" for name in BACKED_UP))
 ALLOWED = (".gitignore", *BACKED_UP)   # the only names a backup commit may ever hold — whatever data/.gitignore says
 COMMIT_MESSAGE = "sync: update tracker state"
+# per file: (section, field) of its records that is new on every check and says nothing worth keeping
+VOLATILE = {"saved_items.json": ("grades", "checked")}     # when each mark was last looked for
 GIT_TIMEOUT = 45
+GC_TIMEOUT = 600               # seconds a packing may take (the first one of a long-neglected repository)
 # abort a transfer slower than 1 KB/s for 20 s, instead of waiting on a dead connection
 STALL_OPTIONS = ("-c", "http.lowSpeedLimit=1000", "-c", "http.lowSpeedTime=20")
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
@@ -110,6 +118,43 @@ def _stage() -> list[str]:
     return [n for n in staged if n in ALLOWED]
 
 
+def _meaning(name: str, text: str):
+    """A backed-up file's content without its volatile field."""
+    data = json.loads(text)
+    section, field = VOLATILE[name]
+    for record in (data.get(section) or {}).values():
+        record.pop(field, None)
+    return data
+
+
+def _worth_a_commit() -> bool:
+    """Whether a backed-up file says something the last commit does not."""
+    for line in _git("status", "--porcelain", "--", *ALLOWED).stdout.splitlines():
+        name = line[3:].strip()
+        if not name or not (STATE_REPO / name).exists():     # a deletion is never staged: the backup keeps its copy
+            continue
+        if name not in VOLATILE:
+            return True
+        last = _git("show", f"HEAD:{name}")
+        if last.returncode != 0:
+            return True                          # never committed yet
+        try:
+            now = (STATE_REPO / name).read_text(encoding="utf-8")
+            if _meaning(name, last.stdout) != _meaning(name, now):
+                return True
+        except (OSError, ValueError, AttributeError):
+            return True                          # it cannot be compared: kept as it is
+    return False
+
+
+def _tidy() -> None:
+    """Pack the repository when git says it is due (a no-op otherwise). Stopped half-way it loses nothing."""
+    try:
+        _git("-c", "gc.autoDetach=false", "gc", "--auto", "--quiet", timeout=GC_TIMEOUT)
+    except subprocess.TimeoutExpired:
+        log.warning("Packing the state backup took over %d s — tried again after the next commit", GC_TIMEOUT)
+
+
 def sync_state() -> None:
     try:
         if not enabled():
@@ -118,15 +163,16 @@ def sync_state() -> None:
         if not ignore.is_file() or ignore.read_text(encoding="utf-8", errors="replace") != STATE_GITIGNORE:
             ignore.write_text(STATE_GITIGNORE, encoding="utf-8")       # deleted or edited: put back as --init wrote it
 
-        if _git("status", "--porcelain", "--", *ALLOWED).stdout.strip() or \
-                _git("diff", "--cached", "--name-only").stdout.strip():
+        if _git("diff", "--cached", "--name-only").stdout.strip() or _worth_a_commit():
             if not _stage():
                 return
-            res = _git("commit", "-m", COMMIT_MESSAGE)
+            # git's own tidy-up would run inside the commit, under its short limit: _tidy does it, with its own
+            res = _git("-c", "maintenance.auto=false", "-c", "gc.auto=0", "commit", "-m", COMMIT_MESSAGE)
             if res.returncode != 0:
                 log.warning("git commit failed: %s", (res.stderr or res.stdout).strip()[:200])
                 return
             log.info("State committed (%s)", COMMIT_MESSAGE)
+            _tidy()
 
         if not _git("remote").stdout.strip():
             log.info("No git remote configured — backup stays local")
