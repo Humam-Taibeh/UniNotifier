@@ -2,7 +2,7 @@
 Moodle Inbox Watch: a doctor's private message on Moodle, or a Moodle notification (the bell), reaches
 you in the app (and on your phone) — the phone's Moodle app does not always tell you.
 
-  how it reads  inside the 2-minute probe's ONE batched request (probe.py): the latest conversations
+  how it reads  inside the one-minute probe's ONE batched request (probe.py): the latest conversations
                 (core_message_get_conversations) and the latest notifications
                 (message_popup_get_popup_notifications). No request of its own, no new polling. Only when
                 a conversation has a new message are that conversation's last messages read (one more

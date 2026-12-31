@@ -13,6 +13,10 @@ does not have yet when it tells its owner that a new version is ready (newest fi
 - A file that cannot be downloaded is now told to you once, so you can get it from Moodle.
 - Files with unusual names inside a Moodle folder are no longer lost.
 
+## 2026-12-31 — Faster messages
+
+- A doctor's message on Moodle reaches you sooner: it could wait while checks ran one after another.
+
 ## 2026-12-31 — Safer updates
 
 - The app now offers only finished releases, and a new version that cannot start is taken back by itself.

@@ -361,7 +361,7 @@ twice: it waits, is dropped once the check knows the item, and is told after ten
 still does not.
 
 It costs no request of its own: the two reads (`core_message_get_conversations`,
-`message_popup_get_popup_notifications`) ride on the 2-minute probe's batched request, last, so a
+`message_popup_get_popup_notifications`) ride on the one-minute probe's batched request, last, so a
 refusal stops only them. Only when a conversation has a new message are its last 10 messages read (one
 more request), so several messages sent between two looks all arrive, in order. The Moodle user id the
 reads need comes from the dashboard page that already gives the session key.
@@ -396,8 +396,8 @@ lines) and anywhere else the number is only part of a line, that whole line is s
 — pictures of pages — has no text to search.
 
 The mark of a quiz or an assignment needs no file: its own page is read once there can be a mark
-(a quiz that has opened, an assignment handed in or past its due date), every 50 seconds (so every one-minute check looks) for 45
-days, and the mark is told once as `Grade Posted`. A task already dated longer ago than that when first
+(a quiz that has opened, an assignment handed in or past its due date): on every check for the first 14 days, then
+every other one, for 45 days, and the mark is told once as `Grade Posted`. A task already dated longer ago than that when first
 seen (a course copied from an earlier year keeps its old due dates) is read then, and once a day for 45 days after.
 
 ### Class schedule
@@ -989,9 +989,8 @@ A check reads the portal over plain HTTP with the saved session cookies
 when something needs it: signing in, a screenshot of something new, the weekly
 teacher refresh, or the **deep check** every 6 hours (the one pass that needs
 rendered pages: it confirms through the activity indexes that no assignment or
-quiz was missed — it has never found anything the activity tree lacked). A
-routine check with nothing new takes about **9 seconds** end to end (it was
-about 50) and the log line `Portal read in … s (no browser)` shows it.
+quiz was missed — it has never found anything the activity tree lacked). The
+log line `Portal read in … s (no browser)` shows how long a check's reading took.
 
 ### Layout watchdog
 
@@ -1471,12 +1470,20 @@ baseline and says so). An *empty* `saved_items.json` is not damage — it is how
 
 ### How fast a check is
 
-A scheduled check is almost all waiting for the portal and now takes about 15 s (it was 29 s). Two things were
-trimmed, measured with a profiler on a real run: the **file update check** asked the portal about every archived
-file on every run (32 HEAD requests, ~10 s) — now each file is asked about **once per 2 hours**, its turn fixed by
-its id and spread evenly over the runs (a lecturer re-uploading a file is therefore noticed within two hours; a manual check
-asks about all of them at once; `FILE_PROBE_SECONDS` in `monitor/config.py`) — and the two **healthchecks.io pings** are
-sent by a background worker beside the work, in order, and the process ends only after the last one is out.
+A scheduled check is almost all waiting for the portal, so how long it takes is the portal's doing: from a few
+seconds to over a minute. What is new or still to do is read on every check, and what can wait takes turns
+(spread evenly over the runs; a manual check reads all of it at once):
+
+| Read | How often |
+|---|---|
+| Course pages, deadlines, forums, a task still to do, a mark missing for under 14 days | every check |
+| A mark missing for longer (`GRADE_OLD_CHECK_SECONDS`) | every other check |
+| The status of a task already handed in (`DONE_RECHECK_SECONDS`; every check within `DONE_WATCH_SECONDS` of its due time) | every 5 minutes |
+| Whether a saved file was uploaded again (`FILE_PROBE_SECONDS`) | every 15 minutes |
+
+A new file is found by the course pages, so at once. The one-minute look for messages waits while a check runs
+and is made as soon as it ends. The two **healthchecks.io pings** are sent by a background
+worker beside the work, in order, and the process ends only after the last one is out.
 
 ### Cloud state backup
 
@@ -1484,7 +1491,8 @@ Optional, and never in the code repository: `data/` is git-ignored. `python -m u
 <url of an empty PRIVATE repository>` makes `data/` a git repository of its own, whose `.gitignore` admits
 only `saved_items.json`, `gpa.json` and `reminders.json` — sessions, cookies, caches and logs never leave the
 PC. After each run a change is committed (`sync: update tracker state`) and pushed; when the only change is the
-time a mark was last looked for, there is nothing to commit. After a commit git packs the repository when it is due
+time a mark was last looked for or a task's page was last read, there is nothing to commit. After a commit git
+packs the repository when it is due
 (`git gc --auto`, asked for by name and in the foreground: the lock an interrupted run leaves behind switches git's own
 tidy-up off for good). With no network (or no
 remote: run `--init` without a URL for local history only) the commit stays local and a later run pushes it;
@@ -1708,7 +1716,7 @@ alerts (`notifier.redact`). Before pushing anywhere, check that `git status` lis
 `bot.py` is a separate process (the scheduled `monitor.py` is unchanged), started at logon by the
 `UniNotifier_BotListener` task without a console window (`.venv\Scripts\pythonw.exe bot.py`). It serves the app
 (*The web app* above), runs the 20-second clock (lecture alerts, reminders), the watches (Midterm
-and Finals Watch, the balance, the registration period, Cambridge One), automatic check-in, the 2-minute Moodle
+and Finals Watch, the balance, the registration period, Cambridge One), automatic check-in, the one-minute Moodle
 probe, and the phone's push thread. There is no manual-check button: the check every minute covers it, and a check
 started on request (`POST /api/check`, `checks.start_check`) launches `monitor.py`, which holds `monitor.lock`, so a
 manual check and the scheduled task never overlap.

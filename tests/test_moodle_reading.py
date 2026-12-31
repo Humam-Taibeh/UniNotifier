@@ -1015,6 +1015,11 @@ def test_the_moodle_probe():
             probe.MONITOR_LOCK.write_text("1")
             assert not probe.tick(q, t + probe.PROBE_SECONDS), "a check is running: no look"
             probe.MONITOR_LOCK.unlink()
+            # ... and the look it put off runs as soon as the check ends, not a whole period later: the checks run
+            # back to back, and only this look reads Moodle's messages
+            answers[:] = [quiet + [calendar]]
+            probe.tick(q, t + probe.PROBE_SECONDS + 5)
+            assert not answers, "looked right after the check"
             for n, at in enumerate((2, 3, 4), 1):
                 answers[:] = [[updates((9, "configuration", n))] + quiet[1:] + [calendar]]
                 probe.tick(q, t + at * probe.PROBE_SECONDS)

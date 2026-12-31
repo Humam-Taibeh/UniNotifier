@@ -79,9 +79,10 @@ def test_the_state_backup_commits_only_what_is_worth_keeping():
     keep = (gitsync.STATE_REPO, gitsync.run_bounded)
     gitsync.STATE_REPO = repo
 
-    def state(checked, mark="7/10", when=5):
+    def state(checked, mark="7/10", when=5, read=1):
         record = {"grade": mark, "checked": checked, "since": when}
-        (repo / "saved_items.json").write_text(json.dumps({"grades": {"quiz-1": record}}), encoding="utf-8")
+        data = {"grades": {"quiz-1": record}, "status_read": {"task-1": read}}
+        (repo / "saved_items.json").write_text(json.dumps(data), encoding="utf-8")
 
     def commits():
         return int(subprocess.run(["git", "rev-list", "--count", "HEAD"], cwd=repo, capture_output=True,
@@ -96,6 +97,9 @@ def test_the_state_backup_commits_only_what_is_worth_keeping():
         state(2)
         gitsync.sync_state()
         assert commits() == 1 and not any("gc" in cmd for cmd in ran), "only the look time moved: nothing to keep"
+        state(2, read=2)
+        gitsync.sync_state()
+        assert commits() == 1, "nor when only a task's page was read again"
         state(3, mark="9/10")
         gitsync.sync_state()
         assert commits() == 2, "a mark changed"
