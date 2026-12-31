@@ -1629,12 +1629,13 @@ def test_a_failed_check_ends_with_the_right_alert_and_exit_code():
 
 
 def test_every_watch_looks_each_minute_and_slows_after_a_failed_look():
-    """The registration, balance and marks watches look every minute. A look that could not be made (portal down, a code
-    asked) is followed by a pause of five minutes, then the minute rhythm again; the Moodle check does the same."""
+    """The registration and marks watches look every minute, the balance watch every half hour: money moves rarely, and
+    each look is a browser and a read on the university's site. A look that could not be made (portal down, a code asked)
+    is followed by a pause of five minutes, then the usual rhythm again; the Moodle check does the same."""
     import time
     from uninotifier import balance_watch, exams_watch, registration_watch
-    for watch in (registration_watch, balance_watch, exams_watch):
-        assert watch.INTERVAL_SECONDS == 60 and watch.RETRY_SECONDS == 5 * 60, watch.__name__
+    for watch, every in ((registration_watch, 60), (balance_watch, 30 * 60), (exams_watch, 60)):
+        assert watch.INTERVAL_SECONDS == every and watch.RETRY_SECONDS == 5 * 60, watch.__name__
     from uninotifier.monitor import config as mconfig
     assert mconfig.SCAN_SLOT_SECONDS == 60 and mconfig.GRADE_CHECK_SECONDS < mconfig.SCAN_SLOT_SECONDS
     assert mconfig.FAILURE_BACKOFF_SECONDS == 5 * 60

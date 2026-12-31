@@ -373,7 +373,7 @@ only at these times — each look is one ordinary sign-in with your own account,
 |---|---|
 | your timetable (the portal's home page) | once a semester, and again when you press Read from the portal |
 | Midterm Watch (`exams.zuj.edu.jo`) | every minute, while it is on |
-| the tuition balance | every minute |
+| the tuition balance | every 30 minutes |
 | whether course registration has opened | every minute |
 | Finals Watch | every 15 minutes, only during the final exams, while it is on |
 | Transcript and Balance | when you ask |
