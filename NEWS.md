@@ -8,6 +8,7 @@ does not have yet when it tells its owner that a new version is ready (newest fi
 
 - If you had said yes to a week before, a new watch could drop a course you hold without asking. Now no course
   leaves your week unless you saw its name and said yes. Open your rules once and check "If nothing fits exactly".
+
 ## 2026-12-31 — The balance is checked every half hour
 
 - A change in your tuition balance now reaches you within about half an hour. Opening Balance yourself still
