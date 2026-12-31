@@ -37,6 +37,15 @@ To see which lines and branches the tests reach, per module (the settings are in
 The report fails below the floor in `pyproject.toml` (`fail_under`), and so does CI. A change that adds
 tests may raise the floor; nothing lowers it.
 
+The offline suite cannot start a browser, so CI also opens every screen of the app and drives a made-up
+registration page in real browsers. Run them before a change to the app's pages or to `regdriver.py`
+(once: `.venv\Scripts\python -m playwright install webkit`):
+
+```powershell
+.venv\Scripts\python -m uninotifier.tools.web_smoke
+.venv\Scripts\python -m uninotifier.tools.driver_smoke
+```
+
 ## The rules the tests enforce
 
 1. **Tests are offline.** No test may reach Moodle, the portal, a push service or any other host, or start a

@@ -66,6 +66,41 @@ jobs:
       - name: pyflakes
         run: python -m pyflakes src tests monitor.py bot.py
 
+  browser:
+    # What the offline suite cannot do: the app's pages and the registration driver in real browsers, on invented
+    # data (no portal, no Moodle).
+    name: App and registration in real browsers
+    runs-on: windows-latest
+    timeout-minutes: 45
+    env:
+      PYTHONUTF8: "1"
+      PYTHONIOENCODING: utf-8
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1    # v7.0.1
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0    # v7.1.0
+        with:
+          python-version: "3.13"
+          cache: pip
+          cache-dependency-path: requirements*.txt
+
+      - name: Use Jordan's time zone (where UniNotifier runs)
+        run: tzutil /s "Jordan Standard Time"
+
+      - name: Install the pinned dependencies and the project
+        run: |
+          python -m pip install -r requirements.txt
+          python -m pip install --no-deps -e .
+
+      - name: Install Chromium, and WebKit (the iPhone's engine)
+        run: python -m playwright install chromium webkit
+
+      - name: The registration driver, on a made-up registration page
+        run: python -m uninotifier.tools.driver_smoke
+
+      - name: Every screen of the app, on a phone and a computer
+        run: python -m uninotifier.tools.web_smoke
+
   installer:
     # What a student gets from double-clicking install.bat, on a machine that has nothing yet.
     name: Student installer on a clean Windows
