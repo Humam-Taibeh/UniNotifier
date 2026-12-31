@@ -651,6 +651,49 @@ def test_a_folder_download_that_fails_leaves_nothing_behind():
             archive.ARCHIVE_ROOT, archive._ARCHIVE_ROOT_RESOLVED = keep
 
 
+def test_a_folder_zip_is_unpacked_under_safe_names():
+    """A Moodle folder's zip was unpacked with the names inside it: a file called "nul" vanished without a word,
+    and one very long name failed the whole folder, on every check."""
+    import io
+    import zipfile
+
+    body = io.BytesIO()
+    with zipfile.ZipFile(body, "w") as zf:
+        for name, data in (("nul", b"device name"), ("x" * 300 + ".txt", b"long"), ("Week 1/notes.txt", b"one"),
+                           ("Week 1/Notes.txt", b"two"), ("../escape.txt", b"outside"), ("_download.zip", b"theirs"),
+                           ("Week 2/", b"")):
+            zf.writestr(name, data)
+
+    class Resp:
+        ok, headers = True, {"content-type": "application/zip"}
+
+        def body(self):
+            return body.getvalue()
+
+    class Ctx:
+        def __init__(self):
+            self.request = self
+
+        def get(self, url, timeout=0):
+            return Resp()
+
+    with tempfile.TemporaryDirectory() as tmp:
+        keep = archive.ARCHIVE_ROOT, archive._ARCHIVE_ROOT_RESOLVED
+        archive.ARCHIVE_ROOT, archive._ARCHIVE_ROOT_RESOLVED = Path(tmp), Path(tmp).resolve()
+        try:
+            folder = archive.download_folder(Ctx(), "key", "5", "Sheets", Path(tmp))
+            files = {p.relative_to(folder).as_posix(): p.read_bytes() for p in folder.rglob("*") if p.is_file()}
+            assert files.pop("_nul") == b"device name", files
+            assert {files.pop("Week 1/notes.txt"), files.pop("Week 1/Notes (1).txt")} == {b"one", b"two"}, files
+            assert files.pop("escape.txt") == b"outside" and files.pop("_download (1).zip") == b"theirs", files
+            [(long_name, data)] = files.items()
+            assert data == b"long" and len(long_name) <= archive.NAME_LIMIT and long_name.endswith(".txt")
+            assert (folder / "Week 2").is_dir()
+            assert [p.name for p in Path(tmp).iterdir()] == ["Sheets"], "nothing beside the folder"
+        finally:
+            archive.ARCHIVE_ROOT, archive._ARCHIVE_ROOT_RESOLVED = keep
+
+
 def test_a_long_name_never_ends_in_a_space_or_a_dot():
     """Windows drops a file name's trailing spaces and dots when it creates the file, so a name that
     ends in one is not the name on the disk. A long title was cut at 120 characters after those were

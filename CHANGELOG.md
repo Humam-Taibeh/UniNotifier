@@ -6,6 +6,10 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+- **A Moodle folder is unpacked under safe names.** A file with a name Windows reserves was silently lost, and one
+  very long name failed the whole folder on every check.
+
 ## [1.2.0] - 2026-12-31
 
 ### Security
