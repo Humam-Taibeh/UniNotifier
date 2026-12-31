@@ -65,7 +65,7 @@ registration page in real browsers. Run them before a change to the app's pages 
 
 ## Dependencies
 
-Versions are pinned exactly in `requirements.txt`. Dependabot proposes updates every Monday, each one at
+Versions are pinned exactly in `requirements.txt`, and what those packages bring in `constraints.txt`. Dependabot proposes updates every Monday, each one at
 least a week old (security fixes come at once). Once its
 CI is green, the maintainer applies the same version change in an ordinary commit and closes the pull
 request, so the project's history and contributors stay human. Playwright updates arrive on their own

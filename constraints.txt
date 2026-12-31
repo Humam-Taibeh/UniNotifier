@@ -1,0 +1,18 @@
+# Exact versions of the packages that requirements.txt and requirements-dev.txt bring in with them, so every PC
+# installs the same ones. A constraint installs nothing by itself. Dependabot updates these with the rest.
+astroid==4.4.2
+cffi==2.1.1
+charset-normalizer==3.5.3
+colorama==0.4.6
+dill==0.4.1
+et-xmlfile==2.0.0
+greenlet==3.5.6
+idna==3.22
+isort==9.0.2
+mccabe==0.7.0
+mypy-extensions==1.2.0
+platformdirs==4.16.0
+pycparser==3.12
+tomlkit==0.15.3
+typing-extensions==4.16.0
+urllib3==2.8.1

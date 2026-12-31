@@ -195,6 +195,17 @@ def test_new_versions_and_news():
                 gitsync.run_bounded = real_run
             assert installs == ["pip", "playwright"], installs
 
+            # the versions of what they bring with them changed alone: installed too
+            installs.clear()
+            (origin / "constraints.txt").write_text("urllib3==2.8.1\n", encoding="utf-8")
+            git(origin, "add", "-A"); git(origin, "commit", "--quiet", "-m", "deps: a newer indirect package")
+            gitsync.run_bounded = run
+            try:
+                assert updates.apply(copy, python="py").startswith("Updated to `")
+            finally:
+                gitsync.run_bounded = real_run
+            assert installs == ["pip", "playwright"], installs
+
             # a version that would not start is taken back
             before = git(copy, "rev-parse", "HEAD")
             (origin / "bot.py").write_text("def broken(:\n", encoding="utf-8")

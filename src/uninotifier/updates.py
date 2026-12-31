@@ -236,7 +236,8 @@ def apply(root: Path | None = None, python: str | None = None, expected: str | N
         return "Already on the newest version."
     if _out("merge", "--ff-only", "--quiet", target, root=root) is None:
         raise UpdateError("this copy has commits of its own — update by hand with `git pull`")
-    requirements_changed = bool(_out("diff", "--name-only", old, "HEAD", "--", "requirements.txt", root=root))
+    requirements_changed = bool(_out("diff", "--name-only", old, "HEAD", "--", "requirements.txt", "constraints.txt",
+                                     root=root))
 
     def pip_install() -> subprocess.CompletedProcess:
         return gitsync.run_bounded([python or sys.executable, "-m", "pip", "install", "--quiet",

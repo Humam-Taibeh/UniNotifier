@@ -567,7 +567,12 @@ def test_the_repository_is_ready_for_students():
         return [l.strip() for l in (project / name).read_text(encoding="utf-8").splitlines()
                 if l.strip() and not l.strip().startswith("#")]
     pins = lines("requirements.txt")
+    assert pins.count("-c constraints.txt") == 1, "what the packages bring with them is pinned too"
+    pins.remove("-c constraints.txt")
     assert all(re.fullmatch(r"[A-Za-z0-9_.-]+==[0-9][\w.]*", p) for p in pins), pins
+    also = lines("constraints.txt")
+    assert also and all(re.fullmatch(r"[A-Za-z0-9_.-]+==[0-9][\w.]*", p) for p in also), also
+    assert not {p.split("==")[0].lower() for p in also} & {p.split("==")[0].lower() for p in pins}, "pinned twice"
     assert lines("requirements-dev.txt")[0] == "-r requirements.txt"
     assert all(re.fullmatch(r"[A-Za-z0-9_.-]+==[0-9][\w.]*", p) for p in lines("requirements-dev.txt")[1:])
     declared = re.search(r"^dependencies = \[(.*?)\]", (project / "pyproject.toml").read_text(encoding="utf-8"), re.S | re.M)
