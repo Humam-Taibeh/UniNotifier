@@ -2,8 +2,9 @@
 The registration helper's browser driver against a made-up copy of the portal's registration page, in a real browser:
 a plain course, a course with a lecture and a lab (the lab and the lecture each open from a button inside the course's
 row), a lecture whose sections the portal fails to show (its spinner stays on for good), and a course with a lecture
-only. It reads their sections, stages sections (the made-up page stages them in its schedule table, nothing else) and
-fails on anything that does not come out as the portal's own page would give it.
+only. It reads their sections, stages sections (the made-up page stages them in its schedule table, nothing else), drops a
+course, confirms the schedule with a made-up password and throws staged changes away, and fails on anything that does
+not come out as the portal's own page would give it.
 
 The offline test suite cannot start a browser (its guard forbids it), so run this before committing a change to
 `regdriver.py`:
@@ -24,6 +25,12 @@ PAGE = """<!DOCTYPE html><html><body>
 <div class="ui-datatable-header"><label id="head"></label><label id="title"></label></div>
 <table id="contents:sectionsTable"><tbody id="contents:sectionsTable_data"></tbody></table>
 <button id="choose" type="button">__CHOOSE__</button>
+<button id="confirm" type="button">__CONFIRM__</button>
+<div class="ui-growl"><div class="ui-growl-message" id="said" style="display:none"></div></div>
+<div id="sure" class="ui-dialog" style="display:none"><span>هل انت متأكد من انك تريد ازالتها</span>
+  <button type="button">لا</button><button type="button" id="drop-yes">نعم</button></div>
+<div id="password" class="ui-dialog" style="display:none"><input type="password" id="secret">
+  <button type="button" id="confirm-yes">نعم</button></div>
 <script>(function () {
 const COURSES = [
   {code: "0130110", name: "Plain", hours: 3, plain: true,
@@ -45,6 +52,32 @@ const COURSES = [
    mainSections: [["1", "[ 11:00_12:30 ] ح (و) ث (و)", "9102", "T", "نظري", "مفتوحة", "4"]], subSections: []},
 ];
 const cells = (list) => list.map(c => "<td>" + c + "</td>").join("");
+// the schedule table as the portal holds it: one confirmed course; a reload shows it again, nothing staged kept
+function scheduled(values) {
+  const row = document.createElement("tr");
+  row.innerHTML = cells(values.concat('<button type="button">حذف</button>'));
+  row.lastElementChild.firstElementChild.onclick = () => {
+    window.dropping = row;
+    document.getElementById("sure").style.display = "block";
+  };
+  document.getElementById("contents:toRegCourses_data").appendChild(row);
+}
+document.getElementById("drop-yes").onclick = () => {
+  window.dropping.remove();
+  document.getElementById("sure").style.display = "none";
+};
+document.getElementById("confirm").onclick = () => { document.getElementById("password").style.display = "block"; };
+document.getElementById("confirm-yes").onclick = () => {
+  const said = document.getElementById("said");
+  const right = document.getElementById("secret").value === "__PASSWORD__";
+  setTimeout(() => {
+    said.textContent = right ? "__SUCCESS__" : "كلمة المرور غير صحيحة";
+    said.style.display = "block";
+    document.getElementById("password").style.display = "none";
+    if (right) for (const tr of document.querySelectorAll('[id="contents:toRegCourses_data"] tr'))
+      tr.children[8].textContent = "مثبتة";
+  }, 900);
+};
 function sectionsOf(rows, name) {
   document.getElementById("head").textContent = "__TITLE__ - ";
   document.getElementById("title").textContent = name;
@@ -100,18 +133,64 @@ document.getElementById("choose").onclick = () => {
   const title = document.getElementById("title").textContent;
   const c = COURSES.find(c => title === c.name || title === c.sub);
   const sub = c.sub && title === c.sub;
-  const row = document.createElement("tr");
-  row.innerHTML = cells([c.code, sub ? c.sub : c.name, sub ? 0 : c.hours, cells0[1], cells0[2], cells0[3], cells0[5], "College", "غير مثبتة", ""]);
-  document.getElementById("contents:toRegCourses_data").appendChild(row);
+  scheduled([c.code, sub ? c.sub : c.name, sub ? 0 : c.hours, cells0[1], cells0[2], cells0[3], cells0[5], "College", "غير مثبتة"]);
 };
 build();
+scheduled(["0130999", "Before", 3, "1", "[ 08:00_09:30 ] ح (و)", "9100", "نظري", "College", "مثبتة"]);
 })();
 </script></body></html>"""
 
 
+PASSWORD = "made-up"
+HELD = ("0130999", "1", "نظري", True)                # the course the made-up student holds already
+
+
 def _page() -> str:
     from uninotifier import regdriver
-    return PAGE.replace("__CHOOSE__", regdriver.CHOOSE).replace("__TITLE__", regdriver.SECTIONS_TITLE)
+    return (PAGE.replace("__CHOOSE__", regdriver.CHOOSE).replace("__TITLE__", regdriver.SECTIONS_TITLE)
+            .replace("__CONFIRM__", regdriver.CONFIRM).replace("__SUCCESS__", regdriver.SUCCESS).replace("__PASSWORD__", PASSWORD))
+
+
+def _changes(driver, page, plain, problems: list) -> None:
+    """Drop, confirm and discard: the three that decide what the student is registered in."""
+    from uninotifier import regdriver
+
+    def held() -> list:
+        return [(r.code, r.confirmed) for r in driver.schedule()]
+
+    def fresh_page() -> None:
+        page.set_content(_page())
+
+    fresh_page()
+    for name, call in (("drop", lambda d: d.remove("0130999")), ("confirm", lambda d: d.confirm(PASSWORD))):
+        try:
+            call(regdriver.Driver(page, None, armed=False))
+            problems.append(f"an unarmed driver could {name}")
+        except regdriver.NotArmed:
+            pass
+    _expect(problems, "the schedule before", held(), [("0130999", True)])
+
+    driver.add("0130110", plain[0])
+    driver.remove("0130999")
+    _expect(problems, "a held course dropped, the staged one kept", held(), [("0130110", False)])
+    try:
+        driver.remove("0130999")
+        problems.append("dropping a course that is not in the schedule did not say so")
+    except regdriver.RegistrationRefused:
+        pass
+
+    said = driver.confirm("not the password")
+    _expect(problems, "a refused password is told", regdriver.SUCCESS in said, False)
+    _expect(problems, "nothing is confirmed by it", held(), [("0130110", False)])
+    said = driver.confirm(PASSWORD)
+    _expect(problems, "the confirmation is told", regdriver.SUCCESS in said, True)
+    _expect(problems, "the schedule is confirmed", held(), [("0130110", True)])
+
+    fresh_page()
+    driver.add("0130110", plain[0])
+    driver.remove("0130999")
+    driver.discard()                                              # leaves the page and comes back: a reload
+    _expect(problems, "everything staged is thrown away", held(), [("0130999", True)])
 
 
 def _expect(problems: list, label: str, got, want) -> None:
@@ -122,7 +201,7 @@ def _expect(problems: list, label: str, got, want) -> None:
 def main() -> int:
     from playwright.sync_api import sync_playwright
 
-    from uninotifier import regdriver
+    from uninotifier import portal, regdriver
     from uninotifier import regsections as rs
 
     problems: list = []
@@ -144,6 +223,10 @@ def main() -> int:
         browser = p.chromium.launch()
         try:
             page = browser.new_page()
+            # no request leaves this PC: discard() opens the registration page, which is answered with the made-up one
+            page.route("**/*", lambda route: route.abort())
+            page.route(portal.SITE + regdriver.REGISTRATION_PATH,
+                       lambda route: route.fulfill(body=_page(), content_type="text/html; charset=utf-8"))
             page.set_content(_page())
             driver = Driver(page, None, armed=True)
             rows = driver._rows(regdriver.COURSES)
@@ -192,12 +275,13 @@ def main() -> int:
             staged = driver.add("0135444", lecture)
             staged = driver.add("0135444", lab)
             _expect(problems, "the staged rows", [(r.code, r.section, r.activity, r.confirmed) for r in staged],
-                    [("0135444", "1", "نظري", False), ("0135444", "1", "عملي", False)])
+                    [HELD, ("0135444", "1", "نظري", False), ("0135444", "1", "عملي", False)])
             # a driver that never read the sections finds the part by looking in each
             page.set_content(_page())
             fresh = Driver(page, None, armed=True)
             staged = fresh.add("0135444", next(s for s in both if s.activity == "عملي" and s.number == "2"))
-            _expect(problems, "a part found by looking", [(r.section, r.activity) for r in staged], [("2", "عملي")])
+            _expect(problems, "a part found by looking", [(r.section, r.activity) for r in staged if not r.confirmed],
+                    [("2", "عملي")])
             try:
                 fresh.add("0130110", plain[0])
             except Exception as e:
@@ -207,6 +291,7 @@ def main() -> int:
                 problems.append("an unarmed driver staged a section")
             except regdriver.NotArmed:
                 pass
+            _changes(driver, page, plain, problems)
         finally:
             browser.close()
             regdriver.ACTION_GAP, regdriver.PART_WAIT, regdriver.time.sleep = kept
