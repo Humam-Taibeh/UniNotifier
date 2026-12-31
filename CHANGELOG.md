@@ -6,6 +6,8 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.3.0] - 2026-12-31
+
 ### Changed
 - **Fewer requests to the university, nothing important slower.** A task already handed in is read every 5 minutes
   instead of every check, and a mark missing for over two weeks every other check. Moodle messages now arrive within
@@ -904,6 +906,7 @@ First public release.
   checks a setup.
 - English and Arabic READMEs, with previews drawn from invented sample data.
 
-[Unreleased]: https://github.com/Humam-Taibeh/UniNotifier/compare/v1.2.0...HEAD
+[Unreleased]: https://github.com/Humam-Taibeh/UniNotifier/compare/v1.3.0...HEAD
+[1.3.0]: https://github.com/Humam-Taibeh/UniNotifier/compare/v1.2.0...v1.3.0
 [1.2.0]: https://github.com/Humam-Taibeh/UniNotifier/compare/v1.1.0...v1.2.0
 [1.1.0]: https://github.com/Humam-Taibeh/UniNotifier/releases/tag/v1.1.0
