@@ -6,7 +6,15 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Changed
+- **Update now offers releases only** (a tag `vX.Y.Z`), not the latest commit on `main`: unfinished work no longer
+  reaches students. A release whose tag is deleted is no longer installed.
+  The one-line install takes the latest release too.
+
 ### Fixed
+- A course's new name on Moodle is not missed when its file is rewritten twice within a few milliseconds.
+- **An update that cannot start is taken back.** Only syntax was checked, so a version with a missing package or a
+  wrong import was installed and the app went down. Every module is now loaded in a separate process first.
 - **A Moodle folder is unpacked under safe names.** A file with a name Windows reserves was silently lost, and one
   very long name failed the whole folder on every check.
 - **A file that will not download is no longer asked for every minute.** It is tried on the next ten checks,

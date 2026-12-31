@@ -9,6 +9,10 @@ does not have yet when it tells its owner that a new version is ready (newest fi
 - A file that cannot be downloaded is now told to you once, so you can get it from Moodle.
 - Files with unusual names inside a Moodle folder are no longer lost.
 
+## 2026-12-31 — Safer updates
+
+- The app now offers only finished releases, and a new version that cannot start is taken back by itself.
+
 ## 2026-12-31 — Register for me: a watch never drops a course on its own
 
 - If you had said yes to a week before, a new watch could drop a course you hold without asking. Now no course
