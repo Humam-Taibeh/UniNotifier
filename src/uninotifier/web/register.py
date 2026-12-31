@@ -1010,18 +1010,21 @@ def listed(look: dict) -> tuple:
         log.info("Register page: the courses you hold could not be tied to the course list (%s)", type(e).__name__)
         ties = [None] * len(raw)
     rows, held, also = [], [], {}
+    lectured = {r.get("code") for r in raw if not rs.is_lab(r.get("activity"))}
     for row, offer, found in zip(raw, ties, on_list):
         shown = dict(row)
         other = str(row.get("name") or "")
+        # a lab's row carries the course's name with the part after it: never its other name, when a lecture row says it
+        part = rs.is_lab(row.get("activity")) and row.get("code") in lectured
         if offer is None and row.get("code") in locked_as:
             code, name, paired = locked_as[row.get("code")]
             shown.update(code=code, name=name, portal_code=row.get("code"), portal_name=other, locked=True,
                          **({"paired": True} if paired else {}))
-            if other and rp.norm(name) != rp.norm(other):
+            if other and not part and rp.norm(name) != rp.norm(other):
                 also[code] = other
         elif offer is not None and offer.code != row.get("code"):
             shown.update(code=offer.code, name=offer.name, portal_code=row.get("code"), portal_name=other)
-            if other and rp.norm(offer.name) != rp.norm(other):        # brackets only for a course under another code
+            if other and not part and rp.norm(offer.name) != rp.norm(other):    # brackets only under another code
                 also[offer.code] = other
         rows.append(shown)
         section = shown.get("section")

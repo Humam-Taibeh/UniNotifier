@@ -18,6 +18,9 @@ All notable changes to this project are documented here. The format follows
   run could be removed to make room. The rules now only add around what you hold, and no run takes a course out of your
   week unless your yes (or your `exclude`) named it: anything else is asked about first, and the approval covers
   exactly the plan it showed, once. A course whose lab the portal lists under a second code is kept whole.
+- **Register** lists every course you hold: one the portal's list no longer shows was missing from *Your courses*.
+  Edit my week no longer offers to move or drop a course the app cannot change, and a course with a lab no longer
+  shows the lab's name in brackets after its own.
 - **Register for me** no longer reads a course your schedule names by an older code as the course list's section of
   the same number when the times differ. It drew your week wrong, showed a clash that was not there and could offer
   to drop the course.

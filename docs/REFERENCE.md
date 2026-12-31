@@ -782,7 +782,8 @@ university's system (`regdriver.py` is the only place that does), so it is off u
   differ, `also_named` {list code: the schedule's other name}) and shows that name in brackets (`regName`); the look
   file keeps the portal's own words. A locked course is listed under the list's code too (`locked: true`, from
   `Pick.also`), so it counts as yours on Courses and says it can only be changed on the portal (`regLockedHold`, no
-  button; `_choose` refuses it). A held course no section, face or name ties to anything can be paired by you with a
+  button; `_choose` refuses it). Edit my week offers it no move and no drop (`regFixed`). A held course no list
+  shows at all is in *Your courses* too, from your schedule, marked *not on the list* (`regUnlisted`). A held course no section, face or name ties to anything can be paired by you with a
   course of your study plan (`pair`, `register._pair`: one you hold, a plan course still to take with the same hours
   that you do not hold already, never one tied to another course; `plan` null takes it back, even once the course is
   gone from the look). A pair is kept in its own file (`data/register_pairs.json`, `autoregister.PAIRS_FILE`), never

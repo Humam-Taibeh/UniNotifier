@@ -9,6 +9,12 @@ does not have yet when it tells its owner that a new version is ready (newest fi
 - If you had said yes to a week before, a new watch could drop a course you hold without asking. Now no course
   leaves your week unless you saw its name and said yes. Open your rules once and check "If nothing fits exactly".
 
+## 2026-12-31 — All your courses are on Register
+
+- A course you hold that the portal's list no longer shows is now in Your courses, marked "not on the list".
+- A course the app cannot change no longer shows Move or Drop buttons in Edit my week.
+- A course with a lab no longer shows its name twice.
+
 ## 2026-12-31 — Register for me shows your real times
 
 - A course your schedule lists under an older code could be shown at another section's times, with a clash that
