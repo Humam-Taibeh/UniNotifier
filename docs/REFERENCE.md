@@ -830,7 +830,7 @@ State: `data/updates.json` (when it last looked, which version it told you about
 **Transcript** and **Balance** are kept for the app (`portal_flow`, `data/portal_cache/`) and shown at
 once, with when they were read; **Read from the portal** (`POST /api/record`, `portal_flow.start_record_read`)
 reads them again, and your timetable with them (`classtable.update(force=True)`, after a good read only). A read
-that fails leaves the kept copy and says so. Grades (the Finals Watch check) are always read fresh. The hourly balance watch refreshes the saved balance on every readable look, so the app never shows an older amount than the watch knows.
+that fails leaves the kept copy and says so. Grades (the Finals Watch check) are always read fresh. The balance watch refreshes the saved balance on every readable look, so the app never shows an older amount than the watch knows.
 
 Every portal read of your own keeps the session (`data/portal_session.json`) and the next read
 within 15 minutes reuses it — no sign-in, measured 9.3 s → 4.1 s. Measured on 2026-10-20: a
@@ -939,7 +939,7 @@ balance and the timetable, kept for the app (see *Saved portal answers* above); 
 
 With the portal login set, the bot also looks by itself — each look one ordinary sign-in, reading only:
 the timetable once a semester (again on Read from the portal); Midterm Watch on `exams.zuj.edu.jo` every
-minute while it is on (`exams_watch.py`, switched in the app); the tuition balance every minute (`balance_watch.py`, told
+minute while it is on (`exams_watch.py`, switched in the app); the tuition balance every 30 minutes (`balance_watch.py`, told
 only when it changes); whether registration has opened every minute (`registration_watch.py`, told once);
 and Finals Watch every 15 minutes while it is on. Never while another portal request runs, and a look
 that would need a verification code is skipped. The menu fallback that finds a moved page never clicks a

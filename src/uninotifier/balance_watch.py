@@ -16,8 +16,8 @@ import time
 from uninotifier import fileio, paths
 
 STATE_FILE = paths.DATA / "balance_watch.json"
-INTERVAL_SECONDS = 60                 # how often the portal is looked at
-RETRY_SECONDS = 5 * 60                 # after a look that could not be made (portal down, a code asked): slower, then back to every minute
+INTERVAL_SECONDS = 30 * 60             # money moves rarely: twice an hour is soon enough to hear of it
+RETRY_SECONDS = 5 * 60                 # after a look that could not be made (portal down, a code asked): soon again, then the usual rhythm
 TOLERANCE = 0.005                     # amounts are money: a change is anything of half a fils or more
 
 

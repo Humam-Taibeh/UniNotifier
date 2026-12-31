@@ -955,6 +955,7 @@ def test_the_balance_watch_tells_you_only_when_the_balance_changed():
     import importlib
     import tempfile
     from pathlib import Path
+    import time
     from uninotifier import balance_watch, maintenance, notifier, portal
     balance_flow = importlib.import_module("uninotifier.bot.balance_flow")
     portal_flow = importlib.import_module("uninotifier.bot.portal_flow")
@@ -971,7 +972,8 @@ def test_the_balance_watch_tells_you_only_when_the_balance_changed():
         assert balance_watch.due(now=1e9) and balance_watch.load() == {}
         reads(1700.0)
         assert balance_flow.check_once() is False and sent == [] and balance_watch.load()["total"] == 1700.0     # remembered
-        assert not balance_watch.due(now=balance_watch.load()["checked"] + 30) and balance_watch.due(now=balance_watch.load()["checked"] + 61)
+        looked = balance_watch.load()["checked"]
+        assert not balance_watch.due(now=looked + 29 * 60) and balance_watch.due(now=looked + 30 * 60 + 1)
         assert balance_flow.check_once() is False and sent == []                                             # unchanged: silence
         reads(1500.0)
         assert balance_flow.check_once() is True and len(sent) == 1
@@ -995,9 +997,9 @@ def test_the_balance_watch_tells_you_only_when_the_balance_changed():
         def down(sections, ask, unattended):
             raise maintenance.PortalUnavailable("portal", "down")
         portal.fetch_many = down
-        before = balance_watch.load()["checked"]
         assert balance_flow.check_once() is False and sent == [] and balance_watch.load()["total"] == 1800.0
-        assert balance_watch.load()["checked"] >= before
+        now = time.time()                       # ... five minutes, not the whole half hour and not at once
+        assert not balance_watch.due(now=now + 4 * 60) and balance_watch.due(now=now + 5 * 60 + 1)
     finally:
         balance_watch.STATE_FILE, portal.fetch_many, notifier.send_message, portal_flow.CACHE_DIR = keep
 

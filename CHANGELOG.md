@@ -37,6 +37,8 @@ All notable changes to this project are documented here. The format follows
 ### Changed
 - The doctor says when `WEB_PORT` is not a port number; the USB backup says when its copy is on the same disk as the
   project, and that it holds your passwords.
+- **The tuition balance is read every 30 minutes** instead of every minute: it changes rarely, and each look
+  opens a browser and reads the university's site.
 - **Quicker screens**: a new screen is there the moment you tap, instead of after the old one has faded out, and the
   tab bar, lists and sheets move faster.
 - **Calmer motion on a phone**: changing screens no longer slides the whole app in from the side; the new screen fades
