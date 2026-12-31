@@ -435,10 +435,55 @@ def test_windows_device_names_are_saved_as_files():
         assert archive.safe_name(ordinary) == ordinary, ordinary
     assert archive.safe_name("../../x") == "_.._x" and archive.safe_name("..") == "item"
     assert archive.safe_name("a" * 300) == "a" * 120
+    # a long name is cut before its extension, or the file would open with nothing
+    assert archive.safe_name("a" * 130 + ".pdf") == "a" * 116 + ".pdf"
+    assert archive.safe_name("Lecture 1. " + "a" * 130) == "Lecture 1. " + "a" * 109, "a dot in a title is no extension"
     with tempfile.TemporaryDirectory() as tmp:
         path = Path(tmp) / archive.safe_name("CON")
         path.write_bytes(b"lecture")
         assert path.read_bytes() == b"lecture" and [p.name for p in Path(tmp).iterdir()] == ["_CON"]
+
+
+def test_a_course_file_is_saved_whole_or_not_at_all():
+    """A power cut half-way through a download must not leave half a lecture under its real name: the next check
+    would take it as the file and never fetch it again."""
+    real = os.fsync
+    old_root = archive.ARCHIVE_ROOT, archive._ARCHIVE_ROOT_RESOLVED
+
+    def cut(_fd):
+        raise OSError("the power went")
+
+    with tempfile.TemporaryDirectory() as tmp:
+        archive.ARCHIVE_ROOT, archive._ARCHIVE_ROOT_RESOLVED = Path(tmp), Path(tmp).resolve()
+        try:
+            os.fsync = cut
+            try:
+                archive.save_attachment("Big Data", "Lecture.pdf", b"PDF" * 100)
+                raise AssertionError("the failure must reach the caller")
+            except OSError as e:
+                assert "power went" in str(e)
+            assert [p for p in Path(tmp).rglob("*") if p.is_file()] == []
+        finally:
+            os.fsync = real
+            archive.ARCHIVE_ROOT, archive._ARCHIVE_ROOT_RESOLVED = old_root
+
+
+def test_a_leftover_temporary_file_is_never_taken_for_the_course_file():
+    """A power cut between writing and moving leaves a whole copy under a temporary name. It is not the file: the
+    next check saves the real one."""
+    old_root = archive.ARCHIVE_ROOT, archive._ARCHIVE_ROOT_RESOLVED
+    with tempfile.TemporaryDirectory() as tmp:
+        archive.ARCHIVE_ROOT, archive._ARCHIVE_ROOT_RESOLVED = Path(tmp), Path(tmp).resolve()
+        try:
+            folder = archive.save_attachment("Big Data", "Lecture.pdf", b"PDF" * 100).parent
+            (folder / "Lecture.pdf").rename(folder / "~123.456.tmp")
+            assert archive.save_attachment("Big Data", "Lecture.pdf", b"PDF" * 100).name == "Lecture.pdf"
+            (folder / "staged.pdf").write_bytes(b"PDF" * 100)
+            (folder / "Lecture.pdf").unlink()
+            new, _old = archive.put_new_version(folder / "staged.pdf", "Lecture.pdf", folder, None, {})
+            assert new.name == "Lecture.pdf", new.name
+        finally:
+            archive.ARCHIVE_ROOT, archive._ARCHIVE_ROOT_RESOLVED = old_root
 
 
 def test_replaced_files_move_to_old_versions():

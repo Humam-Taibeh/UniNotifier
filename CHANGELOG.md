@@ -46,6 +46,12 @@ All notable changes to this project are documented here. The format follows
   softened page. Cards no longer rise one by one, and nothing moves with *Reduce motion*.
 
 ### Fixed
+- **A damaged list of phones is never written over.** `web_push.json` that could not be read counted as empty, so the
+  next write switched every phone's notifications off without a word. It is now left as it is, nothing is marked as
+  sent, and you are told.
+- **A long file name keeps its extension**, so the file still opens.
+- **A course file is saved whole or not at all**: a power cut during a download no longer leaves half a lecture under
+  its real name, which the next check took for the file.
 - **Tidy narrow and Arabic screens**: in *Register for me*, the *Fits my week* switch no longer
   breaks in two; the five tabs of *Look up a friend* stay on one row, a reminder's buttons go
   under its title instead of squeezing it, a mark is no longer cut in two, an English line in an Arabic list keeps its

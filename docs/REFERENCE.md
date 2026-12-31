@@ -1292,7 +1292,8 @@ transcript sync and the app), `attendance.json` under `attendance.lock`.
   network) — so one that never arrived can be traced. One that no device took (none subscribed any more, or the
   service refused it) is a warning and is told once through `failsafe` (`bot:push-nobody`), and the next that
   arrives says it is fixed. The key is
-  `data/web_push_key.pem`, made once; the devices `data/web_push.json`. It uses the `cryptography` package
+  `data/web_push_key.pem`, made once; the devices `data/web_push.json` (one that cannot be read is never taken as
+  empty or written over: pushes wait and you are told, `bot:push-file`). It uses the `cryptography` package
   (PyCA). A tap opens the app on Updates. **Missed while the bot was off**: the scheduled
   check keeps sending (and writing the feed) while the bot, which pushes, is stopped; when the bot is back, what it
   never pushed comes too — an entry up to `MAX_AGE` (an hour) old by itself, older ones up to `MISSED_AGE` (a day)

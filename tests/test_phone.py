@@ -192,6 +192,66 @@ def test_a_quiet_hours_setting_left_from_before_holds_nothing_back():
             auth._cache.update(mtime=None, state=None)
 
 
+def test_an_unreadable_devices_file_is_never_written_over():
+    """A list of phones that exists but cannot be read is not an empty list: nothing is saved over it, nothing
+    is marked as pushed, and the owner is told."""
+    from uninotifier import failsafe
+    from uninotifier.web import push
+    with tempfile.TemporaryDirectory() as tmp:
+        keep = (push.KEY_FILE, push.STATE_FILE, failsafe.report)
+        push.KEY_FILE, push.STATE_FILE = Path(tmp) / "key.pem", Path(tmp) / "web_push.json"
+        feed_mod, keep_feed = _isolated_feed(tmp)
+        told = []
+        failsafe.report = lambda kind, *a, **k: told.append(kind)
+        try:
+            broken = '{"subs": {"abc": {"endpoint": "https://web.push.apple.com/q"'       # cut short
+            push.STATE_FILE.write_text(broken, encoding="utf-8")
+            keys = {"p256dh": push.b64(b"p" * 65), "auth": push.b64(b"a" * 16)}
+            assert push.subscribe("https://web.push.apple.com/new", keys), "refused, with a reason"
+            assert push.unsubscribe("https://web.push.apple.com/q") is False
+            assert push.forget_session("s") == 0 and push.devices() == 0 and push.sessions() == []
+            assert push.send_all(b"{}") == (0, 1), "not delivered: tried again later"
+            push._seen_files.clear()
+            feed_mod.add("moodle", "New file")
+            assert push.tick() == 0 and push.tick() == 0 and told == [], "a passing hold is not worth an alert"
+            assert push.tick() == 0 and push.tick() == 0 and told == ["bot:push-file"], "told once"
+            assert push.STATE_FILE.read_text(encoding="utf-8") == broken
+        finally:
+            push.KEY_FILE, push.STATE_FILE, failsafe.report = keep
+            push._key_cache.clear()
+            push._seen_files.clear()
+            feed_mod.FEED_FILE = keep_feed
+
+
+def test_a_file_held_for_a_moment_neither_loses_nor_repeats_a_notification():
+    """Windows refuses to open a file another program is replacing or scanning: the read is tried again, and what
+    was pushed while the list could not be read is not pushed a second time."""
+    from uninotifier.web import push
+    with tempfile.TemporaryDirectory() as tmp:
+        keep = (push.STATE_FILE, Path.read_text)
+        push.STATE_FILE = Path(tmp) / "web_push.json"
+        push.STATE_FILE.write_text('{"subs": {"a": {}}, "pushed": [], "since": 0}', encoding="utf-8")
+        held = [2]
+
+        def read(self, *args, **kwargs):
+            if self == push.STATE_FILE and held[0]:
+                held[0] -= 1
+                raise PermissionError("in use")
+            return keep[1](self, *args, **kwargs)
+        push._seen_files.clear()
+        try:
+            Path.read_text = read
+            assert push.devices() == 1 and not held[0], "read again after a moment"
+            held[0] = 99
+            push._remember(["sent-while-held"])
+            held[0] = 0
+            push._remember(["later"])
+            assert json.loads(push.STATE_FILE.read_text(encoding="utf-8"))["pushed"] == ["sent-while-held", "later"]
+        finally:
+            push.STATE_FILE, Path.read_text = keep
+            push._seen_files.clear()
+
+
 def test_the_app_subscribes_a_device_through_the_server():
     """Subscribe, test and unsubscribe go through the paired session, the exact Origin and JSON, like every action."""
     from cryptography.hazmat.primitives.asymmetric import ec

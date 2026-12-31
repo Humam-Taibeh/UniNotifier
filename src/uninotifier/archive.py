@@ -30,7 +30,7 @@ from urllib.parse import unquote, urlparse
 
 from dotenv import dotenv_values
 
-from uninotifier import paths
+from uninotifier import fileio, paths
 from uninotifier.zuj_auth import BASE_URL
 
 log = logging.getLogger("uninotifier")
@@ -112,8 +112,16 @@ _INVALID_CHARS = re.compile(r'[<>:"/\\|?*\x00-\x1f]')
 _RESERVED_NAMES = re.compile(r"(con|prn|aux|nul|com[0-9¹²³]|lpt[0-9¹²³]|conin\$|conout\$)\s*(\..*)?", re.I)
 
 
+NAME_LIMIT = 120                                        # characters of a file or folder name
+_EXTENSION = re.compile(r"\.[A-Za-z0-9]{1,8}\Z")
+
+
 def safe_name(name: str, fallback: str = "item") -> str:
-    cleaned = _INVALID_CHARS.sub("_", name or "").strip(" .")[:120].rstrip(" .")    # cut, then tidy the cut
+    cleaned = _INVALID_CHARS.sub("_", name or "").strip(" .")
+    if len(cleaned) > NAME_LIMIT:                       # a long name is cut before its extension, never through it
+        found = _EXTENSION.search(cleaned)
+        ext = found.group() if found else ""
+        cleaned = cleaned[:NAME_LIMIT - len(ext)].rstrip(" .") + ext
     if _RESERVED_NAMES.fullmatch(cleaned):
         cleaned = "_" + cleaned
     return cleaned or fallback
@@ -294,8 +302,8 @@ def find_identical(folder: Path, size: int, digest: str, prefix: str = "") -> Pa
     if not folder.is_dir():
         return None
     for path in sorted(folder.iterdir(), key=lambda p: (is_numbered_copy(p), p.name)):
-        if (path.is_file() and path.stat().st_size == size and path.name.startswith(prefix)
-                and hashlib.sha256(path.read_bytes()).hexdigest() == digest):
+        if (path.is_file() and not fileio.is_leftover(path) and path.stat().st_size == size
+                and path.name.startswith(prefix) and hashlib.sha256(path.read_bytes()).hexdigest() == digest):
             return path.resolve()      # the same spelling _unique_path gives a new file
     return None
 
@@ -319,7 +327,7 @@ def download_resource(context, view_url: str, dest_folder: Path, tag: str = "", 
             return {"path": existing, "sha256": digest, "modified": _last_modified(resp), "duplicate": True}
     filename = _filename_from_headers(resp, resp.url)
     target = _unique_path(dest_folder, filename, tag, prefix)
-    target.write_bytes(body)
+    fileio.write_bytes_atomic(target, body)
     return {"path": target, "sha256": digest, "modified": _last_modified(resp), "filename": filename}
 
 
@@ -334,7 +342,7 @@ def save_attachment(course_name: str, filename: str, data: bytes, category: str 
     if existing is not None:
         return existing
     path = _unique_path(folder, filename)
-    path.write_bytes(data)
+    fileio.write_bytes_atomic(path, data)
     return path
 
 
@@ -413,7 +421,7 @@ def put_new_version(staged: Path, filename: str, dest_folder: Path, old_path: Pa
         retired = find_retired(old_path.parent, old.get("size"), old.get("sha256"))
     staged = staged.resolve()
     in_place = next((p.resolve() for p in sorted(Path(dest_folder).iterdir(), key=lambda p: (is_numbered_copy(p), p.name))
-                     if p.is_file() and p.resolve() != staged and p.name.startswith(prefix)
+                     if p.is_file() and not fileio.is_leftover(p) and p.resolve() != staged and p.name.startswith(prefix)
                      and p.stat().st_size == size and _sha256(p) == digest), None)
     if in_place is not None:
         staged.unlink(missing_ok=True)                # the new version is already there under its name

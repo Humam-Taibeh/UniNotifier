@@ -11,6 +11,7 @@ replace is tried again for a few seconds before it gives up.
 import contextlib
 import json
 import os
+import re
 import threading
 import time
 from pathlib import Path
@@ -45,10 +46,19 @@ def write_text_atomic(path: Path, text: str) -> None:
         raise
 
 
+_LEFTOVER = re.compile(r"~\d+\.\d+\.tmp\Z")
+
+
+def is_leftover(path: Path) -> bool:
+    """A temporary file of write_bytes_atomic that a power cut or a scanner left behind: never a file of yours."""
+    return bool(_LEFTOVER.match(Path(path).name))
+
+
 def write_bytes_atomic(path: Path, data: bytes) -> None:
-    """A binary file (a picture) written the same way: complete or not there at all."""
+    """A binary file (a picture, a course file) written the same way: complete or not there at all."""
     path = Path(path)
-    tmp = path.with_name(f"{path.name}.{os.getpid()}.{threading.get_ident()}.tmp")
+    # a short name of its own: a course file's long name plus a suffix could pass Windows' path limit
+    tmp = path.with_name(f"~{os.getpid()}.{threading.get_ident()}.tmp")
     try:
         with open(tmp, "wb") as f:
             f.write(data)
