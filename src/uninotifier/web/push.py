@@ -52,6 +52,8 @@ PAYLOAD_MAX = 3800                 # bytes of a notification's content: a push s
                                    # content + 103), so the whole message goes, cut at a word only when it cannot
 TITLE_LIMIT = 120                  # characters of a notification's title
 MAX_DEVICES = 10
+READ_TRIES, READ_WAIT = 4, 0.1     # a list another program holds is read again after 0.1, 0.2, 0.3 s
+FAILED_LOOKS = 3                   # looks in a row that could not read it before you are told
 
 _lock = threading.Lock()
 _key_lock = threading.Lock()
@@ -146,12 +148,26 @@ def allowed(endpoint) -> bool:
     return parts.scheme == "https" and any(host == h or host.endswith("." + h) for h in PUSH_HOSTS)
 
 
+class Unreadable(Exception):
+    """data/web_push.json exists but cannot be read: it is never taken as empty, so nothing is saved over it."""
+
+
 def _load() -> dict:
-    try:
-        state = json.loads(STATE_FILE.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        state = {}
-    state = state if isinstance(state, dict) else {}
+    for attempt in range(READ_TRIES):
+        try:
+            state = json.loads(STATE_FILE.read_text(encoding="utf-8"))
+            break
+        except FileNotFoundError:
+            state = {}
+            break
+        except PermissionError as e:          # being replaced or scanned: Windows refuses it for a moment
+            if attempt == READ_TRIES - 1:
+                raise Unreadable(type(e).__name__) from e
+            time.sleep(READ_WAIT * (attempt + 1))
+        except (OSError, ValueError) as e:
+            raise Unreadable(type(e).__name__) from e
+    if not isinstance(state, dict):
+        raise Unreadable("not an object")
     if not isinstance(state.get("subs"), dict):
         state["subs"] = {}
     return state
@@ -177,37 +193,51 @@ def subscribe(endpoint, keys, device: str = "", now: float | None = None, sessio
         ec.EllipticCurvePublicKey.from_encoded_point(ec.SECP256R1(), unb64(p256dh))
     except (ValueError, TypeError):
         return "The push keys are not valid."
-    with _lock:
-        state = _load()
-        if not state["subs"]:                           # the first device: only what comes from now on
-            state["pushed"], state["since"] = [], time.time() if now is None else now
-        state["subs"][_id(endpoint)] = {"endpoint": endpoint, "p256dh": p256dh, "auth": auth, "key": public_key(),
-                                        "device": (device or "")[:80], "created": time.time() if now is None else now,
-                                        "session": session or ""}
-        for old in sorted(state["subs"], key=lambda k: state["subs"][k].get("created", 0))[:-MAX_DEVICES]:
-            del state["subs"][old]
-        _save(state)
+    try:
+        with _lock:
+            state = _load()
+            if not state["subs"]:                       # the first device: only what comes from now on
+                state["pushed"], state["since"] = [], time.time() if now is None else now
+            state["subs"][_id(endpoint)] = {"endpoint": endpoint, "p256dh": p256dh, "auth": auth, "key": public_key(),
+                                            "device": (device or "")[:80], "created": time.time() if now is None else now,
+                                            "session": session or ""}
+            for old in sorted(state["subs"], key=lambda k: state["subs"][k].get("created", 0))[:-MAX_DEVICES]:
+                del state["subs"][old]
+            _save(state)
+    except Unreadable:
+        return "The list of phones could not be read — nothing was changed."
     return ""
 
 
 def unsubscribe(endpoint) -> bool:
     if not isinstance(endpoint, str):
         return False
-    with _lock:
-        state = _load()
-        found = state["subs"].pop(_id(endpoint), None)
-        if found:
-            _save(state)
+    try:
+        with _lock:
+            state = _load()
+            found = state["subs"].pop(_id(endpoint), None)
+            if found:
+                _save(state)
+    except Unreadable:
+        return False
     return found is not None
 
 
+def _known() -> dict:
+    """The subscriptions, for a look that changes nothing: none when the file cannot be read."""
+    try:
+        return _load()["subs"]
+    except Unreadable:
+        return {}
+
+
 def devices() -> int:
-    return len(_load()["subs"])
+    return len(_known())
 
 
 def sessions() -> list[str]:
     """The public ids of the signed-in devices that get notifications (Settings shows a bell beside them)."""
-    return sorted({sub.get("session") for sub in _load()["subs"].values() if sub.get("session")})
+    return sorted({sub.get("session") for sub in _known().values() if sub.get("session")})
 
 
 def forget_session(session: str) -> int:
@@ -216,13 +246,16 @@ def forget_session(session: str) -> int:
     next time the app opens there, and the push service drops the rest once their device is gone."""
     if not session:
         return 0
-    with _lock:
-        state = _load()
-        gone = [key for key, sub in state["subs"].items() if sub.get("session") == session]
-        for key in gone:
-            del state["subs"][key]
-        if gone:
-            _save(state)
+    try:
+        with _lock:
+            state = _load()
+            gone = [key for key, sub in state["subs"].items() if sub.get("session") == session]
+            for key in gone:
+                del state["subs"][key]
+            if gone:
+                _save(state)
+    except Unreadable:
+        return 0                                   # send_all drops it later: its device is signed out
     if gone:
         log.info("Push: %d subscription(s) of a signed-out device dropped", len(gone))
     return len(gone)
@@ -302,7 +335,11 @@ def send_all(payload: bytes, urgent: bool = False, budget: float = TICK_BUDGET) 
     current = public_key()
     from uninotifier.web import auth
     live = auth.live_ids()                              # None: the devices file cannot be read — nobody is cut off
-    for key, sub in list(_load()["subs"].items()):
+    try:
+        subs = list(_load()["subs"].items())
+    except Unreadable:
+        return 0, 1                                     # not delivered: tried again, never counted as sent
+    for key, sub in subs:
         if sub.get("key") not in (None, current):       # subscribed with a key this PC no longer has
             gone.append(key)
             continue
@@ -322,13 +359,16 @@ def send_all(payload: bytes, urgent: bool = False, budget: float = TICK_BUDGET) 
         else:
             unreachable += 1
     if gone:
-        with _lock:
-            state = _load()
-            for key in gone:
-                state["subs"].pop(key, None)
-            _save(state)
+        try:
+            with _lock:
+                state = _load()
+                for key in gone:
+                    state["subs"].pop(key, None)
+                _save(state)
+        except Unreadable:
+            return sent, unreachable                    # forgotten on a later push
         log.info("Push: %d device(s) no longer subscribed — forgotten", len(gone))
-        if not _load()["subs"]:
+        if not state["subs"]:
             log.warning("Push: no device is subscribed any more - nothing reaches a phone until one is paired again")
     return sent, unreachable
 
@@ -381,7 +421,18 @@ def tick(now: float | None = None) -> int:
     now = time.time() if now is None else now
     if not _changed():
         return 0
-    state = _load()
+    try:
+        state = _load()
+    except Unreadable:
+        _seen_files["retry"] = _seen_files["slow"] = True      # a file held for a moment is read again shortly
+        _seen_files["failed"] = _seen_files.get("failed", 0) + 1
+        if _seen_files["failed"] == FAILED_LOOKS:             # a passing hold is not worth an alert
+            failsafe.report("bot:push-file", "Phone notifications wait: the list of phones cannot be read",
+                            detail="If this does not pass, delete data/web_push.json and switch notifications on "
+                                   "again on your phone.", wait=False)
+        return 0
+    if _seen_files.pop("failed", 0) >= FAILED_LOOKS:
+        failsafe.resolve("bot:push-file", "Phone notifications reach your phone again.", wait=False)
     if not state["subs"]:
         return 0
     if "since" not in state:                            # devices from before this rule: from now on only
@@ -390,7 +441,7 @@ def tick(now: float | None = None) -> int:
             state["since"], state["pushed"] = now, [e.get("id") for e in feed.recent(feed.KEEP)]
             _save(state)
         return 0
-    pushed = set(state.get("pushed") or [])
+    pushed = set(state.get("pushed") or []) | set(_seen_files.get("unsaved", ()))
     since = float(state["since"])
     kept = [e for e in feed.recent(feed.KEEP) if not e.get("silent")]   # a silent one is never pushed
     _seen_files["retry"] = False
@@ -424,9 +475,15 @@ def tick(now: float | None = None) -> int:
 
 def _remember(ids: list) -> None:
     with _lock:
-        state = _load()
-        state["pushed"] = (list(state.get("pushed") or []) + list(ids))[-KEEP_PUSHED:]
+        unsaved = _seen_files.setdefault("unsaved", [])
+        unsaved.extend(ids)
+        try:
+            state = _load()
+        except Unreadable:
+            return                  # kept here, so it is not pushed again, and written with the next one
+        state["pushed"] = (list(state.get("pushed") or []) + unsaved)[-KEEP_PUSHED:]
         _save(state)
+        unsaved.clear()
 
 
 def loop() -> None:
