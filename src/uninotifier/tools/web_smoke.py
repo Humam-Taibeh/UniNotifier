@@ -1153,6 +1153,61 @@ def _walk_register_confirm(page, where: str, problems: list, shots: Path | None,
         problems.append(f"{where}: moving the other course did not make an option with both changes")
     _walk_register_week(page, where, problems, shots, name)
     _walk_register_states(page, where, problems, shots, name, row)
+    _walk_register_fixed(page, where, problems, shots, name)
+
+
+def _walk_register_fixed(page, where: str, problems: list, shots: Path | None, name: str) -> None:
+    """A course you hold that no list shows is in Your courses all the same, and a class the app cannot change (its
+    section is at a time the list does not give it) offers no move and no drop."""
+    import time
+    from uninotifier import regplanner, regsections, regsim
+    from uninotifier.web import register
+    listed = regsections.parse_section(["", "2", "[ 09:30_11:00 ] ح (و) ث (و)", "room 4", "Dr. Third", "نظري", "مفتوحة", "7"])
+    rows = [regsections.Registered(code, title, 3.0, number, "نظري", True, regsections.parse_slots(cell), "room 3")
+            for code, title, number, cell in (("0900002", "Course B", "2", "[ 11:00_12:30 ] ن (و) ر (و)"),
+                                              ("0900009", "Course Gone", "1", "[ 12:30_14:00 ] ح (و) ث (و)"))]
+    register.fileio.write_json_atomic(register.LOOK_FILE, {
+        "at": time.time(), "state": "same", "text": "", "options": [], "pins": [], "help": [], "missing": [], "deep": True,
+        "catalog": regsim.catalog_to_dict([regplanner.Offer("1000002", "Course B", 3.0, True, "", {"نظري": (listed,)})]),
+        "courses": [], "rows": [register._row_to_dict(r) for r in rows],
+        "held": [{"code": r.code, "section": r.section, "activity": r.activity} for r in rows], "limits": [3, 18]})
+    page.evaluate("location.hash = '#today'")
+    page.wait_for_timeout(150)
+    page.evaluate("location.hash = '#register'")
+    page.wait_for_timeout(600)
+    page.locator(".reg-tabs [role=radio]").nth(0).click()
+    page.wait_for_timeout(300)
+    held = page.locator(".rb-course.held")
+    gone = page.locator(".rb-course.held", has_text="Course Gone")
+    if held.count() != 2 or not gone.count() or page.evaluate("t('regUnlistedTag')") not in gone.inner_text():
+        problems.append(f"{where}: a course you hold that no list shows is not in Your courses ({held.count()} there)")
+        return
+    gone.locator(".rb-course-head").click()
+    page.wait_for_timeout(300)
+    if page.evaluate("t('regNotOnList')") not in gone.inner_text():
+        problems.append(f"{where}: an unlisted course does not say why it cannot be changed")
+    if shots:
+        page.screenshot(path=str(shots / f"{name}-register-unlisted.png"), full_page=True)
+    gone.locator(".rb-course-head").click()
+    page.locator(".reg-tabs [role=radio]").nth(1).click()
+    page.wait_for_timeout(300)
+    editor = page.locator(".reg-week-edit")
+    if editor.count() and not editor.evaluate("e => e.open"):
+        editor.locator("summary").click()
+        page.wait_for_timeout(600)
+    fixed = page.locator(".reg-week-edit .wk-cell:not(.free)", has_text="Course B")
+    if not fixed.count():
+        problems.append(f"{where}: Edit my week does not show a class it cannot change")
+        return
+    fixed.first.click()
+    page.wait_for_timeout(300)
+    sheet = page.locator("#sheet .reg-clash")
+    if not sheet.count() or sheet.locator(".reg-move, .danger-btn").count() or page.evaluate("t('regLockedHold')") not in sheet.inner_text():
+        problems.append(f"{where}: a class that cannot be changed still offers a move or a drop, or does not say why")
+    if shots:
+        page.screenshot(path=str(shots / f"{name}-register-fixed.png"))
+    page.evaluate("closeSheet()")
+    page.wait_for_timeout(400)
 
 
 def _walk_register_week(page, where: str, problems: list, shots: Path | None, name: str) -> None:

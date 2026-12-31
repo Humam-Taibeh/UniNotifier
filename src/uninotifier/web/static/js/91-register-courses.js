@@ -95,13 +95,43 @@ function regLocked(d) {
   return h("p", { class: "reg-waits", role: "status", dir: "auto", text: t(why) });
 }
 
+function regMain(rows) {
+  /* A held course's rows that say when you come: its lecture's, or its lab's when it is only a lab. */
+  const lectures = rows.filter((r) => !isLab(r.activity));
+  return lectures.length ? lectures : rows;
+}
+
+function regHeldHours(rows) {
+  /* The hours you hold: once per course, whichever of its rows says them (a lab's row says 0). */
+  const by = new Map();
+  rows.forEach((r) => by.set(r.code, Math.max(by.get(r.code) || 0, Number(r.hours) || 0)));
+  return [...by.values()].reduce((a, b) => a + b, 0);
+}
+
+function regUnlisted(look, listed) {
+  /* The courses you hold that no list shows (the portal stops listing one): still yours, taken from your schedule, with
+     no section to choose. */
+  const known = new Set(listed.map((c) => c.code));
+  const rows = (look.rows || []).filter((r) => !known.has(r.code));
+  return [...new Set(rows.map((r) => r.code))].map((code) => {
+    const mine = rows.filter((r) => r.code === code);
+    return { code, name: regMain(mine)[0].name, hours: Math.max(...mine.map((r) => Number(r.hours) || 0)),
+      allowed: true, sections: [], unlisted: true };
+  });
+}
+
+function regFixed(look, code) {
+  /* A course you hold that the app cannot change (`locked`), by the list's code or the schedule's: no move, no drop. */
+  return (look.rows || []).some((r) => r.locked && (r.code === code || r.portal_code === code));
+}
+
 const NO_TIMETABLE = /مشروع التخرج|تدريب ميداني|منهجية بناء مشروع|العلوم العسكرية|graduation project|field training|military science/i;
 
 function regSummary(look) {
   /* What you hold now, read back from the portal: hours, how many are confirmed, days you come (a lab day does not count). */
   const rows = look.rows || [];
   if (!rows.length) return null;
-  const hoursHeld = Object.values(Object.fromEntries(rows.map((r) => [r.code, Number(r.hours) || 0]))).reduce((a, b) => a + b, 0);
+  const hoursHeld = regHeldHours(rows);
   const codes = [...new Set(rows.map((r) => r.code))];
   const confirmed = codes.filter((code) => rows.filter((r) => r.code === code).every((r) => r.confirmed !== false)).length;
   const days = new Set();
@@ -119,7 +149,8 @@ function regBrowse(d, look) {
   const catalog = look.catalog || [], held = look.held || [];
   const byCode = new Map(catalog.map((c) => [c.code, c]));
   const listed = (look.courses && look.courses.length) ? look.courses : catalog;
-  const rows = listed.filter((c) => !c.done && !c.taken || held.some((x) => x.code === c.code)).map((c) => ({ ...c, ...(byCode.get(c.code) || {}), sections: (byCode.get(c.code) || {}).sections || [] }));
+  const rows = listed.filter((c) => !c.done && !c.taken || held.some((x) => x.code === c.code)).map((c) => ({ ...c, ...(byCode.get(c.code) || {}), sections: (byCode.get(c.code) || {}).sections || [] }))
+    .concat(regUnlisted(look, listed));
   if (!rows.length) return null;
   const mine = (c) => held.some((x) => x.code === c.code);
   /* Courses the portal allows that your study plan holds back (the server's held_back: training and the project before
@@ -175,18 +206,19 @@ function regBrowse(d, look) {
     const clash = notes.find(([s, n]) => s.open && n && n.clash.length);
     const fits = notes.some(([s, n]) => s.open && regFits(n));
     let state, tone;
-    if (holding) {
+    if (c.unlisted) { state = t("regUnlistedTag"); tone = "yours"; }
+    else if (holding) {
       const others = c.sections.filter((s) => s.open && !held.some((x) => x.code === c.code && x.section === s.number && (!x.activity || x.activity === s.activity))).length;
       state = others === 1 ? t("regOneOtherOpen") : others ? t("regOthersOpen", { n: others }) : t("regNoOtherOpen"); tone = "yours";
     } else if (c.allowed === false) { state = ""; tone = "shut"; }
     else if (!c.sections.length) { state = t("regNoSections"); tone = "none"; }
     else if (!count) { state = t("regAllFull"); tone = "full"; }
     else { state = t("regNOfM", { n: count, m: c.sections.length }); tone = "open"; }
-    const sub = holding ? heldRows.filter((r) => !isLab(r.activity)).map((r) => secTime(r.time)).join(" · ")
+    const sub = holding ? regMain(heldRows).map((r) => secTime(r.time)).join(" · ")
       : c.allowed === false ? (c.reason || "") : [hours(c.hours), fits ? t("regFits") : clash ? t("regClashesWith", { s: clash[0].number, x: regName(clash[1].clash[0].code, clash[1].clash[0].name) }) : ""].filter(Boolean).join(" · ");
     const name = regName(c.code, c.name);
     return h("div", { class: "rb-course" + (open ? " open" : "") + (holding ? " held" : "") },
-      h("button", { type: "button", class: "rb-course-head", "aria-expanded": String(open), disabled: (!c.sections.length && c.allowed !== false) || null,
+      h("button", { type: "button", class: "rb-course-head", "aria-expanded": String(open), disabled: (!c.sections.length && c.allowed !== false && !c.unlisted) || null,
         onClick: () => { if (open) reg.openCourse.delete(c.code); else reg.openCourse.add(c.code); render(); } },
         holding ? h("span", { class: "reg-badge on", dir: "auto", text: t("regSecMark", { s: (heldRows.find((r) => !isLab(r.activity)) || heldRows[0] || {}).section }) }) : null,
         h("span", { class: "rb-course-name", dir: regNameDir(regName(c.code, c.name)) }, h("strong", { text: name }), h("span", { class: "muted small", dir: "auto", text: holding ? sub : sub || hours(c.hours) })),
@@ -197,7 +229,8 @@ function regBrowse(d, look) {
           state ? h("span", { class: "reg-seat " + tone, text: state }) : null)),
       !holding && c.allowed !== false && c.sections.length && !count ? h("div", { class: "rb-actions" },
         h("button", { type: "button", class: "mini-btn reg-watch-all", disabled: !!reg.busy || reg.looking || null, onClick: () => watchFull(c), text: t("regWatchBtn") })) : null,
-      open ? (c.sections.length ? sections(c) : h("div", { class: "reg-secs" }, h("p", { class: "muted small", dir: "auto", text: c.reason || t("regNoSections") }))) : null);
+      open ? (c.sections.length ? sections(c) : h("div", { class: "reg-secs" },
+        h("p", { class: "muted small", dir: "auto", text: c.unlisted ? t("regNotOnList") : c.reason || t("regNoSections") }))) : null);
   };
 
   const counts = { all: yours.length + can.length, mine: yours.length, open: can.filter((c) => openCount(c) > 0).length + yours.filter((c) => otherOpen(c) > 0).length,
@@ -206,7 +239,7 @@ function regBrowse(d, look) {
     [["all", "regFiltAll"], ["mine", "regFiltMine"], ["open", "regFiltOpen"], ["full", "regFiltFull"]].map(([id, k]) =>
       h("button", { type: "button", role: "radio", class: "chip" + (filter === id ? " on" : ""), "aria-checked": String(filter === id),
         onClick: () => turn(() => { reg.filter = id; }, ".reg-filter") }, t(k), h("span", { class: "chip-n", text: String(counts[id]) }))));
-  const heldHours = Object.values(Object.fromEntries(lookRows.map((r) => [r.code, Number(r.hours) || 0]))).reduce((a, b) => a + b, 0);
+  const heldHours = regHeldHours(lookRows);
   return h("section", { class: "stack reg-browse" },
     h("div", { class: "reg-head" }, h("h2", { class: "group-title", text: t("regBrowse") }), infoButton("regBrowse")),
     regSummary(look), look.at ? h("p", { class: "reg-read", text: t("regReadAgo", { x: fmtSpan(look.at - Date.now() / 1000) }) }) : null,
