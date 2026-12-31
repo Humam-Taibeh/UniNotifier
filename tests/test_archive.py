@@ -661,7 +661,7 @@ def test_a_folder_zip_is_unpacked_under_safe_names():
     with zipfile.ZipFile(body, "w") as zf:
         for name, data in (("nul", b"device name"), ("x" * 300 + ".txt", b"long"), ("Week 1/notes.txt", b"one"),
                            ("Week 1/Notes.txt", b"two"), ("../escape.txt", b"outside"), ("_download.zip", b"theirs"),
-                           ("Week 2/", b"")):
+                           ("Week 2/", b""), ("twin.", b"the file"), ("Twin/inside.txt", b"in the folder")):
             zf.writestr(name, data)
 
     class Resp:
@@ -686,6 +686,7 @@ def test_a_folder_zip_is_unpacked_under_safe_names():
             assert files.pop("_nul") == b"device name", files
             assert {files.pop("Week 1/notes.txt"), files.pop("Week 1/Notes (1).txt")} == {b"one", b"two"}, files
             assert files.pop("escape.txt") == b"outside" and files.pop("_download (1).zip") == b"theirs", files
+            assert files.pop("twin") == b"the file" and files.pop("Twin (1)/inside.txt") == b"in the folder", files
             [(long_name, data)] = files.items()
             assert data == b"long" and len(long_name) <= archive.NAME_LIMIT and long_name.endswith(".txt")
             assert (folder / "Week 2").is_dir()

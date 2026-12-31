@@ -468,13 +468,21 @@ def _unpack(zf: zipfile.ZipFile, member: zipfile.ZipInfo, folder: Path) -> None:
     parts = [safe_name(part) for part in member.filename.replace("\\", "/").split("/") if part not in ("", ".", "..")]
     if not parts:
         return
-    path = ensure_inside_archive(folder.joinpath(*parts))
-    if member.is_dir():
-        path.mkdir(parents=True, exist_ok=True)
-        return
-    path.parent.mkdir(parents=True, exist_ok=True)
-    with zf.open(member) as source, open(_unique_path(path.parent, parts[-1]), "xb") as out:
-        shutil.copyfileobj(source, out)
+    into = folder
+    for part in parts if member.is_dir() else parts[:-1]:
+        into = _subfolder(into, part)
+    if not member.is_dir():
+        with zf.open(member) as source, open(_unique_path(into, parts[-1]), "xb") as out:
+            shutil.copyfileobj(source, out)
+
+
+def _subfolder(parent: Path, name: str) -> Path:
+    """`name` under `parent`, made when missing; beside it under the next free name when a file holds it."""
+    path, n = parent / name, 1
+    while path.is_file():
+        path, n = parent / f"{name} ({n})", n + 1
+    ensure_inside_archive(path).mkdir(exist_ok=True)
+    return path
 
 
 def path_size(path: Path) -> int:
