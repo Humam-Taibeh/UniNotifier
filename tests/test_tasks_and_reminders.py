@@ -1343,7 +1343,7 @@ def test_what_can_wait_is_read_less_often_and_the_rest_every_run():
     do, a new one, a recent mark and a manual check do not wait."""
     from types import SimpleNamespace
     from uninotifier import probe
-    from uninotifier.monitor import config, scan
+    from uninotifier.monitor import config, scan, state
 
     base = 2_000_000_000.0
     clock = [base]
@@ -1366,7 +1366,20 @@ def test_what_can_wait_is_read_less_often_and_the_rest_every_run():
             scan.check_submissions(None, content, deadlines, saved)
         assert read.count("2") == 5, "still to do: every run"
         assert read.count("3") == 5, "new: at once"
-        assert read.count("1") == 1 and read.count("4") == 1, ("handed in: once in five runs", read)
+        assert read.count("1") == 1 and read.count("4") == 1, ("handed in: once in five minutes", read)
+        read.clear()
+        for run in range(5, 30, 5):                                 # a check set to every five minutes misses none
+            clock[0] = base + run * 60
+            scan.check_submissions(None, content, deadlines, saved)
+        assert read.count("1") == 5 and read.count("4") == 5, read
+        deadlines["assign-1"]["timestamp"] = clock[0] + 1800         # due within the hour: it may be taken back
+        read.clear()
+        for run in range(3):
+            clock[0] += 60
+            scan.check_submissions(None, content, deadlines, saved)
+        assert read.count("1") == 3, ("handed in, due soon: every run", read)
+        deadlines["assign-1"]["timestamp"] = base + 90 * 86400
+        assert "status_read" in state.STATE_KEYS
         config.MANUAL_RUN = True
         read.clear()
         scan.check_submissions(None, content, deadlines, saved)

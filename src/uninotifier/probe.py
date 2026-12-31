@@ -168,9 +168,9 @@ def tick(probe: Probe, now: float | None = None) -> bool:
     now = time.time() if now is None else now
     if not PROBE_SECONDS or now - probe.last_look < PROBE_SECONDS or now < probe.wait_until:
         return False
-    probe.last_look = now
     if check_running(probe):
-        return False                               # a check is reading the portal right now anyway
+        return False                               # looked at as soon as it ends: only this reads the messages
+    probe.last_look = now
     try:
         changed = look(probe, now)
     except (requests.RequestException, ValueError) as e:     # no network, or not JSON (a maintenance page)
@@ -193,6 +193,6 @@ def loop() -> None:
             tick(probe)
         except Exception as e:
             log.exception("Moodle probe failed")
-            failsafe.bug("bot:probe", "The 2-minute Moodle probe is failing", e,
+            failsafe.bug("bot:probe", "The one-minute Moodle probe is failing", e,
                          "New posts and files still arrive with the scheduled check (every minute).")
-        time.sleep(20)
+        time.sleep(5)                              # the gap between two checks can be a few seconds

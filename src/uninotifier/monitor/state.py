@@ -29,7 +29,7 @@ SESSION_FILE = paths.DATA / "auth_state.json"
 
 STATE_KEYS = ("courses", "content", "deadlines", "files", "alerts", "schedule_sent", "teachers",
               "forums", "failures", "mfa", "deep", "layout", "watch", "undelivered", "undated", "announced", "grades",
-              "opens", "times", "time_changes", "attachments", "downloads")
+              "opens", "times", "time_changes", "attachments", "downloads", "status_read")
 
 
 SUMMARY: dict = {"ok": False}

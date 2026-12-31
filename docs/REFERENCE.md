@@ -1475,10 +1475,11 @@ seconds to over a minute. What is new or still to do is read on every check, and
 |---|---|
 | Course pages, deadlines, forums, a task still to do, a mark missing for under 14 days | every check |
 | A mark missing for longer (`GRADE_OLD_CHECK_SECONDS`) | every other check |
-| The status of a task already handed in (`DONE_RECHECK_SECONDS`) | every 5 minutes |
+| The status of a task already handed in (`DONE_RECHECK_SECONDS`; every check within `DONE_WATCH_SECONDS` of its due time) | every 5 minutes |
 | Whether a saved file was uploaded again (`FILE_PROBE_SECONDS`) | every 15 minutes |
 
-A new file is found by the course pages, so at once. The two **healthchecks.io pings** are sent by a background
+A new file is found by the course pages, so at once. The one-minute look for messages waits while a check runs
+and is made as soon as it ends. The two **healthchecks.io pings** are sent by a background
 worker beside the work, in order, and the process ends only after the last one is out.
 
 ### Cloud state backup

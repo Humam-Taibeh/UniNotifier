@@ -49,17 +49,15 @@ def new_forum_posts(saved: dict, forum_posts: dict, notify_new: bool) -> dict:
     return fresh
 
 
-def due_this_run(key: str, now: float, every: float) -> bool:
-    """Is it `key`'s turn among things looked at once per `every` seconds? Its run slot is fixed by the key: the
-    keys are spread evenly over the runs, nothing is stored, and a missed run only delays one to its next turn."""
-    runs = max(1, round(every / config.SCAN_SLOT_SECONDS))
-    return (int(now // config.SCAN_SLOT_SECONDS) + zlib.crc32(key.encode("utf-8"))) % runs == 0
-
-
 def probe_due(item_id: str, now: float, manual: bool = False) -> bool:
-    """Is it this archived file's turn to be asked whether the lecturer changed it? Once per FILE_PROBE_SECONDS
-    (due_this_run). A manual check asks about every file."""
-    return manual or due_this_run(item_id, now, config.FILE_PROBE_SECONDS)
+    """Is it this archived file's turn to be asked whether the lecturer changed it? Each file is
+    due once per FILE_PROBE_SECONDS, on a run slot fixed by the file's id: the files are spread
+    evenly over the runs, nothing is stored, and a missed run only delays a file to its next turn.
+    A manual check asks about every file."""
+    if manual:
+        return True
+    runs = max(1, round(config.FILE_PROBE_SECONDS / config.SCAN_SLOT_SECONDS))
+    return (int(now // config.SCAN_SLOT_SECONDS) + zlib.crc32(item_id.encode("utf-8"))) % runs == 0
 
 
 # ------------------------------------------------------------ main flow
@@ -168,13 +166,15 @@ def check_submissions(http, content: dict, deadlines: dict, saved: dict) -> dict
     wanted = []
     previous = saved.get("deadlines") or {}                 # as the last run left them
     undated = saved.setdefault("undated", {})
+    last_read = saved.setdefault("status_read", {})         # key -> when its page was last read
     for item_id, item in content.items():
         if item["type"] not in readers:
             continue
         key = f'{item["type"]}-{moodle.extract_cmid(item["url"])}'
         done = deadlines[key].get("submitted") if key in deadlines else undated.get(key) is True
-        if (done and item_id in saved["content"] and not config.MANUAL_RUN
-                and not due_this_run(key, now, config.DONE_RECHECK_SECONDS)):
+        due_in = abs(deadlines.get(key, {}).get("timestamp", 0) - now)
+        if (done and item_id in saved["content"] and not config.MANUAL_RUN and due_in > config.DONE_WATCH_SECONDS
+                and now - last_read.get(key, 0) < config.DONE_RECHECK_SECONDS):
             continue
         if key in deadlines:
             # open by its dates, now or until this run: a date pulled back into the past is still read, and told
@@ -191,6 +191,7 @@ def check_submissions(http, content: dict, deadlines: dict, saved: dict) -> dict
         if error or status is None:
             continue
         submissions[key] = status
+        last_read[key] = now
         if dates is not None:
             pages[key] = (item, dates)
         if item["type"] == "assign" and dates is not None:
