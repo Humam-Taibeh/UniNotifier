@@ -28,9 +28,14 @@ function Install-UniNotifier {
         Write-Host "       -> $fix" -ForegroundColor Yellow
     }
 
-    # the newest release on $branch that the repository still publishes, or nothing
-    function Get-LatestRelease([string]$branch) {
-        $published = @(& git -C $dir ls-remote --tags --refs origin | ForEach-Object { ($_ -split 'refs/tags/')[1] })
+    # the tags a repository publishes now; $null when it cannot be asked
+    function Get-Published([string]$from, [string]$in = '.') {
+        $refs = @(& git -C $in ls-remote --tags --refs $from)
+        if ($LASTEXITCODE -ne 0) { return $null }
+        return ,@($refs | ForEach-Object { ($_ -split 'refs/tags/')[1] })
+    }
+    # the newest of those releases (vX.Y.Z) on $branch of the copy, or nothing
+    function Get-LatestRelease([string]$branch, $published) {
         & git -C $dir tag --merged $branch --list 'v*' --sort=-v:refname |
             Where-Object { $_ -match '^v\d+\.\d+\.\d+$' -and $published -contains $_ } | Select-Object -First 1
     }
@@ -48,10 +53,14 @@ function Install-UniNotifier {
 
     if (Test-Path (Join-Path $dir '.git')) {
         Write-Host "UniNotifier is already in $dir - updating it"
-        & git -C $dir fetch --quiet --tags origin
+        & git -C $dir fetch --quiet --tags --force origin    # --force: a tag moved on GitHub
         $updated = $LASTEXITCODE -eq 0
         if ($updated) {
-            $release = Get-LatestRelease '@{u}'
+            $published = Get-Published 'origin' $dir
+            $updated = $null -ne $published
+        }
+        if ($updated) {
+            $release = Get-LatestRelease '@{u}' $published
             if (-not $release) { $release = '@{u}' }          # a repository without releases
             & git -C $dir merge --quiet --ff-only $release    # a copy already ahead stays where it is
             $updated = $LASTEXITCODE -eq 0
@@ -61,9 +70,12 @@ function Install-UniNotifier {
         Stop-Here "$dir already exists and was not downloaded with git" 'rename that folder, then paste the line again'
         return
     } else {
+        $retry = 'check your internet connection and paste the line again'
+        $published = Get-Published $repo                     # asked first: nothing is left half-chosen
+        if ($null -eq $published) { Stop-Here 'The download failed' $retry; return }
         & git clone $repo $dir
-        if ($LASTEXITCODE -ne 0) { Stop-Here 'The download failed' 'check your internet connection and paste the line again'; return }
-        $release = Get-LatestRelease 'HEAD'
+        if ($LASTEXITCODE -ne 0) { Stop-Here 'The download failed' $retry; return }
+        $release = Get-LatestRelease 'HEAD' $published
         if ($release) { & git -C $dir reset --quiet --keep $release }
     }
 

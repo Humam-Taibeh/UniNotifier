@@ -117,9 +117,10 @@ def test_the_one_line_install_takes_the_latest_release():
             if tag:
                 git(origin, "tag", tag)
 
-        def install():
-            done = subprocess.run(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File",
-                                   str(Path(__file__).resolve().parents[1] / "scripts" / "get.ps1")],
+        def install(before=""):
+            script = str(Path(__file__).resolve().parents[1] / "scripts" / "get.ps1").replace("'", "''")
+            done = subprocess.run(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command",
+                                   f"{before} & '{script}'"],
                                   env={**os.environ, "UNINOTIFIER_REPO": str(origin), "UNINOTIFIER_DIR": str(copy)},
                                   capture_output=True, text=True, timeout=120)
             assert done.returncode == 0 and "[FAIL]" not in done.stdout, (done.stdout, done.stderr)
@@ -132,14 +133,31 @@ def test_the_one_line_install_takes_the_latest_release():
         publish("three", "v1.11.0")
         publish("unfinished again")
         assert install() == "three", "running it again takes the next release"
+        git(origin, "tag", "-f", "v1.2.0")                        # a tag moved on GitHub blocks nothing
+        publish("four", "v1.11.1")
+        assert install() == "four"
         git(origin, "tag", "v1.12.0")
         git(origin, "tag", "-d", "v1.12.0")
         publish("withdrawn", "v1.13.0")
         git(copy, "fetch", "--quiet", "--tags")
         git(origin, "tag", "-d", "v1.13.0")
-        assert install() == "three", "a withdrawn release is not installed"
+        assert install() == "four", "a withdrawn release is not installed"
+        # the releases cannot be read: nothing unreleased is installed in their place
+        no_releases = ("function git { if ($args -contains 'ls-remote') { cmd /c exit 1 } "
+                       "else { & git.exe @args } };")
+        publish("five", "v1.14.0")
+        assert install(before=no_releases) == "four"
+        fresh, copy = copy, Path(tmp) / "fresh"
+        try:
+            install(before=no_releases)
+        except AssertionError:
+            pass                                                   # it says it failed
+        assert not copy.exists(), "nothing is downloaded when the releases cannot be read"
+        copy = fresh
+        git(origin, "tag", "-d", "v1.14.0")
+        git(copy, "fetch", "--quiet", "--tags")
         git(copy, "merge", "--quiet", "--ff-only", "origin/main")
-        assert install() == "withdrawn", "a copy ahead of the latest release is left where it is"
+        assert install() == "five", "a copy ahead of the latest release is left where it is"
 
 
 def test_new_versions_and_news():
