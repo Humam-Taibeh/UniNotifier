@@ -78,9 +78,11 @@ that your contribution is licensed under the same terms.
 
 ## Telling users about a release
 
-Every installed copy shows its owner the entries of `NEWS.md` it does not have yet when it finds a new
-version. Add an entry at the top for anything a user should know — `## YYYY-MM-DD — Title`, then a few
-plain lines — in the same push as the change. A notice with no code change is an entry on its own.
+Installed copies are offered **releases** only: a tag `vX.Y.Z` on `main` (`gh release create`). A merged change
+reaches nobody until it is released; a release that turns out broken is withdrawn by deleting its tag.
+Every copy shows its owner the entries of `NEWS.md` it does not have yet when it finds a new release.
+Add an entry at the top for anything a user should know — `## YYYY-MM-DD — Title`, then a few plain
+lines — in the same push as the change. A notice with no code change needs a release too (a patch one).
 
 ## Commit messages
 

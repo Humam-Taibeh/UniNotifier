@@ -93,6 +93,73 @@ def test_healthcheck():
             os.environ[healthcheck.ENV_NAME] = saved_env
 
 
+def test_the_one_line_install_takes_the_latest_release():
+    """The install line cloned main, so a new student got work that was not released, past every check an update
+    has. It takes the newest release, and running it again never goes back."""
+    import subprocess
+    import tempfile
+
+    def git(where, *args):
+        done = subprocess.run(["git", "-c", "user.name=Test", "-c", "user.email=test@example.invalid",
+                               "-c", "commit.gpgsign=false", "-c", "tag.gpgsign=false", "-c", "core.hooksPath=", *args],
+                              cwd=where, capture_output=True, text=True)
+        assert done.returncode == 0, (args, done.stderr)
+
+    with tempfile.TemporaryDirectory() as tmp:
+        origin, copy = Path(tmp) / "origin", Path(tmp) / "copy"
+        (origin / "scripts").mkdir(parents=True)
+        (origin / "scripts" / "install.ps1").write_text("exit 0\n", encoding="utf-8")
+        git(origin, "init", "--quiet", "--initial-branch=main")
+
+        def publish(version, tag=None):
+            (origin / "version.txt").write_text(version, encoding="utf-8")
+            git(origin, "add", "-A"); git(origin, "commit", "--quiet", "-m", f"feat: {version}")
+            if tag:
+                git(origin, "tag", tag)
+
+        def install(before=""):
+            script = str(Path(__file__).resolve().parents[1] / "scripts" / "get.ps1").replace("'", "''")
+            done = subprocess.run(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command",
+                                   f"{before} & '{script}'"],
+                                  env={**os.environ, "UNINOTIFIER_REPO": str(origin), "UNINOTIFIER_DIR": str(copy)},
+                                  capture_output=True, text=True, timeout=120)
+            assert done.returncode == 0 and "[FAIL]" not in done.stdout, (done.stdout, done.stderr)
+            return (copy / "version.txt").read_text(encoding="utf-8")
+
+        publish("one", "v1.2.0")
+        publish("two", "v1.10.0")
+        publish("unfinished")
+        assert install() == "two"
+        publish("three", "v1.11.0")
+        publish("unfinished again")
+        assert install() == "three", "running it again takes the next release"
+        git(origin, "tag", "-f", "v1.2.0")                        # a tag moved on GitHub blocks nothing
+        publish("four", "v1.11.1")
+        assert install() == "four"
+        git(origin, "tag", "v1.12.0")
+        git(origin, "tag", "-d", "v1.12.0")
+        publish("withdrawn", "v1.13.0")
+        git(copy, "fetch", "--quiet", "--tags")
+        git(origin, "tag", "-d", "v1.13.0")
+        assert install() == "four", "a withdrawn release is not installed"
+        # the releases cannot be read: nothing unreleased is installed in their place
+        no_releases = ("function git { if ($args -contains 'ls-remote') { cmd /c exit 1 } "
+                       "else { & git.exe @args } };")
+        publish("five", "v1.14.0")
+        assert install(before=no_releases) == "four"
+        fresh, copy = copy, Path(tmp) / "fresh"
+        try:
+            install(before=no_releases)
+        except AssertionError:
+            pass                                                   # it says it failed
+        assert not copy.exists(), "nothing is downloaded when the releases cannot be read"
+        copy = fresh
+        git(origin, "tag", "-d", "v1.14.0")
+        git(copy, "fetch", "--quiet", "--tags")
+        git(copy, "merge", "--quiet", "--ff-only", "origin/main")
+        assert install() == "five", "a copy ahead of the latest release is left where it is"
+
+
 def test_new_versions_and_news():
     """A cloned copy is told once about each new version, in the developer's own words (NEWS.md);
     Update Now only fast-forwards a clean copy, and a version that does not start is taken back."""
@@ -119,10 +186,18 @@ def test_new_versions_and_news():
 
     def git(where, *args):
         done = subprocess.run(["git", "-c", "user.name=Test", "-c", "user.email=test@example.invalid",
-                               "-c", "commit.gpgsign=false", "-c", "core.hooksPath=", *args],
+                               "-c", "commit.gpgsign=false", "-c", "tag.gpgsign=false", "-c", "core.hooksPath=", *args],
                               cwd=where, capture_output=True, text=True)
         assert done.returncode == 0, (args, done.stderr)
         return done.stdout.strip()
+
+    releases = []
+
+    def release(where):
+        """The next release, tagged on the last commit: only a release reaches a copy."""
+        releases.append(f"v1.{len(releases)}.0")
+        annotated = ["-a", "-m", "a release"] if len(releases) % 2 == 0 else []      # both kinds of tag
+        git(where, "tag", *annotated, releases[-1])
 
     keep_state = updates.STATE_FILE
     with tempfile.TemporaryDirectory() as tmp:
@@ -133,6 +208,7 @@ def test_new_versions_and_news():
         (origin / "requirements.txt").write_text("", encoding="utf-8")
         (origin / "NEWS.md").write_text("## 2030-01-10 — First\nHello.\n", encoding="utf-8")
         git(origin, "add", "-A"); git(origin, "commit", "--quiet", "-m", "feat: the first version")
+        release(origin)
         git(Path(tmp), "clone", "--quiet", str(origin), "copy")
         updates.STATE_FILE = Path(tmp) / "updates.json"
         try:
@@ -146,6 +222,14 @@ def test_new_versions_and_news():
             (origin / "NEWS.md").write_text("## 2030-02-01 — Second\nNew things.\n\n## 2030-01-10 — First\nHello.\n",
                                             encoding="utf-8")
             git(origin, "add", "-A"); git(origin, "commit", "--quiet", "-m", "feat: the second version")
+            assert updates.look(copy)["behind"] == 0, "a commit that is not released yet is offered to nobody"
+            assert updates.apply(copy) == "Already on the newest version."
+            git(origin, "checkout", "--quiet", "-b", "side")
+            git(origin, "commit", "--quiet", "--allow-empty", "-m", "feat: not on the branch a copy follows")
+            git(origin, "tag", "v9.0.0")
+            git(origin, "checkout", "--quiet", "main")
+            assert updates.look(copy)["behind"] == 0, "a release beside the followed branch is not offered"
+            release(origin)
             found = updates.check(lambda text: sent.append(text) or True, root=copy)
             assert found["behind"] == 1 and [e["title"] for e in found["news"]] == ["2030-02-01 — Second"]
             assert len(sent) == 1 and "New things." in sent[0]
@@ -165,6 +249,7 @@ def test_new_versions_and_news():
             assert updates.offered() == found["sha"], "the daily message records the version its button stands for"
             (origin / "later.py").write_text("print('pushed after the message')\n", encoding="utf-8")
             git(origin, "add", "-A"); git(origin, "commit", "--quiet", "-m", "feat: pushed after the message")
+            release(origin)
             assert updates.apply(copy, expected=updates.offered()).startswith("Updated to `")
             assert git(copy, "rev-parse", "HEAD") == found["sha"] and not (copy / "later.py").exists()
             assert (copy / "bot.py").read_text(encoding="utf-8") == "print('two')\n"
@@ -182,15 +267,16 @@ def test_new_versions_and_news():
             installs, real_run = [], gitsync.run_bounded
 
             def run(cmd, timeout, env=None, cwd=None):
-                if cmd[0] == "git":
+                if cmd[0] == "git" or "-c" in cmd:
                     return real_run(cmd, timeout, env, cwd)
                 installs.append(cmd[2])
                 return sp.CompletedProcess(cmd, 0, "", "")
             (origin / "requirements.txt").write_text("requests==2.32.5\n", encoding="utf-8")
             git(origin, "add", "-A"); git(origin, "commit", "--quiet", "-m", "chore: a new requirement")
+            release(origin)
             gitsync.run_bounded = run
             try:
-                assert updates.apply(copy, python="py").startswith("Updated to `")
+                assert updates.apply(copy, python=sys.executable).startswith("Updated to `")
             finally:
                 gitsync.run_bounded = real_run
             assert installs == ["pip", "playwright"], installs
@@ -199,9 +285,10 @@ def test_new_versions_and_news():
             installs.clear()
             (origin / "constraints.txt").write_text("urllib3==2.8.1\n", encoding="utf-8")
             git(origin, "add", "-A"); git(origin, "commit", "--quiet", "-m", "deps: a newer indirect package")
+            release(origin)
             gitsync.run_bounded = run
             try:
-                assert updates.apply(copy, python="py").startswith("Updated to `")
+                assert updates.apply(copy, python=sys.executable).startswith("Updated to `")
             finally:
                 gitsync.run_bounded = real_run
             assert installs == ["pip", "playwright"], installs
@@ -210,12 +297,62 @@ def test_new_versions_and_news():
             before = git(copy, "rev-parse", "HEAD")
             (origin / "bot.py").write_text("def broken(:\n", encoding="utf-8")
             git(origin, "add", "-A"); git(origin, "commit", "--quiet", "-m", "fix: broken")
+            release(origin)
             try:
                 updates.apply(copy)
                 raise AssertionError("a version that does not compile must be refused")
             except updates.UpdateError as e:
                 assert "does not start (bot.py line 1" in str(e) and "back on the version it had" in str(e)
             assert git(copy, "rev-parse", "HEAD") == before and (copy / "bot.py").read_text(encoding="utf-8") == "print('two')\n"
+
+            # ... also one that compiles and still cannot start: a module that is missing, a name that is not there,
+            # an error raised while it loads
+            (origin / "bot.py").write_text("print('two')\n", encoding="utf-8")
+            package = origin / "src" / "uninotifier"
+            package.mkdir(parents=True)
+            (package / "__init__.py").write_text("", encoding="utf-8")
+            for code, said in (("import no_such_package_xyz\n", "no_such_package_xyz"),
+                               ("from os import no_such_name\n", "no_such_name"),
+                               ("raise RuntimeError('cannot load')\n", "cannot load")):
+                (package / "part.py").write_text(code, encoding="utf-8")
+                git(origin, "add", "-A"); git(origin, "commit", "--quiet", "-m", "fix: cannot start")
+                release(origin)
+                try:
+                    updates.apply(copy)
+                    raise AssertionError(f"a version that cannot start must be refused: {code!r}")
+                except updates.UpdateError as e:
+                    assert "does not start" in str(e) and said in str(e) and "back on the version it had" in str(e), str(e)
+                assert git(copy, "rev-parse", "HEAD") == before and not (copy / "src").exists()
+            # ... and a launcher that asks the package for a name it does not have
+            (package / "part.py").write_text("import json\n", encoding="utf-8")
+            (origin / "bot.py").write_text("from uninotifier.part import main\n", encoding="utf-8")
+            git(origin, "add", "-A"); git(origin, "commit", "--quiet", "-m", "fix: the launcher cannot start")
+            release(origin)
+            try:
+                updates.apply(copy)
+                raise AssertionError("a launcher that cannot import must be refused")
+            except updates.UpdateError as e:
+                assert "does not start" in str(e) and "main" in str(e), str(e)
+            assert git(copy, "rev-parse", "HEAD") == before and not (copy / "src").exists()
+            (origin / "bot.py").write_text("print('two')\n", encoding="utf-8")
+            (package / "part.py").write_text("import json\n", encoding="utf-8")
+            git(origin, "add", "-A"); git(origin, "commit", "--quiet", "-m", "fix: it starts")
+            release(origin)
+            assert updates.apply(copy).startswith("Updated to `") and (copy / "src" / "uninotifier" / "part.py").exists()
+            before = git(copy, "rev-parse", "HEAD")
+
+            # a release that was withdrawn after it was offered is not installed
+            (origin / "bot.py").write_text("print('withdrawn')\n", encoding="utf-8")
+            git(origin, "add", "-A"); git(origin, "commit", "--quiet", "-m", "feat: withdrawn")
+            release(origin)
+            offered = updates.look(copy)["sha"]
+            git(origin, "tag", "-d", releases[-1])
+            try:
+                updates.apply(copy, expected=offered)
+                raise AssertionError("a withdrawn release must be refused")
+            except updates.UpdateError as e:
+                assert "no longer" in str(e)
+            assert git(copy, "rev-parse", "HEAD") == before
 
             # code is never installed from an address without encryption: refused before any fetch
             assert updates.source(copy) == str(origin)
@@ -230,6 +367,8 @@ def test_new_versions_and_news():
             git(copy, "remote", "set-url", "origin", str(origin))
         finally:
             updates.STATE_FILE = keep_state
+
+    assert updates.start_problem(paths.ROOT, sys.executable) is None, "this project's own code starts"
 
     # this project's own NEWS.md reads as news, newest first
     own = updates.parse_news((paths.ROOT / updates.NEWS_FILE).read_text(encoding="utf-8"))

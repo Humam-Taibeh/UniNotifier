@@ -4,6 +4,10 @@ What is new, in plain words, for the people who use UniNotifier. The bot shows t
 does not have yet when it tells its owner that a new version is ready (newest first; one entry is
 `## YYYY-MM-DD — Title`, then the text). The full list of changes is in [CHANGELOG.md](CHANGELOG.md).
 
+## 2026-12-31 — Safer updates
+
+- The app now offers only finished releases, and a new version that cannot start is taken back by itself.
+
 ## 2026-12-31 — Register for me: a watch never drops a course on its own
 
 - If you had said yes to a week before, a new watch could drop a course you hold without asking. Now no course

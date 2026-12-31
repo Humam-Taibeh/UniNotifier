@@ -11,7 +11,6 @@ State: course_names.json — {"ids": {moodle id: timetable course}, "aliases": {
 Course names only; nothing personal.
 """
 
-import json
 import logging
 
 from uninotifier import fileio, paths
@@ -19,23 +18,15 @@ from uninotifier import fileio, paths
 log = logging.getLogger("uninotifier")
 
 STATE_FILE = paths.DATA / "course_names.json"
-_cache: dict = {"stamp": None, "state": None}
 
 
 def load() -> dict:
     """The saved names; read again only when the file changed."""
     try:
-        stamp = STATE_FILE.stat().st_mtime_ns
-    except OSError:
+        state = fileio.read_json_cached(STATE_FILE)
+        return {"ids": dict(state.get("ids") or {}), "aliases": dict(state.get("aliases") or {})}
+    except (OSError, ValueError, AttributeError, TypeError):
         return {"ids": {}, "aliases": {}}
-    if _cache["stamp"] != stamp:
-        try:
-            state = json.loads(STATE_FILE.read_text(encoding="utf-8"))
-            state = {"ids": dict(state.get("ids") or {}), "aliases": dict(state.get("aliases") or {})}
-        except (OSError, ValueError, AttributeError, TypeError):
-            state = {"ids": {}, "aliases": {}}
-        _cache.update(stamp=stamp, state=state)
-    return _cache["state"]
 
 
 def alias(name: str) -> str | None:
