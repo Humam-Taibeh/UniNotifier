@@ -1,6 +1,6 @@
 """The course archive: downloads, folders, versions, what is announced."""
 
-from support import (_package)
+from support import (OUTBOX, _fresh_failsafe, _package)
 
 import importlib
 import json
@@ -692,6 +692,69 @@ def test_a_folder_zip_is_unpacked_under_safe_names():
             assert [p.name for p in Path(tmp).iterdir()] == ["Sheets"], "nothing beside the folder"
         finally:
             archive.ARCHIVE_ROOT, archive._ARCHIVE_ROOT_RESOLVED = keep
+
+
+def test_a_file_that_never_downloads_is_backed_off():
+    """A file that could not be downloaded was asked for again on every check, a request a minute for ever, and
+    its owner never heard: a few tries, then every six hours, and told once."""
+    import requests
+    from uninotifier import failsafe
+    from uninotifier.monitor import attachments, items, state
+
+    item = {"type": "resource", "course": "C", "name": "Notes",
+            "url": "https://example.invalid/mod/resource/view.php?id=1"}
+    answer = [None]
+
+    def download(context, url, dest):
+        if isinstance(answer[0], Exception):
+            raise answer[0]
+        return answer[0]
+
+    def tries(saved, *, at):
+        return items.fetch_item(None, "s", "1", item, saved, at)
+
+    def told():
+        failsafe.wait_idle()
+        return [t for t in OUTBOX if "could not be downloaded" in t]
+
+    assert "downloads" in state.STATE_KEYS
+    with tempfile.TemporaryDirectory() as tmp:
+        keep = archive.ARCHIVE_ROOT, archive._ARCHIVE_ROOT_RESOLVED, archive.download_resource
+        archive.ARCHIVE_ROOT, archive._ARCHIVE_ROOT_RESOLVED = Path(tmp), Path(tmp).resolve()
+        archive.download_resource = download
+        _fresh_failsafe()
+        try:
+            saved, now = {"files": {}, "downloads": {}}, 1_000_000.0
+            for n in range(attachments.TRIES):
+                assert items.file_due(saved, "1", now + n * 60)
+                assert tries(saved, at=now + n * 60)["kind"] == "unknown"
+            last = now + (attachments.TRIES - 1) * 60
+            assert not items.file_due(saved, "1", last + 60), "no more every check"
+            assert items.file_due(saved, "1", last + 60, manual=True), "a manual check tries at once"
+            assert items.file_due(saved, "1", last + attachments.LATER)
+            assert len(told()) == 1 and "Notes" in told()[0], OUTBOX
+            tries(saved, at=last + attachments.LATER)
+            assert len(told()) == 1, "told once"
+
+            # a connection that drops is not the file's fault
+            saved, answer[0] = {"files": {}, "downloads": {}}, requests.ConnectionError("cut")
+            for n in range(5):
+                tries(saved, at=now + n * 60)
+            assert saved["downloads"] == {}
+
+            # an answer that takes too long, every time, is
+            answer[0] = requests.ReadTimeout("too slow")
+            tries(saved, at=now)
+            assert saved["downloads"]["1"][0] == 1
+
+            # it arrives after all: forgotten
+            path = Path(tmp) / "notes.txt"
+            path.write_bytes(b"text")
+            answer[0] = {"path": path, "sha256": "x", "modified": None}
+            assert tries(saved, at=now + 60)["path"] == str(path)
+            assert saved["downloads"] == {}
+        finally:
+            archive.ARCHIVE_ROOT, archive._ARCHIVE_ROOT_RESOLVED, archive.download_resource = keep
 
 
 def test_a_long_name_never_ends_in_a_space_or_a_dot():

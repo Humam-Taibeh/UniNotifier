@@ -9,13 +9,16 @@ from pathlib import Path
 import logging
 import math
 
+import requests
+
 from uninotifier import activities
 from uninotifier import archive
 from uninotifier import envcheck
+from uninotifier import failsafe
 from uninotifier import grades
 from uninotifier import media
 from uninotifier import moodle
-from uninotifier.monitor import config
+from uninotifier.monitor import attachments, config
 
 log = logging.getLogger("uninotifier")
 
@@ -100,9 +103,33 @@ def saved_file(record: dict | None) -> Path | None:
     return path if path is not None and path.exists() else None
 
 
+def file_due(saved: dict, item_id: str, now: float, manual: bool = False) -> bool:
+    """May this item's file be downloaded on this run? One that keeps failing is tried on the next checks
+    attachments.TRIES times, then every attachments.LATER; a manual check tries at once."""
+    failed = saved["downloads"].get(item_id)                          # [failures, when the last one was]
+    return manual or failed is None or failed[0] < attachments.TRIES or now - failed[1] >= attachments.LATER
+
+
+def fetch_item(context, sesskey: str, item_id: str, item: dict, saved: dict, now: float) -> dict:
+    """process_item, keeping count of a file that does not come; the owner is told once it keeps failing."""
+    artifact = process_item(context, sesskey, item, saved["files"].get(item_id))
+    failures = saved["downloads"]
+    if artifact.pop("failed", False):
+        count = failures.get(item_id, [0])[0] + 1
+        failures[item_id] = [count, now]
+        if count == attachments.TRIES:
+            failsafe.report(f"monitor:download:{item_id}", "A course file could not be downloaded",
+                            f"“{item['name']}” ({item['course']}) failed {count} times. Open it on Moodle to get "
+                            "it; it is tried again every few hours.", wait=False)
+    elif artifact.get("path"):
+        failures.pop(item_id, None)
+    return artifact
+
+
 def process_item(context, sesskey: str, item: dict, record: dict | None = None) -> dict:
     """Handle one item according to its kind (download / resolve). Returns
-    an artifact dict: kind, and as produced: path, size, target, grade.
+    an artifact dict: kind, and as produced: path, size, target, grade, and "failed" when a file did not
+    come for a reason other than the connection.
 
     `record`: the item's saved "files" record, when an earlier run already saved its file. That
     happens when the file was saved but its message could not be kept: the item comes round
@@ -121,6 +148,7 @@ def process_item(context, sesskey: str, item: dict, record: dict | None = None) 
 
     elif kind == "file":
         dest = archive.target(item["course"], item["type"], item["name"])
+        cut = False
         try:
             if item["type"] == "resource":
                 got = archive.download_resource(context, item["url"], dest)
@@ -136,9 +164,9 @@ def process_item(context, sesskey: str, item: dict, record: dict | None = None) 
             else:
                 path = archive.download_folder(
                     context, sesskey, moodle.extract_cmid(item["url"]), item["name"], dest)
-        except Exception:
+        except Exception as e:
             log.exception("    download failed for %s", item["name"])
-            path = None
+            path, cut = None, isinstance(e, requests.ConnectionError)   # the connection's fault, not the file's
         if path:
             artifact["path"] = str(path)
             artifact["size"] = archive.path_size(path)
@@ -147,6 +175,8 @@ def process_item(context, sesskey: str, item: dict, record: dict | None = None) 
         else:
             log.warning("    could not download %s", item["name"])
             artifact["kind"] = "unknown"
+            if not cut:
+                artifact["failed"] = True
 
     elif kind == "link":
         target = media.resolve_url_target(context, item["url"])

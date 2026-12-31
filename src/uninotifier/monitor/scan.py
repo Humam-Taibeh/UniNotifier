@@ -583,13 +583,14 @@ def run_scan(saved: dict, notify_new: bool, mfa_handler=None) -> dict:
         artifacts = {}
         for item_id, item in content.items():
             is_new = item_id not in saved["content"]
-            needs_file = item["type"] in media.FILE_TYPES and item_id not in saved["files"]
+            needs_file = (item["type"] in media.FILE_TYPES and item_id not in saved["files"]
+                          and items.file_due(saved, item_id, time.time(), manual=config.MANUAL_RUN))
             wants_shot = is_new and notify_new and not media.silent_container(item)
             if not (needs_file or wants_shot):
                 continue
             log.info("  processing %s: %s", item["type"], item["name"])
             try:
-                artifacts[item_id] = art = items.process_item(http, sesskey, item, saved["files"].get(item_id))
+                artifacts[item_id] = art = items.fetch_item(http, sesskey, item_id, item, saved, time.time())
             except Exception as e:
                 log.exception("Failed processing %s", item["name"])
                 failsafe.bug("monitor:item", "A new item could not be processed", e,

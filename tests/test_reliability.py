@@ -1246,6 +1246,9 @@ def test_catch_alls_tell_the_owner():
         ("monitor/scan.py", "Failed scanning course %s — skipping it this run"),   # read in the browser; watchdog
         ("monitor/scan.py", "Could not keep the screenshot of the link source"),   # the link itself is kept
         ("monitor/scan.py", "Could not picture the grade of %s"),                  # the grade is told without it
+        ("monitor/items.py", "    download failed for %s"),                 # told when it keeps failing (fetch_item)
+        ("monitor/items.py", "Could not screenshot %s"),                     # the item is told without its picture
+        ("monitor/items.py", "    could not read %s"),                       # a meeting is read again next check
         ("monitor/notify.py", "Could not forward attachment %s"),            # one file; the post still goes out
         ("monitor/notify.py", "Could not download forum attachment %s"),     # one file; the post still goes out
         ("monitor/state.py", "Could not set the unreadable state file aside"),     # the recovery reports right after
@@ -1254,7 +1257,7 @@ def test_catch_alls_tell_the_owner():
         ("userdata.py", "Could not put the backup of %s back"),              # ... likewise
     }
     root = Path(lectures.__file__).parent
-    guarded = ["monitor/run.py", "monitor/scan.py", "monitor/notify.py", "monitor/alerts.py", "monitor/state.py",
+    guarded = ["monitor/run.py", "monitor/scan.py", "monitor/items.py", "monitor/notify.py", "monitor/alerts.py", "monitor/state.py",
                "lectures.py", "reminders.py", "userdata.py", "gitsync.py", "bot/checks.py", "bot/finals_flow.py",
                "bot/portal_flow.py", "web/guest.py", "probe.py", "cambridge.py", "moodle.py", "archive.py"]
     silent = []

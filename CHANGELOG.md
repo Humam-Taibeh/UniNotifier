@@ -9,6 +9,8 @@ All notable changes to this project are documented here. The format follows
 ### Fixed
 - **A Moodle folder is unpacked under safe names.** A file with a name Windows reserves was silently lost, and one
   very long name failed the whole folder on every check.
+- **A file that will not download is no longer asked for every minute.** It is tried on the next checks three
+  times, then every six hours, and you are told once. A manual check tries at once.
 
 ## [1.2.0] - 2026-12-31
 
