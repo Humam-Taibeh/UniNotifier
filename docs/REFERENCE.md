@@ -802,7 +802,8 @@ university's system (`regdriver.py` is the only place that does), so it is off u
 
 ### New versions and news
 
-A copy that was cloned with git is told when a new version is ready. Once a day (and whenever
+A copy that was cloned with git is told when a new **release** is out: a tag `vX.Y.Z` on the branch it follows.
+Commits that are not released yet reach nobody. Once a day (and whenever
 Settings → **New version** looks, `POST /api/update`) the bot fetches the repository the copy was cloned from — its own `origin`; no address is written
 in the code — and, when the copy is behind, tells you **once** per new version in Updates:
 
@@ -817,8 +818,11 @@ Nothing is installed without that press. Update now only fast-forwards a clean c
 you changed yourself stops it, with the file's name (`git pull` by hand then). A copy that follows an
 address without encryption (`http://`, `git://`) is refused before anything is fetched. When
 `requirements.txt` or `constraints.txt` changed, the requirements are installed again (and Playwright's Chromium is
-refreshed). The new files must compile; otherwise the copy goes back to the version it had, and
-says so. Then the bot ends itself and its scheduled task starts it again a few seconds later on the
+refreshed). Then the new version is tried: its files must compile and every module must load in a
+separate process (`updates.start_problem`); otherwise the copy goes back to the version it had, and
+says so. This catches a missing package or a name that is not there; a fault that shows only while the
+bot runs is not caught (the check's self-heal and `git` are the way back). A release deleted on GitHub
+is no longer offered or installed. Then the bot ends itself and its scheduled task starts it again a few seconds later on the
 new code; the next check (a minute later) reads the new code by itself. `.env`, `schedule.json` and `data\` are
 not part of the repository and are never touched.
 

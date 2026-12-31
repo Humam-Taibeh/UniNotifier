@@ -463,7 +463,7 @@ project folder: double-click `install.bat` there again, so the tasks and the des
 
 ## Updating, pausing, uninstalling
 
-**The app tells you when a new version is ready** — once a day the bot looks at the repository you cloned and tells you in **Updates** what is new, in plain words (the developer writes these notes in [NEWS.md](NEWS.md); a notice about a known problem reaches you the same way). In **Me → Settings → New version**, **Update now** installs it and restarts the bot — about a minute, your `.env`, `schedule.json` and data untouched — and the same place looks at once whenever you open it. Nothing is ever installed without your press, and a version that does not start is taken back. This needs a copy made with `git clone`. By hand, it is:
+**The app tells you when a new release is ready** — once a day the bot looks at the repository you cloned and tells you in **Updates** what is new, in plain words (the developer writes these notes in [NEWS.md](NEWS.md); a notice about a known problem reaches you the same way). In **Me → Settings → New version**, **Update now** installs it and restarts the bot — about a minute, your `.env`, `schedule.json` and data untouched — and the same place looks at once whenever you open it. Only finished releases are offered. Nothing is ever installed without your press, and a version whose code does not load is taken back. This needs a copy made with `git clone`. By hand, it is:
 
 ```powershell
 # update to the latest version

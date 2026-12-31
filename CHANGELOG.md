@@ -6,6 +6,14 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Changed
+- **Update now offers releases only** (a tag `vX.Y.Z`), not the latest commit on `main`: unfinished work no longer
+  reaches students. A release withdrawn on GitHub is no longer installed.
+
+### Fixed
+- **An update that cannot start is taken back.** Only syntax was checked, so a version with a missing package or a
+  wrong import was installed and the app went down. Every module is now loaded in a separate process first.
+
 ## [1.2.0] - 2026-12-31
 
 ### Security
