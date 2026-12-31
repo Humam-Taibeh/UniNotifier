@@ -6,6 +6,11 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+- **Register for me** no longer reads a course your schedule names by an older code as the course list's section of
+  the same number when the times differ. It drew your week wrong, showed a clash that was not there and could offer
+  to drop the course.
+
 ### Removed
 - **Quiet hours.** Their screen went long ago, so a setting saved before could not be switched off; nothing is held
   back now, whatever the file says.

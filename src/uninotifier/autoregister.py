@@ -227,15 +227,17 @@ def _as_section(row: rs.Registered) -> rs.Section:
 def _tie(row: rs.Registered, offers: list, aliases: dict) -> tuple:
     """(offer, its section) the schedule row stands for: by the code or the name the portal gave it (or learned),
     else by the section itself: the same number at the same times in the same room is the same section, whatever
-    the course is now called."""
+    the course is now called. A list course numbers its own sections, so a row under another code is its section of
+    that number only at the same times too; a row whose course is known that way is never another course's."""
     for offer in offers:
         if offer.code == row.code or aliases.get(offer.code, {}).get("code") == row.code \
                 or rp.same_course(row.code, row.name, offer.code, offer.name):
             for found in offer.activities.values():
                 for section in found:
-                    if section.number == row.section and (not row.activity or section.activity == row.activity):
+                    if section.number == row.section and (not row.activity or section.activity == row.activity) \
+                            and (offer.code == row.code or section.slots == row.slots):
                         return offer, section
-    if row.slots:
+    if row.slots and not _course_of(row, offers, aliases):
         for offer in offers:
             for found in offer.activities.values():
                 for section in found:
@@ -261,15 +263,17 @@ def paired_with(code: str, pairs: dict | None = None) -> str:
 def _learn_ties(rows: list, offers: list, aliases: dict) -> None:
     """A row under a code no course of the list has, that only ONE section of the list can be (the same number, times,
     room and hours: a room on both sides, so two room-less twins at the same times never decide it), is that course's
-    face from now on: the next look ties it by the code even after its room or time changed. A face already known for
-    a course (one learned when the helper added it) is never replaced, and nothing doubtful is ever kept."""
+    face from now on: the next look ties it by the code even after its room changed, or its time when the list's
+    section moved with it. A face already known for a course (one learned when the helper added it) is never replaced,
+    a row named like a course of the list is never another course's face, and nothing doubtful is ever kept."""
     room = lambda text: (text or "").replace(" ", "")          # noqa: E731
     codes = {o.code for o in offers}
     for row in rows:
         if row.code in codes or not row.slots or not room(row.room) or any(f.get("code") == row.code for f in aliases.values()
                                                                            if isinstance(f, dict)):
             continue
-        same = [o for o in offers for group in o.activities.values() for s in group
+        named = _course_of(row, offers, aliases)
+        same = [o for o in offers if named in ("", o.code) for group in o.activities.values() for s in group
                 if s.number == row.section and s.slots == row.slots and room(s.room) == room(row.room)
                 and (not row.activity or s.activity == row.activity) and float(o.hours) == float(row.hours)]
         if len(same) == 1 and same[0].code not in aliases:

@@ -1434,3 +1434,83 @@ def test_the_real_driver_says_the_portal_was_silent_and_asks_again_for_what_it_c
     driver._failed.add(("1000001", "lab"))
     driver.retry_failed()
     assert not driver._failed
+
+
+def test_an_older_code_s_section_at_another_time_is_not_the_list_s_section_of_that_number():
+    """The list's course numbers its own sections: section 2 under your schedule's older code (Mon and Wed 11:00) is
+    not the list's section 2 (Sun 9:30). Tied by the number alone, the app drew your week wrong, saw a clash that is
+    not there and offered to drop the course. It keeps the course as the portal writes it, under the list's code and
+    name, and marks no section of the list as yours."""
+    from uninotifier import regsim
+    from uninotifier.web import register
+    offers = [offer("1000001", "تراكيب البيانات", sec("2", "[ 09:30_11:00 ] ح (م) ث (ن)")),
+              offer("1000003", "الخوارزميات", sec("1", "[ 09:30_11:00 ] ح (و) ث (و)"))]
+    mine = rs.parse_slots("[ 11:00_12:30 ] ن (و) ر (و)")
+    old = rs.Registered("0900001", "تراكيب البيانات", 3.0, "2", "نظري", True, mine, "room")
+    algorithms = rs.Registered("1000003", "الخوارزميات", 3.0, "1", "نظري", True,
+                               offers[1].activities["نظري"][0].slots, "room")
+    keep = sandbox()
+    try:
+        for aliases in ({}, {"1000001": {"code": "0900001", "name": "تراكيب البيانات"}}):     # by name, by a learned face
+            held, locked = autoregister._split_held([old, algorithms], offers, aliases)
+            assert [p.code for p in held] == ["1000003"], "the other section is not yours"
+            assert [(p.code, p.also, p.sections[0].slots) for p in locked] == [("0900001", "1000001", mine)]
+        best = rp.solve(rp.goal_from_dict({"hours": [6, 6]}), offers, held, locked=locked).best
+        option = register._option(held, best)
+        assert option["same"] is True and option["drops"] == [], f"a clash that is not there drops it: {option['drops']}"
+        look = {"catalog": regsim.catalog_to_dict(offers), "rows": [register._row_to_dict(r) for r in (old, algorithms)]}
+        rows, shown, _also = register.listed(look)
+        assert (rows[0]["code"], rows[0]["portal_code"], rows[0]["section"], rows[0]["locked"]) == ("1000001", "0900001", "2", True)
+        assert [(x["code"], x["section"]) for x in shown] == [("1000001", ""), ("1000003", "1")], \
+            "the list's section 2 must not read as the one you hold"
+        # the list's own code still goes by the number, and an older code at the same times still ties
+        moved = rs.Registered("1000001", "تراكيب البيانات", 3.0, "2", "نظري", True, mine, "room")
+        same = rs.Registered("0900001", "تراكيب البيانات", 3.0, "2", "نظري", True,
+                             offers[0].activities["نظري"][0].slots, "room")
+        for row in (moved, same):
+            assert [p.code for p in autoregister._split_held([row], offers, {})[0]] == ["1000001"], row
+    finally:
+        restore(keep)
+
+
+def test_a_course_the_app_knows_by_name_is_never_read_as_another_course():
+    """An older code's row at a time its own course does not list must not fall to whichever other course has a section
+    of that number at that time and in that room: the app would call it that course, add the real one beside it, and
+    learn the wrong face for good."""
+    offers = [offer("1000001", "تراكيب البيانات", sec("2", "[ 09:30_11:00 ] ح (م) ث (ن)")),
+              offer("1000003", "الخوارزميات", sec("2", "[ 11:00_12:30 ] ن (و) ر (و)"))]
+    mine = rs.parse_slots("[ 11:00_12:30 ] ن (و) ر (و)")
+    old = rs.Registered("0900001", "تراكيب البيانات", 3.0, "2", "نظري", True, mine, "room")
+    keep = sandbox()
+    try:
+        aliases: dict = {}
+        autoregister._learn_ties([old], offers, aliases)
+        held, locked = autoregister._split_held([old], offers, aliases)
+        assert aliases == {} and held == [], f"read as another course: {aliases} {[p.name for p in held]}"
+        assert [(p.code, p.also) for p in locked] == [("0900001", "1000001")]
+    finally:
+        restore(keep)
+
+
+def test_a_course_whose_section_number_the_list_shows_at_another_time_is_never_offered_to_be_dropped_for_good():
+    """Drops for good is for a course the list does not show. One the app only cannot tie, because the list's section of
+    that number is at another time, is kept: the drop could not be undone."""
+    from uninotifier.web import register
+    algorithms = offer("1000003", "الخوارزميات", sec("1", "[ 09:30_11:00 ] ح (و) ث (و)"))
+    third = offer("1000005", "استرجاع المعلومات", sec("1", "[ 14:00_15:30 ] ح (و) ث (و)"))
+    rows = [rs.Registered("0900001", "تراكيب البيانات", 3.0, "2", "نظري", True,
+                          rs.parse_slots("[ 11:00_12:30 ] ن (و) ر (و)"), "room"),
+            rs.Registered("1000003", "الخوارزميات", 3.0, "1", "نظري", True, algorithms.activities["نظري"][0].slots, "room")]
+    wants = rp.goal_from_dict({"wants": [{"code": o.code, "name": o.name} for o in (algorithms, third)], "hours": [6, 6],
+                               "mode": "fill"})
+    keep = sandbox()
+    try:
+        offered = {}
+        for number in ("2", "7"):          # the list has your number at another time; the list no longer has it at all
+            listed = offer("1000001", "تراكيب البيانات", sec(number, "[ 12:30_14:00 ] ح (و) ث (و)"))
+            look = {"catalog": regsim.catalog_to_dict([listed, algorithms, third]), "limits": [3, 6],
+                    "rows": [register._row_to_dict(r) for r in rows]}
+            offered[number] = [p.name for _week, gone in register._releases(register._from_look(look, wants)) for p in gone]
+        assert offered == {"2": [], "7": ["تراكيب البيانات"]}, offered
+    finally:
+        restore(keep)

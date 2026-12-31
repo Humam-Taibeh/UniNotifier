@@ -769,7 +769,10 @@ university's system (`regdriver.py` is the only place that does), so it is off u
   still hold it.
 - **Names**: the portal's schedule can show a course under another code and name than its list; the first time it
   adds such a course, or a look ties a held row to it by its section and times (`_learn_ties`), it learns that face
-  (`data/register_aliases.json`), so later looks tie it by the code even after its room or time changed. A held course
+  (`data/register_aliases.json`), so later looks tie it by the code even after its room changed. A list course
+  numbers its own sections, so a row under another code is the list's section of that number only at the same
+  times too (and never another course's section); else the course is kept as the portal writes it (locked), no section
+  of the list reads as yours, and, when the list shows that number at other times, no week drops it for good. A held course
   it cannot match is kept, warned about, and its hours are taken off the limits; when its code, a learned face or its
   name still names a course of the list (`_course_of`), that course is never added beside it. The app's page gets what
   you hold under the list's codes (`register.listed`: `rows` and `held` with `portal_code`/`portal_name` where they

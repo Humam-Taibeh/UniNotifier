@@ -4,6 +4,12 @@ What is new, in plain words, for the people who use UniNotifier. The bot shows t
 does not have yet when it tells its owner that a new version is ready (newest first; one entry is
 `## YYYY-MM-DD — Title`, then the text). The full list of changes is in [CHANGELOG.md](CHANGELOG.md).
 
+## 2026-12-31 — Register for me shows your real times
+
+- A course your schedule lists under an older code could be shown at another section's times, with a clash that
+  was not there and an offer to drop it. It now keeps the times the portal shows you. Read the portal again in
+  Register to refresh the choices.
+
 ## 2026-12-30 — Screens open the moment you tap
 
 - A new screen is there at once, and the bar, lists and sheets move faster.
