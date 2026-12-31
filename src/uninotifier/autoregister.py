@@ -302,8 +302,13 @@ def _split_held(rows: list, offers: list, aliases: dict) -> tuple:
             # course of your plan you paired it with: a name only, it stays locked)
             entry[3] = entry[3] or (offer.code if offer is not None else _course_of(row, offers, aliases)) \
                 or paired_with(row.code, pairs)
+    # one part tied and another known only as a second code of the course (its lab): kept whole, or the chooser would
+    # find no way to keep the tied part and take it out of your week
+    halves = {also for _row, _hours, _sections, also in locked.values()}
+    whole = [held.pop(code) for code in list(held) if code in halves]
     return ([rp.Pick(o.code, o.name, hours, tuple(sections), "held") for o, hours, sections in held.values()],
-            [rp.Pick(r.code, r.name, hours, tuple(sections), "locked", also) for r, hours, sections, also in locked.values()])
+            [rp.Pick(r.code, r.name, hours, tuple(sections), "locked", also) for r, hours, sections, also in locked.values()]
+            + [rp.Pick(o.code, o.name, hours, tuple(sections), "locked", o.code) for o, hours, sections in whole])
 
 
 DEEP_MAX = 30                       # courses whose sections a deep look reads (each is a few clicks, paced)
@@ -534,9 +539,26 @@ class Outcome:
     snapshot: Snapshot | None = None
 
 
-def plan_signature(schedule: rp.Schedule) -> str:
-    """A short text for 'this exact schedule': what you approve is bound to it, so a different one asks again."""
+def unnamed_drops(snapshot: Snapshot) -> list:
+    """The courses these changes would take out of your week that nothing of yours named: neither the week you said yes
+    to (`stay`, `release`) nor your `exclude`. A section moved within a course is no drop. Only an approval of this very
+    plan lets them go, however the goal came about and whatever it says about asking."""
+    drops, _adds = _changes(snapshot)
+    if not drops:
+        return []
+    goal = snapshot.goal
+    excluded = {rp.norm(x) for x in goal.exclude} - {""}        # exactly that course: never one whose name contains it
+    locked = {p.key() for p in snapshot.locked}
+    kept = {p.code for p in snapshot.plan.best.picks if p.key() not in locked}
+    return [p for p in drops if p.code not in kept and p.code not in goal.stay and p.code not in goal.release
+            and p.code not in goal.exclude and rp.norm(p.name) not in excluded]
+
+
+def plan_signature(schedule: rp.Schedule, gone: list | None = None) -> str:
+    """A short text for 'this exact schedule, dropping exactly these' (`gone`, the courses nothing had named): what you
+    approve is bound to it, so a different one asks again."""
     keys = sorted(f"{code}:{','.join(f'{a}{n}' for a, n in sections)}" for code, sections in (p.key() for p in schedule.picks))
+    keys += sorted(f"-{p.code}" for p in gone or [])
     return hashlib.sha1("|".join(keys).encode("utf-8")).hexdigest()[:16]
 
 
@@ -554,7 +576,8 @@ def bends(snapshot: Snapshot) -> list:
 
 def cycle(driver, goal: rp.Goal, password: str | None, approved: str | None = None, deep: bool = False) -> Outcome:
     """One look at the page, and the changes when there are any (password None = look only). A schedule that gives up
-    something you asked for is registered only when `approved` is its signature (goal.ask_first)."""
+    something you asked for (goal.ask_first), or drops a course nothing named (always), is registered only when
+    `approved` is its signature."""
     status = driver.open()
     if status.startswith("closed"):
         return Outcome("closed", status)
@@ -576,10 +599,11 @@ def cycle(driver, goal: rp.Goal, password: str | None, approved: str | None = No
         return Outcome("same", "", snapshot)
     if password is None:
         return Outcome("would", "", snapshot)
-    if goal.ask_first:
-        why = bends(snapshot)
-        if why and approved != plan_signature(snapshot.plan.best):
-            return Outcome("asks", "; ".join(why), snapshot)
+    gone = unnamed_drops(snapshot)
+    why = bends(snapshot) if goal.ask_first else []
+    why += [f"{p.name} would be dropped" for p in gone]
+    if why and approved != plan_signature(snapshot.plan.best, gone):
+        return Outcome("asks", "; ".join(why), snapshot)
     return Outcome(apply(driver, snapshot, password), "", snapshot)
 
 
@@ -692,7 +716,7 @@ def run(driver, goal: rp.Goal, raw: dict, password: str, notify, sleep=time.slee
             notify("Registration is open. I am working on your schedule now.")
         snapshot = outcome.snapshot
         if outcome.kind == "asks":
-            signature = plan_signature(snapshot.plan.best)
+            signature = plan_signature(snapshot.plan.best, unnamed_drops(snapshot))
             save_state(status="asks", waiting={"signature": signature, "why": outcome.text,
                                                "summary": rp.describe(snapshot.plan.best), "grid": rp.grid(snapshot.plan.best)})
             if asked != signature:
@@ -703,6 +727,7 @@ def run(driver, goal: rp.Goal, raw: dict, password: str, notify, sleep=time.slee
             sleep(POLL_GAP)
             continue
         if outcome.kind == "registered":
+            APPROVAL_FILE.unlink(missing_ok=True)           # a yes is for one change: the same one again is asked again
             changed = True
             notify(report(snapshot, "Registered and confirmed:"))
         ideal = snapshot.plan.ideal

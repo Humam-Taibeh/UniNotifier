@@ -13,6 +13,11 @@ All notable changes to this project are documented here. The format follows
 - Wrong pairing codes no longer lock out the right one: your own link pairs even while a stranger is guessing.
 
 ### Fixed
+- **A watch started from the rules could drop a course you hold without naming it.** After one yes to a week, the next
+  "Start watching" silently kept that run's "swap what I hold" and "do not ask", and a course added by hand during a
+  run could be removed to make room. The rules now only add around what you hold, and no run takes a course out of your
+  week unless your yes (or your `exclude`) named it: anything else is asked about first, and the approval covers
+  exactly the plan it showed, once. A course whose lab the portal lists under a second code is kept whole.
 - **Register for me** no longer reads a course your schedule names by an older code as the course list's section of
   the same number when the times differ. It drew your week wrong, showed a clash that was not there and could offer
   to drop the course.

@@ -514,7 +514,10 @@ university's system (`regdriver.py` is the only place that does), so it is off u
 - **The goal** (`data/register_goal.json`; `python -m uninotifier.tools.register example` prints one): wanted
   courses best first (`must` for one that comes before everything), `exclude`, `hours` [least, most], `prefs`
   (`earliest`, `latest`, `max_days`, `avoid_days`, `prefer_days`, `compact`, `lab_from`, `lab_to`), `substitutes` (off unless you say so), `mode` and `until`.
-  `fill` only adds around what you hold; `improve` may swap it for something better.
+  `fill` only adds around what you hold; `improve` may swap it for something better. The app's rules always save
+  `fill`: only a yes to a week swaps. In either mode, no run takes a course out of your week unless that yes or your
+  `exclude` named it: anything else asks first, and the approval covers exactly the plan it showed, once. A course with one part the app cannot tie to the
+  list (a lab under another code) is kept whole.
 - **Choosing** (`regplanner.py`, pure): a schedule never has a clash (every day counts, online or not), a closed or
   full section, a course the portal does not allow, or more hours than the page's maximum. Within that, in this order:
   every `must` course, the least hours, the most hours, fewer broken preferences (a preference that cannot hold is

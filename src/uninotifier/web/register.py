@@ -47,10 +47,12 @@ def _goal_view(raw: dict) -> dict:
     """The goal as the page edits it: only the fields the page knows."""
     prefs = raw.get("prefs") if isinstance(raw.get("prefs"), dict) else {}
     hours = raw.get("hours") if isinstance(raw.get("hours"), list) and len(raw["hours"]) == 2 else [12, 18]
-    return {"pick_for_me": bool(raw.get("pick_for_me")), "ask_first": raw.get("ask_first", True) is not False,
+    # the run of a yes (`follow`) swaps what you hold and asks nothing: that was its own, never the next watch's
+    return {"pick_for_me": bool(raw.get("pick_for_me")),
+            "ask_first": raw.get("follow") is True or raw.get("ask_first", True) is not False,
             "wants": [{"code": str(w.get("code") or ""), "name": str(w.get("name") or ""), "must": bool(w.get("must"))}
                       for w in raw.get("wants") or [] if isinstance(w, dict)],
-            "hours": hours, "mode": raw.get("mode") or "fill", "until": str(raw.get("until") or ""),
+            "hours": hours, "mode": "fill", "until": str(raw.get("until") or ""),
             "pinned": bool(raw.get("pins")),
             "prefs": {"earliest": str(prefs.get("earliest") or ""), "latest": str(prefs.get("latest") or ""),
                       "max_days": prefs.get("max_days") or None, "style": prefs.get("style") if prefs.get("style") in ("few", "light") else "", "avoid_days": list(prefs.get("avoid_days") or []),
@@ -348,7 +350,8 @@ def _clean_goal(sent, hours_checked: bool = True) -> tuple:
     skipped = set(sent_prefs.get("avoid_days") or []) | set(sent_prefs.get("never_days") or [])
     if sent_prefs.get("prefer_days") and skipped:            # a day is wanted or skipped, never both (as the page does)
         sent_prefs["prefer_days"] = [d for d in sent_prefs["prefer_days"] if d not in skipped]
-    keep = {"wants": wants, "pick_for_me": pick, "hours": sent.get("hours"), "mode": sent.get("mode") or "fill",
+    # "fill" always: the page has no choice of swapping what you hold. Only a yes to a week does, and it names what leaves
+    keep = {"wants": wants, "pick_for_me": pick, "hours": sent.get("hours"), "mode": "fill",
             "ask_first": sent.get("ask_first") is not False, "substitutes": False,
             "prefs": {k: sent_prefs[k] for k in PREF_KEYS if k in sent_prefs}}            # only what the page knows
     until = str(sent.get("until") or "").strip()
@@ -1335,7 +1338,10 @@ def _wishes() -> rp.Goal:
     """Your saved choices, for a look: the goal on file without what only the run of a yes carries (`stay`, `follow`,
     `release`), which stays there after the run stops. A look shows the weeks for your wishes, not what an ended run was
     told to keep. Raises GoalError like autoregister.load_goal."""
-    return replace(autoregister.load_goal()[0], stay=(), follow=False, release=())
+    goal, raw = autoregister.load_goal()
+    if goal.follow:                 # the run of a yes: its sections, what it drops and its swapping were its own
+        goal = replace(goal, pins={}, exclude=[], mode="fill", ask_first=True)
+    return replace(goal, stay=(), follow=False, release=())
 
 
 def _clear(look: dict) -> tuple:
@@ -1543,10 +1549,12 @@ def _stop() -> tuple:
     return screen(), ""
 
 
-def _approve() -> tuple:
+def _approve(request: dict) -> tuple:
     waiting = (autoregister._read(autoregister.STATE_FILE).get("waiting") or {})
     if not autoregister.armed() or not waiting.get("signature"):
         return None, "There is nothing waiting for your yes."
+    if request.get("signature") != waiting["signature"]:   # the run may have changed its plan since the page drew it
+        return None, "The plan changed since you saw it: look at it again and say yes."
     fileio.write_json_atomic(autoregister.APPROVAL_FILE, {"signature": waiting["signature"]})
     log.info("Register page: a schedule was approved")
     return screen(), ""
@@ -1650,7 +1658,7 @@ def act(request: dict) -> tuple:
     if action == "stop":
         return _stop()
     if action == "approve":
-        return _approve()
+        return _approve(request)
     if action == "practice":
         return _practice(request)
     if action == "pair":
