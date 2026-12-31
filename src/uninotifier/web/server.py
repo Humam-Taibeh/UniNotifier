@@ -37,6 +37,7 @@ from urllib.parse import parse_qs, quote, urlsplit
 
 from uninotifier import envcheck, failsafe, notifier
 from uninotifier.web import auth, data
+from uninotifier.web.arabic import arabic
 
 log = logging.getLogger("uninotifier")
 
@@ -233,6 +234,10 @@ class Handler(BaseHTTPRequestHandler):
             self.close_connection = True
 
     def _json(self, status: int, payload, extra: list | None = None) -> None:
+        headers = getattr(self, "headers", None)                 # none yet on a request that could not be read
+        if headers is not None and headers.get("X-Language") == "ar" and isinstance(payload, dict):
+            payload = {key: arabic(value) if key in ("error", "note") and isinstance(value, str) else value
+                       for key, value in payload.items()}
         self._send(status, json.dumps(payload, ensure_ascii=False).encode("utf-8"),
                    "application/json; charset=utf-8", extra=extra)
 

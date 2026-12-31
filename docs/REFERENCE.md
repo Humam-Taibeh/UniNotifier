@@ -1237,6 +1237,8 @@ a first visit is drawn whole. `web_smoke` checks all of this with motion on. Eac
   Today, after a missed Microsoft sign-in), Auto Check-In
   with its warning and Auto Mark as done (`settings_flow.switch`: written to `.env`, applied at once),
   language, theme, motion, the paired devices, signing this device out, and **New version**.
+- **Arabic answers**: the app sends `X-Language` with what it does, and an Arabic one gets why something was not done
+  in Arabic (`web/arabic.py`; a test keeps every such message listed there).
 - **New version** (Settings; `updates.py`, `bot/update_flow.py`). **Check**
   (`POST /api/update {"action": "look"}`, `actions.update`) runs `updates.look` and shows what is waiting: the
   NEWS.md entries this copy does not have (as plain text, up to three) or the visible commit

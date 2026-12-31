@@ -4,6 +4,10 @@ What is new, in plain words, for the people who use UniNotifier. The bot shows t
 does not have yet when it tells its owner that a new version is ready (newest first; one entry is
 `## YYYY-MM-DD — Title`, then the text). The full list of changes is in [CHANGELOG.md](CHANGELOG.md).
 
+## 2026-12-31 — Errors in Arabic
+
+- When the app cannot do something and it is shown in Arabic, it now says why in Arabic.
+
 ## 2026-12-31 — Course files
 
 - A file that cannot be downloaded is now told to you once, so you can get it from Moodle.

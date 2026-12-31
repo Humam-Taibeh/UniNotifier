@@ -1,7 +1,10 @@
 """The web app after the independent review and the clean-up: cached state files, the pairing throttle, no removed controls,
 the registration page fed by the minute watch, and the Degree plan without a next-term block."""
 
+import ast
+import json
 import os
+import re
 import socket
 import tempfile
 import time
@@ -1257,3 +1260,77 @@ def test_on_a_computer_the_sidebar_stays_still_and_every_screen_starts_at_one_ed
     assert '!(/Macintosh/.test(ua) && navigator.maxTouchPoints > 1)' in js, "an iPad is not told about an address bar"
     assert "app.error ? null : h(\"div\", { class: \"desk-only status\" }" in js
     assert 'html[dir="rtl"]:has(#nav:not([hidden]):not(:empty))' in css and "overflow-wrap: anywhere" in css
+
+
+def _answer_templates(path: Path):
+    """Every sentence the module can answer the app with, `{}` for what changes: text that starts like a sentence and
+    ends like one, outside docstrings, log lines and reports to the owner."""
+    tree = ast.parse(path.read_text(encoding="utf-8"))
+
+    def text(node):
+        if isinstance(node, ast.Constant) and isinstance(node.value, str):
+            return node.value
+        if isinstance(node, ast.JoinedStr):
+            return "".join(v.value if isinstance(v, ast.Constant) else "{}" for v in node.values)
+        if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Add):
+            left, right = text(node.left), text(node.right)
+            if left is not None or right is not None:
+                return ("{}" if left is None else left) + ("{}" if right is None else right)
+        return None
+
+    skip = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Call) and getattr(node.func, "attr", "") in (
+                "info", "warning", "error", "exception", "debug", "bug", "report", "compile", "sub", "search", "match"):
+            skip.update(id(n) for n in ast.walk(node))
+        if isinstance(node, (ast.FunctionDef, ast.ClassDef, ast.Module)) and node.body and isinstance(node.body[0], ast.Expr):
+            skip.add(id(node.body[0].value))
+    for node in ast.walk(tree):
+        said = None if id(node) in skip else text(node)
+        if said is None:
+            continue
+        if isinstance(node, (ast.JoinedStr, ast.BinOp)):
+            skip.update(id(n) for n in ast.walk(node))
+        if re.match(r'^[A-Z{“"]', said) and " " in said and re.search(r"[.?!]\s*$", said):
+            yield said
+
+
+def test_an_arabic_app_is_answered_in_arabic():
+    """Why something was not done came back in English to an app shown in Arabic. The app says its language and the
+    server answers in it; every message of the modules that answer the app is listed."""
+    from uninotifier.web import arabic
+
+    package = Path(arabic.__file__).parents[1]
+    said = {message for name in ("web/server.py", "web/actions.py", "web/auth.py", "web/push.py", "web/register.py",
+                                 "web/guest.py", "reminders.py", "gpa.py")
+            for message in _answer_templates(package / name)}
+    assert len(said) > 100, "the messages were found"
+    missing = sorted(said - set(arabic.MESSAGES))
+    assert not missing, ("add the Arabic of these to web/arabic.py", missing)
+    for english, translated in arabic.MESSAGES.items():
+        assert english.count("{}") == translated.count("{}"), english
+        assert re.search("[\u0600-\u06ff]", translated), english
+    assert arabic.arabic("Keep it under 200 characters.") == "خليه أقل من 200 حرف."
+    assert arabic.arabic("Pick a target between 1 and 100.") == arabic.MESSAGES["Pick a target between 1 and 100."]
+    assert arabic.arabic("Something new.") == "Something new."
+    strings = (package / "web" / "static" / "js" / "30-data.js").read_text(encoding="utf-8")
+    assert '"X-Language": prefs.lang' in strings, "the app says which language it shows"
+
+    with tempfile.TemporaryDirectory() as tmp:
+        auth, keep = _isolated_auth(tmp)
+        web = _Server()
+        try:
+            status, headers, _ = web.pair(auth.new_pairing())
+            cookie = headers["set-cookie"].split(";")[0]
+            sent = {**web.origin, "Cookie": cookie, "Content-Type": "application/json"}
+
+            def answer(**extra):
+                code, _, body = web.ask("POST", "/api/devices", headers={**sent, **extra}, body=b'{"action": "nope"}')
+                return code, json.loads(body)["error"]
+
+            assert answer() == (400, "Unknown action.")
+            assert answer(**{"X-Language": "ar"}) == (400, arabic.MESSAGES["Unknown action."])
+        finally:
+            web.close()
+            auth.STATE_FILE = keep
+            auth._cache.update(mtime=None, state=None)
