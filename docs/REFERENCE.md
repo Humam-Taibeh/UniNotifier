@@ -746,8 +746,8 @@ university's system (`regdriver.py` is the only place that does), so it is off u
   (`Driver._open_for_add`, which remembers which part a section was read from). A part that does not show (the portal's
   server error leaves the spinner on, or the table never changes) puts the course in `Driver.incomplete`: it is never
   planned from half of it (`Offer.seen = False`, kept in a saved look as `unreadable`), the page is opened again, and
-  the missing list says the portal did not show its sections this time. `tools/driver_smoke` runs all of this against a
-  made-up copy of the page in a real browser; run it after a change to `regdriver.py`.
+  the missing list says the portal did not show its sections this time. `tools/driver_smoke` runs all of this, and dropping a course, confirming
+  and discarding, against a made-up copy of the page in a real browser; run it after a change to `regdriver.py`.
 - **Why a course is left out** (`regplanner._why_left_out`): the hours when it would pass them (fill mode), else the firm
   rules it fits without, each loosened alone with the course the only one wanted (a quick look of `EXPLAIN_BUDGET`
   nodes, the first `EXPLAINED` courses only; a quick look that runs out of nodes gives no verdict); else the old

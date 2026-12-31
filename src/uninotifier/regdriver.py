@@ -36,6 +36,7 @@ CLOSED_SENTENCE = "غير مسموح التسجيل بهذه الفترة"
 START_TEXT = "ابدأ عملية التسجيل"
 SUCCESS = "تمت العملية بنجاح"
 CHOOSE = "اختيار الشعبة"
+CONFIRM = "تثبيت الجدول"
 COURSES = '[id="contents:coursesTable_data"]'
 SECTIONS = '[id="contents:sectionsTable_data"]'
 SCHEDULE = '[id="contents:toRegCourses_data"]'
@@ -213,7 +214,7 @@ class Driver:
     def _list_visible(self) -> bool:
         try:
             return bool(self.page.locator('[id="contents:coursesTable"]:visible').count()
-                        or self.page.locator("button:visible").filter(has_text="تثبيت الجدول").count())
+                        or self.page.locator("button:visible").filter(has_text=CONFIRM).count())
         except Exception:
             return False
 
@@ -471,7 +472,7 @@ class Driver:
         """Confirm the schedule (the portal asks for the account password). Returns what the page then said."""
         self._need_armed()
         self._pace()
-        self.page.get_by_role("button", name="تثبيت الجدول").first.click()
+        self.page.get_by_role("button", name=CONFIRM).first.click()
         time.sleep(3)
         dialog = self.page.locator(".ui-dialog:visible").filter(has=self.page.locator('input[type="password"]')).first
         dialog.locator('input[type="password"]').first.fill(password)
