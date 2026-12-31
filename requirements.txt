@@ -3,6 +3,8 @@
 # The project itself is installed separately:  pip install --no-deps -e .
 # certifi (the certificate bundle requests uses) is pinned although only requests needs it: versions
 # before 2026.10.18 trust a root certificate whose intermediates were revoked after their keys leaked.
+# What these bring with them is pinned in constraints.txt.
+-c constraints.txt
 playwright==1.66.1
 python-dotenv==1.2.4
 requests==2.34.2

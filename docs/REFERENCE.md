@@ -815,7 +815,7 @@ in the code — and, when the copy is behind, tells you **once** per new version
 Nothing is installed without that press. Update now only fast-forwards a clean copy: a project file
 you changed yourself stops it, with the file's name (`git pull` by hand then). A copy that follows an
 address without encryption (`http://`, `git://`) is refused before anything is fetched. When
-`requirements.txt` changed, the requirements are installed again (and Playwright's Chromium is
+`requirements.txt` or `constraints.txt` changed, the requirements are installed again (and Playwright's Chromium is
 refreshed). The new files must compile; otherwise the copy goes back to the version it had, and
 says so. Then the bot ends itself and its scheduled task starts it again a few seconds later on the
 new code; the next check (a minute later) reads the new code by itself. `.env`, `schedule.json` and `data\` are
@@ -1556,6 +1556,7 @@ UniNotifier/
 │                             CodeQL, dependency review on pull requests (actions pinned to commits),
 │                             Dependabot (weekly), issue forms with a privacy promise, a pull request template
 ├── requirements.txt          exact package versions (requirements-dev.txt adds pyflakes, pylint and coverage)
+├── constraints.txt           exact versions of what those packages bring with them
 ├── SECURITY.md, CONTRIBUTING.md   reporting a vulnerability privately; the rules the tests enforce
 ├── DISCLAIMER.md             not official; it assists and never decides; the student's own responsibility
 ├── CODE_OF_CONDUCT.md, CHANGELOG.md   how people treat each other here; what changed in each version
