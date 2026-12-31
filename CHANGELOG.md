@@ -11,6 +11,7 @@ All notable changes to this project are documented here. The format follows
   reaches students. A release withdrawn on GitHub is no longer installed.
 
 ### Fixed
+- A course's new name on Moodle is not missed when its file is rewritten twice within a few milliseconds.
 - **An update that cannot start is taken back.** Only syntax was checked, so a version with a missing package or a
   wrong import was installed and the app went down. Every module is now loaded in a separate process first.
 

@@ -4,7 +4,9 @@ from support import (ATTENDANCE_PAGE, _check_in_form, CHECK_IN_PAGE, _legacy_mar
                      PORTAL_ROWS, TEAMS_PAGE)
 
 import json
+import os
 import re
+import time
 import shutil
 import tempfile
 from datetime import datetime
@@ -612,6 +614,20 @@ def test_week_logic():
             assert classtable.mode_at(datetime(2026, 11, 7, 16, 0)) is None
         finally:
             classtable.CACHE_FILE = keep
+
+
+def test_course_names_rewritten_within_one_clock_tick_are_read_again():
+    """Windows stamps files about every 15 ms: two quick writes look alike by their time, and the names kept in
+    memory were the old ones."""
+    from uninotifier import coursenames
+    stamp = time.time_ns()
+    try:
+        for name in ("Big Data", "Calculus"):                   # the same size, too
+            coursenames.STATE_FILE.write_text(json.dumps({"ids": {}, "aliases": {"Renamed": name}}), encoding="utf-8")
+            os.utime(coursenames.STATE_FILE, ns=(stamp, stamp))
+            assert coursenames.alias("Renamed") == name, "a rewrite with the same stamp was missed"
+    finally:
+        coursenames.STATE_FILE.unlink(missing_ok=True)
 
 
 def test_a_renamed_course_is_still_that_course():
