@@ -7,6 +7,9 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Changed
+- **Fewer requests to the university, nothing important slower.** A task already handed in is read every 5 minutes
+  instead of every check, and a mark missing for over two weeks every other check. Moodle messages now arrive within
+  about a minute (was two).
 - **Update now offers releases only** (a tag `vX.Y.Z`), not the latest commit on `main`: unfinished work no longer
   reaches students. A release whose tag is deleted is no longer installed.
   The one-line install takes the latest release too.

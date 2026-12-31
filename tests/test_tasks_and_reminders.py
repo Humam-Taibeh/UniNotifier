@@ -1337,6 +1337,52 @@ def test_an_assignment_that_is_not_open_yet_says_when_it_opens():
     assert "opens" in state.STATE_KEYS
 
 
+def test_what_can_wait_is_read_less_often_and_the_rest_every_run():
+    """Every check read the page of every task with a date ahead and of every task still without a mark, a request
+    each, a minute apart. A task already handed in waits five minutes and a long-unmarked one two; a task still to
+    do, a new one, a recent mark and a manual check do not wait."""
+    from types import SimpleNamespace
+    from uninotifier import probe
+    from uninotifier.monitor import config, scan
+
+    base = 2_000_000_000.0
+    clock = [base]
+
+    def assign(n):
+        return {"type": "assign", "name": f"HW {n}", "course": "c", "url": f"https://x/mod/assign/view.php?id={n}"}
+
+    content = {f"c-{n}": assign(n) for n in (1, 2, 3, 4)}
+    deadlines = {f"assign-{n}": {"type": "assign", "timestamp": base + 90 * 86400, "submitted": n != 2}
+                 for n in (1, 2, 3)}
+    saved = {"content": {key: content[key] for key in ("c-1", "c-2", "c-4")}, "undated": {"assign-4": True}}
+    read = []
+    keep = (moodle.fetch_submission_status, scan.time, config.MANUAL_RUN)
+    moodle.fetch_submission_status = lambda http, url: read.append(url[-1]) or True
+    scan.time, config.MANUAL_RUN = SimpleNamespace(time=lambda: clock[0]), False
+    try:
+        for run in range(5):                                        # five runs, a minute apart
+            clock[0] = base + run * 60
+            deadlines["assign-2"]["submitted"] = False
+            scan.check_submissions(None, content, deadlines, saved)
+        assert read.count("2") == 5, "still to do: every run"
+        assert read.count("3") == 5, "new: at once"
+        assert read.count("1") == 1 and read.count("4") == 1, ("handed in: once in five runs", read)
+        config.MANUAL_RUN = True
+        read.clear()
+        scan.check_submissions(None, content, deadlines, saved)
+        assert sorted(read) == ["1", "2", "3", "4"], "a manual check reads them all"
+    finally:
+        moodle.fetch_submission_status, scan.time, config.MANUAL_RUN = keep
+
+    def due(days_ago, seconds_since_look):
+        record = {"since": base - days_ago * 86400, "checked": base - seconds_since_look}
+        return scan._grade_due("assign", {"timestamp": base - days_ago * 86400}, True, record, base)
+
+    assert due(2, 60), "a recent task without a mark: every run"
+    assert not due(20, 60) and due(20, 120), "an older one: every other run"
+    assert probe.PROBE_SECONDS == 60, "Moodle's messages: within about a minute"
+
+
 def test_pages_of_one_name_are_told_as_one():
     """One instructor splits a unit into seven pages of one name: one message with their number, not seven equal
     ones. Files and work of the student's own are told one by one."""

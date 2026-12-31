@@ -49,15 +49,17 @@ def new_forum_posts(saved: dict, forum_posts: dict, notify_new: bool) -> dict:
     return fresh
 
 
+def due_this_run(key: str, now: float, every: float) -> bool:
+    """Is it `key`'s turn among things looked at once per `every` seconds? Its run slot is fixed by the key: the
+    keys are spread evenly over the runs, nothing is stored, and a missed run only delays one to its next turn."""
+    runs = max(1, round(every / config.SCAN_SLOT_SECONDS))
+    return (int(now // config.SCAN_SLOT_SECONDS) + zlib.crc32(key.encode("utf-8"))) % runs == 0
+
+
 def probe_due(item_id: str, now: float, manual: bool = False) -> bool:
-    """Is it this archived file's turn to be asked whether the lecturer changed it? Each file is
-    due once per FILE_PROBE_SECONDS, on a run slot fixed by the file's id: the files are spread
-    evenly over the runs, nothing is stored, and a missed run only delays a file to its next turn.
-    A manual check asks about every file."""
-    if manual:
-        return True
-    runs = max(1, round(config.FILE_PROBE_SECONDS / config.SCAN_SLOT_SECONDS))
-    return (int(now // config.SCAN_SLOT_SECONDS) + zlib.crc32(item_id.encode("utf-8"))) % runs == 0
+    """Is it this archived file's turn to be asked whether the lecturer changed it? Once per FILE_PROBE_SECONDS
+    (due_this_run). A manual check asks about every file."""
+    return manual or due_this_run(item_id, now, config.FILE_PROBE_SECONDS)
 
 
 # ------------------------------------------------------------ main flow
@@ -155,7 +157,8 @@ def _still_open(deadline: dict, now: float) -> bool:
 
 def check_submissions(http, content: dict, deadlines: dict, saved: dict) -> dict:
     """Read the status of every assignment and quiz that can still be done: is
-    the assignment submitted, has the quiz been attempted? That covers those
+    the assignment submitted, has the quiz been attempted? One already handed in can still be taken back: it is
+    read every DONE_RECHECK_SECONDS, one still to do on every run. That covers those
     with a date still ahead, brand-new ones, and those with no date at all
     (tasks.py lists them every day until they are done). A done one is flagged
     on its deadline, which stops its reminders — or, without a deadline, in
@@ -164,10 +167,15 @@ def check_submissions(http, content: dict, deadlines: dict, saved: dict) -> dict
     readers = {"assign": moodle.fetch_submission_status, "quiz": moodle.fetch_quiz_attempted}
     wanted = []
     previous = saved.get("deadlines") or {}                 # as the last run left them
+    undated = saved.setdefault("undated", {})
     for item_id, item in content.items():
         if item["type"] not in readers:
             continue
         key = f'{item["type"]}-{moodle.extract_cmid(item["url"])}'
+        done = deadlines[key].get("submitted") if key in deadlines else undated.get(key) is True
+        if (done and item_id in saved["content"] and not config.MANUAL_RUN
+                and not due_this_run(key, now, config.DONE_RECHECK_SECONDS)):
+            continue
         if key in deadlines:
             # open by its dates, now or until this run: a date pulled back into the past is still read, and told
             if (_still_open(deadlines[key], now) or (key in previous and _still_open(previous[key], now))
@@ -176,7 +184,6 @@ def check_submissions(http, content: dict, deadlines: dict, saved: dict) -> dict
         elif not item.get("done"):
             wanted.append((key, item))
     submissions, pages = {}, {}
-    undated = saved.setdefault("undated", {})
     for (key, item), status, error in pmap(lambda w: readers[w[1]["type"]](http, w[1]["url"]), wanted):
         dates = moodle.PAGE_DATES.pop(item["url"], None)
         if isinstance(error, moodle.SessionExpiredError):
@@ -370,7 +377,8 @@ def _last_moment(kind: str, deadline: dict) -> float:
 def _grade_due(kind: str, deadline: dict | None, done: bool, record: dict, now: float) -> bool:
     """Is it time to look for this task's mark? Only once there can be one — a
     quiz that has opened, an assignment handed in or past its due date — for
-    GRADE_WATCH_SECONDS after that moment, every GRADE_CHECK_SECONDS; a mark
+    GRADE_WATCH_SECONDS after that moment, every GRADE_CHECK_SECONDS (after GRADE_OLD_AFTER_SECONDS, every
+    GRADE_OLD_CHECK_SECONDS); a mark
     already found is looked at once a day, in case it is corrected. A task first
     seen when it was already dated longer ago than that (a course copied from an
     earlier year keeps its old dates) is looked at then, and once a day for
@@ -388,7 +396,9 @@ def _grade_due(kind: str, deadline: dict | None, done: bool, record: dict, now: 
                               and now - record.get("checked", 0) >= config.GRADE_RECHECK_SECONDS)
     if now - max(last_moment, record.get("since", 0)) > config.GRADE_WATCH_SECONDS:
         return False
-    wait = config.GRADE_RECHECK_SECONDS if record.get("grade") else config.GRADE_CHECK_SECONDS
+    recent = now - max(last_moment, record.get("since", 0)) <= config.GRADE_OLD_AFTER_SECONDS
+    wait = (config.GRADE_RECHECK_SECONDS if record.get("grade")
+            else config.GRADE_CHECK_SECONDS if recent else config.GRADE_OLD_CHECK_SECONDS)
     return now - record.get("checked", 0) >= wait
 
 

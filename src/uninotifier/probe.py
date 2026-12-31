@@ -33,7 +33,7 @@ from uninotifier.httpctx import HttpContext
 
 log = logging.getLogger("uninotifier")
 
-PROBE_SECONDS = 120              # between two looks; 0 switches the probe off
+PROBE_SECONDS = 60               # between two looks; 0 switches the probe off
 MIN_TRIGGER_GAP = 5 * 60         # at most one check started per this many seconds
 SESSION_RETRY = 15 * 60          # without a valid session, look again after this long
 OVERLAP = 5 * 60                 # each look asks back this far before the previous one (clock skew)
