@@ -23,6 +23,8 @@ All notable changes to this project are documented here. The format follows
 - `tools.migrate_archive` (the one-time move of an old archive to today's folders) and `tools.resend_post`.
 
 ### Changed
+- The doctor says when `WEB_PORT` is not a port number; the USB backup says when its copy is on the same disk as the
+  project, and that it holds your passwords.
 - **Quicker screens**: a new screen is there the moment you tap, instead of after the old one has faded out, and the
   tab bar, lists and sheets move faster.
 - **Calmer motion on a phone**: changing screens no longer slides the whole app in from the side; the new screen fades

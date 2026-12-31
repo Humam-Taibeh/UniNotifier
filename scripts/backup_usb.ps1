@@ -64,4 +64,11 @@ if ($LASTEXITCODE -ge 8) {
 }
 
 Write-Host "Backup finished: $target"
+Write-Host ""
+$sameDrive = [IO.Path]::GetPathRoot($target) -eq [IO.Path]::GetPathRoot($project)
+if ($sameDrive) {
+    Write-Host "NOTE: this copy is on the same disk as the project, so a broken disk takes both." -ForegroundColor Yellow
+    Write-Host "      Run it again and type the letter of a USB drive." -ForegroundColor Yellow
+}
+Write-Host "The copy holds your passwords (.env) and your sign-in sessions (data) as they are: keep it private." -ForegroundColor Yellow
 exit 0
