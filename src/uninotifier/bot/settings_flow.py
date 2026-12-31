@@ -54,5 +54,5 @@ def switch(name: str, on: bool) -> str:
     os.environ[name] = value                       # this process sees it at once (.env is read at the start only)
     log.info("Settings: %s turned %s", name, "on" if on else "off")
     if name == "AUTO_CHECK_IN" and on and not (envcheck.value("PORTAL_USERNAME") and envcheck.value("PORTAL_PASSWORD")):
-        return "Auto Check-In needs the portal login (`PORTAL_USERNAME`, `PORTAL_PASSWORD`) to know your online days."
+        return "Auto Check-In needs the portal login (PORTAL_USERNAME, PORTAL_PASSWORD) to know your online days."
     return ""

@@ -61,7 +61,8 @@ async function post(path, payload) {
   const timer = setTimeout(() => stop.abort(), POST_TIMEOUT);
   try {
     const response = await fetch(path, { method: "POST", credentials: "same-origin", signal: stop.signal,
-      headers: { "Content-Type": "application/json", Accept: "application/json" }, body: JSON.stringify(payload || {}) });
+      headers: { "Content-Type": "application/json", Accept: "application/json", "X-Language": prefs.lang },
+      body: JSON.stringify(payload || {}) });
     if (response.status === 401) { app.paired = false; dropSaved(); render(); return { ok: false, status: 401, body: {} }; }
     let body = {};
     try { body = await response.json(); } catch (e) { body = {}; }
@@ -75,7 +76,7 @@ async function api(path, options) {
   const stop = new AbortController();
   const timer = setTimeout(() => stop.abort(), API_TIMEOUT);
   try {
-    const response = await fetch(path, Object.assign({ credentials: "same-origin", headers: { Accept: "application/json" },
+    const response = await fetch(path, Object.assign({ credentials: "same-origin", headers: { Accept: "application/json", "X-Language": prefs.lang },
       signal: stop.signal }, options || {}));
     if (response.status === 401) { app.paired = false; dropSaved(); return null; }
     if (!response.ok) throw new Error("HTTP " + response.status);

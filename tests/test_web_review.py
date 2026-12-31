@@ -1,7 +1,10 @@
 """The web app after the independent review and the clean-up: cached state files, the pairing throttle, no removed controls,
 the registration page fed by the minute watch, and the Degree plan without a next-term block."""
 
+import ast
+import json
 import os
+import re
 import socket
 import tempfile
 import time
@@ -1257,3 +1260,106 @@ def test_on_a_computer_the_sidebar_stays_still_and_every_screen_starts_at_one_ed
     assert '!(/Macintosh/.test(ua) && navigator.maxTouchPoints > 1)' in js, "an iPad is not told about an address bar"
     assert "app.error ? null : h(\"div\", { class: \"desk-only status\" }" in js
     assert 'html[dir="rtl"]:has(#nav:not([hidden]):not(:empty))' in css and "overflow-wrap: anywhere" in css
+
+
+def _answer_templates(path: Path):
+    """Every sentence the module can answer the app with, `{}` for what changes: text that starts like a sentence and
+    ends like one, outside docstrings, log lines and reports to the owner."""
+    tree = ast.parse(path.read_text(encoding="utf-8"))
+
+    def text(node):
+        if isinstance(node, ast.Constant) and isinstance(node.value, str):
+            return node.value
+        if isinstance(node, ast.JoinedStr):
+            return "".join(v.value if isinstance(v, ast.Constant) else "{}" for v in node.values)
+        if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Add):
+            left, right = text(node.left), text(node.right)
+            if left is not None or right is not None:
+                return ("{}" if left is None else left) + ("{}" if right is None else right)
+        return None
+
+    skip = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Call) and getattr(node.func, "attr", "") in (
+                "info", "warning", "error", "exception", "debug", "bug", "report", "compile", "sub", "search", "match"):
+            skip.update(id(n) for n in ast.walk(node))
+        if isinstance(node, (ast.FunctionDef, ast.ClassDef, ast.Module)) and node.body and isinstance(node.body[0], ast.Expr):
+            skip.add(id(node.body[0].value))
+    for node in ast.walk(tree):
+        said = None if id(node) in skip else text(node)
+        if said is None:
+            continue
+        if isinstance(node, (ast.JoinedStr, ast.BinOp)):
+            skip.update(id(n) for n in ast.walk(node))
+        if re.match(r'^[A-Z{“"]', said) and " " in said and re.search(r"[.?!]\s*$", said):
+            yield said
+
+
+def test_an_arabic_app_is_answered_in_arabic():
+    """Why something was not done came back in English to an app shown in Arabic. The app says its language and the
+    server answers in it; every message of the modules that answer the app is listed."""
+    from uninotifier.web import arabic
+
+    package = Path(arabic.__file__).parents[1]
+    said = {message for name in ("web/server.py", "web/actions.py", "web/auth.py", "web/push.py", "web/register.py",
+                                 "web/guest.py", "reminders.py", "gpa.py", "bot/settings_flow.py")
+            for message in _answer_templates(package / name)}
+    assert len(said) > 100, "the messages were found"
+    missing = sorted(said - set(arabic.MESSAGES))
+    assert not missing, ("add the Arabic of these to web/arabic.py", missing)
+    for english, translated in arabic.MESSAGES.items():
+        assert english.count("{}") == translated.count("{}"), english
+        assert re.search("[\u0600-\u06ff]", translated), english
+    assert arabic.arabic("Keep it under 200 characters.") == "خليه أقل من 200 حرف."
+    assert arabic.arabic("Pick a target between 1 and 100.") == arabic.MESSAGES["Pick a target between 1 and 100."]
+    assert arabic.arabic("Something new.") == "Something new."
+    # a reason inside a message is told in Arabic too, and so are the two plain words of a failed request
+    english = [
+        "Reading your record needs the portal login (PORTAL_USERNAME, PORTAL_PASSWORD in .env).",
+        "Auto Check-In needs the portal login (PORTAL_USERNAME, PORTAL_PASSWORD) to know your online days.",
+        "unavailable", "too large", "it is not open to you.",
+        "No lab section of X fits with section 2 and the courses you hold.",
+        "Choose your courses first (the goal lists no courses).",
+        "That does not work: the longest wait must be between 0 (no breaks) and 600 minutes",
+        "That week breaks a rule you made a must (you would come 4 days, more than 3). Change it in My choices first.",
+        "That week breaks a rule you made a must (Sun has a 3:00 wait, more than 1:00). Change it in My choices first.",
+        "That week breaks a rule you made a must (Sun has a 1:00 break, and you asked for no breaks). Change it in My choices first.",
+        "That week breaks a rule you made a must (the longest wait). Change it in My choices first.",
+    ]
+    reasons = ["it is on Sun, a day you never come", "it is on Mon, a day you made a must to skip",
+               "it starts 8:00, before 9:30, a must of yours", "it ends 17:00, after 15:00, a must of yours",
+               "its lab starts 8:00, before 9:00, the earliest you want a lab",
+               "its lab ends 17:00, after 16:00, the latest you want a lab", "it takes Tue 9:00-10:00, a time you keep free",
+               "it is taught by X, a teacher you made a must to avoid"]
+    english += [f"Section 2 breaks a rule you made a must ({why}). Change it in My choices first." for why in reasons]
+    for message in english:
+        left = re.sub(r"PORTAL_\w+|\.env|\bX\b", "", arabic.arabic(message))
+        assert re.search("[\u0600-\u06ff]", left) and not re.search("[A-Za-z]{2}", left), (message, left)
+    strings = (package / "web" / "static" / "js" / "30-data.js").read_text(encoding="utf-8")
+    assert strings.count('"X-Language": prefs.lang') == 2, "the app says which language it shows, asking and telling"
+
+    with tempfile.TemporaryDirectory() as tmp:
+        auth, keep = _isolated_auth(tmp)
+        web = _Server()
+        try:
+            status, headers, _ = web.pair(auth.new_pairing())
+            cookie = headers["set-cookie"].split(";")[0]
+            sent = {**web.origin, "Cookie": cookie, "Content-Type": "application/json"}
+
+            def answer(**extra):
+                code, _, body = web.ask("POST", "/api/devices", headers={**sent, **extra}, body=b'{"action": "nope"}')
+                return code, json.loads(body)["error"]
+
+            assert answer() == (400, "Unknown action.")
+            assert answer(**{"X-Language": "ar"}) == (400, arabic.MESSAGES["Unknown action."])
+            from uninotifier.web import data
+            keep_record, data.record = data.record, lambda: {"reading": {"done": 1, "error": "the portal could not be read"}}
+            try:
+                code, _, body = web.ask("GET", "/api/record", headers={"Cookie": cookie, "X-Language": "ar"})
+                assert code == 200 and json.loads(body)["reading"]["error"] == arabic.MESSAGES["the portal could not be read"]
+            finally:
+                data.record = keep_record
+        finally:
+            web.close()
+            auth.STATE_FILE = keep
+            auth._cache.update(mtime=None, state=None)
