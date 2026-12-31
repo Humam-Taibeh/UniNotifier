@@ -1559,7 +1559,7 @@ UniNotifier/
 ├── requirements.txt          exact package versions (requirements-dev.txt adds pyflakes, pylint and coverage)
 ├── constraints.txt           exact versions of what those packages bring with them
 ├── SECURITY.md, CONTRIBUTING.md   reporting a vulnerability privately; the rules the tests enforce
-├── DISCLAIMER.md             not official; it assists and never decides; the student's own responsibility
+├── DISCLAIMER.md             not official; the university's record counts; the student's own responsibility
 ├── CODE_OF_CONDUCT.md, CHANGELOG.md   how people treat each other here; what changed in each version
 ├── .env.example, schedule.example.json   the templates — copied to .env and schedule.json (git-ignored)
 ├── assets/                   your timetable PDF / PNG (git-ignored, optional)

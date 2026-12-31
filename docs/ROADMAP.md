@@ -58,8 +58,8 @@ Do not reopen them without the owner.
   the drawn timetable when it is there.
 - A `schedule.json` and timetable files written by the student always win over what the program builds
   and draws.
-- Every change of a university system is opt-in; Register for me never drops a course and registers
-  only what was approved by name.
+- Every change of a university system is opt-in. Register for me changes nothing until you say yes to a week or
+  start a watch with your rules, and drops a course only after a yes that names it.
 
 ## 5. Left on purpose (known, small)
 
