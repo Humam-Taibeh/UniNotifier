@@ -952,6 +952,24 @@ def test_every_phone_notification_leaves_a_line_in_the_log_and_one_that_reaches_
         push._seen_files.clear()
 
 
+def test_a_mistyped_port_is_named():
+    """WEB_PORT of the wrong shape fell back to 8765 without a word: the doctor warns. A warning only, for a typed
+    port must never stop the checks and the bot."""
+    from uninotifier import envcheck
+    keep_env, keep_file = os.environ.get("WEB_PORT"), envcheck._file_values
+    try:
+        envcheck._file_values = lambda: {}
+        for typed, named in (("87a5", True), ("80", True), ("70000", True), ("1024", False), ("65535", False), ("", False)):
+            os.environ["WEB_PORT"] = typed
+            assert any(w.startswith("WEB_PORT") for w in envcheck.warnings()) is named, typed
+            assert not any("WEB_PORT" in p for p in envcheck.problems("bot")), "never a reason not to start"
+    finally:
+        envcheck._file_values = keep_file
+        os.environ.pop("WEB_PORT", None)
+        if keep_env is not None:
+            os.environ["WEB_PORT"] = keep_env
+
+
 def test_the_settings_need_only_the_university_sign_in():
     """The app is the only way the bot talks to you: the university sign-in is all .env must have, every other setting
     is optional, and a setting of the wrong shape is named (a Tailscale name, a yes/no switch)."""

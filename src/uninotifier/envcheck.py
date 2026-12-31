@@ -124,6 +124,9 @@ def warnings() -> list[str]:
                 found.append(f"CAMBRIDGE_UNTIL ({until}) is in the past - Cambridge One is no longer watched.")
         except ValueError:
             found.append(f"CAMBRIDGE_UNTIL ({until}) is not a real date.")
+    port = value("WEB_PORT")
+    if port and not (port.isascii() and port.isdigit() and 1024 <= int(port) <= 65535):
+        found.append("WEB_PORT should be a number from 1024 to 65535 - the app is using 8765 instead.")
     archive = value("ARCHIVE_ROOT")
     if archive and not os.path.isabs(os.path.expanduser(os.path.expandvars(archive.strip('"')))):
         found.append("ARCHIVE_ROOT should be a full path, e.g. C:\\Users\\you\\Documents\\University.")
