@@ -155,7 +155,8 @@ def _still_open(deadline: dict, now: float) -> bool:
 
 def check_submissions(http, content: dict, deadlines: dict, saved: dict) -> dict:
     """Read the status of every assignment and quiz that can still be done: is
-    the assignment submitted, has the quiz been attempted? That covers those
+    the assignment submitted, has the quiz been attempted? One already handed in can still be taken back: it is
+    read every DONE_RECHECK_SECONDS, one still to do on every run. That covers those
     with a date still ahead, brand-new ones, and those with no date at all
     (tasks.py lists them every day until they are done). A done one is flagged
     on its deadline, which stops its reminders — or, without a deadline, in
@@ -164,10 +165,17 @@ def check_submissions(http, content: dict, deadlines: dict, saved: dict) -> dict
     readers = {"assign": moodle.fetch_submission_status, "quiz": moodle.fetch_quiz_attempted}
     wanted = []
     previous = saved.get("deadlines") or {}                 # as the last run left them
+    undated = saved.setdefault("undated", {})
+    last_read = saved.setdefault("status_read", {})         # key -> when its page was last read
     for item_id, item in content.items():
         if item["type"] not in readers:
             continue
         key = f'{item["type"]}-{moodle.extract_cmid(item["url"])}'
+        done = deadlines[key].get("submitted") if key in deadlines else undated.get(key) is True
+        due_in = abs(deadlines.get(key, {}).get("timestamp", 0) - now)
+        if (done and item_id in saved["content"] and not config.MANUAL_RUN and due_in > config.DONE_WATCH_SECONDS
+                and now - last_read.get(key, 0) < config.DONE_RECHECK_SECONDS):
+            continue
         if key in deadlines:
             # open by its dates, now or until this run: a date pulled back into the past is still read, and told
             if (_still_open(deadlines[key], now) or (key in previous and _still_open(previous[key], now))
@@ -176,7 +184,6 @@ def check_submissions(http, content: dict, deadlines: dict, saved: dict) -> dict
         elif not item.get("done"):
             wanted.append((key, item))
     submissions, pages = {}, {}
-    undated = saved.setdefault("undated", {})
     for (key, item), status, error in pmap(lambda w: readers[w[1]["type"]](http, w[1]["url"]), wanted):
         dates = moodle.PAGE_DATES.pop(item["url"], None)
         if isinstance(error, moodle.SessionExpiredError):
@@ -184,6 +191,7 @@ def check_submissions(http, content: dict, deadlines: dict, saved: dict) -> dict
         if error or status is None:
             continue
         submissions[key] = status
+        last_read[key] = now
         if dates is not None:
             pages[key] = (item, dates)
         if item["type"] == "assign" and dates is not None:
@@ -370,7 +378,8 @@ def _last_moment(kind: str, deadline: dict) -> float:
 def _grade_due(kind: str, deadline: dict | None, done: bool, record: dict, now: float) -> bool:
     """Is it time to look for this task's mark? Only once there can be one — a
     quiz that has opened, an assignment handed in or past its due date — for
-    GRADE_WATCH_SECONDS after that moment, every GRADE_CHECK_SECONDS; a mark
+    GRADE_WATCH_SECONDS after that moment, every GRADE_CHECK_SECONDS (after GRADE_OLD_AFTER_SECONDS, every
+    GRADE_OLD_CHECK_SECONDS); a mark
     already found is looked at once a day, in case it is corrected. A task first
     seen when it was already dated longer ago than that (a course copied from an
     earlier year keeps its old dates) is looked at then, and once a day for
@@ -388,7 +397,9 @@ def _grade_due(kind: str, deadline: dict | None, done: bool, record: dict, now: 
                               and now - record.get("checked", 0) >= config.GRADE_RECHECK_SECONDS)
     if now - max(last_moment, record.get("since", 0)) > config.GRADE_WATCH_SECONDS:
         return False
-    wait = config.GRADE_RECHECK_SECONDS if record.get("grade") else config.GRADE_CHECK_SECONDS
+    recent = now - max(last_moment, record.get("since", 0)) <= config.GRADE_OLD_AFTER_SECONDS
+    wait = (config.GRADE_RECHECK_SECONDS if record.get("grade")
+            else config.GRADE_CHECK_SECONDS if recent else config.GRADE_OLD_CHECK_SECONDS)
     return now - record.get("checked", 0) >= wait
 
 

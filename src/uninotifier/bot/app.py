@@ -1,6 +1,6 @@
 """
 The bot: the always-on part of UniNotifier on this PC. It serves the app (web/server.py) and its phone notifications
-(web/push.py), and runs every clock that watches for you, each in its own thread: lectures and reminders (every 20 s), Finals Watch, Midterm Watch, the balance, registration, attendance, the 2-minute look at Moodle,
+(web/push.py), and runs every clock that watches for you, each in its own thread: lectures and reminders (every 20 s), Finals Watch, Midterm Watch, the balance, registration, attendance, the one-minute look at Moodle,
 a new version, check-in, the timetable and Cambridge One. The main thread only says the bot is alive.
 """
 
@@ -117,7 +117,7 @@ def main() -> None:
     threading.Thread(target=registration_watch_flow.watch_loop, name="registration-watch", daemon=True).start()   # ... and when registration opens
     threading.Thread(target=attendance_flow.loop, name="attendance", daemon=True).start()   # "did you go today?"
     threading.Thread(target=pulse_loop, name="pulse", daemon=True).start()
-    threading.Thread(target=probe.loop, name="probe", daemon=True).start()     # the 2-minute look at Moodle
+    threading.Thread(target=probe.loop, name="probe", daemon=True).start()     # the one-minute look at Moodle
     threading.Thread(target=update_flow.loop, name="updates", daemon=True).start()   # a new version, once a day
     threading.Thread(target=checkin.loop, name="checkin", daemon=True).start()     # attendance check-in
     threading.Thread(target=classtable.loop, args=(portal_flow._portal_lock,), name="classtable",

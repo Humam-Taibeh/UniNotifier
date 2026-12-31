@@ -49,6 +49,7 @@ ALLOWED = (".gitignore", *BACKED_UP)   # the only names a backup commit may ever
 COMMIT_MESSAGE = "sync: update tracker state"
 # per file: (section, field) of its records that is new on every check and says nothing worth keeping
 VOLATILE = {"saved_items.json": ("grades", "checked")}     # when each mark was last looked for
+VOLATILE_SECTIONS = {"saved_items.json": ("status_read",)}  # whole sections of such times: when a task was last read
 GIT_TIMEOUT = 45
 GC_TIMEOUT = 600               # seconds a packing may take (the first one of a long-neglected repository)
 # abort a transfer slower than 1 KB/s for 20 s, instead of waiting on a dead connection
@@ -119,11 +120,13 @@ def _stage() -> list[str]:
 
 
 def _meaning(name: str, text: str):
-    """A backed-up file's content without its volatile field."""
+    """A backed-up file's content without what only says when something was last looked at."""
     data = json.loads(text)
     section, field = VOLATILE[name]
     for record in (data.get(section) or {}).values():
         record.pop(field, None)
+    for section in VOLATILE_SECTIONS.get(name, ()):
+        data.pop(section, None)
     return data
 
 
