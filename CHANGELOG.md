@@ -53,6 +53,7 @@ All notable changes to this project are documented here. The format follows
   next write switched every phone's notifications off without a word. It is now left as it is, nothing is marked as
   sent, and you are told.
 - **A long file name keeps its extension**, so the file still opens.
+- While a sheet is open, the keyboard and a screen reader stay in it instead of reaching the page behind.
 - **A course file is saved whole or not at all**: a power cut during a download no longer leaves half a lecture under
   its real name, which the next check took for the file.
 - **Tidy narrow and Arabic screens**: in *Register for me*, the *Fits my week* switch no longer

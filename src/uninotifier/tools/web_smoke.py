@@ -241,7 +241,14 @@ def _walk_unread(page, where: str, problems: list, shots: Path | None, name: str
         problems.append(f"{where}: the update's picture did not open in its sheet ({size})")
     elif shots:
         page.screenshot(path=str(shots / f"{name}-updates-picture.png"))
+    for _ in range(8):                                  # the keyboard stays in the sheet, never on the page behind
+        page.keyboard.press("Tab")
+        if page.evaluate("() => !!document.activeElement.closest('.shell')"):
+            problems.append(f"{where}: Tab left the open sheet for the page behind it")
+            break
     page.keyboard.press("Escape")
+    if page.evaluate("() => document.querySelector('.shell').inert"):
+        problems.append(f"{where}: the page stayed out of reach after its sheet closed")
     page.wait_for_timeout(200)
     feed.add("notification", "A second notice", "Unread until you read it.")
     page.reload()

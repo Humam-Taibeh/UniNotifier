@@ -27,6 +27,7 @@ let sheetShown = null, sheetToken = 0;              // the sheet on the screen; 
 function renderSheet() {
   const holder = document.getElementById("sheet");
   document.body.classList.toggle("sheet-open", !!app.sheet);
+  document.querySelector(".shell").inert = !!app.sheet;      // the page behind is out of reach, by keyboard too
   if (!app.sheet) { leaveSheet(holder); return; }
   const s = app.sheet;
   const body = s.kind === "marks" ? sheetMarks(s) : s.kind === "picture" ? sheetPicture(s)
