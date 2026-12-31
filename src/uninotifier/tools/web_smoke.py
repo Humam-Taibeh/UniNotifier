@@ -910,6 +910,12 @@ def _walk_quizzes(page, where: str, problems: list, shots: Path | None, name: st
     if shots:
         page.screenshot(path=str(shots / f"{name}-sheet-quizzes.png"))
     page.click("#sheet .btn.primary")
+    try:                                        # the saved marks on the page, however slow the machine: then settle
+        page.wait_for_function("() => document.querySelector('#main .quiz-ask') || [...document.querySelectorAll("
+                               "'#main .marks-card .line.kv')].some((e) => e.innerText.includes('Invented quiz'))",
+                               timeout=9000)
+    except Exception:
+        pass                                    # said below, with the lines that are there
     page.wait_for_timeout(900)
     first = page.locator("#main .quiz-ask").count()
     if where.startswith("390px en light") and not first:
