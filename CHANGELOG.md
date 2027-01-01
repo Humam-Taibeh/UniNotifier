@@ -6,6 +6,8 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.4.0] - 2027-01-01
+
 ### Added
 - **You are told when your phone cannot open the app.** When Tailscale stops connecting or its link to the app is
   switched off, a phone notification says so and what to do, and another when it is back. Before, the app just did not
@@ -915,7 +917,8 @@ First public release.
   checks a setup.
 - English and Arabic READMEs, with previews drawn from invented sample data.
 
-[Unreleased]: https://github.com/Humam-Taibeh/UniNotifier/compare/v1.3.0...HEAD
+[Unreleased]: https://github.com/Humam-Taibeh/UniNotifier/compare/v1.4.0...HEAD
+[1.4.0]: https://github.com/Humam-Taibeh/UniNotifier/compare/v1.3.0...v1.4.0
 [1.3.0]: https://github.com/Humam-Taibeh/UniNotifier/compare/v1.2.0...v1.3.0
 [1.2.0]: https://github.com/Humam-Taibeh/UniNotifier/compare/v1.1.0...v1.2.0
 [1.1.0]: https://github.com/Humam-Taibeh/UniNotifier/releases/tag/v1.1.0
