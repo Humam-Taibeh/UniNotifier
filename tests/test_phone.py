@@ -1131,3 +1131,62 @@ def test_folder_and_file_names_keep_their_underscores_in_updates():
         assert kept in shown, shown
     assert "`" not in shown and "*" not in shown and "\\" not in shown, shown
     assert notifier.plain_text("*Due* \\_x\\_ [a_b](https://e.invalid/c_d)") == "Due _x_ ab (https://e.invalid/c_d)"
+
+
+def test_you_are_told_when_the_phone_cannot_reach_the_app_and_when_it_can_again():
+    """Tailscale stopped connecting and the app just did not open: nothing said why. The bot asks Tailscale on this PC
+    once a minute; after five looks in a row with the link shut you are told, by a notification that does not use the
+    link, once; and once more when it is open again."""
+    import types
+    from support import _fresh_failsafe, OUTBOX
+    from uninotifier import failsafe, linkwatch
+    from uninotifier.web import tunnel
+
+    box = {"state": "Running", "funnel": True, "fails": False}
+    ran = []
+
+    def run(args, **kw):
+        ran.append(args)
+        if args[1:] == ["status", "--json"]:
+            said = {"BackendState": box["state"], "Self": {"DNSName": "pc.tail1.ts.net."}}
+        else:
+            assert args[1:] == ["funnel", "status", "--json"], args
+            if box["fails"]:
+                return types.SimpleNamespace(returncode=1, stdout="")
+            said = {"AllowFunnel": {"pc.tail1.ts.net:443": True}} if box["funnel"] else {}
+        return types.SimpleNamespace(returncode=0, stdout=json.dumps(said))
+
+    def looks(count):
+        for _ in range(count):
+            linkwatch.look(run)
+        failsafe.wait_idle()
+        return len(OUTBOX)
+
+    keep, old_host = tunnel.find, os.environ.get("WEB_HOST")
+    tunnel.find = lambda: "ts"
+    try:
+        _fresh_failsafe()
+        linkwatch._down = 0
+        os.environ["WEB_HOST"] = "pc.example.com"
+        assert looks(9) == 0 and not ran, "not a Tailscale name: not ours to watch"
+        os.environ["WEB_HOST"] = "pc.tail1.ts.net"
+        assert looks(9) == 0, "open: nothing to say"
+        box["state"] = "NoState"
+        assert looks(4) == 0, "a restart or a slow start is not told"
+        assert looks(1) == 1 and "cannot open the app" in OUTBOX[-1] and "not connected" in OUTBOX[-1]
+        assert looks(20) == 1, "told once"
+        linkwatch._down = 0                                      # the bot started again, the link still shut
+        assert looks(9) == 1, "and not again for the same outage"
+        box["state"] = "Running"
+        assert looks(1) == 2 and "can open the app again" in OUTBOX[-1]
+        assert looks(9) == 2
+        box["funnel"] = False
+        assert looks(5) == 3 and "Funnel" in OUTBOX[-1], "a new outage is told, the same day too"
+        box["fails"] = True
+        assert looks(9) == 3, "no answer from Tailscale says neither open nor shut"
+        assert all(isinstance(args, list) for args in ran)
+    finally:
+        tunnel.find = keep
+        os.environ.pop("WEB_HOST", None) if old_host is None else os.environ.update(WEB_HOST=old_host)
+        linkwatch._down = 0
+        _fresh_failsafe()

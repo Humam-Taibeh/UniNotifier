@@ -238,6 +238,12 @@ def _announce(what: str, text: str, wait: bool) -> bool:
     return True
 
 
+def is_open(kind: str) -> bool:
+    """Whether `kind` was reported and is not over yet."""
+    with _state():
+        return kind in _inflight or bool((_load().get(kind) or {}).get("active"))
+
+
 def resolve(kind: str, text: str, wait: bool = True) -> bool:
     """The follow-up to report(): if `kind` was reported and still counts as open,
     say it is over (once)."""

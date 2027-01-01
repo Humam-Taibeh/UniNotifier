@@ -4,6 +4,11 @@ What is new, in plain words, for the people who use UniNotifier. The bot shows t
 does not have yet when it tells its owner that a new version is ready (newest first; one entry is
 `## YYYY-MM-DD — Title`, then the text). The full list of changes is in [CHANGELOG.md](CHANGELOG.md).
 
+## 2027-01-01 — Told when the app cannot be opened
+
+- If Tailscale on your PC stops, or its link to the app is switched off, your phone is told within a few minutes, with
+  what to do, and again when the app can be opened.
+
 ## 2026-12-31 — Errors in Arabic
 
 - When the app cannot do something and it is shown in Arabic, it now says why in Arabic.

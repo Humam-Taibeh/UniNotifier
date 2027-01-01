@@ -6,6 +6,11 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+- **You are told when your phone cannot open the app.** When Tailscale stops connecting or its link to the app is
+  switched off, a phone notification says so and what to do, and another when it is back. Before, the app just did not
+  open.
+
 ## [1.3.0] - 2026-12-31
 
 ### Changed
