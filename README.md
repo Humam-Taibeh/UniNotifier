@@ -471,7 +471,7 @@ project folder: double-click `install.bat` there again, so the tasks and the des
 ```powershell
 # update to the latest release (its tag is on GitHub's Releases page)
 git fetch --tags
-git merge --ff-only v1.3.0
+git merge --ff-only v1.4.0
 .venv\Scripts\pip install -r requirements.txt
 .venv\Scripts\python -m playwright install chromium               # a new Playwright needs its own Chromium
 powershell -ExecutionPolicy Bypass -File scripts\setup_tasks.ps1     # restarts the bot on the new code
