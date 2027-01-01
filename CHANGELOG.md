@@ -11,6 +11,10 @@ All notable changes to this project are documented here. The format follows
   switched off, a phone notification says so and what to do, and another when it is back. Before, the app just did not
   open.
 
+### Fixed
+- **An exam set far ahead was missing from Today.** Coming up shows eight rows and cut the rest without saying so, so
+  the last exam of the season could be left out. Exams are now always on it, and it says how many more there are.
+
 ## [1.3.0] - 2026-12-31
 
 ### Changed

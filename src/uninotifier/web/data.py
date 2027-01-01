@@ -25,7 +25,6 @@ STATE_FILE = paths.DATA / "saved_items.json"      # what the scheduled check las
 TRANSCRIPT_FILE = paths.DATA / "portal_cache" / "transcript.json"   # the last transcript read (portal_flow keeps it)
 DAY_KEYS = ("mon", "tue", "wed", "thu", "fri", "sat", "sun")      # datetime.weekday() order
 TASKS_SHOWN = 8
-REMINDERS_SHOWN = 8
 
 
 def _saved_state() -> dict:
@@ -678,8 +677,9 @@ def today(now: datetime | None = None) -> dict:
             "reminders": len(waiting),
             "reminders_today": [{"id": r["id"], "note": r.get("note", ""), "due": r.get("due")} for r in waiting
                                 if r.get("due") and r["due"] < end_of_day],
-            "reminders_later": [{"id": r["id"], "note": r.get("note", ""), "due": r.get("due")} for r in waiting
-                                if not r.get("due") or r["due"] >= end_of_day][:REMINDERS_SHOWN],
+            "reminders_later": [{"id": r["id"], "note": r.get("note", ""), "due": r.get("due"),      # all of them:
+                                 "exam": bool(reminders.EXAM_RE.search(r.get("note", "")))} for r in waiting  # the card
+                                if not r.get("due") or r["due"] >= end_of_day],                       # cuts, not exams
             "code": portal_code()["waiting"],
             "signin": microsoft_signin()["waiting"],
             "signin_missed": signin_missed(),
