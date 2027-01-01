@@ -189,6 +189,8 @@ function topActions() {
   return [];                       // a new reminder is made from Reminders (or from an update), not from the top of Today
 }
 
+const COMING_SHOWN = 8;                // the rows Coming up has room for; an exam is one of them however far ahead
+
 function reminderLine(r) {
   const [title, ...rest] = String(r.note || "").split("\n");
   return row({ href: "#reminders" }, h("span", { class: "tile" }, icon("clock", 18)),
@@ -225,8 +227,12 @@ function viewToday(d) {
     const endOfDay = new Date(d.now * 1000); endOfDay.setHours(24, 0, 0, 0);
     return !task.due || task.due >= endOfDay.getTime() / 1000 || task.late;
   });
-  const coming = [...later.map((task) => ({ at: task.due || Infinity, task })), ...(d.reminders_later || []).map((r) => ({ at: r.due || Infinity, r }))]
-    .sort((x, y) => x.at - y.at).slice(0, 8);
+  const all = [...later.map((task) => ({ at: task.due || Infinity, task })), ...(d.reminders_later || []).map((r) => ({ at: r.due || Infinity, r }))]
+    .sort((x, y) => x.at - y.at);
+  const exam = (x) => x.r && x.r.exam;
+  let room = COMING_SHOWN - all.filter(exam).length;
+  const coming = all.filter((x) => exam(x) || room-- > 0);
+  const more = all.length - coming.length + Math.max(0, (d.task_count || 0) - (d.tasks || []).length);
   const main = h("div", { class: "col" },
     d.signin_missed ? enter(h("div", { class: "banner reg-banner signin-banner" },
       h("span", { class: "grow" }, h("strong", { text: t("signinMissedTitle") }), h("span", { class: "muted small", text: t("signinMissedSub") })),
@@ -246,7 +252,8 @@ function viewToday(d) {
   const side = h("div", { class: "col" },
     enter(attendCard(d.attend, d.now), i++),
     enter(h("section", { class: "stack" }, sectionTitle(t("comingUp"), link("#reminders", t("allTasks"))),
-      card({ class: "card list" }, coming.length ? coming.map((x) => x.task ? taskRow(x.task, d.now) : reminderLine(x.r)) : h("p", { class: "empty", text: t("noTasks") }))), i++));
+      card({ class: "card list" }, coming.length ? coming.map((x) => x.task ? taskRow(x.task, d.now) : reminderLine(x.r)) : h("p", { class: "empty", text: t("noTasks") }),
+        more ? row({ href: "#reminders", class: "more-coming" }, h("span", { class: "grow muted small", text: t("moreComing", { n: more }) }), icon("chevron", 16)) : null)), i++));
   return h("div", { class: "page" }, head, h("div", { class: "cols" }, main, side));
 }
 

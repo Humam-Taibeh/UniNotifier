@@ -804,6 +804,14 @@ def test_reminders_from_the_app_use_the_bots_own_store():
             today = data.today(moment)
             assert [r["note"] for r in today["reminders_today"]] == ["Same day"]
             assert [r["note"] for r in today["reminders_later"]] == ["Later one"]
+            # the card has room for a few only, so it is told which are exams: those it never leaves out, and the
+            # server sends it every reminder to cut from (an exam set far ahead used to be missing, unsaid)
+            for n in range(9):
+                reminders.add(f"Errand {n}", moment.timestamp() + (4 + n) * 86400)
+            reminders.add("Exam: Invented Course - 0900101", moment.timestamp() + 30 * 86400)
+            later = data.today(moment)["reminders_later"]
+            assert len(later) == 11 and later[-1]["note"].startswith("Exam:")
+            assert [r["exam"] for r in later] == [False] * 10 + [True]
         finally:
             srv.close()
             reminders.STATE_FILE = keep_file

@@ -937,6 +937,29 @@ def _walk_quizzes(page, where: str, problems: list, shots: Path | None, name: st
     page.wait_for_timeout(300)
 
 
+def _walk_coming_up(page, where: str, problems: list, shots: Path | None, name: str) -> None:
+    """Today's Coming up has room for a few only. An exam is on it however far ahead, and the card says how many
+    more there are."""
+    from uninotifier import reminders
+    soon = time.time()
+    made = [reminders.add(f"Invented errand {n}", soon + (3 + n) * 86400) for n in range(9)]
+    made.append(reminders.add("Exam: Invented Course", soon + 60 * 86400))
+    try:
+        page.evaluate("location.hash = '#today'")
+        page.reload()
+        page.wait_for_timeout(1200)
+        shown = page.locator("#main").inner_text()
+        if "Exam: Invented Course" not in shown:
+            problems.append(f"{where}: Today's Coming up leaves out an exam set far ahead")
+        if "Invented errand 8" in shown or not page.locator("#main .more-coming").count():
+            problems.append(f"{where}: Today's Coming up does not stop at a few and say there are more")
+        if shots:
+            page.screenshot(path=str(shots / f"{name}-today-coming-up.png"), full_page=True)
+    finally:
+        for item in made:
+            reminders.remove(item["id"])
+
+
 def _walk_edit_reminder(page, where: str, problems: list, shots: Path | None, name: str) -> None:
     """A reminder is changed in place: opens the sheet with its words and time, saving keeps one reminder."""
     page.evaluate("""fetch('/api/reminders', {method: 'POST', credentials: 'same-origin',
@@ -2000,6 +2023,7 @@ def main(argv: list[str] | None = None) -> int:
                     _walk_glass_bar(page, where, problems, shots, f"{width}-{lang}-{theme}")
                 _walk_devices(page, where, problems, shots, f"{width}-{lang}-{theme}", width < 960)
                 _walk_edit_reminder(page, where, problems, shots, f"{width}-{lang}-{theme}")
+                _walk_coming_up(page, where, problems, shots, f"{width}-{lang}-{theme}")
                 _walk_lists(page, where, problems)
                 _walk_quizzes(page, where, problems, shots, f"{width}-{lang}-{theme}")
                 _walk_picture(page, where, problems, shots, f"{width}-{lang}-{theme}")
