@@ -18,6 +18,7 @@ from uninotifier import fileio
 from uninotifier import healthcheck
 from uninotifier import heartbeat
 from uninotifier import lectures
+from uninotifier import linkwatch
 from uninotifier import notifier
 from uninotifier import probe
 from uninotifier import cambridge          # temporary (this semester): remove with its thread below
@@ -88,7 +89,7 @@ PING_EVERY = 300         # seconds between pings of the bot's healthchecks.io ch
 
 
 def pulse_loop() -> None:
-    """Pings the bot's healthchecks.io check, but only while BOTH loops (alive, clock) have turned recently — so a
+    """Watches the phone's way in (linkwatch.py). Pings the bot's healthchecks.io check, but only while BOTH loops (alive, clock) have turned recently — so a
     hung bot stops pinging and you are alerted by healthchecks.io itself, even when the whole PC is off and nothing
     local can speak."""
     last_ping = 0.0
@@ -99,6 +100,12 @@ def pulse_loop() -> None:
                 last_ping = time.time()
         except Exception:
             log.exception("Pulse thread failed")
+        try:
+            linkwatch.look()
+        except Exception as e:
+            log.exception("Watching the app's link failed")
+            failsafe.bug("bot:link", "Watching the app's link is failing", e,
+                         "You are not told if your phone cannot open the app until it is fixed.")
         time.sleep(PULSE_TICK)
 
 

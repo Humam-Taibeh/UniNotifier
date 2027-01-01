@@ -6,6 +6,7 @@ each step for the student instead of sending them to a manual:
   find()         tailscale.exe, wherever Windows put it (None: not installed)
   install()      installs it with winget, Windows' own installer (Windows asks the student to allow it)
   state()        signed in or not, as whom, this PC's https name, and the day Tailscale will sign it out
+  shut()         why the app cannot be opened from outside just now, if it cannot (linkwatch)
   shared_account() a university sign-in: Tailscale puts everyone with that domain in one network
   sign_out()     `tailscale logout`, to sign in with another account
   sign_in()      `tailscale up`: a browser page opens to sign in (any Google, Microsoft or GitHub account)
@@ -27,6 +28,7 @@ INSTALL_WAIT = 900
 WINGET = ["winget", "install", "--id", "Tailscale.Tailscale", "-e",
           "--accept-package-agreements", "--accept-source-agreements"]
 UNIVERSITY = ("zuj.edu.jo", "std-zuj.edu.jo")       # staff, students
+NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)       # the bot asks every minute: no window flashes
 _NAME = re.compile(r"(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+ts\.net")
 
 
@@ -56,7 +58,7 @@ def state(exe: str, run=subprocess.run) -> dict:
     """{"on": signed in and running, "name": this PC's https name or ""}; {} when it cannot be read."""
     try:
         done = run([exe, "status", "--json"], capture_output=True, text=True, encoding="utf-8", errors="replace",
-                   timeout=30)                       # UTF-8 whatever the PC's language (names in Arabic)
+                   timeout=30, creationflags=NO_WINDOW)      # UTF-8 whatever the PC's language (names in Arabic)
         data = json.loads(done.stdout or "{}")
     except (OSError, subprocess.SubprocessError, ValueError):
         return {}
@@ -72,6 +74,26 @@ def state(exe: str, run=subprocess.run) -> dict:
     if re.match(r"\d{4}-\d{2}-\d{2}", str(me.get("KeyExpiry") or "")):    # the day Tailscale signs this PC out
         found["expires"] = str(me["KeyExpiry"])[:10]
     return found
+
+
+def shut(exe: str, host: str, run=subprocess.run) -> str | None:
+    """Why https://host cannot be opened from outside, as Tailscale says: "off" (not connected), "closed" (connected,
+    the Funnel for this name off), "" when it can; None when Tailscale does not say."""
+    now = state(exe, run)
+    if not now:
+        return None
+    if not now["on"]:
+        return "off"
+    try:
+        done = run([exe, "funnel", "status", "--json"], capture_output=True, text=True, encoding="utf-8",
+                   errors="replace", timeout=30, creationflags=NO_WINDOW)
+        if done.returncode != 0:
+            return None
+        data = json.loads(done.stdout or "{}")
+        allowed = {str(name).lower(): on for name, on in (data.get("AllowFunnel") or {}).items()}
+    except (OSError, subprocess.SubprocessError, ValueError, AttributeError):
+        return None
+    return "" if allowed.get(f"{host.lower()}:443") else "closed"
 
 
 def sign_in(exe: str, run=subprocess.run) -> bool:

@@ -1330,6 +1330,12 @@ transcript sync and the app), `attendance.json` under `attendance.lock`.
   Host check and the Secure cookie work as they should. Nothing is opened on the router. The tunnel opens a dozen
   connections at once for the app's files, so the server queues 128 waiting connections (`Server.request_queue_size`;
   the base class's 5 made Windows refuse the last scripts, shown as 502 and a page stuck on its spinner).
+- **The link is watched** (`linkwatch.py`). When Tailscale stops connecting or the Funnel is switched off, the app
+  just does not open, so once a minute the bot asks Tailscale on this PC (`status` and `funnel status`, nothing sent
+  to any university site). Shut for five looks in a row, you are told by a phone notification, which does not use the
+  link, once for each time it happens; and once more when it opens again. Only a `*.ts.net` `WEB_HOST` is watched,
+  and an answer Tailscale does not give says neither. It cannot speak while the PC is off or without internet
+  (`HEALTHCHECK_BOT_URL` covers that).
 - **Only your devices.** `python -m uninotifier.web pair` prints a one-time link (10 minutes, once): this PC's
   own address until the tunnel gives the app its https name (`WEB_HOST`), then that one, drawn above it as a QR
   code for the phone's camera (`segno`). The installer and the UniNotifier menu run it through `tools.finish`. The link opens a page
@@ -1557,6 +1563,7 @@ UniNotifier/
 │   ├── watchdog.py, maintenance.py, healthcheck.py, gitsync.py          keeping itself honest; state backup
 │   ├── failsafe.py, heartbeat.py, selfheal.py, fileio.py   fail-loud alerts, the bot's pulse, its self-restart, crash-safe writes
 │   ├── exams.py, exams_watch.py                           Midterm Watch: the exams site, a mark the moment it appears
+│   ├── linkwatch.py                                       the phone's way in, watched: told when it is shut
 │   ├── attendance.py                                      your absences per course (asked after the day's last lecture)
 │   ├── balance_watch.py, registration_watch.py            the tuition balance and the registration period, watched
 │   ├── coursenames.py                                     a course known by its Moodle id when Moodle renames it
