@@ -586,6 +586,41 @@ def test_today_stops_the_lectures_for_the_finals_and_waits_for_every_final_befor
     assert 'd.lectures_off === "exams"' in js and 't("examsTitle")' in js
 
 
+def test_the_app_takes_your_word_that_the_lectures_are_over():
+    """Today asks, POST /api/lectures answers (paired devices only), Today and Week then show the reminders as off and
+    offer them back."""
+    from datetime import datetime
+    from uninotifier import lectures_end
+    from uninotifier.web import data
+
+    keep_file = lectures_end.STATE_FILE
+    with tempfile.TemporaryDirectory() as tmp:
+        auth, keep = _isolated_auth(tmp)
+        lectures_end.STATE_FILE = Path(tmp) / "lectures_end.json"
+        srv = _Server()
+        try:
+            jar = {"Cookie": srv.pair(auth.new_pairing())[1]["set-cookie"].split(";")[0]}
+            post = {**jar, **srv.origin, "Content-Type": "application/json"}
+            ask = lambda what: srv.ask("POST", "/api/lectures", headers=post, body=json.dumps({"do": what}).encode())
+            assert srv.ask("POST", "/api/lectures", headers=srv.origin, body=b'{"do": "stop"}')[0] == 401
+            now = datetime(2026, 12, 29, 10, 0)
+            assert data.today(now)["lectures_ask"] and data.week(now)["can_end"]
+            status, _, body = ask("stop")
+            assert status == 200 and json.loads(body)["lectures_off"] == "yours" and json.loads(body)["today"] == []
+            assert data.week()["reminders_ended"] and not data.week()["can_end"]
+            status, _, body = ask("resume")
+            assert status == 200 and json.loads(body)["lectures_off"] is None and not data.week()["reminders_ended"]
+            assert ask("later")[0] == 200 and not data.today()["lectures_ask"]
+            assert ask("anything")[0] == 400
+        finally:
+            srv.close()
+            lectures_end.STATE_FILE = keep_file
+            auth.STATE_FILE = keep
+            auth._cache.update(mtime=None, state=None)
+    js = app_js()
+    assert "d.lectures_ask" in js and 'post("/api/lectures"' in js and "w.reminders_ended" in js
+
+
 def test_an_exam_reminders_heading_says_what_is_left_in_arabic():
     """The heading of an exam notice carries the time left, which differs when it goes out late. The app's own
     functions run here, in node."""

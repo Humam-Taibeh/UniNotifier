@@ -102,6 +102,22 @@ def reminder(request: dict, now: float | None = None) -> tuple[bool, str]:
     return (True, "") if found else (False, "That reminder is not there any more.")
 
 
+def lectures(request: dict) -> tuple[bool, str]:
+    """"I have finished my lectures" and back (lectures_end): {"do": "stop" | "resume" | "later"}."""
+    from datetime import datetime
+    from uninotifier import lectures_end, schedule
+    do, now = request.get("do"), datetime.now()
+    if do == "stop":
+        lectures_end.stop(now, schedule.load_schedule())
+    elif do == "resume":
+        lectures_end.resume(now)
+    elif do == "later":
+        lectures_end.later(now)
+    else:
+        return False, UNKNOWN
+    return True, ""
+
+
 def absence(request: dict) -> tuple[bool, str]:
     """One absence more or fewer in a counted course (attendance.adjust): an earlier
     absence the bot did not count, or one counted by mistake. {"course": name, "delta": 1 | -1}."""

@@ -75,7 +75,7 @@ SCREENS = {"/api/today": "today", "/api/inbox": "inbox", "/api/degree": "degree"
 ACTIONS = ("/api/settings", "/api/check", "/api/reminders", "/api/absences", "/api/finals-check",
            "/api/attend-day", "/api/marks", "/api/gpa-plan", "/api/guest", "/api/portal-code", "/api/signin", "/api/done", "/api/update",
            "/api/push/subscribe", "/api/push/unsubscribe", "/api/push/test",
-           "/api/register", "/api/record")   # POST: web/actions.py
+           "/api/register", "/api/record", "/api/lectures")   # POST: web/actions.py
 FILES = {"/api/registration.png": ("registration", "image/png"),     # the registration page as the last look saw it
          "/api/photo": ("photo", ""),                               # your photo (its type read from its bytes)
          "/api/timetable.png": ("png", "image/png"),                # the weekly timetable (data.timetable_file)
@@ -461,6 +461,11 @@ class Handler(BaseHTTPRequestHandler):
             if path == "/api/finals-check":
                 started, problem = actions.finals_check()
                 return self._json(200, {"started": True}) if started else self._json(409, {"error": problem})
+            if path == "/api/lectures":                 # "I have finished my lectures", and back
+                done, problem = actions.lectures(request)
+                if not done:
+                    return self._json(400, {"error": problem})
+                return self._after_change("today", "The choice itself was saved.")
             if path == "/api/absences":
                 done, problem = actions.absence(request)
                 if not done:

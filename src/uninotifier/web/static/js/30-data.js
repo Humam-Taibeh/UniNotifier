@@ -373,6 +373,26 @@ async function changeAbsence(course, delta) {
   }
 }
 
+async function chooseLectures(what) {
+  /* "I have finished my lectures" and back: Today and Week show what the PC kept. */
+  if (app.busy.lectures) return;
+  app.busy.lectures = true;
+  render();
+  try {
+    const answer = await post("/api/lectures", { do: what });
+    if (answer.ok) {
+      if (what !== "later") notify(t(what === "stop" ? "lectStopped" : "lectResumed"));
+    } else if (answer.status !== 401) notify(answer.body.error || t("actionFailed"));
+  } catch (e) {
+    notify(t("offline"));
+  } finally {
+    app.changedAt.week = Date.now() - 1;
+    await Promise.all([loadTab("week"), refresh()]);
+    app.busy.lectures = false;
+    render();
+  }
+}
+
 async function recordDay(day, absent) {
   if (app.busy.attend) return;
   app.busy.attend = true;

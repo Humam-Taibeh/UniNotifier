@@ -296,7 +296,7 @@ const TITLES_AR = {
   "Checked In — Attendance Recorded": "انسجل حضورك", "Class Ended — Cambridge One": "خلصت الحصة — Cambridge One",
   "Overdue — still accepted": "متأخر — لسا بيقبل", "Midterm Watch": "مراقبة الميد", "Registration": "التسجيل",
   "Microsoft Sign-in Approval": "موافقة دخول Microsoft", "Portal Verification": "كود تحقق البوابة",
-  "Finals Watch needs a verification code": "مراقبة الفاينل بدها كود تحقق", "The bot is back": "البوت رجع",
+  "Finished your lectures?": "خلّصت دوامك؟", "Finals Watch needs a verification code": "مراقبة الفاينل بدها كود تحقق", "The bot is back": "البوت رجع",
   "The bot isn't responding": "البوت مش عم يرد", "Back to normal": "رجع كل اشي طبيعي",
   "Courses Taken": "المواد اللي أخذتها", "Updates": "تحديثات",
 };

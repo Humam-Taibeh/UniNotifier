@@ -217,6 +217,10 @@ async function retrySignin() {
   }
 }
 
+function lectureButton(what, label, kind = "text-btn") {
+  return h("button", { type: "button", class: kind, disabled: !!app.busy.lectures, onClick: () => chooseLectures(what), text: t(label) });
+}
+
 function viewToday(d) {
   let i = 0;
   const unread = unreadCount();
@@ -241,6 +245,12 @@ function viewToday(d) {
     d.registration_open ? enter(h("a", { href: "#register", class: "banner reg-banner" },
       h("span", { class: "grow" }, h("strong", { text: t("regBannerTitle") }), h("span", { class: "muted small", text: t("regBannerSub") })),
       icon("chevron", 16)), i++) : null,
+    d.lectures_ask ? enter(card({ class: "card attend lectures-ask", "aria-label": t("lectAskTitle") }, [
+      h("h2", { text: t("lectAskTitle") }), h("p", { class: "muted", text: t("lectAskSub") }),
+      h("div", { class: "btn-row" }, lectureButton("stop", "lectAskYes", "btn primary"), lectureButton("later", "lectAskNo", "btn"))]), i++) : null,
+    d.lectures_off === "yours" ? enter(h("div", { class: "banner ask-banner lectures-stopped" },
+      h("span", { class: "grow" }, h("strong", { text: t("lectOffTitle") }), h("span", { class: "muted small", text: t("lectOffSub") })),
+      h("span", { class: "ask-actions" }, lectureButton("resume", "lectOn"))), i++) : null,
     d.lectures_off === "exams" ? enter(h("a", { href: "#grades", class: "banner term-done" },
       h("span", { class: "grow" }, h("strong", { text: t("examsTitle") }), h("span", { class: "muted small", text: t("examsSub") })),
       icon("chevron", 16)), i++) : null,
@@ -284,5 +294,7 @@ function viewWeek(w) {
       h("span", { class: "muted", text: [modeText(lec.mode, lec.place), lec.section ? t("section", { s: lec.section }) : ""].filter(Boolean).join(" · ") }))), n + 2));
   return h("div", { class: "page" }, head, picker,
     h("h2", { class: "day-title", text: dayName(app.weekDay) }),
-    lectures.length ? h("div", { class: "slots" }, lectures) : emptyCard(t("noClassesDay")));
+    lectures.length ? h("div", { class: "slots" }, lectures) : emptyCard(t("noClassesDay")),
+    w.reminders_ended ? h("div", { class: "lectures-end" }, lectureButton("resume", "lectOn"), h("span", { class: "muted small", text: t("lectOffTitle") }))
+      : w.can_end ? h("div", { class: "lectures-end" }, lectureButton("stop", "lectStop")) : null);
 }

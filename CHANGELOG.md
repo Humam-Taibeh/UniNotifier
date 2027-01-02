@@ -6,6 +6,12 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+- **Finished your lectures?** In a term's last weeks Today asks, with one notification, and "yes" stops the lecture
+  reminders. The Week screen has the button too, both ways.
+  The attendance question stops with them. They come back by themselves with a different
+  timetable, or when the next term starts.
+
 ### Changed
 - **Finals Watch is always on.** The app no longer had a switch for it, so without a finals window typed into the
   timetable no final grade was ever told. With the portal login set, grades are now read every 15 minutes all year,
@@ -13,6 +19,9 @@ All notable changes to this project are documented here. The format follows
   that cannot be read is mentioned only after a whole day.
 
 ### Fixed
+- **The attendance question came for lectures that were not held.** It is quiet in the finals season with the alerts.
+- **A break could undo what was known of the term.** A timetable is told apart by its lectures, not by the semester or
+  course names Moodle shows at the moment.
 - **Lecture alerts kept coming after the lectures were over.** In the finals season, and after it while the timetable
   is still that term's, Today showed no lectures but the phone was still told one was starting. No alert is sent now
   for the timetable the finals season began with; a new term's timetable still rings.
