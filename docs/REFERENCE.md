@@ -871,8 +871,9 @@ While **finals mode** is on, the bot signs in every 15 minutes (`finals.py`) and
   your **new cumulative GPA**, which becomes the base of *What do I need?* by itself.
 
 It is on inside the finals window of `schedule.json` (`"finals": {"from": "2027-01-04", "to": "2027-01-31",
-"interval_minutes": 30}`), or when switched on (`finals.set_enabled`, the `FINALS_WATCH` switch of `POST /api/settings`;
-the app shows no switch: everything is watched by itself). The Grades screen shows what it read (`GET /api/finals`).
+"interval_minutes": 30}`), or when switched on (`finals.set_enabled`, the `FINALS_WATCH` switch of `POST /api/settings`).
+**The app shows no switch and nothing else turns it on**: without that window in your own `schedule.json`, final
+marks are not watched. The Grades screen shows what it read (`GET /api/finals`).
 The first check of a term only reports how many grades are already out. An unattended check never waits for a
 verification code; it says so once every few hours (`finals_flow.auto_ask_code`): **Read from the portal** in the
 app asks for the code, and the sign-in it makes is kept for the next checks.
@@ -880,7 +881,7 @@ app asks for the code, and the sign-in it makes is kept for the next checks.
 Each reading is compared with the last one kept in `finals.json` (`seen`: course code →
 mark), so a new or changed grade is announced exactly once. When every course of the term
 has its grade, Finals Watch **pauses itself** (`Finals Watch Paused`) and stops signing in
-to the portal; switching it on again in Grades resumes it — a late correction
+to the portal; the `FINALS_WATCH` switch resumes it — a late correction
 isn't noticed while paused. A `schedule.json` window with a new `from` date arms it again.
 
 The new CGPA is computed from your **full course record** (`gradebook.py`), not the
@@ -1093,10 +1094,12 @@ a first visit is drawn whole. `web_smoke` checks all of this with motion on. Eac
   ones you missed) — one save for the whole day, `attendance.record_day`.
   Coming up lists the tasks and reminders still ahead, eight rows, and says how many more there are; a reminder that
   reads as an exam is never one of those left out, however far ahead, and at least three other things stay beside them. A Today / Week switch sits on top (a new reminder is made from Reminders or
-  an update); refreshing is only in Settings. After the term (`data.lectures_off`): in the finals season (Finals
+  an update); refreshing is only in Settings. After the term (`finals.lectures_off`): in the finals season (Finals
   Watch on, or some marks out but not all) Today shows no lectures and no Did you attend?, with a Finals season
   banner; once every mark is out it stays so while the timetable is the one in force when the season began
-  (`term_end.json`), so a next term's timetable published during the exams shows only after the last final.
+  (`term_end.json`), so a next term's timetable published during the exams shows only after the last final. The
+  lecture alerts are stricter (`finals.alerts_off`): quiet only for the very timetable the season was seen to start
+  with, so a new term's timetable, or a season first noticed after it ended, still rings.
 - **Week**: the timetable one day at a time (a day picker, today marked), each lecture with its room or online.
   Timetable picture opens the timetable's files (`/api/timetable.png` and `.pdf`,
   `data.timetable_file`: yours in `assets/` when you keep one, else the drawn one, never one of each): the picture
@@ -1488,6 +1491,10 @@ seconds to over a minute. What is new or still to do is read on every check, and
 | The status of a task already handed in (`DONE_RECHECK_SECONDS`; every check within `DONE_WATCH_SECONDS` of its due time) | every 5 minutes |
 | Whether a saved file was uploaded again (`FILE_PROBE_SECONDS`) | every 15 minutes |
 
+A saved file is asked at the first check after its moment in each 15 minutes, so the interval holds however far
+apart the checks are. A course whose tree cannot be read is read in the browser; that read is much poorer, so
+everything already known stays as the last good read left it, and a Page whose own text did not load keeps its wording.
+
 A new file is found by the course pages, so at once. The one-minute look for messages waits while a check runs
 and is made as soon as it ends. The two **healthchecks.io pings** are sent by a background
 worker beside the work, in order, and the process ends only after the last one is out.
@@ -1498,7 +1505,8 @@ Optional, and never in the code repository: `data/` is git-ignored. `python -m u
 <url of an empty PRIVATE repository>` makes `data/` a git repository of its own, whose `.gitignore` admits
 only `saved_items.json`, `gpa.json` and `reminders.json` — sessions, cookies, caches and logs never leave the
 PC. After each run a change is committed (`sync: update tracker state`) and pushed; when the only change is the
-time a mark was last looked for or a task's page was last read, there is nothing to commit. After a commit git
+time a mark was last looked for, a task's page was last read or the saved files were last looked over, there is
+nothing to commit. After a commit git
 packs the repository when it is due
 (`git gc --auto`, asked for by name and in the foreground: the lock an interrupted run leaves behind switches git's own
 tidy-up off for good). With no network (or no
@@ -1783,7 +1791,8 @@ update (the update's whole wording, up to `NOTE_LIMIT`, 2000 characters), for:
 
 At the exact minute the bot keeps `Reminder` for the app and tells the phone. A note that speaks of an exam, a midterm or a quiz (`reminders.is_exam`) is told three times: 24 hours
 before, an hour before and when it starts — each notice once, a notice whose time had already passed when it was
-set never, and after a time the bot was off only the latest one that is due. In the app a reminder is changed (its
+set never, and after a time the bot was off only the latest one that is due. A notice more than 10 minutes late
+says how long is really left (or that the time has passed), not its usual "24 hours to go". In the app a reminder is changed (its
 words or its time: a new time is a new delivery, the same time keeps its notices), snoozed an hour past its own time
 or from now, whichever is later, or deleted. The scheduled monitor sends due reminders too when the bot is down; a
 claim file (`data/reminders_sent/`) makes sure each goes out once. State: `reminders.json`, git-ignored; a
