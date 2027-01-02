@@ -196,7 +196,7 @@ def test_a_manual_check_looks_at_everything_the_bot_watches():
     from uninotifier.bot import balance_flow, checks, exams_flow, finals_flow, portal_flow, registration_watch_flow
 
     keep = (cambridge.configured, cambridge.tick, portal.credentials, exams_watch.enabled, exams_flow.check_once,
-            checks._read_timetable, finals.active, finals_flow.run_finals_check, balance_flow.check_once,
+            checks._read_timetable, finals.watching, finals_flow.run_finals_check, balance_flow.check_once,
             registration_watch_flow.watch_once, checks.failsafe.bug)
     calls, bugs = [], []
 
@@ -211,7 +211,7 @@ def test_a_manual_check_looks_at_everything_the_bot_watches():
         exams_watch.enabled = lambda state=None: True
         exams_flow.check_once = lambda manual=False: calls.append("exams") or 0
         checks._read_timetable = lambda: calls.append("timetable")
-        finals.active = lambda *a, **k: True
+        finals.watching = lambda *a, **k: True
         finals_flow.run_finals_check = finals_check
         balance_flow.check_once = lambda: calls.append(("balance", portal_flow._portal_lock.locked()))
         registration_watch_flow.watch_once = lambda: 1 / 0
@@ -223,13 +223,13 @@ def test_a_manual_check_looks_at_everything_the_bot_watches():
         assert not portal_flow._portal_lock.locked(), "the portal lock is always given back"
 
         calls.clear()
-        finals.active = lambda *a, **k: False            # finals mode off: the lock is given back, nothing read
+        finals.watching = lambda *a, **k: False          # switched off: the lock is given back, nothing read
         portal.credentials = lambda: None                # no portal sign-in saved: only Cambridge is looked at
         checks._read_the_rest()
         assert calls == ["cambridge"] and not portal_flow._portal_lock.locked(), calls
     finally:
         (cambridge.configured, cambridge.tick, portal.credentials, exams_watch.enabled, exams_flow.check_once,
-         checks._read_timetable, finals.active, finals_flow.run_finals_check, balance_flow.check_once,
+         checks._read_timetable, finals.watching, finals_flow.run_finals_check, balance_flow.check_once,
          registration_watch_flow.watch_once, checks.failsafe.bug) = keep
 
 

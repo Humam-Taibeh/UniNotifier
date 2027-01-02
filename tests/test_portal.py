@@ -67,17 +67,19 @@ def test_finals_watch():
     sch = {"finals": {"from": "2027-01-04", "to": "2027-01-31", "interval_minutes": 20}}
     assert finals.in_window(date(2027, 1, 4), sch) and finals.in_window(date(2027, 1, 31), sch)
     assert not finals.in_window(date(2027, 1, 3), sch) and not finals.in_window(date(2027, 2, 1), sch)
-    assert not finals.in_window(date(2027, 1, 10), {}), "no window configured: only the switch turns it on"
+    assert not finals.in_window(date(2027, 1, 10), {}), "no window configured: no season by the calendar"
     assert finals.interval_seconds(sch) == 1200 and finals.interval_seconds({}) == 900
 
     with tempfile.TemporaryDirectory() as tmp:
         finals.STATE_FILE = Path(tmp) / "finals.json"
         state = finals.load()
-        assert state["enabled"] is False
         noon = datetime(2026, 10, 12, 12, 0)
-        assert not finals.active(noon, state, {}) and not finals.due(noon, state, {})
-        state["enabled"] = True
-        assert finals.active(noon, state, {}) and finals.due(noon, state, {})
+        assert finals.watching(state) and finals.due(noon, state, {}), "on with nothing configured"
+        assert not finals.active(noon, state, {}), "watching is not the finals season: Today keeps its lectures"
+        assert not finals.due(noon, {**state, "off": True}, {}), "switched off"
+        finals.STATE_FILE.write_text('{"enabled": false, "paused_for": null, "term": "First"}', encoding="utf-8")
+        assert finals.watching(finals.load()), "a file of the versions that waited for a switch: watched now"
+        finals.STATE_FILE.unlink()
         state["last_check"] = noon.timestamp() - 600
         assert not finals.due(noon, state, {}), "checked 10 min ago: not due"
         state["last_check"] = noon.timestamp() - 1801
@@ -173,6 +175,47 @@ def test_finals_watch():
         assert (kept["published"], kept["total"]) == (1, 3), "what the app's Finals Watch shows"
 
 
+def test_the_all_year_watch_takes_an_odd_reading_calmly():
+    """Read all year, the watch meets what a reading made only in the finals never did: one mark out early, a
+    postponed term, a mark gone for a moment, a code wanted in the middle of a term."""
+    from uninotifier import finals, portal
+
+    def transcript(marks, courses=None):
+        sems = _record()
+        if courses is not None:
+            sems[0]["courses"] = courses
+        for c in sems[0]["courses"]:
+            c["mark"] = marks.get(c["code"], c["mark"])
+        return portal.Result("transcript", True, data={"semesters": sems})
+
+    assert not finals.marks_coming_out({"published": 1, "total": 6, "complete": False}), \
+        "one early mark is not the finals: Today keeps its lectures"
+    assert finals.marks_coming_out({"published": 3, "total": 6, "complete": False})
+    assert not finals.marks_coming_out({"published": 6, "total": 6, "complete": True})
+
+    everything = {"0101221": 70, "0135220": 45, "0101272": 60}
+    state = {"off": False, "term": "", "seen": {}, "baselined": False, "reported": False}
+    finals.evaluate(state, None, transcript(everything))
+    assert state["complete"]
+    assert finals.evaluate(state, None, transcript({})) == [] and state["complete"] and state["published"] == 3, \
+        "a mark missing from one reading is not taken back"
+
+    kept = dict(state)
+    assert finals.evaluate(state, None, transcript({}, courses=[])) == [] and state == kept, \
+        "a postponed term has no courses: nothing to watch, and no failure"
+
+    keep = finals.STATE_FILE
+    with tempfile.TemporaryDirectory() as tmp:
+        finals.STATE_FILE = Path(tmp) / "finals.json"
+        try:
+            start = datetime(2026, 11, 10, 12, 0).timestamp()
+            assert finals.note_code_asked(start, sch={})
+            assert not finals.note_code_asked(start + 23 * 3600, sch={}), "outside the finals: once a day"
+            assert finals.note_code_asked(start + 25 * 3600, sch={})
+        finally:
+            finals.STATE_FILE = keep
+
+
 def test_a_new_files_message_names_where_it_was_filed():
     """Where a new file is filed is part of its message: the course folder and what kind of folder it is; the
     personal folder and anything outside the archive are never named."""
@@ -234,6 +277,8 @@ def test_a_finals_check_tells_each_grade_and_why_it_could_not_read():
             check()
             assert told[0].startswith("*Grade Released*") and kept[0][0] == "grade"
             assert locked[-1] == {"0101221": 70}, "Grade Needed takes the published mark"
+            assert locked[-2] == {"0135220": None, "0101272": None}, \
+                "a course with no mark this term carries none: a retake never keeps the failed one"
             check()
             assert told == [] and kept == [], "nothing new: nothing told"
 
@@ -245,6 +290,7 @@ def test_a_finals_check_tells_each_grade_and_why_it_could_not_read():
             assert told == [], "an automatic one says so only now and then"
             state = finals.load()
             state["failure_notice"] = 0
+            state["failing_since"] -= finals.QUIET_FAILURE_SECONDS
             finals.save(state)
             check(manual=False)
             assert len(told) == 1
@@ -656,7 +702,7 @@ def test_maintenance_and_finals_pause():
             maintenance.SNAPSHOT = keep_snapshot
             logging.disable(logging.INFO)
 
-    # Finals Watch pauses itself when every grade is out
+    # Finals Watch goes on after every grade is out: a correction and the next term are still seen
     with tempfile.TemporaryDirectory() as tmp:
         keep = (finals.STATE_FILE, finals.evaluate)
         finals.STATE_FILE = Path(tmp) / "finals.json"
@@ -668,32 +714,38 @@ def test_maintenance_and_finals_pause():
             return [{"text": "*Grade Released*"}]
         finals.evaluate = evaluate
         try:
-            today = date.today()
+            today, noon = date.today(), datetime.combine(date.today(), datetime.min.time())
             sch = {"finals": {"from": str(today - timedelta(days=1)), "to": str(today + timedelta(days=20))}}
             state = finals.load()
-            assert finals.active(state=state, sch=sch), "inside the window: on by itself"
-            msgs, state = finals.check(lambda sections: {"transcript": None}, state, sch)
-            assert len(msgs) == 1 and finals.active(state=state, sch=sch), "2 of 3: keeps watching"
+            assert finals.active(noon, state, sch), "inside the window: the finals season"
+            msgs, state = finals.check(lambda sections: {"transcript": None}, state)
+            assert len(msgs) == 1 and finals.active(noon, state, sch), "2 of 3: still the season"
             published["n"] = 3
-            msgs, state = finals.check(lambda sections: {"transcript": None}, state, sch)
-            assert [m["text"].splitlines()[0] for m in msgs] == ["*Grade Released*", "*Finals Watch Paused*"]
-            assert not finals.active(state=finals.load(), sch=sch) and not finals.due(state=finals.load(), sch=sch)
-            assert "switch Finals Watch on again in the app" in msgs[-1]["text"]
-            msgs, _ = finals.check(lambda sections: {"transcript": None}, finals.load(), sch)
-            assert len(msgs) == 1, "a manual check while paused doesn't announce the pause again"
-            # switched on again in the app, it resumes; the next complete reading pauses again
-            state = finals.load()
-            state["enabled"] = True
-            assert finals.active(state=state, sch=sch)
-            msgs, state = finals.check(lambda sections: {"transcript": None}, state, sch)
-            assert not state["enabled"] and "Paused" in msgs[-1]["text"]
-            # next season's window arms it again
-            later = {"finals": {"from": str(today), "to": str(today + timedelta(days=20))}}
-            assert finals.active(state=state, sch=later)
-            for m in msgs:
-                assert _legacy_markdown_ok(m["text"])
+            msgs, state = finals.check(lambda sections: {"transcript": None}, state)
+            assert [m["text"] for m in msgs] == ["*Grade Released*"], "nothing says it stopped"
+            assert not finals.active(noon, state, sch), "every mark out: the season is over"
+            later = noon.timestamp() + 10 ** 8
+            assert finals.due(datetime.fromtimestamp(later), finals.load(), sch), "and the portal is still read"
         finally:
             finals.STATE_FILE, finals.evaluate = keep
+
+
+def test_a_failed_finals_reading_outside_the_finals_is_told_only_after_a_day():
+    """The watch runs all year and the portal is often away: outside the finals an automatic failure is not news
+    until nothing has been read for a day. In the window, or with some marks out, it is said at once."""
+    from uninotifier import finals
+
+    now = datetime(2026, 11, 10, 12, 0).timestamp()
+    hour = 3600
+    state = {"off": False, "complete": False, "published": 0, "failure_notice": 0, "failing_since": now}
+    assert not finals.failure_due(state, now, {})
+    assert not finals.failure_due(state, now + 23 * hour, {})
+    assert finals.failure_due(state, now + 24 * hour, {})
+    state["failure_notice"] = now + 24 * hour
+    assert not finals.failure_due(state, now + 47 * hour, {}) and finals.failure_due(state, now + 48 * hour, {}), "daily"
+    state["failure_notice"] = 0
+    assert finals.failure_due(state, now, {"finals": {"from": "2026-11-01", "to": "2026-11-30"}}), "in the window"
+    assert finals.failure_due({**state, "published": 1}, now, {}), "some marks out"
 
 
 def test_guest_lookup():

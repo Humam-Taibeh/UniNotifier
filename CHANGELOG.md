@@ -6,6 +6,12 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Changed
+- **Finals Watch is always on.** The app no longer had a switch for it, so without a finals window typed into the
+  timetable no final grade was ever told. With the portal login set, grades are now read every 15 minutes all year,
+  and it goes on after every mark is out, so a correction and the next term are seen. Outside the finals, a portal
+  that cannot be read is mentioned only after a whole day.
+
 ### Fixed
 - **Lecture alerts kept coming after the lectures were over.** In the finals season, and after it while the timetable
   is still that term's, Today showed no lectures but the phone was still told one was starting. No alert is sent now

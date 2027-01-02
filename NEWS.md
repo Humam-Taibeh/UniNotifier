@@ -6,6 +6,7 @@ does not have yet when it tells its owner that a new version is ready (newest fi
 
 ## 2027-01-02 — Finals season and reliability
 
+- Final grades are now watched all the time: you are told each one as it appears, with nothing to switch on.
 - No more "lecture starting" alerts once Today says the lectures are over.
 - A late exam reminder now says how long is really left.
 - Lecture files your instructor replaces are noticed, and a dropped connection no longer loses track of a course.

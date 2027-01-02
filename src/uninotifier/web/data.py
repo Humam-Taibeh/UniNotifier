@@ -150,11 +150,11 @@ def register_screen() -> dict:
 
 
 def finals_screen() -> dict:
-    """Finals Watch as the bot keeps it: on or off (by hand, or inside the timetable's finals window), and this
+    """Finals Watch as the bot keeps it: on (unless switched off), and this
     term's grades from the last reading — each course with its mark, or none while it is not published."""
     state = finals.load()
     window = finals.window()
-    return {"on": finals.active(state=state), "enabled": bool(state["enabled"]), "complete": bool(state["complete"]),
+    return {"on": finals.watching(state), "complete": bool(state["complete"]),
             "interval_minutes": finals.interval_seconds() // 60, "window": {"from": window.get("from"), "to": window.get("to")},
             "term": state["term"], "published": state["published"], "total": state["total"], "pass_mark": gpa.PASS_MARK,
             "courses": [{"code": c.get("code"), "name_en": finals.display_name(c.get("code"), c.get("name") or ""),
