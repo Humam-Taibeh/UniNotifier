@@ -25,6 +25,7 @@ from pathlib import Path
 from uninotifier import checkin
 from uninotifier import daily
 from uninotifier import failsafe
+from uninotifier import finals
 from uninotifier import lecturelinks
 from uninotifier import media
 from uninotifier import notifier, paths
@@ -107,7 +108,11 @@ def send_due(now: datetime | None = None) -> int:
     """Send every lecture message that is due and not yet sent; returns how
     many went out."""
     sent = 0
-    for key, kind, text, course in schedule.due_messages(schedule.load_schedule(), now or datetime.now()):
+    now = now or datetime.now()
+    sched = schedule.load_schedule()
+    # asked every tick, due or not: it keeps the timetable that was in force when the finals season began
+    over = finals.alerts_off(now, sched)
+    for key, kind, text, course in [] if over else schedule.due_messages(sched, now):
         if not claim(key, pending=True):
             continue
         try:

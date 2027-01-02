@@ -292,6 +292,7 @@ const TITLES_AR = {
   "New on Moodle": "جديد على Moodle", "Changed on Moodle": "تعديل على Moodle",
   "Time Changed": "تغيّر الموعد", "Times Changed": "تغيّرت المواعيد",
   "Reminder": "تذكير", "Reminder — 1 hour to go": "تذكير — باقي ساعة",
+  "Reminder — starting now": "تذكير — بلّش هلأ", "Reminder — its time has passed": "تذكير — موعده مرّ",
   "Checked In — Attendance Recorded": "انسجل حضورك", "Class Ended — Cambridge One": "خلصت الحصة — Cambridge One",
   "Overdue — still accepted": "متأخر — لسا بيقبل", "Midterm Watch": "مراقبة الميد", "Registration": "التسجيل",
   "Microsoft Sign-in Approval": "موافقة دخول Microsoft", "Portal Verification": "كود تحقق البوابة",
@@ -305,6 +306,8 @@ function feedTitle(e) {
   const title = String((e && e.title) || "");
   if (prefs.lang !== "ar") return title;
   if (TITLES_AR[title]) return TITLES_AR[title];
+  const left = /^Reminder — (\d+) (hours|min) to go$/.exec(title);          // an exam reminder: what is left of it
+  if (left) return `تذكير — باقي ${left[2] === "min" ? `${left[1]} دقيقة` : countOf(Number(left[1]), "hour")}`;
   const cut = title.indexOf(":");
   const head = cut > 0 ? title.slice(0, cut).trim() : "";
   return head && TITLES_AR[head] ? `${TITLES_AR[head]}: ${title.slice(cut + 1).trim()}` : title;

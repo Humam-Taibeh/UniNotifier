@@ -444,11 +444,11 @@ def parse_course_page(page_html: str) -> dict:
     return {"bodies": bodies, "summaries": summaries, "manual": manual}
 
 
-def fetch_page_body(context, url: str) -> str:
-    """The main text of a Page module (its own content, not its description)."""
+def fetch_page_body(context, url: str) -> str | None:
+    """The main text of a Page module (its own content, not its description). None: the page could not be read."""
     page_html = fetch_html(context, url)
     if not page_html:
-        return ""
+        return None
     boxes = lxml_html.fromstring(page_html).xpath(
         '//div[@role="main"]//div[contains(concat(" ", normalize-space(@class), " "), " generalbox ")]')
     if not boxes:
@@ -494,7 +494,9 @@ def enrich_with_page(context, course_id: str, course_name: str, content: dict, s
                 raise
             except Exception as e:  # one unreadable page must not hide the rest
                 _swallowed("page", "A page on Moodle could not be read", e, "Could not read page %s", item["url"])
-                own = ""
+                own = None
+            if own is None:
+                item["_unread"] = True      # the description alone is not what it said last run (scan.keep_unread)
             if richtext.is_meaningful(own):
                 body = f"{body}<hr>{own}" if richtext.is_meaningful(body) else own
                 item["_own_body"] = True

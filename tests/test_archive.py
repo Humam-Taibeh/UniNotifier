@@ -1087,3 +1087,54 @@ def test_files_put_inside_an_assignment_are_saved_and_listed():
     finally:
         notify.notifier.send_message, notify.feed.record, notify.feed.recent = keep
         moodle.PAGE_FILES.clear()
+
+
+def test_a_page_that_could_not_be_read_is_not_an_edit():
+    """A Page's own text is a second request. When only that one fails (the university drops the connection), the
+    item keeps the wording and fingerprint of the last good read: otherwise it is told as edited, and again when it
+    reads well. One never read before is left without a fingerprint, to be baselined silently."""
+    from uninotifier.monitor import scan
+
+    course_page = ('<ul><li data-for="cmitem" data-id="7"><div class="activity-altcontent">'
+                   '<p>Description of the page</p></div></li></ul>')
+
+    class Response:
+        def __init__(self, url, body):
+            self.url, self.ok, self._body = url, True, body
+
+        def text(self):
+            return self._body
+
+    class Site:
+        def __init__(self, own):
+            self.request, self.own = self, own
+
+        def get(self, url, timeout=30000):
+            if "/course/view.php" in url:
+                return Response(url, course_page)
+            if isinstance(self.own, Exception):
+                raise self.own
+            return Response(url, self.own)
+
+    def read(own):
+        content = {"1-7": {"name": "Syllabus", "type": "page", "cmid": "7", "course": "C",
+                           "url": "https://elearning.zuj.edu.jo/mod/page/view.php?id=7"}}
+        keep = moodle._swallowed
+        moodle._swallowed = lambda *a, **k: None
+        try:
+            moodle.enrich_with_page(Site(own), "1", "C", content, {})
+        finally:
+            moodle._swallowed = keep
+        return content
+
+    good = '<div role="main"><div class="box generalbox"><p>The page itself</p></div></div>'
+    before = read(good)
+    assert "The page itself" in before["1-7"]["text"]
+    for broken in (ConnectionError("reset"), ""):                          # dropped, or an empty answer
+        now = read(broken)
+        scan.keep_unread(now, before)
+        assert {k: now["1-7"][k] for k in ("text", "hash", "hv")} == {k: before["1-7"][k] for k in ("text", "hash", "hv")}
+        assert scan.edited_items({"content": before}, now) == [], "not an edit"
+        new = read(broken)
+        scan.keep_unread(new, {})
+        assert "hash" not in new["1-7"] and "_unread" not in new["1-7"], "baselined by the next good read"

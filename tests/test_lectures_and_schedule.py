@@ -661,6 +661,62 @@ def test_a_renamed_course_is_still_that_course():
         coursenames.STATE_FILE.unlink(missing_ok=True)
 
 
+def test_lecture_alerts_are_quiet_only_for_the_term_seen_to_end():
+    """The phone keeps quiet for the timetable a finals season was seen to start with, and for nothing else: a new
+    term, a mark that never comes out, or a season first noticed after it ended must still ring."""
+    from uninotifier import finals
+
+    old = {"days": {"wed": [{"course": "Course A", "start": "18:00", "end": "19:00"}]}}
+    new = {"days": {"mon": [{"course": "Course B", "start": "10:00", "end": "11:30"}]}}
+    now = datetime(2027, 2, 14, 9, 0)
+    keep = (finals.load, finals.active, finals.TERM_END_FILE)
+    state, on = {"complete": False, "published": 0}, {"v": False}
+    with tempfile.TemporaryDirectory() as tmp:
+        finals.load, finals.active = (lambda: dict(state)), (lambda when, st, sch: on["v"])
+
+        def fresh(name):
+            finals.TERM_END_FILE = Path(tmp) / f"{name}.json"
+        try:
+            fresh("seen")
+            assert not finals.alerts_off(now, old), "an ordinary week"
+            on["v"] = True
+            assert finals.alerts_off(now, old), "the finals season"
+            assert not finals.alerts_off(now, new), "another timetable rings, even during the season"
+            on["v"], state["published"] = False, 5
+            assert finals.alerts_off(now, old) and not finals.alerts_off(now, new), "a mark that never comes out"
+            state["complete"] = True
+            assert finals.alerts_off(now, old) and not finals.alerts_off(now, new), "every mark out"
+
+            fresh("marks-out-before")
+            assert not finals.alerts_off(now, new) and finals.lectures_off(now, new) == "done", "nothing was kept"
+            fresh("half-out-before")
+            state["complete"] = False
+            assert not finals.alerts_off(now, new) and finals.lectures_off(now, new) == "exams", "begun unseen"
+        finally:
+            finals.load, finals.active, finals.TERM_END_FILE = keep
+
+
+def test_no_lecture_alert_once_the_lectures_are_over():
+    """In the finals season, and after every final while the timetable is still that term's, Today shows no lectures:
+    the phone must not ring for one either (it did, every week of the break)."""
+    from uninotifier import feed, finals
+
+    keep = (lectures.notifier.send_message, lectures.CLAIM_DIR, feed.record, finals.alerts_off)
+    sent, off = [], {"v": False}
+    with tempfile.TemporaryDirectory() as tmp:
+        lectures.CLAIM_DIR = Path(tmp) / "claims"
+        lectures.notifier.send_message = lambda text, picture=None: sent.append(text) or True
+        feed.record = lambda *a, **k: True
+        finals.alerts_off = lambda now, sched: off["v"]
+        try:
+            off["v"] = True
+            assert lectures.send_due(datetime(2026, 10, 14, 18, 0)) == 0 and sent == []
+            off["v"] = False
+            assert lectures.send_due(datetime(2026, 10, 14, 18, 0)) == 1, "a term with lectures"
+        finally:
+            lectures.notifier.send_message, lectures.CLAIM_DIR, feed.record, finals.alerts_off = keep
+
+
 def test_a_lecture_is_laid_out_the_same_in_every_alert():
     """A lecture alert's lines: the hour (its AM/PM said once when both ends share it), the kind of session, and
     its room hanging from it — none for an online session. A course the portal words differently is still found."""

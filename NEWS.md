@@ -4,6 +4,12 @@ What is new, in plain words, for the people who use UniNotifier. The bot shows t
 does not have yet when it tells its owner that a new version is ready (newest first; one entry is
 `## YYYY-MM-DD — Title`, then the text). The full list of changes is in [CHANGELOG.md](CHANGELOG.md).
 
+## 2027-01-02 — Finals season and reliability
+
+- No more "lecture starting" alerts once Today says the lectures are over.
+- A late exam reminder now says how long is really left.
+- Lecture files your instructor replaces are noticed, and a dropped connection no longer loses track of a course.
+
 ## 2027-01-02 — Assignments stay beside the exams
 
 - With eight or more exam reminders, "Coming up" on Today showed no assignments at all. At least three other things now

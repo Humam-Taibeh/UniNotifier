@@ -37,6 +37,7 @@ LECTURE_LEAD = timedelta(minutes=30)      # before the next class
 CAMPUS_DAYS = ("sun", "mon", "tue", "wed")   # the regular university days; Fri and Sat never count, Thu see below
 CAMPUS_MODES = ("In-Person", "Blended")      # online sessions and activity slots are not on campus
 SNOOZE = timedelta(hours=1)
+LATE_SECONDS = 10 * 60                   # an exam notice later than this no longer says its usual "to go"
 NOTE_LIMIT = 2000                        # a note made from an update keeps its whole wording
 # An exam-like reminder is kept once but tells you three times: 24 hours before, 1 hour before, and when it starts.
 # What counts as an exam: the note says exam / midterm / quiz in English, or امتحان / اختبار / ميد / كويز in Arabic
@@ -249,8 +250,23 @@ def _release(item: dict, lead: timedelta = timedelta(0)) -> None:
     daily.release_in(CLAIM_DIR, _stage_key(item, lead))
 
 
-def message(item: dict, lead: timedelta = timedelta(0)) -> str:
-    title = LEAD_TITLES[_hours(lead)] if is_exam(item) else "*Reminder*"
+def _span(seconds: float) -> str:
+    minutes = round(seconds / 60)
+    if minutes < 90:
+        return "1 hour" if 55 <= minutes <= 65 else f"{max(1, minutes)} min"
+    return f"{round(minutes / 60)} hours"
+
+
+def _exam_title(due: float, lead: timedelta, now: float) -> str:
+    """The notice's usual title, unless it goes out late (the PC was off or asleep): then what is really left."""
+    left = due - now
+    if lead.total_seconds() - left <= LATE_SECONDS:
+        return LEAD_TITLES[_hours(lead)]
+    return f"*Reminder — {_span(left)} to go*" if lead else "*Reminder — its time has passed*"
+
+
+def message(item: dict, lead: timedelta = timedelta(0), now: float | None = None) -> str:
+    title = _exam_title(item["due"], lead, time.time() if now is None else now) if is_exam(item) else "*Reminder*"
     lines = [title, "", f"{escape_md(item['note'])}"]
     if item.get("course"):
         lines.append(escape_md(item['course']))
@@ -275,7 +291,7 @@ def send_due(now: float | None = None) -> int:
         lead = due_now[-1][0]
         if not _claim(item, lead):
             continue
-        text = message(item, lead)
+        text = message(item, lead, now)
         try:
             ok = notifier.send_message(text)
         except Exception as e:

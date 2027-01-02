@@ -26,6 +26,7 @@ State lives in finals.json (git-ignored). The first check of a term only
 reports how many grades are already out; later ones announce what's new.
 """
 
+import hashlib
 import json
 import threading
 import logging
@@ -133,6 +134,63 @@ def active(now: datetime | None = None, state: dict | None = None, sch: dict | N
     if state["enabled"]:
         return True
     return in_window(now.date(), sch) and state["paused_for"] != window(sch).get("from")
+
+
+TERM_END_FILE = paths.DATA / "term_end.json"    # the timetable in force when the term's last final mark came out
+
+
+def _timetable_key(sched: dict) -> str:
+    shown = {"semester": sched.get("semester"), "days": sched.get("days")}
+    return hashlib.sha1(json.dumps(shown, sort_keys=True, ensure_ascii=False).encode("utf-8")).hexdigest()
+
+
+def _term_end() -> dict:
+    """What was kept of the term that is ending (TERM_END_FILE)."""
+    try:
+        kept = fileio.read_json_cached(TERM_END_FILE) if TERM_END_FILE.is_file() else {}
+    except (OSError, ValueError):
+        return {}
+    return kept if isinstance(kept, dict) else {}
+
+
+def alerts_off(now: datetime, sched: dict) -> bool:
+    """Whether the lecture alerts are quiet. Stricter than the screens, because a lecture nobody rang for is worse
+    than one alert too many: only for the very timetable a finals season was seen to start with. A record made up
+    after the season (`assumed`) or a timetable that differs from it rings."""
+    if not lectures_off(now, sched):
+        return False
+    kept = _term_end()
+    return not kept.get("assumed") and kept.get("timetable") == _timetable_key(sched)
+
+
+def lectures_off(now: datetime, sched: dict) -> str | None:
+    """Why Today shows no lectures, or None when it shows them. "exams": the finals season (Finals Watch is on, or
+    some final marks are out but not all); "done": every final mark is out and the timetable is still the one in force
+    when the season began. The timetable of that moment is kept (TERM_END_FILE), so a new term's timetable published
+    during the exams waits until every final is out, and shows from then on."""
+    state = load()
+    key = _timetable_key(sched)
+    kept = _term_end()
+
+    def keep(value: dict) -> None:
+        try:
+            fileio.write_json_atomic(TERM_END_FILE, value)
+        except OSError:
+            log.warning("The end of the term could not be kept")
+    watching = active(now, state, sched)
+    if watching or (state.get("published") and not state.get("complete")):
+        if not kept or kept.get("closed"):                # a season begins: the timetable of this moment is the old one
+            keep({"timetable": key, "closed": False, "assumed": not watching})      # marks alone: begun unseen
+        return "exams"
+    if not state.get("complete"):
+        return None
+    if not kept:                                          # every mark was out before this was ever kept
+        kept = {"timetable": key, "closed": True, "assumed": True}
+        keep(kept)
+    elif not kept.get("closed"):
+        kept = {**kept, "closed": True}
+        keep(kept)
+    return "done" if kept.get("timetable") == key else None
 
 
 def disarm(state: dict, sch: dict | None = None) -> None:

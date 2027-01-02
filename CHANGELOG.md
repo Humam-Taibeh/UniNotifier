@@ -6,6 +6,20 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+- **Lecture alerts kept coming after the lectures were over.** In the finals season, and after it while the timetable
+  is still that term's, Today showed no lectures but the phone was still told one was starting. No alert is sent now
+  for the timetable the finals season began with; a new term's timetable still rings.
+- **A late exam notice said the wrong time.** After the PC was off, "24 hours to go" could arrive two hours before
+  the exam. A late notice now says what is really left, or that the time has passed.
+- **A course read in the browser overwrote what was known.** When Moodle drops the connection the check reads the
+  course page in the browser, which is much poorer: sections, wording and done marks were lost until the next good
+  read, so an edit made in between went unannounced. Known items now stay as the last good read left them.
+- **A Page that did not load could be told as edited.** It now keeps its last wording.
+- **Replaced files could go unnoticed.** With checks five or more minutes apart most saved files were never asked
+  whether they had changed, and checks that ran over their minute delayed others. Each is now asked every 15 minutes
+  whatever the interval.
+
 ## [1.4.1] - 2027-01-02
 
 ### Fixed

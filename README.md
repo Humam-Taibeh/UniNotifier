@@ -378,7 +378,7 @@ only at these times — each look is one ordinary sign-in with your own account,
 | Midterm Watch (`exams.zuj.edu.jo`) | every minute, while it is on |
 | the tuition balance | every 30 minutes |
 | whether course registration has opened | every minute |
-| Finals Watch | every 15 minutes, only during the final exams, while it is on |
+| Finals Watch | every 15 minutes, only inside the `finals` dates of your own `schedule.json` (not on without them) |
 | Transcript and Balance | when you ask |
 
 **Automatic attendance check-in** — **Settings** in the app, or `AUTO_CHECK_IN=true` in `.env` (the setup
