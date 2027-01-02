@@ -1216,23 +1216,32 @@ def test_monitor_pruning_and_background_pings():
 
     # --- each file's turn
     ids = [f"{course}-{n}" for course in (101, 102, 103, 104) for n in range(8)]
-    runs = round(mconfig.FILE_PROBE_SECONDS / mconfig.SCAN_SLOT_SECONDS)
+    slot, period = mconfig.SCAN_SLOT_SECONDS, mconfig.FILE_PROBE_SECONDS
+    runs = round(period / slot)
     assert runs == 15
-    base = 1_800_000_000 // mconfig.SCAN_SLOT_SECONDS * mconfig.SCAN_SLOT_SECONDS
-    per_slot = []
-    for slot in range(runs):
-        now = base + slot * mconfig.SCAN_SLOT_SECONDS + 44          # a run lands anywhere inside its slot
-        per_slot.append({i for i in ids if mscan.probe_due(i, now)})
-    for i in ids:
-        assert sum(i in due for due in per_slot) == 1, f"{i}: exactly one turn per {runs} runs"
-    assert sum(len(d) for d in per_slot) == len(ids) and max(len(d) for d in per_slot) <= 3 * len(ids) // runs, [len(d) for d in per_slot]
-    assert all(mscan.probe_due(i, base + 7, manual=True) for i in ids), "/check asks about every file"
-    again = {i for i in ids if mscan.probe_due(i, base + 3 * mconfig.SCAN_SLOT_SECONDS + 9 * runs * mconfig.SCAN_SLOT_SECONDS)}
-    assert again == per_slot[3], "the same file has the same turn every cycle"
+    base = 1_800_000_000 // period * period
+
+    def turns(gaps, periods=4):
+        """How often each file was asked by checks these many seconds apart."""
+        asked, now, n = {i: 0 for i in ids}, base, 0
+        while now + gaps[n % len(gaps)] <= base + periods * period:
+            since, now, n = now, now + gaps[n % len(gaps)], n + 1
+            for i in ids:
+                asked[i] += mscan.probe_due(i, now, since)
+        return asked
+
+    # every minute, every five (the task offers it), and the uneven gaps of checks that overrun their minute
+    for gaps in ([slot], [5 * slot], [95, 150, 61, 240]):
+        asked = turns(gaps)
+        assert set(asked.values()) <= {3, 4}, f"checks {gaps} s apart: {sorted(set(asked.values()))} turns in 4 periods"
+    per_slot = [sum(mscan.probe_due(i, base + (n + 1) * slot, base + n * slot) for i in ids) for n in range(runs)]
+    assert sum(per_slot) == len(ids) and max(per_slot) <= 3 * len(ids) // runs, per_slot
+    assert all(mscan.probe_due(i, base + 7, base + 6, manual=True) for i in ids), "/check asks about every file"
+    assert all(mscan.probe_due(i, base + period, base) for i in ids), "after a long gap, each is asked"
     keep_every = mconfig.FILE_PROBE_SECONDS
-    mconfig.FILE_PROBE_SECONDS = mconfig.SCAN_SLOT_SECONDS
+    mconfig.FILE_PROBE_SECONDS = slot
     try:
-        assert all(mscan.probe_due(i, base + 5) for i in ids), "probing every run is a setting away"
+        assert all(mscan.probe_due(i, base + 5, base + 4) for i in ids), "probing every run is a setting away"
     finally:
         mconfig.FILE_PROBE_SECONDS = keep_every
 

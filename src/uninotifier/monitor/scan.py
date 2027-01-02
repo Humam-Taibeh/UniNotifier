@@ -49,15 +49,17 @@ def new_forum_posts(saved: dict, forum_posts: dict, notify_new: bool) -> dict:
     return fresh
 
 
-def probe_due(item_id: str, now: float, manual: bool = False) -> bool:
-    """Is it this archived file's turn to be asked whether the lecturer changed it? Each file is
-    due once per FILE_PROBE_SECONDS, on a run slot fixed by the file's id: the files are spread
-    evenly over the runs, nothing is stored, and a missed run only delays a file to its next turn.
-    A manual check asks about every file."""
-    if manual:
+def probe_due(item_id: str, now: float, since: float, manual: bool = False) -> bool:
+    """Is it this archived file's turn to be asked whether the lecturer changed it? Each file has one
+    moment in every FILE_PROBE_SECONDS, fixed by its id, and is due at the first check after it (`since`:
+    when the files were last looked over). So they are spread evenly, and each is asked once a period
+    however far apart the checks are: counting the checks' minutes instead left most files never asked
+    with checks 5 minutes apart. A manual check asks about every file."""
+    period = config.FILE_PROBE_SECONDS
+    if manual or period <= config.SCAN_SLOT_SECONDS:
         return True
-    runs = max(1, round(config.FILE_PROBE_SECONDS / config.SCAN_SLOT_SECONDS))
-    return (int(now // config.SCAN_SLOT_SECONDS) + zlib.crc32(item_id.encode("utf-8"))) % runs == 0
+    moment = zlib.crc32(item_id.encode("utf-8")) % period
+    return (now - moment) // period != (since - moment) // period
 
 
 def keep_unread(found: dict, known: dict) -> None:
@@ -677,7 +679,9 @@ def run_scan(saved: dict, notify_new: bool, mfa_handler=None) -> dict:
         archived = [(iid, it) for iid, it in content.items()
                     if it["type"] == "resource" and saved["files"].get(iid) and iid not in artifacts]
         now = time.time()
-        probes = [(iid, it) for iid, it in archived if probe_due(iid, now, manual=config.MANUAL_RUN)]
+        since = saved.get("probed", {}).get("at") or now - config.SCAN_SLOT_SECONDS
+        probes = [(iid, it) for iid, it in archived if probe_due(iid, now, since, manual=config.MANUAL_RUN)]
+        saved["probed"] = {"at": now}
         log.info("File update check: %d of %d archived file(s) are due", len(probes), len(archived))
         shared = archive.shared_paths(saved["files"])   # one file, several items: never retired
         for (item_id, item), art, error in pmap(
