@@ -6,6 +6,8 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.4.1] - 2027-01-02
+
 ### Fixed
 - **Many exams could push every assignment off Today.** With eight or more exam reminders, Coming up showed none of the
   other things still ahead. At least three of them now stay.
@@ -921,7 +923,8 @@ First public release.
   checks a setup.
 - English and Arabic READMEs, with previews drawn from invented sample data.
 
-[Unreleased]: https://github.com/Humam-Taibeh/UniNotifier/compare/v1.4.0...HEAD
+[Unreleased]: https://github.com/Humam-Taibeh/UniNotifier/compare/v1.4.1...HEAD
+[1.4.1]: https://github.com/Humam-Taibeh/UniNotifier/compare/v1.4.0...v1.4.1
 [1.4.0]: https://github.com/Humam-Taibeh/UniNotifier/compare/v1.3.0...v1.4.0
 [1.3.0]: https://github.com/Humam-Taibeh/UniNotifier/compare/v1.2.0...v1.3.0
 [1.2.0]: https://github.com/Humam-Taibeh/UniNotifier/compare/v1.1.0...v1.2.0

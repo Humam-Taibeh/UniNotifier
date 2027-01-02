@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "uninotifier"
-version = "1.4.0"
+version = "1.4.1"
 description = "Unofficial app for Al-Zaytoonah University students: Moodle updates, course files, deadlines, grades and GPA, on your phone."
 readme = "README.md"
 requires-python = ">=3.11"
