@@ -83,7 +83,7 @@ def _read_the_rest() -> None:
         from uninotifier.bot import portal_flow
         if not portal_flow._portal_lock.acquire(timeout=PORTAL_WAIT):
             return
-        if finals.active():
+        if finals.watching():
             finals_flow.run_finals_check(manual=True)          # you are here: it may ask a code; releases the lock
         else:
             portal_flow._portal_lock.release()

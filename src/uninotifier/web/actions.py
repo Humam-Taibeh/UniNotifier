@@ -4,7 +4,7 @@ rules):
 
   AUTO_CHECK_IN, AUTO_MARK_DONE   settings_flow.switch: written to .env, applied at once, with its own warnings
   MIDTERM_WATCH                   exams_watch.set_enabled: the Midterm Watch on or off
-  FINALS_WATCH                    finals.json "enabled" (the timetable's window still applies)
+  FINALS_WATCH                    finals.json "off" (on unless switched off here)
   finals check                    finals_flow.run_finals_check: one reading of the grades, told in the app
   check                           checks.start_check: a manual check; what it finds is told in the app as usual
   record read                     portal_flow.start_record_read: the transcript and the balance, read now
@@ -32,7 +32,7 @@ def is_on(name: str) -> bool:
         return autoregister.enabled()
     if name == "FINALS_WATCH":
         from uninotifier import finals
-        return finals.active()                       # on by hand, or inside the timetable's finals window
+        return finals.watching()                     # on unless switched off
     return exams_watch.enabled() if name == "MIDTERM_WATCH" else settings_flow.is_on(name)
 
 

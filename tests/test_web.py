@@ -903,12 +903,12 @@ def test_finals_watch_and_the_registration_plan_in_the_app():
         data.TRANSCRIPT_FILE = Path(tmp) / "transcript.json"
         try:
             screen = data.finals_screen()
-            assert screen["enabled"] is False and screen["courses"] == [] and screen["pass_mark"] == 50
+            assert screen["on"] is True and screen["courses"] == [] and screen["pass_mark"] == 50
             portal.credentials = lambda: None
             assert actions.switch("FINALS_WATCH", True) == (True, actions._finals_switch(True))
             assert "portal login" in actions.switch("FINALS_WATCH", True)[1], "on, and says what it still needs"
-            assert finals.load()["enabled"] is True and finals.load()["last_check"] == 0 and data.finals_screen()["on"]
-            assert actions.switch("FINALS_WATCH", False) == (True, "") and finals.load()["enabled"] is False
+            assert finals.load()["off"] is False and finals.load()["last_check"] == 0 and data.finals_screen()["on"]
+            assert actions.switch("FINALS_WATCH", False) == (True, "") and finals.load()["off"] is True
             assert actions.finals_check() == (False, "Finals Watch needs the portal login (PORTAL_USERNAME, PORTAL_PASSWORD in .env).")
 
             portal.credentials = lambda: ("user", "pw")
@@ -938,9 +938,9 @@ def test_finals_watch_and_the_registration_plan_in_the_app():
             started = time.time()
             reading = finals.load()                      # what a reading loaded, before the owner's switch
             finals.set_enabled(True, now=started + 1)
-            reading["enabled"], reading["last_check"] = False, started + 30
+            reading["last_check"] = started + 30
             finals.save_reading(reading, started)
-            assert finals.load()["enabled"] is True and finals.load()["last_check"] == 0, "the switch survived the reading"
+            assert finals.load()["off"] is False and finals.load()["last_check"] == 0, "the switch survived the reading"
             assert finals.note_code_asked(now=started) and not finals.note_code_asked(now=started + 60)
             stale = finals.load()
             stale["code_notice"] = 0
@@ -948,14 +948,11 @@ def test_finals_watch_and_the_registration_plan_in_the_app():
             assert finals.load()["code_notice"] == started, "the notice is not forgotten: no repeat every 15 min"
             finals.set_enabled(False)
 
-            # off inside the timetable's finals window: paused for that window (on before, off after)
+            # off: off inside the timetable's finals window too
             sch = {"finals": {"from": "2026-01-01", "to": "2099-01-01"}}
-            assert finals.active(state=finals.load(), sch=sch), "the window switches it on by itself"
-            finals.set_enabled(False, sch=sch)
-            assert not finals.active(state=finals.load(), sch=sch) and finals.load()["paused_for"] == "2026-01-01"
-            finals.set_enabled(True, sch=sch)
-            assert finals.active(state=finals.load(), sch=sch) and finals.load()["paused_for"] is None
-            finals.set_enabled(False)
+            assert not finals.watching() and not finals.active(sch=sch) and not finals.due(sch=sch)
+            finals.set_enabled(True)
+            assert finals.watching() and finals.due(sch=sch)
 
             assert data.registration_plan() == {"available": False}
             plan = degreeplan.parse(_plan_html())

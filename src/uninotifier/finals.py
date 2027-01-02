@@ -3,15 +3,13 @@ Finals-season watcher: tells you when each course's grade is released on the
 registration portal, and — once every course of the semester has one — reports
 the semester average and your new cumulative GPA.
 
-This is the one automatic use of the portal (everything else there is
-on-demand), so it is opt-in and bounded:
-  * it runs only while "finals mode" is on — Finals Watch on the app's Grades, or automatically
-    between the dates of an optional "finals" window in schedule.json:
+It is always on once the portal login is set, so no exam season is ever missed:
+  * it checks every `interval_minutes` (default 15), all year, and goes on after
+    every mark is out: a later correction is told, and the next term is picked up;
+  * only the FINALS_WATCH switch turns it off;
+  * an optional "finals" window in schedule.json marks the exam season itself
+    (the screens, the lecture alerts, how soon a failed reading is told):
         "finals": {"from": "2027-01-04", "to": "2027-01-31", "interval_minutes": 30}
-  * it checks every `interval_minutes` (default 15), one sign-in per check;
-  * once every course has its grade it pauses itself (Finals Watch Paused)
-    and stops contacting the portal — switching it on again resumes it, and a new
-    schedule.json window (a new "from" date) arms it again next season.
 
 What it reports:
   Grade Released      one message per course, the moment its mark appears
@@ -47,6 +45,7 @@ log = logging.getLogger("uninotifier")
 STATE_FILE = paths.DATA / "finals.json"
 DEFAULT_INTERVAL_MINUTES = 15
 FAILURE_NOTICE_SECONDS = 6 * 3600
+QUIET_FAILURE_SECONDS = 24 * 3600         # outside the finals: how long nothing is read before it is said
 
 
 # ------------------------------------------------------------------- state
@@ -56,10 +55,10 @@ def load() -> dict:
         state = json.loads(STATE_FILE.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         state = {}
-    state.setdefault("enabled", False)
+    state.setdefault("off", False)                 # switched off by you (FINALS_WATCH): the only thing that stops it
     for key, default in (("term", ""), ("seen", {}), ("baselined", False), ("reported", False),
                          ("last_check", 0), ("published", 0), ("total", 0), ("failure_notice", 0), ("code_notice", 0),
-                         ("complete", False), ("paused_for", None), ("courses", [])):
+                         ("failing_since", 0), ("complete", False), ("courses", [])):
         state.setdefault(key, default)
     return state
 
@@ -74,40 +73,35 @@ def save(state: dict) -> None:
 lock = threading.RLock()
 
 
-def set_enabled(on: bool, sch: dict | None = None, now: float | None = None) -> dict:
-    """Finals Watch on or off (the app's switch). On: watch now, the first check at once. Off: stop — also inside the
-    timetable's finals window, which then stays paused (as when every grade is out)."""
+def set_enabled(on: bool, now: float | None = None) -> dict:
+    """Finals Watch on (as it is unless switched off; the first check at once) or off."""
     now = time.time() if now is None else now
     with lock:
         state = load()
-        state["enabled"], state["last_check"], state["switched_at"] = bool(on), 0, now
-        if on:
-            state["paused_for"] = None
-        elif in_window(datetime.fromtimestamp(now).date(), sch):
-            state["paused_for"] = window(sch).get("from")
+        state["off"], state["last_check"], state["switched_at"] = not on, 0, now
         save(state)
     return state
 
 
-def save_reading(state: dict, started: float, disarmed: bool = False) -> None:
+def save_reading(state: dict, started: float) -> None:
     """Save what a reading found, keeping what was changed on disk while it read: a switch made after it started
-    (enabled, paused_for, the check-now mark) — unless the reading itself paused the watch — and the latest code
-    notice."""
+    (off, the check-now mark) and the latest code notice."""
     with lock:
         disk = load()
-        if float(disk.get("switched_at") or 0) > started and not disarmed:
-            for key in ("enabled", "paused_for", "last_check", "switched_at"):
+        if float(disk.get("switched_at") or 0) > started:
+            for key in ("off", "last_check", "switched_at"):
                 state[key] = disk.get(key)
         state["code_notice"] = max(float(state.get("code_notice") or 0), float(disk.get("code_notice") or 0))
         save(state)
 
 
-def note_code_asked(now: float | None = None) -> bool:
+def note_code_asked(now: float | None = None, sch: dict | None = None) -> bool:
     """The unattended check's "a code is needed" notice: True when it is due now (it is then recorded)."""
     now = time.time() if now is None else now
     with lock:
         state = load()
-        if now - float(state.get("code_notice") or 0) <= FAILURE_NOTICE_SECONDS:
+        gap = FAILURE_NOTICE_SECONDS if _in_season(now, state, sch) else QUIET_FAILURE_SECONDS
+        if now - float(state.get("code_notice") or 0) <= gap:
             return False
         state["code_notice"] = now
         save(state)
@@ -126,14 +120,27 @@ def in_window(today: date, sch: dict | None = None) -> bool:
         return False
 
 
+def watching(state: dict | None = None) -> bool:
+    """Whether the portal is read for final marks: always, unless you switched it off."""
+    return not (state or load())["off"]
+
+
 def active(now: datetime | None = None, state: dict | None = None, sch: dict | None = None) -> bool:
-    """Finals mode on: switched on by hand, or inside the schedule.json window
-    — unless this window's grades are all out (paused_for is that window)."""
+    """The finals season by the calendar: watching, inside the schedule.json window, until every mark is out."""
     now = now or datetime.now()
     state = state or load()
-    if state["enabled"]:
-        return True
-    return in_window(now.date(), sch) and state["paused_for"] != window(sch).get("from")
+    return watching(state) and in_window(now.date(), sch) and not state["complete"]
+
+
+def marks_coming_out(state: dict) -> bool:
+    """The finals seen by the marks themselves: half of the term's or more are out, but not all. Fewer is a course
+    that was marked early, while the lectures of the others go on."""
+    published = state.get("published") or 0
+    return bool(published) and 2 * published >= (state.get("total") or 0) and not state.get("complete")
+
+
+def _in_season(now: float, state: dict, sch: dict | None = None) -> bool:
+    return active(datetime.fromtimestamp(now), state, sch) or marks_coming_out(state)
 
 
 TERM_END_FILE = paths.DATA / "term_end.json"    # the timetable in force when the term's last final mark came out
@@ -164,8 +171,8 @@ def alerts_off(now: datetime, sched: dict) -> bool:
 
 
 def lectures_off(now: datetime, sched: dict) -> str | None:
-    """Why Today shows no lectures, or None when it shows them. "exams": the finals season (Finals Watch is on, or
-    some final marks are out but not all); "done": every final mark is out and the timetable is still the one in force
+    """Why Today shows no lectures, or None when it shows them. "exams": the finals season (inside the finals window,
+    or half of the final marks or more are out but not all); "done": every final mark is out and the timetable is still the one in force
     when the season began. The timetable of that moment is kept (TERM_END_FILE), so a new term's timetable published
     during the exams waits until every final is out, and shows from then on."""
     state = load()
@@ -177,10 +184,10 @@ def lectures_off(now: datetime, sched: dict) -> str | None:
             fileio.write_json_atomic(TERM_END_FILE, value)
         except OSError:
             log.warning("The end of the term could not be kept")
-    watching = active(now, state, sched)
-    if watching or (state.get("published") and not state.get("complete")):
+    in_finals = active(now, state, sched)
+    if in_finals or marks_coming_out(state):
         if not kept or kept.get("closed"):                # a season begins: the timetable of this moment is the old one
-            keep({"timetable": key, "closed": False, "assumed": not watching})      # marks alone: begun unseen
+            keep({"timetable": key, "closed": False, "assumed": not in_finals})     # marks alone: begun unseen
         return "exams"
     if not state.get("complete"):
         return None
@@ -193,12 +200,6 @@ def lectures_off(now: datetime, sched: dict) -> str | None:
     return "done" if kept.get("timetable") == key else None
 
 
-def disarm(state: dict, sch: dict | None = None) -> None:
-    """Stop polling: every grade of the term is published."""
-    state["enabled"] = False
-    state["paused_for"] = window(sch).get("from")
-
-
 def interval_seconds(sch: dict | None = None) -> int:
     return int(window(sch).get("interval_minutes", DEFAULT_INTERVAL_MINUTES)) * 60
 
@@ -206,7 +207,7 @@ def interval_seconds(sch: dict | None = None) -> int:
 def due(now: datetime | None = None, state: dict | None = None, sch: dict | None = None) -> bool:
     state = state or load()
     now = now or datetime.now()
-    return active(now, state, sch) and now.timestamp() - state["last_check"] >= interval_seconds(sch)
+    return watching(state) and now.timestamp() - state["last_check"] >= interval_seconds(sch)
 
 
 # --------------------------------------------------------------- messages
@@ -273,15 +274,6 @@ def results_message(report: dict, portal_cgpa: float | None) -> str:
     return "\n".join(lines)
 
 
-def paused_message(state: dict) -> dict:
-    return {"text": "\n".join([
-        "*Finals Watch Paused*", "",
-        f"All {state['total']} grades for {escape_md(state['term'])} are published, so I've stopped "
-        "checking the portal.",
-        "A late correction won't be noticed while paused — switch Finals Watch on again in the app's Grades to "
-        "keep watching."])}
-
-
 def started_message(report: dict) -> str:
     return "\n".join([
         "*Finals Watch*", "",
@@ -308,9 +300,13 @@ def evaluate(state: dict, grades: portal.Result | None, transcript: portal.Resul
     """What to tell the user after one reading of the portal: a list of
     {"text"} messages. Updates `state` (the caller saves it)."""
     semesters = (transcript.data or {}).get("semesters") or []
-    if not semesters or not semesters[0]["courses"]:
+    if semesters and not semesters[0]["courses"]:
+        return []                                          # a postponed term: read, and nothing in it to watch
+    if not semesters:
         raise portal.PortalError("The transcript didn't list this semester's courses.")
     overlay = marks_overlay(grades, semesters)
+    if state["term"] == semesters[0].get("term"):          # a mark missing from one reading is not taken back
+        overlay = {**state["seen"], **overlay}
     report = gradebook.season_report(semesters, overlay)
     current = {c["code"]: c["mark"] for c in report["courses"] if c["mark"] is not None}
 
@@ -345,22 +341,28 @@ def evaluate(state: dict, grades: portal.Result | None, transcript: portal.Resul
     return messages
 
 
-def check(fetch, state: dict | None = None, sch: dict | None = None) -> tuple[list[dict], dict]:
+def failure_due(state: dict, now: float | None = None, sch: dict | None = None) -> bool:
+    """Whether an automatic reading that failed is told. The watch runs all year and the portal is often away for a
+    while: in the finals (the window, or the marks coming out) it is said at once and then every few hours, otherwise only
+    once nothing has been read for a day, and then daily."""
+    now = time.time() if now is None else now
+    told = float(state.get("failure_notice") or 0)
+    if _in_season(now, state, sch):
+        return now - told > FAILURE_NOTICE_SECONDS
+    since = float(state.get("failing_since") or now)
+    return now - since >= QUIET_FAILURE_SECONDS and now - told >= QUIET_FAILURE_SECONDS
+
+
+def check(fetch, state: dict | None = None) -> tuple[list[dict], dict]:
     """One reading of the portal. `fetch(sections)` returns {section: Result}
     (portal.fetch_many with a code handler). Returns (messages, state); the
     state is saved here, so a failed reading leaves it as it was. Grades are
-    compared with the last reading kept in finals.json ("seen"); when the
-    term is complete, polling pauses itself."""
+    compared with the last reading kept in finals.json ("seen")."""
     started = time.time()
     state = state or load()
     results = fetch(["grades", "transcript"])
     messages = evaluate(state, results.get("grades"), results["transcript"])
-    disarmed = False
-    if state["complete"] and active(state=state, sch=sch):
-        disarm(state, sch)
-        messages.append(paused_message(state))
-        disarmed = True
     state["last_check"] = time.time()
-    state["failure_notice"] = 0
-    save_reading(state, started, disarmed)
+    state["failure_notice"] = state["failing_since"] = 0
+    save_reading(state, started)
     return messages, state

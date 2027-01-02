@@ -862,27 +862,34 @@ asked for signs in again once and opens the page again (a second end fails the r
 
 ### Finals Watch
 
-While **finals mode** is on, the bot signs in every 15 minutes (`finals.py`) and tells you
-(the portal's other unattended looks are listed under *Official portal data* below):
+Finals Watch is **always on** once the portal login is set: every 15 minutes, all year, the bot reads your grades
+and the transcript (`finals.py`) and tells you (the portal's other unattended looks are listed under *Official portal
+data* below):
 
 * `Grade Released` — one message per course the moment its mark appears
   (`Grade Updated` if the portal changes it), marking a retake and what it replaces;
 * `Semester Results` — once every course has a mark: the semester average and
   your **new cumulative GPA**, which becomes the base of *What do I need?* by itself.
 
-It is on inside the finals window of `schedule.json` (`"finals": {"from": "2027-01-04", "to": "2027-01-31",
-"interval_minutes": 30}`), or when switched on (`finals.set_enabled`, the `FINALS_WATCH` switch of `POST /api/settings`).
-**The app shows no switch and nothing else turns it on**: without that window in your own `schedule.json`, final
-marks are not watched. The Grades screen shows what it read (`GET /api/finals`).
+It goes on after every mark is out, so a later correction is told and the next term is picked up by itself. Only the
+`FINALS_WATCH` switch of `POST /api/settings` turns it off (`finals.set_enabled`); the app shows no switch. The Grades
+screen's data has what it read (`GET /api/finals`).
+
+The finals window of `schedule.json` is optional (`"finals": {"from": "2027-01-04", "to": "2027-01-31",
+"interval_minutes": 30}`). It marks the exam season: Today shows no lectures and the lecture alerts are quiet, and a
+reading that fails is told at once and then every 6 hours; half of the term's marks or more being out counts as the
+season too (one early mark does not). Outside the season
+an automatic reading that fails is told only once nothing has been read for 24 hours, then daily
+(`finals.failure_due`): the portal is often away for a while. A postponed term (no courses) is not a failure, and a
+mark missing from one reading of a term is not taken back.
+
 The first check of a term only reports how many grades are already out. An unattended check never waits for a
-verification code; it says so once every few hours (`finals_flow.auto_ask_code`): **Read from the portal** in the
+verification code; it says so once every few hours in the season and once a day outside it
+(`finals_flow.auto_ask_code`): **Read from the portal** in the
 app asks for the code, and the sign-in it makes is kept for the next checks.
 
 Each reading is compared with the last one kept in `finals.json` (`seen`: course code →
-mark), so a new or changed grade is announced exactly once. When every course of the term
-has its grade, Finals Watch **pauses itself** (`Finals Watch Paused`) and stops signing in
-to the portal; the `FINALS_WATCH` switch resumes it — a late correction
-isn't noticed while paused. A `schedule.json` window with a new `from` date arms it again.
+mark), so a new or changed grade is announced exactly once.
 
 The new CGPA is computed from your **full course record** (`gradebook.py`), not the
 portal's cumulative field, which updates late. The rules, verified against the portal
@@ -950,7 +957,7 @@ With the portal login set, the bot also looks by itself — each look one ordina
 the timetable once a semester (again on Read from the portal); Midterm Watch on `exams.zuj.edu.jo` every
 minute while it is on (`exams_watch.py`, switched in the app); the tuition balance every 30 minutes (`balance_watch.py`, told
 only when it changes); whether registration has opened every minute (`registration_watch.py`, told once);
-and Finals Watch every 15 minutes while it is on. Never while another portal request runs, and a look
+and Finals Watch every 15 minutes, all year. Never while another portal request runs, and a look
 that would need a verification code is skipped. The menu fallback that finds a moved page never clicks a
 link whose words say it does something (`portal.ACTION_WORDS`: confirm, cancel, delete, add, drop, pay …).
 
@@ -1094,8 +1101,8 @@ a first visit is drawn whole. `web_smoke` checks all of this with motion on. Eac
   ones you missed) — one save for the whole day, `attendance.record_day`.
   Coming up lists the tasks and reminders still ahead, eight rows, and says how many more there are; a reminder that
   reads as an exam is never one of those left out, however far ahead, and at least three other things stay beside them. A Today / Week switch sits on top (a new reminder is made from Reminders or
-  an update); refreshing is only in Settings. After the term (`finals.lectures_off`): in the finals season (Finals
-  Watch on, or some marks out but not all) Today shows no lectures and no Did you attend?, with a Finals season
+  an update); refreshing is only in Settings. After the term (`finals.lectures_off`): in the finals season (inside the finals
+  window, or half the marks or more out but not all) Today shows no lectures and no Did you attend?, with a Finals season
   banner; once every mark is out it stays so while the timetable is the one in force when the season began
   (`term_end.json`), so a next term's timetable published during the exams shows only after the last final. The
   lecture alerts are stricter (`finals.alerts_off`): quiet only for the very timetable the season was seen to start
@@ -1161,7 +1168,7 @@ a first visit is drawn whole. `web_smoke` checks all of this with motion on. Eac
   friend and Settings. A transcript term with no courses (postponed) says Postponed instead of a GPA.
 - **Grades**: the GPA and with this term so far; this term's marks as bars (each opens its course); + Add or change
   a mark yourself (your marks before the final and what they are out of — the final is the rest of the 100 —
-  `gpa.set_coursework`); Finals Watch in the finals season (`GET /api/finals`: this term's grades as
+  `gpa.set_coursework`); Finals Watch (`GET /api/finals`: this term's grades as
   last read; each reading through `finals_flow.run_finals_check`, one portal reading at a time).
 - **What do I need?**: in one course, the final mark needed for 50…90 from your marks before the final (worked out
   on the device as you type); for a GPA, what this term's courses without a grade need for a target — this term or

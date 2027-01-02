@@ -1,5 +1,5 @@
 """
-Finals Watch in the bot: the automatic checks while it is on, and the one a manual check runs. Each
+Finals Watch in the bot: the automatic checks (all year unless switched off), and the one a manual check runs. Each
 grade it finds is told in the app (and on your phone).
 """
 
@@ -64,7 +64,8 @@ def run_finals_check(manual: bool) -> None:
             problem = None
         if problem:
             state["last_check"] = time.time()               # try again after the interval
-            if manual or time.time() - state["failure_notice"] > finals.FAILURE_NOTICE_SECONDS:
+            state["failing_since"] = state["failing_since"] or state["last_check"]
+            if manual or finals.failure_due(state):
                 state["failure_notice"] = time.time()
                 if unavailable:
                     portal_flow.send_unavailable(unavailable, "Finals Watch tries again at its next check.")
@@ -72,6 +73,9 @@ def run_finals_check(manual: bool) -> None:
                     notifier.send_message(f"*Finals Watch couldn't read the portal*\n\n{escape_md(problem)}")
             finals.save_reading(state, started)          # never undoes a switch or a notice made meanwhile
             return
+        unpublished = {c["code"]: None for c in state.get("courses") or [] if c.get("mark") is None}
+        if unpublished:                                      # a retake starts clean of the mark it failed with
+            portal_flow.lock_grades(unpublished)
         portal_flow.lock_grades(state.get("seen", {}))
         if state.get("base") and state["base"][0] is not None:
             portal_flow.sync_base(*state["base"])
@@ -86,11 +90,10 @@ def run_finals_check(manual: bool) -> None:
 
 
 def finals_loop() -> None:
-    """While finals mode is on, look at the portal every few minutes — the one
-    automatic use of the portal (see finals.py)."""
+    """Look for final marks on the portal every few minutes, once the portal login is set (see finals.py)."""
     while True:
         try:
-            if finals.due() and portal_flow._portal_lock.acquire(blocking=False):
+            if portal.credentials() is not None and finals.due() and portal_flow._portal_lock.acquire(blocking=False):
                 run_finals_check(manual=False)
         except Exception as e:
             log.exception("Finals ticker failed")
