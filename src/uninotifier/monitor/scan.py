@@ -60,6 +60,20 @@ def probe_due(item_id: str, now: float, manual: bool = False) -> bool:
     return (int(now // config.SCAN_SLOT_SECONDS) + zlib.crc32(item_id.encode("utf-8"))) % runs == 0
 
 
+def keep_unread(found: dict, known: dict) -> None:
+    """An item whose own text could not be read keeps the wording and fingerprint of the last good read;
+    one never read is left without them, so the next good read baselines it silently."""
+    for item_id, item in found.items():
+        if not item.pop("_unread", False):
+            continue
+        before = known.get(item_id, {})
+        for key in ("text", "hash", "hv"):
+            if key in before:
+                item[key] = before[key]
+            else:
+                item.pop(key, None)
+
+
 # ------------------------------------------------------------ main flow
 
 class Browser:
@@ -539,12 +553,14 @@ def run_scan(saved: dict, notify_new: bool, mfa_handler=None) -> dict:
                     failed_courses.append(course_id)
                     log.exception("Failed scanning course %s — skipping it this run", course["name"])
                     continue
-                # The browser read has no section descriptions (nor label bodies): what it
-                # doesn't return stays as last run knew it, or the next good read would
-                # announce all of it again as new.
+                # The browser read is much poorer than the course tree: no section descriptions, wording or
+                # done marks, and some names and kinds read differently. Everything known already stays as the
+                # last good read left it (or it would be announced as new, and an edit made meanwhile would
+                # be lost); only what is new is taken from the browser.
                 for item_id, item in saved["content"].items():
                     if item_id.split("-", 1)[0] == course_id:
-                        found.setdefault(item_id, item)
+                        found[item_id] = dict(item)
+            keep_unread(found, saved["content"])
             content.update(found)
         # A course that reads far shorter than before is treated as unreadable this run
         # (watchdog.py): the page layout may have changed, and its known items must not vanish.

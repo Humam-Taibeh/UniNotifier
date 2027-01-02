@@ -1476,6 +1476,15 @@ def test_one_check_reads_a_whole_course_from_moodle():
                 fourth = scan.run_scan(saved, notify_new=True)
                 assert set(fourth["content"]) == known, "what the browser read leaves out stays as last known"
 
+                # ... and so does what it returns: it has no sections, wording or done marks, and reads some names and
+                # kinds differently, so writing it over the last good read would lose the baseline of every edit
+                poorer = {iid: {"name": ".", "type": "subsection", "course": it["course"], "url": it["url"],
+                                "cmid": iid.split("-", 1)[1]} for iid, it in saved["content"].items()}
+                scan.moodle.scan_course_in_browser = lambda page, course_id, course: dict(poorer)
+                again = scan.run_scan(saved, notify_new=True)
+                assert {iid: state.public(it) for iid, it in again["content"].items()} == saved["content"]
+                assert again["edits"] == {} and again["artifacts"] == {}
+
                 # the weekly deep check; a broken name list, instructor read and item are each told, the check goes on
                 broken_tree[0] = False
                 saved["deep"] = {"at": 0}
