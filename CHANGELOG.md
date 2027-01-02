@@ -6,6 +6,10 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+- **Many exams could push every assignment off Today.** With eight or more exam reminders, Coming up showed none of the
+  other things still ahead. At least three of them now stay.
+
 ## [1.4.0] - 2027-01-01
 
 ### Added

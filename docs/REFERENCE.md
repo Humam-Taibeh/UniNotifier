@@ -1092,7 +1092,7 @@ a first visit is drawn whole. `web_smoke` checks all of this with motion on. Eac
   last counted lecture is over (the day of the last three still unanswered): All, None, or Missed some (tap the
   ones you missed) — one save for the whole day, `attendance.record_day`.
   Coming up lists the tasks and reminders still ahead, eight rows, and says how many more there are; a reminder that
-  reads as an exam is never one of those left out, however far ahead. A Today / Week switch sits on top (a new reminder is made from Reminders or
+  reads as an exam is never one of those left out, however far ahead, and at least three other things stay beside them. A Today / Week switch sits on top (a new reminder is made from Reminders or
   an update); refreshing is only in Settings. After the term (`data.lectures_off`): in the finals season (Finals
   Watch on, or some marks out but not all) Today shows no lectures and no Did you attend?, with a Finals season
   banner; once every mark is out it stays so while the timetable is the one in force when the season began
