@@ -190,6 +190,7 @@ function topActions() {
 }
 
 const COMING_SHOWN = 8;                // the rows Coming up has room for; an exam is one of them however far ahead
+const COMING_OTHERS = 3;               // and these many stay for the rest, however many exams there are
 
 function reminderLine(r) {
   const [title, ...rest] = String(r.note || "").split("\n");
@@ -230,7 +231,7 @@ function viewToday(d) {
   const all = [...later.map((task) => ({ at: task.due || Infinity, task })), ...(d.reminders_later || []).map((r) => ({ at: r.due || Infinity, r }))]
     .sort((x, y) => x.at - y.at);
   const exam = (x) => x.r && x.r.exam;
-  let room = COMING_SHOWN - all.filter(exam).length;
+  let room = Math.max(COMING_OTHERS, COMING_SHOWN - all.filter(exam).length);
   const coming = all.filter((x) => exam(x) || room-- > 0);
   const more = all.length - coming.length + Math.max(0, (d.task_count || 0) - (d.tasks || []).length);
   const main = h("div", { class: "col" },

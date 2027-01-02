@@ -955,6 +955,15 @@ def _walk_coming_up(page, where: str, problems: list, shots: Path | None, name: 
             problems.append(f"{where}: Today's Coming up does not stop at a few and say there are more")
         if shots:
             page.screenshot(path=str(shots / f"{name}-today-coming-up.png"), full_page=True)
+        # a season with more exams than rows: the other things still have theirs
+        made += [reminders.add(f"Exam: Invented Course {n}", soon + (61 + n) * 86400) for n in range(8)]
+        page.reload()
+        page.wait_for_timeout(1200)
+        rows = page.locator("#main .card.list", has=page.locator(".more-coming")).locator(".row:not(.more-coming)")
+        texts = rows.all_inner_texts()
+        exams = sum("Exam: Invented Course" in text for text in texts)
+        if exams != 9 or len(texts) - exams < 3:
+            problems.append(f"{where}: with many exams, Coming up shows {exams} exams and {len(texts) - exams} other things")
     finally:
         for item in made:
             reminders.remove(item["id"])
