@@ -583,6 +583,30 @@ def test_reminders_are_set_for_a_campus_day_or_a_lecture_and_told_once():
             reminders.STATE_FILE, reminders.CLAIM_DIR, notifier.send_message, feed.record = keep
 
 
+def test_a_late_exam_notice_says_what_is_really_left():
+    """The PC was off or asleep: the 24 hour notice goes out two hours before the exam, and must not say 24 hours
+    to go. The one at the exam's own time, sent hours later, must not say it is starting now."""
+    from uninotifier import reminders
+
+    hour, due = 3600, 1_800_000_000
+    exam = {"id": 1, "note": "Databases exam", "due": due}
+    day, one = reminders.EXAM_LEADS
+
+    def title(lead, now):
+        return reminders.message(exam, lead, now).splitlines()[0]
+
+    from datetime import timedelta
+    at_time = timedelta(0)
+    assert title(day, due - 24 * hour) == title(day, due - 24 * hour + 120) == "*Reminder — 24 hours to go*"
+    assert title(day, due - 2 * hour) == "*Reminder — 2 hours to go*"
+    assert title(one, due - hour) == "*Reminder — 1 hour to go*"
+    assert title(one, due - 20 * 60) == "*Reminder — 20 min to go*"
+    assert title(day, due - 80 * 60) == "*Reminder — 80 min to go*"
+    assert title(at_time, due + 20) == "*Reminder — starting now*"
+    assert title(at_time, due + 3 * hour) == "*Reminder — its time has passed*"
+    assert reminders.message({**exam, "note": "Buy the textbook"}, at_time, due + 3 * hour).startswith("*Reminder*\n")
+
+
 def test_a_forum_with_an_announcement_is_told_and_an_empty_one_is_not():
     """A forum whose description carries an announcement is announced (with its words); an empty forum stays
     silent; every kind of new item is kept for the app with its link."""
@@ -1148,7 +1172,7 @@ def test_an_exam_reminder_is_one_reminder_that_tells_three_times():
             sent.clear()
             late = {**item, "id": 11}
             reminders.load = lambda: {"next_id": 12, "items": [dict(late)]}
-            assert reminders.send_due(due - 30 * 60) == 1 and "1 hour to go" in sent[0][0]
+            assert reminders.send_due(due - 30 * 60) == 1 and "30 min to go" in sent[0][0]
             assert reminders.send_due(due - 29 * 60) == 0, "the 24 h notice is not told afterwards"
 
             # an exam reminder sent whole before notices existed (its plain marker is there): nothing early follows

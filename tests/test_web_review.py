@@ -586,6 +586,26 @@ def test_today_stops_the_lectures_for_the_finals_and_waits_for_every_final_befor
     assert 'd.lectures_off === "exams"' in js and 't("examsTitle")' in js
 
 
+def test_an_exam_reminders_heading_says_what_is_left_in_arabic():
+    """The heading of an exam notice carries the time left, which differs when it goes out late. The app's own
+    functions run here, in node."""
+    import json
+    import shutil
+    import subprocess
+    script = app_js()
+    source = "".join(re.search(pattern, script, re.S).group(0) for pattern in (
+        r"function countOf\(n, unit\) \{.*?\n\}\n", r"const TITLES_AR = \{.*?\n\};\n", r"function feedTitle\(e\) \{.*?\n\}\n"))
+    asked = {"Reminder — 24 hours to go": "تذكير — باقي 24 ساعة", "Reminder — 2 hours to go": "تذكير — باقي ساعتين",
+             "Reminder — 1 hour to go": "تذكير — باقي ساعة", "Reminder — 20 min to go": "تذكير — باقي 20 دقيقة",
+             "Reminder — starting now": "تذكير — بلّش هلأ", "Reminder — its time has passed": "تذكير — موعده مرّ"}
+    node = shutil.which("node")
+    assert node, "node is needed to run the app's own functions in the offline suite"
+    run = (f"const prefs = {{lang: 'ar'}};\n{source}\n"
+           f"console.log(JSON.stringify({json.dumps(list(asked))}.map((title) => feedTitle({{title}}))));")
+    out = subprocess.run([node, "-e", run], capture_output=True, text=True, encoding="utf-8", timeout=60, check=True)
+    assert json.loads(out.stdout) == list(asked.values())
+
+
 def test_a_list_of_course_names_is_never_half_english_half_arabic():
     """English on the English app only when every course of the list has an English name; else the Arabic of each.
     The transcript, the degree plan and a friend's record use it. The app's own function runs in node."""
