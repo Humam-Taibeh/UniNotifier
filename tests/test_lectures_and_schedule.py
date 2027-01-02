@@ -9,7 +9,7 @@ import re
 import time
 import shutil
 import tempfile
-from datetime import datetime
+from datetime import date, datetime, timedelta
 from pathlib import Path
 
 from uninotifier import archive
@@ -715,6 +715,103 @@ def test_no_lecture_alert_once_the_lectures_are_over():
             assert lectures.send_due(datetime(2026, 10, 14, 18, 0)) == 1, "a term with lectures"
         finally:
             lectures.notifier.send_message, lectures.CLAIM_DIR, feed.record, finals.alerts_off = keep
+
+
+def test_saying_the_lectures_are_over_stops_the_alerts_until_the_next_term():
+    """"I have finished my lectures": no alert until the next term starts or the timetable changes, whichever comes
+    first, and none of it outlives "turn back on"."""
+    from uninotifier import finals, lectures_end
+
+    old = {"semester": "First 2026", "days": {"wed": [{"course": "Course A", "start": "19:00", "end": "20:30"}]}}
+    new = {"semester": "Second 2026", "days": {"mon": [{"course": "Course B", "start": "10:00", "end": "11:30"}]}}
+    keep = (lectures_end.STATE_FILE, finals.alerts_off)
+    finals.alerts_off = lambda now, sched: False
+    with tempfile.TemporaryDirectory() as tmp:
+        lectures_end.STATE_FILE = Path(tmp) / "lectures_end.json"
+        try:
+            now = datetime(2027, 1, 2, 16, 0)
+            old["days"]["wed"][0].update(mode="Online", course_ar="مادة")
+            assert not lectures_end.ended(now, old) and lectures_end.asking(now, old)
+            lectures_end.stop(now, old)
+            assert lectures_end.ended(now, old) and not lectures_end.asking(now, old)
+            assert lectures_end.ended(datetime(2027, 2, 14, 23, 0), old)
+            assert not lectures_end.ended(datetime(2027, 2, 15, 0, 0), old), "the next term starts: they ring again"
+            assert not lectures_end.ended(now, new), "another timetable rings at once"
+            renamed = {"semester": "Renamed", "days": {"wed": [{**old["days"]["wed"][0], "course": "Another Spelling"}]}}
+            assert lectures_end.ended(now, renamed), "Moodle renaming in a break undoes nothing"
+            assert not lectures_end.stopped_day(date(2027, 1, 2), now, old), "the day you said it is still asked about"
+            assert lectures_end.stopped_day(date(2027, 1, 6), datetime(2027, 1, 6, 22, 0), old)
+            lectures_end.resume(now)
+            assert not lectures_end.ended(now, old) and not lectures_end.asking(now, old), "not asked again at once"
+            assert lectures_end.asking(now + timedelta(days=8), old)
+            assert [lectures_end.next_term(date(2027, m, d)) for m, d in ((2, 15), (6, 20), (12, 30))] == [
+                date(2027, 7, 1), date(2027, 7, 1), date(2028, 2, 15)]
+        finally:
+            lectures_end.STATE_FILE, finals.alerts_off = keep
+
+
+def test_the_end_of_the_lectures_is_asked_only_when_a_term_ends():
+    """Asked in the last weeks of a term, never in the middle, never without lectures or once they are quiet; the one
+    notification goes out once, in the afternoon, and is tried again if it could not be sent."""
+    from uninotifier import feed, finals, lectures_end
+
+    sched = {"days": {"wed": [{"course": "Course A", "start": "19:00", "end": "20:30", "mode": "Online"}]}}
+    keep = (lectures_end.STATE_FILE, finals.alerts_off, lectures.notifier.send_message, lectures.CLAIM_DIR,
+            feed.record, schedule.load_schedule)
+    sent, works, quiet = [], {"v": False}, {"v": False}
+    finals.alerts_off = lambda now, s: quiet["v"]
+    schedule.load_schedule = lambda: dict(sched)
+    feed.record = lambda *a, **k: True
+    lectures.notifier.send_message = lambda text, picture=None: works["v"] and (sent.append(text) or True)
+    with tempfile.TemporaryDirectory() as tmp:
+        lectures_end.STATE_FILE = Path(tmp) / "lectures_end.json"
+        lectures.CLAIM_DIR = Path(tmp) / "claims"
+        try:
+            for day, yes in ((date(2026, 11, 15), False), (date(2026, 12, 26), False), (date(2026, 12, 27), True),
+                             (date(2027, 2, 14), True), (date(2027, 3, 1), False), (date(2027, 6, 1), True),
+                             (date(2027, 8, 25), True)):
+                assert lectures_end.asking(datetime.combine(day, datetime.min.time()), sched) is yes, day
+            afternoon = datetime(2026, 12, 29, 16, 0)
+            assert not lectures_end.asking(afternoon, {"days": {}}), "no lectures"
+            campus = {"days": {"wed": [{"course": "Course A", "start": "08:00", "end": "09:30", "mode": "In-Person"}]}}
+            assert not lectures_end.asking(afternoon, campus), "nothing of it is ever announced"
+            lectures_end.STATE_FILE.write_text('{"later": "soon"}', encoding="utf-8")
+            assert lectures_end.asking(afternoon, sched), "a hand-edited file breaks nothing"
+            quiet["v"] = True
+            assert not lectures_end.asking(afternoon, sched), "already quiet"
+            quiet["v"] = False
+            assert lectures.send_due(datetime(2026, 12, 29, 9, 0)) == 0, "not in the morning"
+            assert lectures.send_due(afternoon) == 0, "could not be sent"
+            works["v"] = True
+            assert lectures.send_due(afternoon) == 1 and sent[0].startswith("*Finished your lectures?*")
+            assert lectures.send_due(afternoon + timedelta(days=3)) == 0, "once a term"
+        finally:
+            (lectures_end.STATE_FILE, finals.alerts_off, lectures.notifier.send_message, lectures.CLAIM_DIR,
+             feed.record, schedule.load_schedule) = keep
+
+
+def test_no_attendance_question_once_the_lectures_are_quiet():
+    from uninotifier import attendance, feed, finals, lectures_end
+    from uninotifier.bot import attendance_flow
+
+    keep = (attendance.due, attendance.mark_asked, attendance_flow.question, attendance_flow.notifier.send_message,
+            feed.record, finals.alerts_off, lectures_end.stopped_day)
+    asked, quiet, said = [], {"v": False}, {"v": False}
+    attendance.due = lambda now=None: date(2027, 1, 6)
+    attendance.mark_asked = lambda day, now=None: None
+    attendance_flow.question = lambda day: "*Attendance*"
+    attendance_flow.notifier.send_message = lambda text, picture=None: asked.append(text) or True
+    feed.record = lambda *a, **k: True
+    finals.alerts_off = lambda now, sched: quiet["v"]
+    lectures_end.stopped_day = lambda day, now, sched: said["v"]
+    try:
+        for flag in (quiet, said):
+            flag["v"] = True
+            assert not attendance_flow.tick(datetime(2027, 1, 6, 22, 0)) and asked == []
+            flag["v"] = False
+    finally:
+        (attendance.due, attendance.mark_asked, attendance_flow.question, attendance_flow.notifier.send_message,
+         feed.record, finals.alerts_off, lectures_end.stopped_day) = keep
 
 
 def test_a_lecture_is_laid_out_the_same_in_every_alert():

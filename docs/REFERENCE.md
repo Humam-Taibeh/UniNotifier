@@ -1107,6 +1107,14 @@ a first visit is drawn whole. `web_smoke` checks all of this with motion on. Eac
   (`term_end.json`), so a next term's timetable published during the exams shows only after the last final. The
   lecture alerts are stricter (`finals.alerts_off`): quiet only for the very timetable the season was seen to start
   with, so a new term's timetable, or a season first noticed after it ended, still rings.
+- **Finished your lectures?** (`lectures_end.py`, `POST /api/lectures` with `"do": "stop" | "resume" | "later"`): from
+  27 December to 14 February, 25 May to 30 June and 20 August to 14 September, while lecture alerts would still ring,
+  Today asks, and one notification between 15:00 and 21:00 points there. "Yes" stops the alerts and empties Today's
+  lectures; "Not yet" asks again in a week. They come back with a different timetable (semester or days) or on the day
+  the next term starts (`portal_pages.TERM_STARTS`), whichever is first. The Week screen has the button whenever there is something
+  to stop or turn back on (not while the finals quiet the alerts anyway). The attendance question stops with them,
+  except about the day you said it.
+  The dates only decide when to ask: nothing stops without your answer. State: `data/lectures_end.json`.
 - **Week**: the timetable one day at a time (a day picker, today marked), each lecture with its room or online.
   Timetable picture opens the timetable's files (`/api/timetable.png` and `.pdf`,
   `data.timetable_file`: yours in `assets/` when you keep one, else the drawn one, never one of each): the picture
@@ -1561,7 +1569,7 @@ UniNotifier/
 │   │                         attendance_flow · settings_flow · update_flow
 │   ├── moodle.py, httpctx.py, richtext.py, media.py, activities.py, probe.py, inbox.py   reading Moodle, wording messages
 │   ├── archive.py, grades.py                                           the archive and marks in files
-│   ├── lectures.py, lecturelinks.py, schedule.py, reminders.py, daily.py   time-based messages (daily.py: the once-only claims)
+│   ├── lectures.py, lectures_end.py, lecturelinks.py, schedule.py, reminders.py, daily.py   time-based messages (daily.py: the once-only claims)
 │   ├── tasks.py              every open task, for the app's Tasks & Reminders
 │   ├── userdata.py           what you typed (reminders, the grade plan), written whole, with daily copies
 │   ├── checkin.py            automatic attendance check-in for the online lectures

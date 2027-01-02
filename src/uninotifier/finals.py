@@ -146,9 +146,13 @@ def _in_season(now: float, state: dict, sch: dict | None = None) -> bool:
 TERM_END_FILE = paths.DATA / "term_end.json"    # the timetable in force when the term's last final mark came out
 
 
-def _timetable_key(sched: dict) -> str:
-    shown = {"semester": sched.get("semester"), "days": sched.get("days")}
-    return hashlib.sha1(json.dumps(shown, sort_keys=True, ensure_ascii=False).encode("utf-8")).hexdigest()
+def timetable_key(sched: dict) -> str:
+    """What tells one timetable from another: when its lectures are and what the portal calls them. Not the semester
+    or the English names: a timetable built from the portal takes those from Moodle, which changes them in a break."""
+    lectures = sorted([day, str(lec.get("start")), str(lec.get("end")), str(lec.get("section") or ""),
+                       str(lec.get("mode") or ""), str(lec.get("course_ar") or lec.get("course") or "")]
+                      for day, found in (sched.get("days") or {}).items() for lec in found)
+    return hashlib.sha1(json.dumps(lectures, ensure_ascii=False).encode("utf-8")).hexdigest()
 
 
 def _term_end() -> dict:
@@ -167,7 +171,7 @@ def alerts_off(now: datetime, sched: dict) -> bool:
     if not lectures_off(now, sched):
         return False
     kept = _term_end()
-    return not kept.get("assumed") and kept.get("timetable") == _timetable_key(sched)
+    return not kept.get("assumed") and kept.get("timetable") == timetable_key(sched)
 
 
 def lectures_off(now: datetime, sched: dict) -> str | None:
@@ -176,7 +180,7 @@ def lectures_off(now: datetime, sched: dict) -> str | None:
     when the season began. The timetable of that moment is kept (TERM_END_FILE), so a new term's timetable published
     during the exams waits until every final is out, and shows from then on."""
     state = load()
-    key = _timetable_key(sched)
+    key = timetable_key(sched)
     kept = _term_end()
 
     def keep(value: dict) -> None:

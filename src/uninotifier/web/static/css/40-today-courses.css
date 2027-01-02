@@ -3,6 +3,10 @@
   display: flex; align-items: center; gap: 10px; padding: 12px 14px; border-radius: 14px; background: var(--accent-soft); font-size: 14px;
 }
 .reg-banner .grow { display: flex; flex-direction: column; gap: 1px; }
+.ask-banner { flex-wrap: wrap; }
+.ask-banner .grow { display: flex; flex-direction: column; gap: 1px; min-width: 160px; }
+.ask-actions { margin-inline-start: auto; }
+.lectures-end { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 8px; }
 .signin-banner { background: var(--amber-soft, var(--accent-soft)); }
 .banner .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--accent); }
 .rail { list-style: none; margin: 0; padding: 4px 0 0; position: relative; display: flex; flex-direction: column; }

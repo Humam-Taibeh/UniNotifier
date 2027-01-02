@@ -16,7 +16,7 @@ import re
 import time
 from datetime import date, datetime, timedelta
 
-from uninotifier import attendance, autoschedule, degreeplan, feed, fileio, finals, gpa, paths, registration, registration_watch, reminders, schedule, tasks
+from uninotifier import attendance, autoschedule, degreeplan, feed, fileio, finals, gpa, lectures_end, paths, registration, registration_watch, reminders, schedule, tasks
 from uninotifier.portal_pages import plan_of, record_of
 
 log = logging.getLogger("uninotifier")
@@ -185,7 +185,10 @@ def week(now: datetime | None = None) -> dict:
     kinds = attendance.kinds(sched)
     counted = [{"course": course, "course_ar": names.ar_by_en.get(course, ""), "kind": kinds[course],
                 **attendance.status(course, kinds[course], record)} for course in attendance.ordered(sched)]
+    ended, quiet = lectures_end.ended(now, sched), finals.alerts_off(now, sched)
     return {"now": now.timestamp(), "days": days, "attendance": counted,
+            "reminders_ended": ended and not quiet,    # stopped at your word: the button turns them back on
+            "can_end": not ended and not quiet and lectures_end.rings(sched),   # neither while the finals quiet them
             "question": attend_question(now, sched, record, names), "recent": recent_days(now, sched, record, names),
             "history": attendance_history(now, sched, record)}
 
@@ -653,6 +656,9 @@ def today(now: datetime | None = None) -> dict:
     open_now = tasks.open_tasks(saved, now.timestamp())
     links = _join_links()
     off = finals.lectures_off(now, sched)
+    if not off and lectures_end.ended(now, sched):
+        off = "yours"                                  # you said they are over
+    ask = lectures_end.asking(now, sched)
     if off:
         days = {}                                      # the term's lectures are over: none on Today
     nxt = next_lecture(days, now)
@@ -672,8 +678,9 @@ def today(now: datetime | None = None) -> dict:
             "task_count": len(open_now),
             "gpa": _gpa(),
             "me": _me(),
-            "attend": None if off else attend_question(now, sched, attendance.load(), names),
+            "attend": _attend(now, sched, off, names),
             "lectures_off": off,
+            "lectures_ask": ask,
             "reminders": len(waiting),
             "reminders_today": [{"id": r["id"], "note": r.get("note", ""), "due": r.get("due")} for r in waiting
                                 if r.get("due") and r["due"] < end_of_day],
@@ -686,6 +693,17 @@ def today(now: datetime | None = None) -> dict:
             "registration_open": registration_is_open(now.timestamp()),
             "term_done": _term_done(),
             "generated": time.time()}
+
+
+def _attend(now: datetime, sched: dict, off: str | None, names) -> dict | None:
+    """Today's "did you attend?": none while the lectures are off, but your word that they are over still leaves the
+    question about the day you gave it."""
+    if off and off != "yours":
+        return None
+    asked = attend_question(now, sched, attendance.load(), names)
+    if asked and off and lectures_end.stopped_day(date.fromisoformat(asked["day"]), now, sched):
+        return None
+    return asked
 
 
 def _term_done() -> dict | None:

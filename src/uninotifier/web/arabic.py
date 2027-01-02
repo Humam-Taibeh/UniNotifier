@@ -14,6 +14,7 @@ MESSAGES = {
     "Unknown action.": "هاد الإجراء مش معروف.",
     "The absences themselves were saved.": "الغيابات نفسها انحفظت.",
     "The mark itself was saved.": "العلامة نفسها انحفظت.",
+    "The choice itself was saved.": "اختيارك نفسه انحفظ.",
     "This file is no longer on the PC.": "هاد الملف ما عاد موجود على الكمبيوتر.",
     "This pairing link is not valid any more. Make a new one on your PC.": "رابط الربط هاد ما عاد شغال. اعمل واحد جديد من الكمبيوتر.",
     "The portal is not waiting for a code now.": "البوابة مش مستنية رمز هلأ.",

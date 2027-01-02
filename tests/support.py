@@ -123,6 +123,7 @@ from uninotifier import finals  # noqa: E402
 from uninotifier import gpa  # noqa: E402
 from uninotifier import lecturelinks  # noqa: E402
 from uninotifier import lectures  # noqa: E402
+from uninotifier import lectures_end  # noqa: E402
 from uninotifier import reminders  # noqa: E402
 
 # Every state file a test could write — reminders, GPA, Finals Watch, lecture links,
@@ -133,6 +134,8 @@ reminders.STATE_FILE = _REMINDER_TMP / "reminders.json"
 reminders.CLAIM_DIR = _REMINDER_TMP / "reminders_sent"
 gpa.STATE_FILE = _REMINDER_TMP / "gpa.json"
 finals.STATE_FILE = _REMINDER_TMP / "finals.json"
+finals.TERM_END_FILE = _REMINDER_TMP / "term_end.json"
+lectures_end.STATE_FILE = _REMINDER_TMP / "lectures_end.json"
 lecturelinks.LINKS_FILE = _REMINDER_TMP / "lecture_links.json"
 lectures.CLAIM_DIR = _REMINDER_TMP / "lecture_sent"
 lectures.STATE_FILE = _REMINDER_TMP / "saved_items.json"

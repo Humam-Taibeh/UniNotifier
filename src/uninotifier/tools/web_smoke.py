@@ -1070,6 +1070,47 @@ def _walk_registration_banner(page, where: str, problems: list, shots: Path | No
         problems.append(f"{where}: the registration banner stays after registration closed")
 
 
+def _walk_lectures_over(page, where: str, problems: list, shots: Path | None, name: str) -> None:
+    """The end of a term: Today asks whether the lectures are over; "yes" shows the reminders as off, and Week has
+    the button both ways. The asking weeks are made to include today."""
+    from uninotifier import lectures_end
+    keep, lectures_end.season = lectures_end.season, lambda today: today.isoformat()
+    try:
+        lectures_end.STATE_FILE.unlink(missing_ok=True)
+        page.evaluate("location.hash = '#today'")
+        page.reload()
+        page.wait_for_timeout(1200)
+        for step, shown, press in (("the question", ".lectures-ask", ".lectures-ask .btn"),
+                                   ("the reminders off", ".lectures-stopped", None)):
+            if page.locator(f"#main {shown}").count() != 1:
+                problems.append(f"{where}: Today does not show {step}")
+                return
+            if page.evaluate("document.documentElement.scrollWidth - window.innerWidth") > 1:
+                problems.append(f"{where}: {step} makes Today wider than the screen")
+            if shots:
+                page.screenshot(path=str(shots / f"{name}-today{shown.replace('.', '-')}.png"))
+            if press:
+                page.locator(f"#main {press}").first.click()
+                page.wait_for_timeout(900)
+        page.evaluate("location.hash = '#week'")
+        page.wait_for_timeout(700)
+        for step in ("turn back on", "stop"):
+            button = page.locator("#main .lectures-end .text-btn")
+            if button.count() != 1:
+                problems.append(f"{where}: Week has no button to {step} the lecture reminders")
+                return
+            if shots:
+                page.screenshot(path=str(shots / f"{name}-week-lectures-{step.split()[0]}.png"), full_page=True)
+            button.click()
+            page.wait_for_timeout(900)
+    finally:
+        lectures_end.season = keep
+        lectures_end.STATE_FILE.unlink(missing_ok=True)          # leave none for the next round
+        page.evaluate("location.hash = '#today'")
+        page.reload()
+        page.wait_for_timeout(1200)
+
+
 def _walk_unreachable(page, where: str, problems: list, shots: Path | None, name: str) -> None:
     """The PC cannot be reached (a phone waking up): the data kept on the device stays, so does the bottom bar, and a
     bar above says it is trying again. Once the PC answers, both go."""
@@ -2023,6 +2064,7 @@ def main(argv: list[str] | None = None) -> int:
                 _walk_saved_file(page, where, problems, shots, f"{width}-{lang}-{theme}")
                 _walk_version(page, where, problems, shots, f"{width}-{lang}-{theme}")
                 _walk_registration_banner(page, where, problems, shots, f"{width}-{lang}-{theme}")
+                _walk_lectures_over(page, where, problems, shots, f"{width}-{lang}-{theme}")
                 _walk_instant(page, where, problems, width >= 1280)
                 if motion == "full":
                     _walk_motion(page, where, problems)

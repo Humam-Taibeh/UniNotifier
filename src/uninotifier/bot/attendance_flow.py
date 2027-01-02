@@ -7,7 +7,7 @@ import logging
 import time
 from datetime import date, datetime
 
-from uninotifier import attendance, failsafe, notifier
+from uninotifier import attendance, failsafe, finals, lectures_end, notifier, schedule
 
 log = logging.getLogger("uninotifier")
 
@@ -46,6 +46,9 @@ def tick(now: datetime | None = None) -> bool:
     day = attendance.due(now)
     if day is None:
         return False
+    moment, sched = now or datetime.now(), schedule.load_schedule()
+    if finals.alerts_off(moment, sched) or lectures_end.stopped_day(day, moment, sched):
+        return False                                        # no lectures to ask about: the finals, or your word
     text = question(day)
     notifier.send_message(text)
     attendance.mark_asked(day, now)

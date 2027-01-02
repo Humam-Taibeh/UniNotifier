@@ -26,6 +26,7 @@ from uninotifier import checkin
 from uninotifier import daily
 from uninotifier import failsafe
 from uninotifier import finals
+from uninotifier import lectures_end
 from uninotifier import lecturelinks
 from uninotifier import media
 from uninotifier import notifier, paths
@@ -112,6 +113,7 @@ def send_due(now: datetime | None = None) -> int:
     sched = schedule.load_schedule()
     # asked every tick, due or not: it keeps the timetable that was in force when the finals season began
     over = finals.alerts_off(now, sched)
+    over = lectures_end.ended(now, sched) or over
     for key, kind, text, course in [] if over else schedule.due_messages(sched, now):
         if not claim(key, pending=True):
             continue
@@ -129,5 +131,27 @@ def send_due(now: datetime | None = None) -> int:
             log.info("Sent lecture message: %s", key)
         else:
             release(key)       # try again on the next tick
+    sent += _ask_if_finished(now, sched)
     prune()
     return sent
+
+
+def _ask_if_finished(now: datetime, sched: dict) -> int:
+    """The one notification of a term's last weeks: have you finished your lectures? (lectures_end)."""
+    text = lectures_end.question(now, sched)
+    key = f"finished-{lectures_end.season(now.date())}"
+    if not text or not claim(key, pending=True):
+        return 0
+    try:
+        ok = notifier.send_message(text)
+    except Exception as e:
+        log.exception("The question about the end of the lectures failed")
+        failsafe.bug("lectures:ended", "The question about the end of your lectures could not be sent", e)
+        ok = False
+    if not ok:
+        release(key)
+        return 0
+    lectures_end.told(now)
+    confirm(key)
+    _to_app(text, None)
+    return 1
